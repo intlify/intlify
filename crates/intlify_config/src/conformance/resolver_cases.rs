@@ -1031,6 +1031,31 @@ mod tests {
     use crate::construction::component::strict_json;
     use crate::construction::validator::schema::Schema;
 
+    /// A case of [`all`], with each of its paired entries by its side,
+    /// resolved.
+    type Run = (Case, Vec<(&'static str, Resolved)>);
+
+    /// Each case of [`all`] and its paired entries, resolved once for all the
+    /// tests here, so that a case the suite adds is resolved once more, not
+    /// once more for each test.
+    fn runs() -> &'static [Run] {
+        static RUNS: std::sync::OnceLock<Vec<Run>> = std::sync::OnceLock::new();
+        RUNS.get_or_init(|| {
+            all(committed())
+                .into_iter()
+                .map(|case| {
+                    let done = run(&case);
+                    (case, done)
+                })
+                .collect()
+        })
+    }
+
+    /// The case `id` of [`all`] and its paired entries, resolved.
+    fn run_of(id: &str) -> &'static Run {
+        runs().iter().find(|(case, _)| case.id == id).unwrap()
+    }
+
     /// Each paired entry of `case`, by its side, resolved.
     fn run(case: &Case) -> Vec<(&'static str, Resolved)> {
         let constructed = committed();
@@ -1070,7 +1095,7 @@ mod tests {
             identity(committed()),
             construction_cases::identity().unwrap()
         );
-        for (_, done) in all(committed()).iter().flat_map(run) {
+        for (_, done) in runs().iter().flat_map(|(_, done)| done) {
             assert_eq!(
                 done.outcome["resolverConstructionIdentity"],
                 identity(committed())
@@ -1091,8 +1116,8 @@ mod tests {
         });
         let read = Schema::compile(&root).unwrap();
         let oracle = jsonschema::draft7::new(&root).unwrap();
-        for case in all(committed()) {
-            for (side, done) in run(&case) {
+        for (case, done) in runs() {
+            for (side, done) in done {
                 assert!(
                     duties(&done.outcome).is_empty(),
                     "{}/{side}: {:?}",
@@ -1110,8 +1135,7 @@ mod tests {
     /// programmatic entry and has no Shared evidence.
     #[test]
     fn paired_entries_reach_one_set_and_agree() {
-        for case in all(committed()) {
-            let done = run(&case);
+        for (case, done) in runs() {
             match &done[..] {
                 [("file", file), ("programmatic", programmatic)] => {
                     assert!(file.materialized.is_some(), "{}", case.id);
@@ -1139,8 +1163,8 @@ mod tests {
     /// other.
     #[test]
     fn each_case_traces_the_checks_its_outcomes_report() {
-        for case in all(committed()) {
-            let mut reported = run(&case)
+        for (case, done) in runs() {
+            let mut reported = done
                 .iter()
                 .flat_map(|(_, done)| {
                     findings(&done.outcome)
@@ -1161,11 +1185,6 @@ mod tests {
     /// bytes (D15:3303).
     #[test]
     fn the_storefront_resolves_to_a_checked_profile_with_each_binding() {
-        let cases = all(committed());
-        let case = cases
-            .iter()
-            .find(|case| case.id == "015-storefront-checked")
-            .unwrap();
         let encode = |key: &Value| intlify_shared_json::encoding::encode(key).unwrap();
         let mut declared = Storefront::new()
             .members
@@ -1173,7 +1192,7 @@ mod tests {
             .map(|member| reference_value(&tuple_of(member)))
             .collect::<Vec<_>>();
         declared.sort_by_key(|key| encode(key));
-        for (_, done) in run(case) {
+        for (_, done) in &run_of("015-storefront-checked").1 {
             let outcome = &done.outcome;
             assert_eq!(outcome["outcome"], "checked");
             assert_eq!(outcome["resolutionEvidence"]["complete"], true);
@@ -1222,7 +1241,7 @@ mod tests {
     /// directories, the copy of the locale data among the fixtures.
     #[test]
     fn every_file_lies_below_the_resolver_cases_directories() {
-        let written = cases().unwrap();
+        let written = &crate::conformance::index::written::cases().resolver;
         assert!(written.files.iter().all(|file| {
             file.path.starts_with(&format!("{CASES}/"))
                 || file.path.starts_with(&format!("{FIXTURES}/"))
@@ -1239,8 +1258,6 @@ mod tests {
     /// (D15:3271-3303).
     #[test]
     fn the_exhaustion_cases_keep_their_reserved_records() {
-        let cases = all(committed());
-        let find = |id: &str| cases.iter().find(|case| case.id == id).unwrap();
         let last = |outcome: &Value, domain: &str, name: &str| {
             outcome["resolutionEvidence"][domain][name]
                 .as_array()
@@ -1249,7 +1266,7 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        for (_, done) in run(find("015-reporting-entry-limit-exceeded")) {
+        for (_, done) in &run_of("015-reporting-entry-limit-exceeded").1 {
             let evidence = &done.outcome["resolutionEvidence"];
             assert_eq!(evidence["complete"], false);
             assert_eq!(evidence["terminalStates"][0]["domain"], "entry");
@@ -1266,7 +1283,7 @@ mod tests {
                 Some(&finding["record"]["key"])
             );
         }
-        for (_, done) in run(find("015-reporting-shared-limit-exceeded")) {
+        for (_, done) in &run_of("015-reporting-shared-limit-exceeded").1 {
             let evidence = &done.outcome["resolutionEvidence"];
             assert_eq!(evidence["complete"], false);
             assert_eq!(evidence["terminalStates"].as_array().unwrap().len(), 1);
@@ -1288,9 +1305,7 @@ mod tests {
     fn each_relation_holds_on_every_side_both_cases_pair() {
         use crate::conformance::resolution::related;
         let constructed = committed();
-        let cases = all(constructed);
-        let storefront = cases.iter().find(|case| case.id == STOREFRONT).unwrap();
-        let base = run(storefront);
+        let (storefront, base) = run_of(STOREFRONT);
         let input = |side: &Side| match side {
             Side::Paired(input) => Some(input.clone()),
             Side::Unpaired(_) => None,
@@ -1303,15 +1318,14 @@ mod tests {
             )
         };
         let mut kinds = Vec::new();
-        for case in &cases {
+        for (case, done) in runs() {
             assert!(
                 case.relations.is_empty() || inputs(case) != inputs(storefront),
                 "{} changes no input",
                 case.id
             );
-            let done = run(case);
             for relation in &case.relations {
-                for (side, later) in &done {
+                for (side, later) in done {
                     let (_, earlier) = base.iter().find(|(own, _)| own == side).unwrap();
                     assert!(
                         related(relation.kind, earlier, later, constructed),
@@ -1355,21 +1369,20 @@ mod tests {
             ProfileChanged, ProfileEqual,
         };
         let constructed = committed();
-        let cases = all(constructed);
         let file = |id: &str| {
-            let case = cases.iter().find(|case| case.id == id).unwrap();
-            run(case)
-                .into_iter()
-                .find(|(side, _)| *side == "file")
-                .unwrap()
+            let (_, done) = run_of(id)
                 .1
+                .iter()
+                .find(|(side, _)| *side == "file")
+                .unwrap();
+            done
         };
         let storefront = file(STOREFRONT);
         let added = file("015-locale-requested-added");
         let blocked = file("015-locale-default-not-in-project");
         let unclosed = file("015-entry-json-invalid");
         let holds =
-            |kind: RelationKind, later: &Resolved| related(kind, &storefront, later, constructed);
+            |kind: RelationKind, later: &Resolved| related(kind, storefront, later, constructed);
         let same = [true, false, false, true, true, false];
         let kinds = [
             ProfileEqual,
@@ -1380,24 +1393,24 @@ mod tests {
             MaterializedInputChanged,
         ];
         for (kind, same) in kinds.into_iter().zip(same) {
-            assert_eq!(holds(kind, &storefront), same, "itself {}", kind.id());
-            assert_eq!(holds(kind, &added), !same, "added {}", kind.id());
+            assert_eq!(holds(kind, storefront), same, "itself {}", kind.id());
+            assert_eq!(holds(kind, added), !same, "added {}", kind.id());
         }
         assert_eq!(blocked.outcome["outcome"], "blocked");
-        assert!(!holds(ProfileEqual, &blocked) && !holds(ProfileChanged, &blocked));
+        assert!(!holds(ProfileEqual, blocked) && !holds(ProfileChanged, blocked));
         assert!(unclosed.materialized.is_none());
-        assert!(!holds(MaterializedInputEqual, &unclosed));
-        assert!(!holds(MaterializedInputChanged, &unclosed));
+        assert!(!holds(MaterializedInputEqual, unclosed));
+        assert!(!holds(MaterializedInputChanged, unclosed));
         // Two blocked outcomes have no profiles to compare, and two entries
         // that never materialized no sets.
-        assert!(!related(ProfileEqual, &blocked, &blocked, constructed));
+        assert!(!related(ProfileEqual, blocked, blocked, constructed));
         assert!(!related(
             MaterializedInputEqual,
-            &unclosed,
-            &unclosed,
+            unclosed,
+            unclosed,
             constructed
         ));
-        let case = cases.iter().find(|case| case.id == STOREFRONT).unwrap();
+        let (case, _) = run_of(STOREFRONT);
         let Side::Paired(input) = &case.file else {
             panic!("the storefront pairs its file entry")
         };

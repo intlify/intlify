@@ -489,12 +489,11 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use std::sync::OnceLock;
 
     use intlify_locale_icu4x::{ConformanceLimits, ReadLimits};
 
     use super::*;
-    use crate::conformance::resolver_cases::{self, data_files};
+    use crate::conformance::resolver_cases::data_files;
     use crate::input_limits::Bound;
     use crate::locale::icu4x::Icu4xProvider;
     use crate::locale::{Canonicalizer, VersionedIdentity};
@@ -536,13 +535,9 @@ mod tests {
     }
 
     /// The Resolver Cases and the vectors this crate writes, written once.
-    pub(super) fn written() -> &'static (Cases, Cases) {
-        static WRITTEN: OnceLock<(Cases, Cases)> = OnceLock::new();
-        WRITTEN.get_or_init(|| {
-            let resolver = resolver_cases::cases().unwrap();
-            let vectors = cases(&resolver).unwrap();
-            (resolver, vectors)
-        })
+    pub(super) fn written() -> (&'static Cases, &'static Cases) {
+        let cases = crate::conformance::index::written::cases();
+        (&cases.resolver, &cases.handoff)
     }
 
     /// The written manifests whose IDs start with `family`.

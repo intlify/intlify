@@ -1581,7 +1581,7 @@ mod tests {
 
     #[test]
     fn the_committed_cases_are_the_ones_this_crate_writes() {
-        let cases = cases().unwrap();
+        let cases = &crate::conformance::index::written::cases().admission;
         for file in &cases.files {
             assert_eq!(
                 committed_file(&file.path).as_deref(),

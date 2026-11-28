@@ -2940,7 +2940,7 @@ mod tests {
     fn the_construction_precedence_is_the_member_the_index_pins() {
         let schema = schema().unwrap();
         let reference = &schema["failurePrecedence"]["resolver-construction"];
-        let artifacts = super::super::index::artifacts().unwrap();
+        let artifacts = super::super::index::written::suite();
         let index = artifacts
             .iter()
             .find(|artifact| artifact.path == super::super::index::PATH)
@@ -2972,10 +2972,10 @@ mod tests {
     #[test]
     fn the_construction_fixture_closes_its_components() {
         let validators = Validators::of("constructionInputFixture");
-        let fixture = super::super::construction_cases::cases()
-            .unwrap()
+        let fixture = super::super::index::written::cases()
+            .construction
             .files
-            .into_iter()
+            .iter()
             .find(|file| file.path == "fixtures/construction/015-construction-revision-0.json")
             .unwrap();
         let fixture: Value = serde_json::from_slice(&fixture.bytes).unwrap();
@@ -3122,7 +3122,7 @@ mod tests {
     /// it (D15:3162, 3252).
     #[test]
     fn each_admission_fixture_has_its_kind_s_form() {
-        let cases = super::super::admission_cases::cases().unwrap();
+        let cases = &super::super::index::written::cases().admission;
         let file = |path: &str| -> Value {
             let file = cases.files.iter().find(|file| file.path == path).unwrap();
             serde_json::from_slice(&file.bytes).unwrap()

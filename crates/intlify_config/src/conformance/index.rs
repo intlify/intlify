@@ -44,6 +44,7 @@ use crate::construction::root::{self, RootRole};
 use crate::model::CONFIGURATION_SCHEMA_VERSION;
 
 use super::case::{self, ManifestKind, CASE_ID_PATTERN, OBLIGATION_ID_PATTERN};
+use super::construction_cases::Cases;
 use super::{admission_cases, construction_cases, handoff_vectors, obligations, resolver_cases};
 
 /// The Suite Index Schema's identity.
@@ -270,6 +271,42 @@ impl From<Artifact> for SuiteFile {
 /// the suite no longer holds.
 pub const WRITTEN_DIRECTORIES: [&str; 2] = ["cases", "fixtures"];
 
+/// The cases this crate writes, by the array of the index that lists them.
+pub(crate) struct Listed {
+    pub(crate) construction: Cases,
+    pub(crate) admission: Cases,
+    pub(crate) resolver: Cases,
+    pub(crate) handoff: Cases,
+    pub(crate) obligations: Cases,
+}
+
+impl Listed {
+    /// Write every case. Each Resolver Case resolves its entries to write its
+    /// expected outcomes, and each Handoff Vector takes its facts from its
+    /// producer's.
+    fn write() -> Result<Self, serde_json::Error> {
+        let resolver = resolver_cases::cases()?;
+        Ok(Self {
+            construction: construction_cases::cases()?,
+            admission: admission_cases::cases()?,
+            handoff: handoff_vectors::cases(&resolver)?,
+            resolver,
+            obligations: obligations::cases()?,
+        })
+    }
+
+    /// The cases in the order of the index's arrays.
+    pub(crate) fn all(&self) -> [&Cases; 5] {
+        [
+            &self.construction,
+            &self.admission,
+            &self.resolver,
+            &self.handoff,
+            &self.obligations,
+        ]
+    }
+}
+
 /// Write the Suite Index Schema, the Case Schema, the Suite Index, which pins
 /// both and lists the cases, and then each case's manifest, fixture, and the
 /// bodies its fixture keeps in files of their own.
@@ -279,24 +316,16 @@ pub const WRITTEN_DIRECTORIES: [&str; 2] = ["cases", "fixtures"];
 /// Returns the serialization failure of an artifact, which the values rule
 /// out.
 pub fn artifacts() -> Result<Vec<SuiteFile>, serde_json::Error> {
+    suite(&Listed::write()?)
+}
+
+/// The suite of the `listed` cases: the Suite Index Schema, the Case Schema,
+/// the Suite Index, and each case's files.
+fn suite(listed: &Listed) -> Result<Vec<SuiteFile>, serde_json::Error> {
     let schema = generate::write(&schema())?;
     let case_schema = case::artifact()?;
-    let construction = construction_cases::cases()?;
-    let admission = admission_cases::cases()?;
-    let resolver = resolver_cases::cases()?;
-    let handoff = handoff_vectors::cases(&resolver)?;
-    let obligations = obligations::cases()?;
-    let index = generate::write(&index(
-        &schema,
-        &case_schema,
-        [
-            &construction.listing,
-            &admission.listing,
-            &resolver.listing,
-            &handoff.listing,
-            &obligations.listing,
-        ],
-    )?)?;
+    let listings = listed.all().map(|cases| cases.listing.as_slice());
+    let index = generate::write(&index(&schema, &case_schema, listings)?)?;
     let mut files = vec![
         SuiteFile {
             path: SCHEMA_PATH.to_owned(),
@@ -308,12 +337,40 @@ pub fn artifacts() -> Result<Vec<SuiteFile>, serde_json::Error> {
             bytes: index,
         },
     ];
-    files.extend(construction.files);
-    files.extend(admission.files);
-    files.extend(resolver.files);
-    files.extend(handoff.files);
-    files.extend(obligations.files);
+    for cases in listed.all() {
+        files.extend(cases.files.iter().cloned());
+    }
     Ok(files)
+}
+
+/// The suite this crate writes and its cases, written once for every test
+/// that reads them. Writing the cases resolves each Resolver Case, so a case
+/// the suite adds is resolved once more, not once more for each test.
+#[cfg(test)]
+pub(crate) mod written {
+    use std::sync::OnceLock;
+
+    use super::{suite as assemble, Listed, SuiteFile};
+
+    fn written() -> &'static (Listed, Vec<SuiteFile>) {
+        static WRITTEN: OnceLock<(Listed, Vec<SuiteFile>)> = OnceLock::new();
+        WRITTEN.get_or_init(|| {
+            let listed = Listed::write().unwrap();
+            let files = assemble(&listed).unwrap();
+            (listed, files)
+        })
+    }
+
+    /// The cases this crate writes.
+    pub(crate) fn cases() -> &'static Listed {
+        &written().0
+    }
+
+    /// The files of the suite this crate writes, as [`super::artifacts`]
+    /// returns them.
+    pub(crate) fn suite() -> &'static [SuiteFile] {
+        &written().1
+    }
 }
 
 /// An entry that pins `artifact` under `identity` and `revision`.
@@ -499,7 +556,7 @@ mod tests {
 
     /// The index this crate writes.
     fn written() -> Value {
-        serde_json::from_slice(&artifacts().unwrap()[2].bytes).unwrap()
+        serde_json::from_slice(&written::suite()[2].bytes).unwrap()
     }
 
     /// Whether the schema admits an index, as this crate's validator and the
@@ -515,13 +572,13 @@ mod tests {
     #[test]
     fn the_committed_schema_and_index_are_the_ones_this_crate_writes() {
         let artifacts = artifacts().unwrap();
-        let mut cases = construction_cases::cases().unwrap().files;
-        cases.extend(admission_cases::cases().unwrap().files);
-        let resolver = resolver_cases::cases().unwrap();
-        let handoff = handoff_vectors::cases(&resolver).unwrap().files;
-        cases.extend(resolver.files);
-        cases.extend(handoff);
-        cases.extend(obligations::cases().unwrap().files);
+        // The suite the tests share is the one this crate writes.
+        assert_eq!(artifacts, written::suite());
+        let cases = written::cases()
+            .all()
+            .into_iter()
+            .flat_map(|cases| cases.files.iter().cloned())
+            .collect::<Vec<_>>();
         assert_eq!(artifacts.len(), COMMITTED.len() + cases.len());
         assert_eq!(artifacts[COMMITTED.len()..], cases);
         for (artifact, (path, bytes)) in artifacts.iter().zip(COMMITTED) {
@@ -573,10 +630,9 @@ mod tests {
                 .iter()
                 .any(|directory| path.starts_with(&format!("{directory}/")))
         };
-        let (written, others): (Vec<_>, Vec<_>) = artifacts()
-            .unwrap()
-            .into_iter()
-            .map(|file| file.path)
+        let (written, others): (Vec<_>, Vec<_>) = written::suite()
+            .iter()
+            .map(|file| file.path.clone())
             .partition(below);
         let written = written.into_iter().collect::<BTreeSet<_>>();
         // Every other file the suite writes is a committed schema or the index.
@@ -595,7 +651,7 @@ mod tests {
             "the pinned digest in conformance/index.rs is stale"
         );
         assert_eq!(
-            file_digest(&artifacts().unwrap()[0].bytes).as_str(),
+            file_digest(&written::suite()[0].bytes).as_str(),
             SCHEMA_DIGEST
         );
     }
@@ -636,7 +692,7 @@ mod tests {
         let index = written();
         let mut named = BTreeMap::new();
         collect(&index, &mut named);
-        let written = artifacts().unwrap();
+        let written = written::suite();
         let manifests = written
             .iter()
             .filter(|file| file.path.starts_with("cases/"))
