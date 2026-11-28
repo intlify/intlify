@@ -6,10 +6,10 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 217,
-      "mapped": 66,
+      "mapped": 59,
       "notApplicable": 0,
-      "ownedElsewhere": 0,
-      "gaps": 151
+      "ownedElsewhere": 4,
+      "gaps": 154
     },
     {
       "kind": "check",
@@ -266,9 +266,9 @@
       "classes": [
         "handoff-vector"
       ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
       "evidence": [
         "015-handoff-coverage-direct-required-direct",
         "015-handoff-coverage-direct-required-invalid",
@@ -293,9 +293,9 @@
       "classes": [
         "handoff-vector"
       ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
       "evidence": [
         "015-handoff-graph-admission-cycle",
         "015-handoff-graph-admission-duplicate-edge",
@@ -455,34 +455,6 @@
     {
       "subject": {
         "kind": "decision",
-        "id": "015-045"
-      },
-      "classes": [
-        "handoff-vector"
-      ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
-      "evidence": [
-        "015-handoff-binding-subset-execution-integration",
-        "015-handoff-binding-subset-governance-and-store",
-        "015-handoff-binding-subset-message-linker-jobs",
-        "015-handoff-binding-subset-message-linker-web",
-        "015-handoff-binding-subset-project-graph",
-        "015-handoff-binding-subset-release-assembly-jobs",
-        "015-handoff-binding-subset-release-assembly-web",
-        "015-handoff-binding-subset-requirement-planner-jobs",
-        "015-handoff-binding-subset-requirement-planner-web",
-        "015-handoff-binding-subset-source-producer",
-        "015-handoff-binding-subset-synchronization",
-        "015-handoff-binding-subset-target-exporter-server",
-        "015-handoff-binding-subset-target-exporter-worker"
-      ],
-      "decisionClass": "non-resolver"
-    },
-    {
-      "subject": {
-        "kind": "decision",
         "id": "015-049"
       },
       "classes": [
@@ -559,34 +531,6 @@
         "015-handoff-negotiation-worker-truncation-after-an-inapplicable-alias",
         "015-handoff-negotiation-worker-whole-extension",
         "015-storefront-negotiation"
-      ],
-      "decisionClass": "resolver-semantic"
-    },
-    {
-      "subject": {
-        "kind": "decision",
-        "id": "015-058"
-      },
-      "classes": [
-        "handoff-vector"
-      ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
-      "evidence": [
-        "015-handoff-binding-subset-execution-integration",
-        "015-handoff-binding-subset-governance-and-store",
-        "015-handoff-binding-subset-message-linker-jobs",
-        "015-handoff-binding-subset-message-linker-web",
-        "015-handoff-binding-subset-project-graph",
-        "015-handoff-binding-subset-release-assembly-jobs",
-        "015-handoff-binding-subset-release-assembly-web",
-        "015-handoff-binding-subset-requirement-planner-jobs",
-        "015-handoff-binding-subset-requirement-planner-web",
-        "015-handoff-binding-subset-source-producer",
-        "015-handoff-binding-subset-synchronization",
-        "015-handoff-binding-subset-target-exporter-server",
-        "015-handoff-binding-subset-target-exporter-worker"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2101,9 +2045,9 @@
       "classes": [
         "conditional-obligation"
       ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "product-integration",
       "evidence": [
         "015-AD-001"
       ],
@@ -2117,9 +2061,9 @@
       "classes": [
         "handoff-vector"
       ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
       "evidence": [
         "015-handoff-negotiation-browser-alias",
         "015-handoff-negotiation-browser-direct",
@@ -2162,32 +2106,6 @@
         "015-HV-001",
         "015-HV-002",
         "015-XV-002"
-      ],
-      "decisionClass": "non-resolver"
-    },
-    {
-      "subject": {
-        "kind": "decision",
-        "id": "015-217"
-      },
-      "classes": [
-        "conditional-obligation"
-      ],
-      "verificationStatus": "mapped",
-      "reason": null,
-      "verificationOwner": "intlify_config",
-      "evidence": [
-        "015-HV-003",
-        "015-HV-004",
-        "015-HV-005",
-        "015-HV-006",
-        "015-HV-007",
-        "015-HV-008",
-        "015-HV-009",
-        "015-HV-010",
-        "015-HV-011",
-        "015-HV-012",
-        "015-HV-013"
       ],
       "decisionClass": "non-resolver"
     },
@@ -5700,22 +5618,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.duplicate-mapping",
-        "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source",
-        "015.input-admission.programmatic-call-site-evidence-input.malformed-input",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-identity",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.over-bound-input",
-        "015.input-admission.programmatic-call-site-evidence-input.source-snapshot-mismatch",
-        "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.unstable-source-identity"
+        "015-admission-call-site-admitted"
       ]
     },
     {
@@ -5730,13 +5633,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.source-snapshot-mismatch"
+        "015-admission-call-site-assertion-comparison"
       ]
     },
     {
@@ -5751,13 +5648,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source"
+        "015-admission-call-site-closed-shape-invalid-utf8-source"
       ]
     },
     {
@@ -5772,13 +5663,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.malformed-input"
+        "015-admission-call-site-closed-shape-malformed-input"
       ]
     },
     {
@@ -5793,13 +5678,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.over-bound-input"
+        "015-admission-call-site-count-bounds"
       ]
     },
     {
@@ -5814,13 +5693,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.over-bound-input"
+        "015-admission-call-site-raw-bounds"
       ]
     },
     {
@@ -5835,13 +5708,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.duplicate-mapping"
+        "015-admission-call-site-repeated-member"
       ]
     },
     {
@@ -5856,13 +5723,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.unsafe-host-inspection"
+        "015-admission-call-site-unsafe-host-inspection"
       ]
     },
     {
@@ -5877,13 +5738,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-identity"
+        "015-admission-call-site-value-rules-missing-source-identity"
       ]
     },
     {
@@ -5898,13 +5753,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-revision"
+        "015-admission-call-site-value-rules-missing-source-revision"
       ]
     },
     {
@@ -5919,13 +5768,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision"
+        "015-admission-call-site-value-rules-unbound-source-revision"
       ]
     },
     {
@@ -5940,13 +5783,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-204",
-        "015.input-admission.programmatic-call-site-evidence-input.unstable-source-identity"
+        "015-admission-call-site-value-rules-unstable-source-identity"
       ]
     },
     {
@@ -5961,21 +5798,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.below-bootstrap-minimum",
-        "015.input-admission.implementation-capability.capability-specification-identity-mismatch",
-        "015.input-admission.implementation-capability.capability-specification-revision-mismatch",
-        "015.input-admission.implementation-capability.incomplete-capability",
-        "015.input-admission.implementation-capability.malformed-capability",
-        "015.input-admission.implementation-capability.missing-capability",
-        "015.input-admission.implementation-capability.non-canonical-bound",
-        "015.input-admission.implementation-capability.non-positive-bound",
-        "015.input-admission.implementation-capability.unrepresentable-bound"
+        "015-admission-capability-admitted"
       ]
     },
     {
@@ -5990,13 +5813,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.capability-specification-identity-mismatch"
+        "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch"
       ]
     },
     {
@@ -6011,13 +5828,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.capability-specification-revision-mismatch"
+        "015-admission-capability-assertion-comparison-capability-specification-revision-mismatch"
       ]
     },
     {
@@ -6032,13 +5843,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.malformed-capability"
+        "015-admission-capability-closed-shape"
       ]
     },
     {
@@ -6053,13 +5858,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.missing-capability"
+        "015-admission-capability-missing-input"
       ]
     },
     {
@@ -6074,13 +5873,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.below-bootstrap-minimum"
+        "015-admission-capability-value-rules-below-bootstrap-minimum"
       ]
     },
     {
@@ -6095,13 +5888,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.incomplete-capability"
+        "015-admission-capability-value-rules-incomplete-capability"
       ]
     },
     {
@@ -6116,13 +5903,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.malformed-capability"
+        "015-admission-capability-value-rules-malformed-capability"
       ]
     },
     {
@@ -6137,13 +5918,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.non-canonical-bound"
+        "015-admission-capability-value-rules-non-canonical-bound"
       ]
     },
     {
@@ -6158,13 +5933,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.non-positive-bound"
+        "015-admission-capability-value-rules-non-positive-bound"
       ]
     },
     {
@@ -6179,13 +5948,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-101",
-        "015-110",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015.input-admission.implementation-capability.unrepresentable-bound"
+        "015-admission-capability-value-rules-unrepresentable-bound"
       ]
     },
     {
@@ -6200,17 +5963,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.missing-input",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unsafe-host-inspection"
+        "015-admission-collection-admitted"
       ]
     },
     {
@@ -6225,13 +5978,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container"
+        "015-admission-collection-container-form"
       ]
     },
     {
@@ -6246,13 +5993,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.missing-input"
+        "015-admission-collection-missing-input"
       ]
     },
     {
@@ -6267,13 +6008,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound"
+        "015-admission-collection-raw-bounds"
       ]
     },
     {
@@ -6288,13 +6023,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member"
+        "015-admission-collection-strict-syntax"
       ]
     },
     {
@@ -6309,13 +6038,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unsafe-host-inspection"
+        "015-admission-collection-unsafe-host-inspection"
       ]
     },
     {
@@ -6330,13 +6053,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-040",
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member"
+        "015-admission-collection-value-rules"
       ]
     },
     {
@@ -6351,55 +6068,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-168",
-        "015-169",
-        "015.input-admission.implementation-capability.below-bootstrap-minimum",
-        "015.input-admission.implementation-capability.capability-specification-identity-mismatch",
-        "015.input-admission.implementation-capability.capability-specification-revision-mismatch",
-        "015.input-admission.implementation-capability.incomplete-capability",
-        "015.input-admission.implementation-capability.malformed-capability",
-        "015.input-admission.implementation-capability.missing-capability",
-        "015.input-admission.implementation-capability.non-canonical-bound",
-        "015.input-admission.implementation-capability.non-positive-bound",
-        "015.input-admission.implementation-capability.unrepresentable-bound",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.duplicate-member",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.missing-input",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.over-bound-envelope",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.unknown-member",
-        "015.input-admission.locale-canonicalization-data-artifact.duplicate-member",
-        "015.input-admission.locale-canonicalization-data-artifact.malformed-envelope",
-        "015.input-admission.locale-canonicalization-data-artifact.missing-input",
-        "015.input-admission.locale-canonicalization-data-artifact.over-bound-envelope",
-        "015.input-admission.locale-canonicalization-data-artifact.unknown-member",
-        "015.input-admission.profile-resolution-specification-input.duplicate-member",
-        "015.input-admission.profile-resolution-specification-input.malformed-input",
-        "015.input-admission.profile-resolution-specification-input.missing-input",
-        "015.input-admission.profile-resolution-specification-input.over-bound-member",
-        "015.input-admission.profile-resolution-specification-input.unknown-member",
-        "015.input-admission.resource-limit-policy-verification-input.ambient-authority",
-        "015.input-admission.resource-limit-policy-verification-input.duplicate-member",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input",
-        "015.input-admission.resource-limit-policy-verification-input.missing-input",
-        "015.input-admission.resource-limit-policy-verification-input.over-bound-input",
-        "015.input-admission.resource-limit-policy-verification-input.secret-bearing-input",
-        "015.input-admission.resource-limit-policy-verification-input.unknown-member",
-        "015.input-admission.resource-limit-policy-verification-input.verification-digest-mismatch",
-        "015.input-admission.resource-limit-policy-verification-input.verification-identity-mismatch",
-        "015.input-admission.resource-limit-policy-verification-input.verification-revision-mismatch",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.missing-input",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member",
-        "015.input-admission.submitted-profile-resolution-artifact-collection.unsafe-host-inspection"
+        "015-admission-common-admitted"
       ]
     },
     {
@@ -6414,14 +6083,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-168",
-        "015-169",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind"
+        "015-admission-common-origin-before-value"
       ]
     },
     {
@@ -6436,15 +6098,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-168",
-        "015-169",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind"
+        "015-admission-common-rank-order"
       ]
     },
     {
@@ -6459,14 +6113,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-168",
-        "015-169",
-        "015.input-admission.implementation-capability.malformed-capability",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-common-refused-capability"
       ]
     },
     {
@@ -6481,14 +6128,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-117",
-        "015-122",
-        "015-144",
-        "015.input-admission.resolver-construction-identity-reference.construction-identity-mismatch",
-        "015.input-admission.resolver-construction-identity-reference.malformed-construction-identity",
-        "015.input-admission.resolver-construction-identity-reference.missing-construction-identity"
+        "015-admission-construction-identity-admitted"
       ]
     },
     {
@@ -6503,12 +6143,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-117",
-        "015-122",
-        "015-144",
-        "015.input-admission.resolver-construction-identity-reference.construction-identity-mismatch"
+        "015-admission-construction-identity-assertion-comparison"
       ]
     },
     {
@@ -6523,12 +6158,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-117",
-        "015-122",
-        "015-144",
-        "015.input-admission.resolver-construction-identity-reference.malformed-construction-identity"
+        "015-admission-construction-identity-closed-shape"
       ]
     },
     {
@@ -6543,12 +6173,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-117",
-        "015-122",
-        "015-144",
-        "015.input-admission.resolver-construction-identity-reference.missing-construction-identity"
+        "015-admission-construction-identity-missing-input"
       ]
     },
     {
@@ -6563,12 +6188,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-117",
-        "015-122",
-        "015-144",
-        "015.input-admission.resolver-construction-identity-reference.malformed-construction-identity"
+        "015-admission-construction-identity-value-rules"
       ]
     },
     {
@@ -6583,26 +6203,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-172",
-        "015-173",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.file-source-identity-revision.missing-source-identity",
-        "015.input-admission.file-source-identity-revision.missing-source-revision",
-        "015.input-admission.file-source-identity-revision.over-bound-source-identity",
-        "015.input-admission.file-source-identity-revision.over-bound-source-revision",
-        "015.input-admission.file-source-identity-revision.source-snapshot-mismatch",
-        "015.input-admission.file-source-identity-revision.unbound-source-revision",
-        "015.input-admission.file-source-identity-revision.unstable-source-identity",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-entry-file-admitted"
       ]
     },
     {
@@ -6617,26 +6218,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-172",
-        "015-173",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.file-source-identity-revision.missing-source-identity",
-        "015.input-admission.file-source-identity-revision.missing-source-revision",
-        "015.input-admission.file-source-identity-revision.over-bound-source-identity",
-        "015.input-admission.file-source-identity-revision.over-bound-source-revision",
-        "015.input-admission.file-source-identity-revision.source-snapshot-mismatch",
-        "015.input-admission.file-source-identity-revision.unbound-source-revision",
-        "015.input-admission.file-source-identity-revision.unstable-source-identity",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-entry-file-locator-absence"
       ]
     },
     {
@@ -6651,14 +6233,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-172",
-        "015-173",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.file-source-identity-revision.unstable-source-identity"
+        "015-admission-entry-file-rank-order"
       ]
     },
     {
@@ -6673,12 +6248,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-172",
-        "015-173"
+        "015-admission-entry-file-refused-capability"
       ]
     },
     {
@@ -6693,13 +6263,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-172",
-        "015-173",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-entry-file-refused-capability-origin"
       ]
     },
     {
@@ -6714,41 +6278,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-173",
-        "015-201",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.duplicate-mapping",
-        "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source",
-        "015.input-admission.programmatic-call-site-evidence-input.malformed-input",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-identity",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.over-bound-input",
-        "015.input-admission.programmatic-call-site-evidence-input.source-snapshot-mismatch",
-        "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.unstable-source-identity",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.snapshot-identity-mismatch",
-        "015.input-admission.programmatic-entry-identity-revision.unbound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity",
-        "015.input-admission.programmatic-entry-snapshot.malformed-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.missing-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound",
-        "015.input-admission.programmatic-entry-snapshot.unsafe-host-inspection",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-entry-programmatic-admitted"
       ]
     },
     {
@@ -6763,41 +6293,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-173",
-        "015-201",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.duplicate-mapping",
-        "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source",
-        "015.input-admission.programmatic-call-site-evidence-input.malformed-input",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-identity",
-        "015.input-admission.programmatic-call-site-evidence-input.missing-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.over-bound-input",
-        "015.input-admission.programmatic-call-site-evidence-input.source-snapshot-mismatch",
-        "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision",
-        "015.input-admission.programmatic-call-site-evidence-input.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.unstable-source-identity",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.snapshot-identity-mismatch",
-        "015.input-admission.programmatic-entry-identity-revision.unbound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity",
-        "015.input-admission.programmatic-entry-snapshot.malformed-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.missing-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound",
-        "015.input-admission.programmatic-entry-snapshot.unsafe-host-inspection",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-entry-programmatic-no-call-site"
       ]
     },
     {
@@ -6812,13 +6308,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-173",
-        "015-201",
-        "015.input-admission.programmatic-entry-snapshot.malformed-snapshot"
+        "015-admission-entry-programmatic-refused-snapshot"
       ]
     },
     {
@@ -6833,15 +6323,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-173",
-        "015-201",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
-        "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source",
-        "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity"
+        "015-admission-entry-programmatic-value-order"
       ]
     },
     {
@@ -6856,19 +6338,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-identity",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.snapshot-identity-mismatch",
-        "015.input-admission.programmatic-entry-identity-revision.unbound-entry-revision",
-        "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity"
+        "015-admission-entry-source-admitted"
       ]
     },
     {
@@ -6883,13 +6353,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.snapshot-identity-mismatch"
+        "015-admission-entry-source-assertion-comparison"
       ]
     },
     {
@@ -6904,13 +6368,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-identity"
+        "015-admission-entry-source-missing-input-missing-entry-identity"
       ]
     },
     {
@@ -6925,13 +6383,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.missing-entry-revision"
+        "015-admission-entry-source-missing-input-missing-entry-revision"
       ]
     },
     {
@@ -6946,13 +6398,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-identity"
+        "015-admission-entry-source-raw-bounds-over-bound-entry-identity"
       ]
     },
     {
@@ -6967,13 +6413,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-revision"
+        "015-admission-entry-source-raw-bounds-over-bound-entry-revision"
       ]
     },
     {
@@ -6988,13 +6428,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.unbound-entry-revision"
+        "015-admission-entry-source-value-rules-unbound-entry-revision"
       ]
     },
     {
@@ -7009,13 +6443,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-123",
-        "015-144",
-        "015-149",
-        "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity"
+        "015-admission-entry-source-value-rules-unstable-entry-identity"
       ]
     },
     {
@@ -7030,19 +6458,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.missing-source-identity",
-        "015.input-admission.file-source-identity-revision.missing-source-revision",
-        "015.input-admission.file-source-identity-revision.over-bound-source-identity",
-        "015.input-admission.file-source-identity-revision.over-bound-source-revision",
-        "015.input-admission.file-source-identity-revision.source-snapshot-mismatch",
-        "015.input-admission.file-source-identity-revision.unbound-source-revision",
-        "015.input-admission.file-source-identity-revision.unstable-source-identity"
+        "015-admission-file-source-admitted"
       ]
     },
     {
@@ -7057,13 +6473,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.source-snapshot-mismatch"
+        "015-admission-file-source-assertion-comparison"
       ]
     },
     {
@@ -7078,13 +6488,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.missing-source-identity"
+        "015-admission-file-source-missing-input-missing-source-identity"
       ]
     },
     {
@@ -7099,13 +6503,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.missing-source-revision"
+        "015-admission-file-source-missing-input-missing-source-revision"
       ]
     },
     {
@@ -7120,13 +6518,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.over-bound-source-identity"
+        "015-admission-file-source-raw-bounds-over-bound-source-identity"
       ]
     },
     {
@@ -7141,13 +6533,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.over-bound-source-revision"
+        "015-admission-file-source-raw-bounds-over-bound-source-revision"
       ]
     },
     {
@@ -7162,13 +6548,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.unbound-source-revision"
+        "015-admission-file-source-value-rules-unbound-source-revision"
       ]
     },
     {
@@ -7183,13 +6563,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-080",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-149",
-        "015.input-admission.file-source-identity-revision.unstable-source-identity"
+        "015-admission-file-source-value-rules-unstable-source-identity"
       ]
     },
     {
@@ -7204,16 +6578,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.duplicate-member",
-        "015.input-admission.locale-canonicalization-data-artifact.malformed-envelope",
-        "015.input-admission.locale-canonicalization-data-artifact.missing-input",
-        "015.input-admission.locale-canonicalization-data-artifact.over-bound-envelope",
-        "015.input-admission.locale-canonicalization-data-artifact.unknown-member"
+        "015-admission-locale-data-admitted"
       ]
     },
     {
@@ -7228,12 +6593,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.malformed-envelope"
+        "015-admission-locale-data-closed-shape"
       ]
     },
     {
@@ -7248,12 +6608,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.missing-input"
+        "015-admission-locale-data-missing-input"
       ]
     },
     {
@@ -7268,12 +6623,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.over-bound-envelope"
+        "015-admission-locale-data-raw-bounds"
       ]
     },
     {
@@ -7288,12 +6638,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.duplicate-member"
+        "015-admission-locale-data-repeated-member"
       ]
     },
     {
@@ -7308,12 +6653,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.malformed-envelope"
+        "015-admission-locale-data-strict-syntax"
       ]
     },
     {
@@ -7328,12 +6668,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.locale-canonicalization-data-artifact.unknown-member"
+        "015-admission-locale-data-unknown-member"
       ]
     },
     {
@@ -7348,16 +6683,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-origin-admitted"
       ]
     },
     {
@@ -7372,13 +6698,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.evidence-kind-incompatible"
+        "015-admission-origin-assertion-comparison"
       ]
     },
     {
@@ -7393,13 +6713,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-origin-closed-shape"
       ]
     },
     {
@@ -7414,13 +6728,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.missing-safe-origin-kind"
+        "015-admission-origin-missing-input"
       ]
     },
     {
@@ -7435,13 +6743,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind"
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind"
       ]
     },
     {
@@ -7456,13 +6758,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-084",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-166",
-        "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
+        "015-admission-origin-value-rules-unknown-safe-origin-kind"
       ]
     },
     {
@@ -7477,14 +6773,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-167",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection"
+        "015-admission-selector-admitted"
       ]
     },
     {
@@ -7499,12 +6788,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-167",
-        "015.input-admission.external-profile-selector-binding.unrepresentable-selector"
+        "015-admission-selector-closed-shape"
       ]
     },
     {
@@ -7519,12 +6803,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-167",
-        "015.input-admission.external-profile-selector-binding.unsafe-host-inspection"
+        "015-admission-selector-unsafe-host-inspection"
       ]
     },
     {
@@ -7539,12 +6818,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-167",
-        "015.input-admission.external-profile-selector-binding.malformed-normalized-selector"
+        "015-admission-selector-value-rules"
       ]
     },
     {
@@ -7559,17 +6833,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.malformed-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.missing-snapshot",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound",
-        "015.input-admission.programmatic-entry-snapshot.unsafe-host-inspection"
+        "015-admission-snapshot-admitted"
       ]
     },
     {
@@ -7584,13 +6848,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch"
+        "015-admission-snapshot-assertion-comparison"
       ]
     },
     {
@@ -7605,13 +6863,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.malformed-snapshot"
+        "015-admission-snapshot-closed-shape"
       ]
     },
     {
@@ -7626,13 +6878,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.missing-snapshot"
+        "015-admission-snapshot-missing-input"
       ]
     },
     {
@@ -7647,13 +6893,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound"
+        "015-admission-snapshot-raw-bounds"
       ]
     },
     {
@@ -7668,13 +6908,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.unsafe-host-inspection"
+        "015-admission-snapshot-unsafe-host-inspection"
       ]
     },
     {
@@ -7689,13 +6923,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-146",
-        "015-200",
-        "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound"
+        "015-admission-snapshot-value-rules"
       ]
     },
     {
@@ -7710,17 +6938,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.duplicate-member",
-        "015.input-admission.profile-resolution-specification-input.malformed-input",
-        "015.input-admission.profile-resolution-specification-input.missing-input",
-        "015.input-admission.profile-resolution-specification-input.over-bound-member",
-        "015.input-admission.profile-resolution-specification-input.unknown-member"
+        "015-admission-specification-admitted"
       ]
     },
     {
@@ -7735,13 +6953,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.malformed-input"
+        "015-admission-specification-closed-shape"
       ]
     },
     {
@@ -7756,13 +6968,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.missing-input"
+        "015-admission-specification-missing-input"
       ]
     },
     {
@@ -7777,13 +6983,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.over-bound-member"
+        "015-admission-specification-raw-bounds"
       ]
     },
     {
@@ -7798,13 +6998,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.duplicate-member"
+        "015-admission-specification-repeated-member"
       ]
     },
     {
@@ -7819,13 +7013,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.malformed-input"
+        "015-admission-specification-strict-syntax"
       ]
     },
     {
@@ -7840,13 +7028,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.unknown-member"
+        "015-admission-specification-unknown-member"
       ]
     },
     {
@@ -7861,13 +7043,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-087",
-        "015-096",
-        "015-112",
-        "015-122",
-        "015-144",
-        "015-165",
-        "015.input-admission.profile-resolution-specification-input.malformed-input"
+        "015-admission-specification-value-rules"
       ]
     },
     {
@@ -7882,22 +7058,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.ambient-authority",
-        "015.input-admission.resource-limit-policy-verification-input.duplicate-member",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input",
-        "015.input-admission.resource-limit-policy-verification-input.missing-input",
-        "015.input-admission.resource-limit-policy-verification-input.over-bound-input",
-        "015.input-admission.resource-limit-policy-verification-input.secret-bearing-input",
-        "015.input-admission.resource-limit-policy-verification-input.unknown-member",
-        "015.input-admission.resource-limit-policy-verification-input.verification-digest-mismatch",
-        "015.input-admission.resource-limit-policy-verification-input.verification-identity-mismatch",
-        "015.input-admission.resource-limit-policy-verification-input.verification-revision-mismatch"
+        "015-admission-verification-admitted"
       ]
     },
     {
@@ -7912,13 +7073,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.verification-digest-mismatch"
+        "015-admission-verification-assertion-comparison-verification-digest-mismatch"
       ]
     },
     {
@@ -7933,13 +7088,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.verification-identity-mismatch"
+        "015-admission-verification-assertion-comparison-verification-identity-mismatch"
       ]
     },
     {
@@ -7954,13 +7103,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.verification-revision-mismatch"
+        "015-admission-verification-assertion-comparison-verification-revision-mismatch"
       ]
     },
     {
@@ -7975,13 +7118,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input"
+        "015-admission-verification-closed-shape"
       ]
     },
     {
@@ -7996,13 +7133,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.over-bound-input"
+        "015-admission-verification-count-bounds"
       ]
     },
     {
@@ -8017,13 +7148,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.missing-input"
+        "015-admission-verification-missing-input"
       ]
     },
     {
@@ -8038,13 +7163,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.over-bound-input"
+        "015-admission-verification-raw-bounds"
       ]
     },
     {
@@ -8059,13 +7178,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.duplicate-member"
+        "015-admission-verification-repeated-member"
       ]
     },
     {
@@ -8080,13 +7193,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.ambient-authority"
+        "015-admission-verification-reserved-members-ambient-authority"
       ]
     },
     {
@@ -8101,13 +7208,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.secret-bearing-input"
+        "015-admission-verification-reserved-members-secret-bearing-input"
       ]
     },
     {
@@ -8122,13 +7223,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input"
+        "015-admission-verification-strict-syntax"
       ]
     },
     {
@@ -8143,13 +7238,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.unknown-member"
+        "015-admission-verification-unknown-member"
       ]
     },
     {
@@ -8164,13 +7253,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-112",
-        "015-120",
-        "015-121",
-        "015-122",
-        "015-144",
-        "015.input-admission.resource-limit-policy-verification-input.malformed-input"
+        "015-admission-verification-value-rules"
       ]
     },
     {
@@ -8185,17 +7268,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.duplicate-member",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.missing-input",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.over-bound-envelope",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.unknown-member"
+        "015-admission-vocabulary-admitted"
       ]
     },
     {
@@ -8210,13 +7283,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope"
+        "015-admission-vocabulary-closed-shape"
       ]
     },
     {
@@ -8231,13 +7298,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.over-bound-envelope"
+        "015-admission-vocabulary-count-bounds"
       ]
     },
     {
@@ -8252,13 +7313,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.missing-input"
+        "015-admission-vocabulary-missing-input"
       ]
     },
     {
@@ -8273,13 +7328,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.over-bound-envelope"
+        "015-admission-vocabulary-raw-bounds"
       ]
     },
     {
@@ -8294,13 +7343,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.duplicate-member"
+        "015-admission-vocabulary-repeated-member"
       ]
     },
     {
@@ -8315,13 +7358,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope"
+        "015-admission-vocabulary-strict-syntax"
       ]
     },
     {
@@ -8336,13 +7373,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-096",
-        "015-099",
-        "015-112",
-        "015-122",
-        "015-138",
-        "015-144",
-        "015.input-admission.intent-surface-class-vocabulary-artifact.unknown-member"
+        "015-admission-vocabulary-unknown-member"
       ]
     },
     {
@@ -8357,9 +7388,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-036",
-        "015-088",
-        "015-129"
+        "015-artifact-collection-reordered"
       ]
     },
     {
@@ -8374,9 +7403,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-141",
-        "015-142",
-        "015.construction.all.construction-bounds"
+        "015-construction-bounds"
       ]
     },
     {
@@ -8391,9 +7418,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaAuthoritySet.envelope"
+        "015-construction-configuration-schema-authority-set-envelope"
       ]
     },
     {
@@ -8408,9 +7433,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaAuthoritySet.file-digest"
+        "015-construction-configuration-schema-authority-set-file-digest"
       ]
     },
     {
@@ -8425,9 +7448,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaAuthoritySet.identity"
+        "015-construction-configuration-schema-authority-set-identity"
       ]
     },
     {
@@ -8442,9 +7463,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaAuthoritySet.presence"
+        "015-construction-configuration-schema-authority-set-missing"
       ]
     },
     {
@@ -8459,9 +7478,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaAuthoritySet.revision"
+        "015-construction-configuration-schema-authority-set-revision"
       ]
     },
     {
@@ -8476,9 +7493,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaMember.dialect"
+        "015-construction-configuration-schema-member-dialect"
       ]
     },
     {
@@ -8493,9 +7508,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaMember.file-digest"
+        "015-construction-configuration-schema-member-file-digest"
       ]
     },
     {
@@ -8510,9 +7523,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaMember.identity"
+        "015-construction-configuration-schema-member-identity"
       ]
     },
     {
@@ -8527,9 +7538,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaMember.meta-schema"
+        "015-construction-configuration-schema-member-meta-schema"
       ]
     },
     {
@@ -8544,9 +7553,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-108",
-        "015-142",
-        "015.construction.configurationSchemaMember.revision"
+        "015-construction-configuration-schema-member-revision"
       ]
     },
     {
@@ -8561,9 +7568,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-124",
-        "015-142",
-        "015.construction.all.cross-authority-rules"
+        "015-construction-cross-authority-rules"
       ]
     },
     {
@@ -8578,8 +7583,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-142",
-        "015.construction.all.implemented-authority"
+        "015-construction-implemented-authority"
       ]
     },
     {
@@ -8594,9 +7598,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.body-schema"
+        "015-construction-profile-specification-body-schema"
       ]
     },
     {
@@ -8611,9 +7613,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.envelope"
+        "015-construction-profile-specification-envelope"
       ]
     },
     {
@@ -8628,9 +7628,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.file-digest"
+        "015-construction-profile-specification-file-digest"
       ]
     },
     {
@@ -8645,9 +7643,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.identity"
+        "015-construction-profile-specification-identity"
       ]
     },
     {
@@ -8662,9 +7658,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.presence"
+        "015-construction-profile-specification-missing"
       ]
     },
     {
@@ -8679,9 +7673,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.revision"
+        "015-construction-profile-specification-revision"
       ]
     },
     {
@@ -8696,9 +7688,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.envelope"
+        "015-construction-profile-specification-schema-envelope"
       ]
     },
     {
@@ -8713,9 +7703,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.file-digest"
+        "015-construction-profile-specification-schema-file-digest"
       ]
     },
     {
@@ -8730,9 +7718,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.identity"
+        "015-construction-profile-specification-schema-identity"
       ]
     },
     {
@@ -8747,9 +7733,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.meta-schema"
+        "015-construction-profile-specification-schema-meta-schema"
       ]
     },
     {
@@ -8764,9 +7748,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.presence"
+        "015-construction-profile-specification-schema-missing"
       ]
     },
     {
@@ -8781,9 +7763,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-107",
-        "015-142",
-        "015.construction.profileSpecificationSchema.revision"
+        "015-construction-profile-specification-schema-revision"
       ]
     },
     {
@@ -8798,9 +7778,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-140",
-        "015-142",
-        "015.construction.profileSpecification.semantic-digest"
+        "015-construction-profile-specification-semantic-digest"
       ]
     },
     {
@@ -8815,9 +7793,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryMember.file-digest"
+        "015-construction-registry-member-file-digest"
       ]
     },
     {
@@ -8832,9 +7808,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryMember.identity"
+        "015-construction-registry-member-identity"
       ]
     },
     {
@@ -8849,9 +7823,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryMember.member-schema"
+        "015-construction-registry-member-member-schema"
       ]
     },
     {
@@ -8866,9 +7838,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryMember.presence"
+        "015-construction-registry-member-missing"
       ]
     },
     {
@@ -8883,9 +7853,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryMember.revision"
+        "015-construction-registry-member-revision"
       ]
     },
     {
@@ -8900,9 +7868,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.cross-references"
+        "015-construction-registry-package-cross-references"
       ]
     },
     {
@@ -8917,9 +7883,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.envelope"
+        "015-construction-registry-package-envelope"
       ]
     },
     {
@@ -8934,9 +7898,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.file-digest"
+        "015-construction-registry-package-file-digest"
       ]
     },
     {
@@ -8951,9 +7913,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.identity"
+        "015-construction-registry-package-identity"
       ]
     },
     {
@@ -8968,9 +7928,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.presence"
+        "015-construction-registry-package-missing"
       ]
     },
     {
@@ -8985,9 +7943,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-086",
-        "015-142",
-        "015.construction.registryPackage.revision"
+        "015-construction-registry-package-revision"
       ]
     },
     {
@@ -9002,9 +7958,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.body-schema"
+        "015-construction-resolver-capability-specification-body-schema"
       ]
     },
     {
@@ -9019,9 +7973,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.envelope"
+        "015-construction-resolver-capability-specification-envelope"
       ]
     },
     {
@@ -9036,9 +7988,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.file-digest"
+        "015-construction-resolver-capability-specification-file-digest"
       ]
     },
     {
@@ -9053,9 +8003,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.identity"
+        "015-construction-resolver-capability-specification-identity"
       ]
     },
     {
@@ -9070,9 +8018,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.presence"
+        "015-construction-resolver-capability-specification-missing"
       ]
     },
     {
@@ -9087,9 +8033,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-110",
-        "015-142",
-        "015.construction.resolverCapabilitySpecification.revision"
+        "015-construction-resolver-capability-specification-revision"
       ]
     },
     {
@@ -9104,52 +8048,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-095",
-        "015-125",
-        "015-140",
-        "015.construction.all.construction-bounds",
-        "015.construction.all.cross-authority-rules",
-        "015.construction.all.implemented-authority",
-        "015.construction.configurationSchemaAuthoritySet.envelope",
-        "015.construction.configurationSchemaAuthoritySet.file-digest",
-        "015.construction.configurationSchemaAuthoritySet.identity",
-        "015.construction.configurationSchemaAuthoritySet.presence",
-        "015.construction.configurationSchemaAuthoritySet.revision",
-        "015.construction.configurationSchemaMember.dialect",
-        "015.construction.configurationSchemaMember.file-digest",
-        "015.construction.configurationSchemaMember.identity",
-        "015.construction.configurationSchemaMember.meta-schema",
-        "015.construction.configurationSchemaMember.revision",
-        "015.construction.profileSpecification.body-schema",
-        "015.construction.profileSpecification.envelope",
-        "015.construction.profileSpecification.file-digest",
-        "015.construction.profileSpecification.identity",
-        "015.construction.profileSpecification.presence",
-        "015.construction.profileSpecification.revision",
-        "015.construction.profileSpecification.semantic-digest",
-        "015.construction.profileSpecificationSchema.envelope",
-        "015.construction.profileSpecificationSchema.file-digest",
-        "015.construction.profileSpecificationSchema.identity",
-        "015.construction.profileSpecificationSchema.meta-schema",
-        "015.construction.profileSpecificationSchema.presence",
-        "015.construction.profileSpecificationSchema.revision",
-        "015.construction.registryMember.file-digest",
-        "015.construction.registryMember.identity",
-        "015.construction.registryMember.member-schema",
-        "015.construction.registryMember.presence",
-        "015.construction.registryMember.revision",
-        "015.construction.registryPackage.cross-references",
-        "015.construction.registryPackage.envelope",
-        "015.construction.registryPackage.file-digest",
-        "015.construction.registryPackage.identity",
-        "015.construction.registryPackage.presence",
-        "015.construction.registryPackage.revision",
-        "015.construction.resolverCapabilitySpecification.body-schema",
-        "015.construction.resolverCapabilitySpecification.envelope",
-        "015.construction.resolverCapabilitySpecification.file-digest",
-        "015.construction.resolverCapabilitySpecification.identity",
-        "015.construction.resolverCapabilitySpecification.presence",
-        "015.construction.resolverCapabilitySpecification.revision"
+        "015-construction-revision-0"
       ]
     },
     {
@@ -9164,10 +8063,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-037",
-        "015-065",
-        "015-202",
-        "015.entry.input.well-formed-json",
+        "015-entry-json-invalid",
         "entry.input.well-formed-json"
       ]
     },
@@ -9183,11 +8079,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-028",
-        "015-036",
-        "015-129",
-        "015.locale.default-requested.member",
-        "015.target.effective-default.supported",
+        "015-locale-default-not-in-project",
         "locale.default-requested.member",
         "target.effective-default.supported"
       ]
@@ -9204,8 +8096,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-036",
-        "015-129"
+        "015-locale-requested-added"
       ]
     },
     {
@@ -9220,11 +8111,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-060",
-        "015-065",
-        "015-067",
-        "015-069",
-        "015.reporting.diagnostic-domain.complete",
+        "015-reporting-entry-limit-exceeded",
         "reporting.diagnostic-domain.complete"
       ]
     },
@@ -9240,12 +8127,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-036",
-        "015-060",
-        "015-067",
-        "015-069",
-        "015-129",
-        "015.reporting.diagnostic-domain.complete",
+        "015-reporting-shared-limit-exceeded",
         "reporting.diagnostic-domain.complete"
       ]
     },
@@ -9261,10 +8143,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-037",
-        "015-060",
-        "015-064",
-        "015-066"
+        "015-storefront-checked"
       ]
     },
     {
@@ -9279,8 +8158,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-026",
-        "015-030"
+        "015-storefront-fallback"
       ]
     },
     {
@@ -9295,9 +8173,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-029",
-        "015-055",
-        "015-063"
+        "015-storefront-negotiation"
       ]
     },
     {
@@ -9312,9 +8188,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-034",
-        "015-044",
-        "015-049"
+        "015-storefront-two-groups"
       ]
     },
     {
@@ -12078,6 +10952,10 @@
     },
     {
       "kind": "decision",
+      "id": "015-045"
+    },
+    {
+      "kind": "decision",
       "id": "015-046"
     },
     {
@@ -12111,6 +10989,10 @@
     {
       "kind": "decision",
       "id": "015-057"
+    },
+    {
+      "kind": "decision",
+      "id": "015-058"
     },
     {
       "kind": "decision",
@@ -12547,6 +11429,10 @@
     {
       "kind": "decision",
       "id": "015-216"
+    },
+    {
+      "kind": "decision",
+      "id": "015-217"
     },
     {
       "kind": "check",

@@ -408,26 +408,54 @@ fn written(mut traced: Vec<Traced>) -> Result<SuiteFile, serde_json::Error> {
     })
 }
 
-/// Accepted Decisions, traced by every manifest that names them.
+/// Accepted Decisions, traced by every manifest that names them: mapped
+/// when this suite verifies one of those manifests, owned elsewhere when
+/// they all belong to one other owner, such as a decision only that owner's
+/// Handoff Vectors name, and a gap when several other owners share them,
+/// until the decision's owner is settled.
 fn decisions(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
     for (id, class) in &inventory.decisions {
-        let mut subject = mapped(
-            "decision",
-            id.clone(),
-            &["resolver"],
-            suite.tracing("decisionIds", id),
-        );
-        if let Some(record) = &mut subject.record {
-            let classes = suite
-                .manifests
-                .iter()
-                .filter(|(_, manifest)| subject_named(manifest, "decisionIds", id))
-                .map(|(array, _)| class_of(array))
-                .collect::<BTreeSet<_>>();
-            record["classes"] = json!(classes);
-            record["decisionClass"] = json!(class);
-        }
-        traced.push(subject);
+        let naming = suite
+            .manifests
+            .iter()
+            .filter(|(_, manifest)| subject_named(manifest, "decisionIds", id))
+            .collect::<Vec<_>>();
+        let classes = naming
+            .iter()
+            .map(|(array, _)| class_of(array))
+            .collect::<BTreeSet<_>>();
+        let evidence = naming
+            .iter()
+            .map(|(_, manifest)| manifest["id"].as_str().unwrap_or_default().to_owned())
+            .collect::<BTreeSet<_>>();
+        let owners = naming
+            .iter()
+            .map(|(_, manifest)| manifest["verificationOwner"].as_str().unwrap_or(SELF))
+            .collect::<BTreeSet<_>>();
+        let owner = if owners.contains(SELF) {
+            Some(SELF)
+        } else if owners.len() == 1 {
+            owners.first().copied()
+        } else {
+            None
+        };
+        let record = owner.map(|owner| {
+            let elsewhere = owner != SELF;
+            json!({
+                "subject": { "kind": "decision", "id": id },
+                "classes": classes,
+                "verificationStatus": if elsewhere { "owned-elsewhere" } else { "mapped" },
+                "reason": if elsewhere { json!("verified-by-owner") } else { Value::Null },
+                "verificationOwner": owner,
+                "evidence": evidence,
+                "decisionClass": class,
+            })
+        });
+        traced.push(Traced {
+            kind: "decision",
+            id: id.clone(),
+            record,
+        });
     }
 }
 
@@ -514,14 +542,26 @@ fn admission(suite: &Suite, traced: &mut Vec<Traced>) {
     }
 }
 
-/// Safe Origin Kinds, by the cases whose fixtures carry one.
+/// Safe Origin Kinds, by the cases whose fixtures carry one where an
+/// origin is held: an `origin`, `candidate`, or `slot` value, a value of an
+/// `origins` object, or a member's name. A selector value or an artifact
+/// kind spelled like one is not an origin.
 fn origins(suite: &Suite, traced: &mut Vec<Traced>) {
-    let fixtures = suite.fixtures();
+    let fixtures = suite
+        .fixtures()
+        .into_iter()
+        .map(|(id, bytes)| {
+            let mut held = BTreeSet::new();
+            if let Ok(value) = serde_json::from_slice::<Value>(bytes) {
+                origins_in(&value, &mut held);
+            }
+            (id, held)
+        })
+        .collect::<Vec<_>>();
     for kind in SafeOriginKind::ALL {
-        let needle = format!("\"{}\"", kind.id());
         let evidence = fixtures
             .iter()
-            .filter(|(_, bytes)| contains(bytes, needle.as_bytes()))
+            .filter(|(_, held)| held.contains(kind.id()))
             .map(|(id, _)| id.clone())
             .collect();
         traced.push(mapped(
@@ -538,9 +578,13 @@ fn findings(suite: &Suite, traced: &mut Vec<Traced>) -> Result<(), serde_json::E
     let mut expected = BTreeMap::<(String, Option<String>), BTreeSet<String>>::new();
     for manifest in suite.of("resolverCases") {
         let id = manifest["id"].as_str().unwrap_or_default();
-        let mut paths = Vec::new();
-        paths_in(&manifest["entries"], &mut paths);
-        for path in paths.iter().filter(|path| path.ends_with("-expected.json")) {
+        let paths = manifest["entries"]
+            .as_object()
+            .into_iter()
+            .flat_map(|entries| entries.values())
+            .filter_map(|entry| entry["expectedOutcomeFixture"]["path"].as_str())
+            .collect::<Vec<_>>();
+        for path in paths {
             let mut found = BTreeSet::new();
             findings_in(&serde_json::from_slice(&suite.files[path])?, &mut found);
             for finding in found {
@@ -626,14 +670,23 @@ fn manifests(suite: &Suite, traced: &mut Vec<Traced>) {
                 });
             }
             _ => {
+                // A case traces something when its traceability names a
+                // decision, rule, or check. Its evidence is the case itself
+                // and the checks it names, references 015 permits.
+                let traces = ["decisionIds", "ruleIds", "checkIds"].iter().any(|member| {
+                    manifest["traceability"][*member]
+                        .as_array()
+                        .is_some_and(|named| !named.is_empty())
+                });
                 let mut evidence = BTreeSet::new();
-                for member in ["decisionIds", "ruleIds", "checkIds"] {
-                    for named in manifest["traceability"][member]
+                if traces {
+                    evidence.insert(id.clone());
+                    for check in manifest["traceability"]["checkIds"]
                         .as_array()
                         .into_iter()
                         .flatten()
                     {
-                        evidence.insert(named.as_str().unwrap_or_default().to_owned());
+                        evidence.insert(check.as_str().unwrap_or_default().to_owned());
                     }
                 }
                 traced.push(mapped("case", id, &[class_of(array)], evidence));
@@ -647,6 +700,7 @@ fn manifests(suite: &Suite, traced: &mut Vec<Traced>) {
 /// names them, mapped where a relation covers them.
 fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
     let mut covered = BTreeMap::<String, BTreeSet<String>>::new();
+    let mut declared = BTreeSet::new();
     for manifest in suite.of("resolverCases") {
         let id = manifest["id"].as_str().unwrap_or_default();
         for relation in manifest["relations"].as_array().into_iter().flatten() {
@@ -655,12 +709,15 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
                 relation["kind"].as_str().unwrap_or_default(),
                 relation["case"].as_str().unwrap_or_default()
             );
-            traced.push(mapped(
-                "relation",
-                subject,
-                &["resolver"],
-                BTreeSet::from([id.to_owned()]),
-            ));
+            // A repeated row is one subject; each row still covers its class.
+            if declared.insert(subject.clone()) {
+                traced.push(mapped(
+                    "relation",
+                    subject,
+                    &["resolver"],
+                    BTreeSet::from([id.to_owned()]),
+                ));
+            }
             if let Some(class) = relation["class"].as_str() {
                 covered
                     .entry(class.to_owned())
@@ -723,11 +780,28 @@ fn class_of(array: &str) -> &'static str {
         .map_or("resolver", |(_, class)| class)
 }
 
-/// Whether `haystack` holds `needle`.
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
+/// Every string at an origin-bearing position of `value`: the value of an
+/// `origin`, `candidate`, or `slot` member, each value of an `origins`
+/// object, and each member's name.
+fn origins_in(value: &Value, held: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(members) => {
+            for (name, member) in members {
+                held.insert(name.clone());
+                match (name.as_str(), member) {
+                    ("origin" | "candidate" | "slot", Value::String(origin)) => {
+                        held.insert(origin.clone());
+                    }
+                    ("origins", Value::Object(slots)) => {
+                        held.extend(slots.values().filter_map(Value::as_str).map(str::to_owned));
+                    }
+                    _ => origins_in(member, held),
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| origins_in(item, held)),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -799,7 +873,7 @@ mod tests {
     }
 
     #[test]
-    fn a_safe_origin_kind_is_found_only_as_a_whole_json_string() {
+    fn a_safe_origin_kind_is_found_only_where_an_origin_is_held() {
         let kind = SafeOriginKind::ALL[0].id();
         let traced_kind = |text: String| {
             let manifests = vec![(
@@ -817,8 +891,72 @@ mod tests {
                 .unwrap()
                 .record
         };
-        assert!(traced_kind(format!("{{\"origin\":\"not-{kind}\"}}")).is_none());
-        assert!(traced_kind(format!("{{\"origin\":\"{kind}\"}}")).is_some());
+        // A longer string, a selector value, or an artifact kind spelled
+        // like the kind is no origin.
+        for text in [
+            format!("{{\"origin\":\"not-{kind}\"}}"),
+            format!("{{\"selector\":\"{kind}\"}}"),
+            format!("{{\"kind\":\"{kind}\"}}"),
+        ] {
+            assert!(traced_kind(text.clone()).is_none(), "{text}");
+        }
+        for text in [
+            format!("{{\"origin\":\"{kind}\"}}"),
+            format!("{{\"candidate\":\"{kind}\"}}"),
+            format!("{{\"slot\":\"{kind}\"}}"),
+            format!("{{\"origins\":{{\"entry-source\":\"{kind}\"}}}}"),
+            format!("{{\"{kind}\":{{}}}}"),
+        ] {
+            assert!(traced_kind(text.clone()).is_some(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_decision_is_owned_where_the_manifests_naming_it_are() {
+        let manifest = |id: &str, owner: &str| {
+            (
+                "handoffVectors",
+                json!({ "id": id, "verificationOwner": owner, "traceability": { "decisionIds": ["015-001"] } }),
+            )
+        };
+        let inventory = Inventory::read("| 015-001 | A decision |");
+        let record = |manifests| {
+            let mut traced = Vec::new();
+            decisions(&suite_of(manifests, &[]), &inventory, &mut traced);
+            traced.pop().unwrap().record
+        };
+        let one = record(vec![manifest("a", "020"), manifest("b", "020")]).unwrap();
+        assert_eq!(one["verificationStatus"], "owned-elsewhere");
+        assert_eq!(one["verificationOwner"], "020");
+        assert_eq!(one["reason"], "verified-by-owner");
+        // Several other owners leave the decision's owner unsettled.
+        assert!(record(vec![manifest("a", "020"), manifest("b", "027")]).is_none());
+        let local = record(vec![manifest("a", "020"), manifest("b", SELF)]).unwrap();
+        assert_eq!(local["verificationStatus"], "mapped");
+        assert_eq!(local["verificationOwner"], SELF);
+        assert!(record(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn a_repeated_relation_row_is_one_subject() {
+        let relation = json!({ "kind": "profile-equal", "case": "other", "class": "015-COV-114" });
+        let manifests = vec![(
+            "resolverCases",
+            json!({ "id": "case", "relations": [relation.clone(), relation] }),
+        )];
+        let inventory = Inventory::read("- `015-COV-114` an item");
+        let mut traced = Vec::new();
+        relations(&suite_of(manifests, &[]), &inventory, &mut traced);
+        let relations = traced
+            .iter()
+            .filter(|subject| subject.kind == "relation")
+            .count();
+        assert_eq!(relations, 1);
+        let item = traced
+            .iter()
+            .find(|subject| subject.kind == "coverage-item")
+            .unwrap();
+        assert!(item.record.is_some());
     }
 
     #[test]

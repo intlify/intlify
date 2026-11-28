@@ -46,6 +46,14 @@ const KINDS = [
 ]
 const NOT_INVENTORIED = ['benchmark-pair', 'benchmark-case']
 const SELF = 'intlify_config'
+const CLASSES = [
+  'resolver-construction',
+  'resolver-input-admission',
+  'resolver',
+  'handoff-vector',
+  'conditional-obligation',
+  'implementation-validation'
+]
 const ARRAYS = {
   resolverConstructionCases: 'resolver-construction',
   resolverInputAdmissionCases: 'resolver-input-admission',
@@ -85,11 +93,19 @@ function fail(message) {
  */
 function read(path) {
   const bytes = readFileSync(resolve(root, path))
-  const text = bytes.toString('utf8')
+  let text
+  let value
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    value = JSON.parse(text)
+  } catch (error) {
+    fail(`${path}: is not UTF-8 JSON (${error.message})`)
+    process.exit(1)
+  }
   if (repeatsMember(text)) {
     fail(`${path}: repeats a member`)
   }
-  return { bytes, value: JSON.parse(text) }
+  return { bytes, text, value }
 }
 
 /**
@@ -206,8 +222,18 @@ const expected = new Map(KINDS.map(kind => [kind, new Map()]))
 function expect(kind, id, evidence) {
   expected.get(kind).set(id, [...new Set(evidence)].sort(byBytes))
 }
+// A decision is mapped when this suite verifies a manifest naming it,
+// owned elsewhere when one other owner verifies them all, and a gap when
+// several other owners share them.
+const decisionOwner = new Map()
 for (const id of decisions) {
-  expect('decision', id, tracing('decisionIds', id))
+  const naming = manifests.filter(manifest =>
+    manifest.value.traceability?.decisionIds?.includes(id)
+  )
+  const owners = new Set(naming.map(manifest => manifest.value.verificationOwner ?? SELF))
+  const owner = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
+  decisionOwner.set(id, owner)
+  expect('decision', id, owner === undefined ? [] : naming.map(manifest => manifest.value.id))
 }
 for (const row of read('registries/check-v0.json').value.rows) {
   expect('check', row.checkId, tracing('checkIds', row.checkId))
@@ -241,19 +267,52 @@ for (const [kind, kindRows] of Object.entries(precedence)) {
     )
   expect('boundary-kind', kind, admitted(true) && admitted(false) ? cases : [])
 }
+/**
+ * Every string a value holds where an origin is held: an `origin`,
+ * `candidate`, or `slot` value, each value of an `origins` object, and each
+ * member's name.
+ *
+ * @param value - The value.
+ * @param held - Where to collect them.
+ * @returns The strings.
+ */
+function originsIn(value, held = new Set()) {
+  if (Array.isArray(value)) {
+    value.forEach(item => originsIn(item, held))
+  } else if (value !== null && typeof value === 'object') {
+    for (const [name, member] of Object.entries(value)) {
+      held.add(name)
+      if (['origin', 'candidate', 'slot'].includes(name) && typeof member === 'string') {
+        held.add(member)
+      } else if (name === 'origins' && member !== null && typeof member === 'object') {
+        Object.values(member)
+          .filter(origin => typeof origin === 'string')
+          .forEach(origin => held.add(origin))
+      } else {
+        originsIn(member, held)
+      }
+    }
+  }
+  return held
+}
 const fixtures = manifests
   .filter(manifest => ['resolverCases', 'resolverInputAdmissionCases'].includes(manifest.array))
-  .flatMap(manifest =>
-    pathsIn(manifest.value).map(path => ({
-      id: manifest.value.id,
-      text: read(path).bytes.toString('utf8')
-    }))
-  )
+  .flatMap(manifest => {
+    return pathsIn(manifest.value).map(path => {
+      let held = new Set()
+      try {
+        held = originsIn(JSON.parse(readFileSync(resolve(root, path), 'utf8')))
+      } catch {
+        // A raw input that is not JSON holds no origin.
+      }
+      return { id: manifest.value.id, held }
+    })
+  })
 for (const row of read('registries/safe-origin-kind-v0.json').value.rows) {
   expect(
     'safe-origin-kind',
     row.id,
-    fixtures.filter(fixture => fixture.text.includes(`"${row.id}"`)).map(fixture => fixture.id)
+    fixtures.filter(fixture => fixture.held.has(row.id)).map(fixture => fixture.id)
   )
 }
 const findings = manifests
@@ -261,8 +320,9 @@ const findings = manifests
   .map(manifest => ({
     id: manifest.value.id,
     found: findingsIn(
-      pathsIn(manifest.value.entries)
-        .filter(path => path.endsWith('-expected.json'))
+      Object.values(manifest.value.entries ?? {})
+        .map(entry => entry?.expectedOutcomeFixture?.path)
+        .filter(path => typeof path === 'string')
         .map(path => read(path).value)
     )
   }))
@@ -287,7 +347,8 @@ for (const manifest of manifests) {
     expect(ARRAYS[array], value.id, [value.id])
     continue
   }
-  expect('case', value.id, Object.values(value.traceability ?? {}).flat())
+  const traces = Object.values(value.traceability ?? {}).some(named => named.length > 0)
+  expect('case', value.id, traces ? [value.id, ...(value.traceability.checkIds ?? [])] : [])
   for (const relation of value.relations ?? []) {
     expect('relation', `${value.id}/${relation.kind}/${relation.case}`, [value.id])
     if (typeof relation.class === 'string') {
@@ -330,14 +391,17 @@ for (const record of report.records ?? []) {
   const want = expected.get(kind).get(id)
   const evidence = [...(record.evidence ?? [])].sort(byBytes)
   const status = record.verificationStatus
-  const classes = record.classes ?? []
-  if (
-    want === undefined ||
-    want.length === 0 ||
-    !isDeepStrictEqual(evidence, want) ||
-    classes.length === 0
-  ) {
+  const classes = record.classes
+  if (want === undefined || want.length === 0 || !isDeepStrictEqual(evidence, want)) {
     fail(`record ${kind}/${id}: does not have the evidence the suite gives it`)
+  }
+  if (
+    !Array.isArray(classes) ||
+    classes.length === 0 ||
+    new Set(classes).size !== classes.length ||
+    !classes.every(name => CLASSES.includes(name))
+  ) {
+    fail(`record ${kind}/${id}: does not have classes of 015's vocabulary`)
   }
   if (Object.hasOwn(record, 'decisionClass') !== (kind === 'decision')) {
     fail(`record ${kind}/${id}: a decision's record alone names its class`)
@@ -348,7 +412,15 @@ for (const record of report.records ?? []) {
   ) {
     fail(`record ${kind}/${id}: does not have its class from 015's table`)
   }
-  if (kind === 'handoff-vector') {
+  if (kind === 'decision' && decisionOwner.get(id) !== SELF) {
+    if (
+      status !== 'owned-elsewhere' ||
+      record.reason !== 'verified-by-owner' ||
+      record.verificationOwner !== decisionOwner.get(id)
+    ) {
+      fail(`record ${kind}/${id}: is verified by the one owner of the manifests naming it`)
+    }
+  } else if (kind === 'handoff-vector') {
     const owner = manifests.find(manifest => manifest.value.id === id)?.value.verificationOwner
     if (
       status !== 'owned-elsewhere' ||
