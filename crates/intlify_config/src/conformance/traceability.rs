@@ -938,6 +938,37 @@ mod tests {
     }
 
     #[test]
+    fn a_case_is_traced_only_when_its_traceability_names_something() {
+        let case = |id: &str, checks: Value| {
+            (
+                "resolverCases",
+                json!({ "id": id, "traceability": { "decisionIds": [], "ruleIds": [], "checkIds": checks } }),
+            )
+        };
+        let mut traced = Vec::new();
+        manifests(
+            &suite_of(
+                vec![case("empty", json!([])), case("named", json!(["check"]))],
+                &[],
+            ),
+            &mut traced,
+        );
+        let record = |id: &str| {
+            traced
+                .iter()
+                .find(|subject| subject.kind == "case" && subject.id == id)
+                .unwrap()
+                .record
+                .clone()
+        };
+        assert!(record("empty").is_none());
+        assert_eq!(
+            record("named").unwrap()["evidence"],
+            json!(["check", "named"])
+        );
+    }
+
+    #[test]
     fn a_repeated_relation_row_is_one_subject() {
         let relation = json!({ "kind": "profile-equal", "case": "other", "class": "015-COV-114" });
         let manifests = vec![(
