@@ -52,7 +52,10 @@ use super::fixture::{written, Bodies};
 use super::index::SuiteFile;
 use super::resolution::resolved;
 
+mod bootstrap;
+mod capability_bounds;
 mod entry;
+mod policy_bounds;
 mod selection;
 mod structural;
 
@@ -301,21 +304,30 @@ impl Storefront {
         Self::at(limits())
     }
 
-    /// The storefront whose selected policy sets `limits`.
+    /// The storefront whose selected policy sets `limits`, which the
+    /// implementation capability's `policyComparable` mirrors.
     pub(crate) fn at(limits: ResolutionLimits) -> Self {
+        let policy = limits.clone();
+        Self::split(&policy, limits)
+    }
+
+    /// The storefront whose selected policy sets `policy` and whose
+    /// implementation capability's `policyComparable` sets `capability`, with
+    /// room in every `bootstrapOnly` bound. A policy that needs a bound past
+    /// the capability's is incompatible with it (D15:1776).
+    pub(crate) fn split(policy: &ResolutionLimits, capability: ResolutionLimits) -> Self {
         let mut config = complete_config();
         let app = &mut config["profiles"][SELECTED];
         app["requestedLocales"] = json!(["ja", "en"]);
         app["defaultRequestedLocale"] = json!("en");
         app["localeNegotiation"] = json!({ "aliases": { "de": "en" } });
-        let policy = envelope_of(
+        let selected = envelope_of(
             ArtifactKind::ResourceLimitPolicy,
             LIMITS,
             "1",
-            json!({ SECTION: limits.section() }),
+            json!({ SECTION: policy.section() }),
         );
-        app["policies"]["resourceLimits"] = reference_value(&tuple_of(&policy));
-        let mut members = vec![policy];
+        let mut members = vec![selected];
         for (slot, kind, identity) in POLICIES {
             let member = envelope_of(kind, identity, "1", sample(kind));
             app["policies"][slot] = reference_value(&tuple_of(&member));
@@ -329,20 +341,7 @@ impl Storefront {
             app["targetProfiles"][target]["profile"] = reference_value(&tuple_of(&member));
             members.push(member);
         }
-        let pins = [reference_value(&tuple_of(&members[0]))];
-        let verification = sealed(unsealed(VERIFICATION.0, VERIFICATION.1, &pins))
-            .expect("the Verification Input seals");
-        let read: VerificationInputArtifact = serde_json::from_value(verification.clone())
-            .expect("the sealed Verification Input reads as its type");
-        let assertion = json!({
-            "identity": read.identity().as_str(),
-            "revision": read.revision().as_str(),
-            "semanticDigest": read
-                .semantic_digest()
-                .expect("the Verification Input has its digest")
-                .as_str(),
-        });
-        let mut capability = ImplementationCapability::fixture_owned(limits).normalized();
+        let mut capability = ImplementationCapability::fixture_owned(capability).normalized();
         let bootstrap = capability["bootstrapOnly"]
             .as_object_mut()
             .expect("the capability has its bootstrap bounds");
@@ -355,13 +354,51 @@ impl Storefront {
                 *bound = json!(ROOMY);
             }
         }
-        Self {
+        let mut storefront = Self {
             config,
             members,
-            verification,
-            assertion,
+            verification: Value::Null,
+            assertion: Value::Null,
             capability,
-        }
+        };
+        storefront.pin_policy();
+        storefront
+    }
+
+    /// Point the selected declaration's `resourceLimits` at the first member,
+    /// the selected policy, and seal the Verification Input that pins it,
+    /// with what trusted setup asserts about that input.
+    fn pin_policy(&mut self) {
+        let tuple = tuple_of(&self.members[0]);
+        self.config["profiles"][SELECTED]["policies"]["resourceLimits"] = reference_value(&tuple);
+        self.pin(&tuple);
+    }
+
+    /// Seal the Verification Input that pins `pinned` alone, with what
+    /// trusted setup asserts about that input.
+    fn pin(&mut self, pinned: &ExactTuple) {
+        let pins = [reference_value(pinned)];
+        self.verification = sealed(unsealed(VERIFICATION.0, VERIFICATION.1, &pins))
+            .expect("the Verification Input seals");
+        let read: VerificationInputArtifact = serde_json::from_value(self.verification.clone())
+            .expect("the sealed Verification Input reads as its type");
+        self.assertion = json!({
+            "identity": read.identity().as_str(),
+            "revision": read.revision().as_str(),
+            "semanticDigest": read
+                .semantic_digest()
+                .expect("the Verification Input has its digest")
+                .as_str(),
+        });
+    }
+
+    /// The storefront whose implementation capability sets the bootstrap
+    /// bound `name` of `group` to `value`.
+    fn with_bootstrap(mut self, group: &str, name: &str, value: u64) -> Self {
+        let bound = &mut self.capability["bootstrapOnly"][group][name];
+        assert!(bound.is_string(), "{group}.{name} is a bootstrap bound");
+        *bound = json!(value.to_string());
+        self
     }
 
     /// The storefront with a second group, `jobs`, whose one member `worker`
@@ -719,9 +756,15 @@ impl Case {
 /// negotiating among six locales, with aliases and a second group, checked;
 /// the storefront with a second group, checked; the entry's bounded and
 /// incompatible inputs ([`entry::cases`]); the configurations structural
-/// admission refuses ([`structural::cases`]); and the selections profile
-/// selection refuses or admits at a bound ([`selection::cases`]). Each
-/// relation compares its case with the storefront (D15:3305).
+/// admission refuses ([`structural::cases`]); the selections profile
+/// selection refuses or admits at a bound ([`selection::cases`]); the
+/// collection and references at the `artifactAdmission` bounds under the
+/// capability ([`capability_bounds::cases`]); and the selected policy's
+/// bootstrap at its work bounds, refused by candidate selection or body
+/// admission, or incompatible with the capability ([`bootstrap::cases`]);
+/// and each bound the admitted policy alone sets one below the count it
+/// rechecks ([`policy_bounds::cases`]). Each relation compares its case
+/// with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -874,6 +917,9 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(entry::cases(constructed));
     cases.extend(structural::cases(constructed));
     cases.extend(selection::cases(constructed));
+    cases.extend(capability_bounds::cases(constructed));
+    cases.extend(bootstrap::cases(constructed));
+    cases.extend(policy_bounds::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

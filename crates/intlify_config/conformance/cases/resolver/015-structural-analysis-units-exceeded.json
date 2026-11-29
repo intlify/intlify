@@ -8,13 +8,13 @@
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-analysis-units-exceeded.common.json",
-    "digest": "sha256:b0b2405a4a704b0efd0119dd1a257c619a0d7b0e69f4b56ac0405784ec5514f1"
+    "digest": "sha256:e44285b04b309b5a6d121c0e611261ebb2f71325c982ba91daa10d9cc3537a5a"
   },
   "entries": {
     "file": {
       "entryAdmissionInputFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-exceeded.file-input.json",
-        "digest": "sha256:444ef9ee58e66cde149d706f03aa001348fcaad0549c80639f5cc93ccb79a327"
+        "digest": "sha256:81636abc3d6da43656afdb218b80b76269691c84fe65a899a0c9c4725f427877"
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-exceeded.file-expected.json",

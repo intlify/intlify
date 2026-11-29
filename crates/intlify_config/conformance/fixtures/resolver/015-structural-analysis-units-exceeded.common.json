@@ -42,7 +42,7 @@
     "input": {
       "members": [
         {
-          "path": "fixtures/resolver/015-structural-analysis-units-exceeded/profile-resolution-artifact-collection.input.members.0.json",
+          "path": "fixtures/resolver/015-recheck-structural-analysis-exceeded/profile-resolution-artifact-collection.input.members.0.json",
           "digest": "sha256:dc33564e0830050f6f2d93b346650ecc29ccd90259d602f786e02de7bf82bf17"
         },
         {
@@ -83,7 +83,7 @@
   "resource-limit-policy-verification": {
     "candidate": "resource-limit-policy-verification",
     "input": {
-      "path": "fixtures/resolver/015-structural-analysis-units-exceeded/resource-limit-policy-verification.input.json",
+      "path": "fixtures/resolver/015-recheck-structural-analysis-exceeded/resource-limit-policy-verification.input.json",
       "digest": "sha256:d94d31ff15f853539151a3c64f4f22c6d28d913941db7c0709d4125cd82d763c"
     }
   },

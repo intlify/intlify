@@ -1,0 +1,1 @@
+{"kind":"resource-limit-policy","schemaRevision":"0","specification":{"identity":"intlify-design-018","revision":"0"},"body":{"identity":"storefront-limits","revision":"1","content":{"extra":true}},"integrityDigest":"sha256:174b247e777fbe68e9b4a2f64c753e41c19b7c7a46e998bb8607a1264d1b6268"}

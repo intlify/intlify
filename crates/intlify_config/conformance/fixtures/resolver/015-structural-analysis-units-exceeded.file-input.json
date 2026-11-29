@@ -3,7 +3,7 @@
     "candidate": "configuration-file",
     "input": {
       "bytes": {
-        "path": "fixtures/resolver/015-structural-analysis-units-exceeded/configuration-file.input.bytes.json",
+        "path": "fixtures/resolver/015-recheck-structural-analysis-exceeded/configuration-file.input.bytes.json",
         "digest": "sha256:d7a4bcabf62deac6366d02cf811af82fc0f828d032c34ada9e72ff1a14c2015c"
       },
       "identity": "intlify-file-source.v0:storefront/intlify.config.json",

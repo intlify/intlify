@@ -8,13 +8,13 @@
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-selection-profile-id-exceeded.common.json",
-    "digest": "sha256:dbf66b3017a4b99f03516965ad48ded1febb20966b00abfe86c1bcddbb815387"
+    "digest": "sha256:b5b41e08a4387663dde77fb0be932bb4d6fe203b50d373f9edf25d1f82f01ff1"
   },
   "entries": {
     "file": {
       "entryAdmissionInputFixture": {
         "path": "fixtures/resolver/015-selection-profile-id-exceeded.file-input.json",
-        "digest": "sha256:e80bc480d3f4e8219b6d58667c2f6905d6b753859269ffdba27adbd4763fdaa4"
+        "digest": "sha256:a5ebb79769ba098c8798a3a3a1c4769b851bf513d3a66621c6e7b87f6d69294c"
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-selection-profile-id-exceeded.file-expected.json",

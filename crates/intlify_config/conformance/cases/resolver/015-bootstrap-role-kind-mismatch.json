@@ -1,0 +1,49 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-bootstrap-role-kind-mismatch",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.file-input.json",
+        "digest": "sha256:864ddd8ce7b6d9263b27d7de01b3379982f71045a29f33ee65a640ad90743221"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.file-expected.json",
+        "digest": "sha256:61f430b3316742ca9104b9241c138e24af7c23ce1f1b9bbee5caf106c2315288"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.programmatic-input.json",
+        "digest": "sha256:5cbcc0fb8b964da1cf389322f6ac35d4ba630863da2754d86b1f409582fd4653"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.programmatic-expected.json",
+        "digest": "sha256:d84bccf0a2c0243539f2a3dde6e6b390c5e51d52ffef8a4f388c67e992e95b8e"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-054",
+      "015-103",
+      "015-111",
+      "015-136"
+    ],
+    "ruleIds": [
+      "015.resource-policy.resource-limits.bootstrap-candidate"
+    ],
+    "checkIds": [
+      "resource-policy.resource-limits.bootstrap-candidate"
+    ]
+  }
+}

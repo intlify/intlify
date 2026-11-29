@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-capability-reference-bytes-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:86b07abd536b9aca3caa5419ad32b14bba74fc39997895d553b5f7800d85040f"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:e202a179a7e7851801bfd3b3f3e66d5e0a4af3a8a44b2948a81dd5df52083fc8",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

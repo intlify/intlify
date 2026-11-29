@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 82,
+      "mapped": 91,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 133
+      "gaps": 124
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 70,
+      "mapped": 104,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 121
+      "gaps": 87
     },
     {
       "kind": "construction-rule",
@@ -69,19 +69,19 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 16,
+      "mapped": 20,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 32
+      "gaps": 28
     },
     {
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 12,
+      "mapped": 26,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 54
+      "gaps": 40
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 246,
-      "mapped": 246,
+      "subjects": 304,
+      "mapped": 304,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -505,6 +505,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-041"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-044"
       },
       "classes": [
@@ -563,6 +580,56 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-050"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-051"
       },
       "classes": [
@@ -588,6 +655,38 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-reference-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -892,7 +991,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-artifact-collection-reordered"
+        "015-artifact-collection-reordered",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-duplicate-envelope"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -941,6 +1042,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-recheck-selector-exceeded",
         "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
@@ -1149,6 +1251,7 @@
         "id": "015-101"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1165,7 +1268,37 @@
         "015-admission-capability-value-rules-malformed-capability",
         "015-admission-capability-value-rules-non-canonical-bound",
         "015-admission-capability-value-rules-non-positive-bound",
-        "015-admission-capability-value-rules-unrepresentable-bound"
+        "015-admission-capability-value-rules-unrepresentable-bound",
+        "015-bootstrap-capability-incompatible"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-103"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1245,6 +1378,7 @@
         "015-admission-capability-value-rules-non-canonical-bound",
         "015-admission-capability-value-rules-non-positive-bound",
         "015-admission-capability-value-rules-unrepresentable-bound",
+        "015-bootstrap-capability-incompatible",
         "015-construction-resolver-capability-specification-body-schema",
         "015-construction-resolver-capability-specification-envelope",
         "015-construction-resolver-capability-specification-file-digest",
@@ -1255,6 +1389,35 @@
         "015-entry-file-bytes-exceeded",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-111"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1446,6 +1609,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-118"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-119"
       },
       "classes": [
@@ -1455,6 +1635,23 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -1480,6 +1677,7 @@
         "id": "015-120"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1499,7 +1697,8 @@
         "015-admission-verification-reserved-members-secret-bearing-input",
         "015-admission-verification-strict-syntax",
         "015-admission-verification-unknown-member",
-        "015-admission-verification-value-rules"
+        "015-admission-verification-value-rules",
+        "015-bootstrap-body-integrity-invalid"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1762,6 +1961,22 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-136"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2040,6 +2255,29 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-145"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-146"
       },
       "classes": [
@@ -2193,6 +2431,45 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-selection-selector-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-163"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-164"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -3238,6 +3515,533 @@
       "evidence": [
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact-bytes.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-reference.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded",
+        "015-recheck-policy-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-reference.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.profile-id.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-selector-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.profiles.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profiles-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.reference-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded",
+        "015-recheck-reference-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.reference-bytes.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.references.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded",
+        "015-recheck-references-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.references.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.bootstrap-candidate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.candidate-body"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.compatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-decoded-allocation"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-envelope-depth"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-metadata-scan"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-validation-work"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-collection-entries.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-collection-entries-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-depth.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-depth-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-longest-string.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-longest-string-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-nodes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-nodes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-string-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-string-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.selector.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-selector-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.structural-analysis.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-structural-analysis-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-reference.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded",
+        "015-recheck-target-profile-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-reference.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded"
       ]
     },
     {
@@ -6684,6 +7488,46 @@
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6711,6 +7555,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -6770,6 +7632,46 @@
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6812,6 +7714,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
@@ -6869,6 +7789,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6913,6 +7873,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -6971,6 +7949,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7015,6 +8033,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7073,6 +8109,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7117,6 +8193,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7175,6 +8269,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7219,6 +8353,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7277,6 +8429,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7321,6 +8513,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7380,6 +8590,46 @@
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7407,6 +8657,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7465,6 +8733,46 @@
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7507,6 +8815,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
@@ -7564,6 +8890,46 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7608,6 +8974,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7652,6 +9036,44 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-artifact-collection-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-artifact-reference-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-bootstrap-limit-exceeded"
       },
       "classes": [
@@ -7661,6 +9083,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-exceeded",
         "015-entry-file-bytes-exceeded",
         "015-entry-parser-tokens-exceeded",
         "015-entry-snapshot-collection-entries-exceeded",
@@ -7832,15 +9258,75 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-exceeded",
         "015-entry-nodes-exceeded",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-exceeded",
         "015-selection-selector-exceeded",
         "015-structural-analysis-units-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-resource-policy-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-resource-policy-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
       ]
     },
     {
@@ -7934,6 +9420,156 @@
         "015-structural-profile-field-unknown",
         "015-structural-root-field-unknown",
         "015-structural-target-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-identity-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-kind-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-not-found"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-revision-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/specification-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-unsupported"
       ]
     },
     {
@@ -8101,6 +9737,66 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/body-schema-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-schema-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-missing"
       ]
     },
     {
@@ -9996,6 +11692,638 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-bootstrap-body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-body-schema-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-schema-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible",
+        "resource-policy.resource-limits.compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-decoded-allocation-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-decoded-allocation-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded",
+        "resource-policy.resource-limits.within-decoded-allocation"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-duplicate-envelope",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-envelope-depth-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-envelope-depth-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-exceeded",
+        "resource-policy.resource-limits.within-envelope-depth"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-identity-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-kind-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-metadata-scan-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-metadata-scan-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-exceeded",
+        "resource-policy.resource-limits.within-metadata-scan"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-not-found",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-resolution-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-resolution-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-missing",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-revision-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-specification-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-unsupported",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-validation-work-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-validation-work-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-exceeded",
+        "resource-policy.resource-limits.within-validation-work"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-exceeded",
+        "resource-policy.artifact-bytes.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-exceeded",
+        "resource-policy.artifact.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-exceeded",
+        "resource-policy.artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-exceeded",
+        "resource-policy.policy-artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded",
+        "resource-policy.policy-reference.within-bound",
+        "resource-policy.policy-reference.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded",
+        "resource-policy.reference-bytes.within-bound",
+        "resource-policy.reference-bytes.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-references-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-references-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded",
+        "resource-policy.references.within-bound",
+        "resource-policy.references.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-exceeded",
+        "resource-policy.target-profile-artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded",
+        "resource-policy.target-profile-reference.within-bound",
+        "resource-policy.target-profile-reference.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-bounds"
       },
       "classes": [
@@ -11342,6 +13670,295 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-requested-added"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-artifact-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-bytes-exceeded",
+        "resource-policy.artifact-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-artifact-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-exceeded",
+        "resource-policy.artifact.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifacts-exceeded",
+        "resource-policy.artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-policy-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-artifacts-exceeded",
+        "resource-policy.policy-artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-policy-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-reference-exceeded",
+        "resource-policy.policy-reference.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-profile-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profile-id-exceeded",
+        "resource-policy.profile-id.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-profiles-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profiles-exceeded",
+        "resource-policy.profiles.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-reference-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-reference-bytes-exceeded",
+        "resource-policy.reference-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-references-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-references-exceeded",
+        "resource-policy.references.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-collection-entries-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-collection-entries-exceeded",
+        "resource-policy.root-collection-entries.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-depth-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-depth-exceeded",
+        "resource-policy.root-depth.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-longest-string-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-longest-string-exceeded",
+        "resource-policy.root-longest-string.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-nodes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-nodes-exceeded",
+        "resource-policy.root-nodes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-string-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-string-bytes-exceeded",
+        "resource-policy.root-string-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-selector-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-selector-exceeded",
+        "resource-policy.profile-id.within-bound",
+        "resource-policy.selector.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-structural-analysis-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-structural-analysis-exceeded",
+        "resource-policy.structural-analysis.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-target-profile-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-artifacts-exceeded",
+        "resource-policy.target-profile-artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-target-profile-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-reference-exceeded",
+        "resource-policy.target-profile-reference.within-bound"
       ]
     },
     {
@@ -14712,10 +17329,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-041"
-    },
-    {
-      "kind": "decision",
       "id": "015-042"
     },
     {
@@ -14737,10 +17350,6 @@
     {
       "kind": "decision",
       "id": "015-048"
-    },
-    {
-      "kind": "decision",
-      "id": "015-050"
     },
     {
       "kind": "decision",
@@ -14856,10 +17465,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-103"
-    },
-    {
-      "kind": "decision",
       "id": "015-104"
     },
     {
@@ -14876,10 +17481,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-111"
-    },
-    {
-      "kind": "decision",
       "id": "015-113"
     },
     {
@@ -14889,10 +17490,6 @@
     {
       "kind": "decision",
       "id": "015-116"
-    },
-    {
-      "kind": "decision",
-      "id": "015-118"
     },
     {
       "kind": "decision",
@@ -14932,19 +17529,11 @@
     },
     {
       "kind": "decision",
-      "id": "015-136"
-    },
-    {
-      "kind": "decision",
       "id": "015-139"
     },
     {
       "kind": "decision",
       "id": "015-143"
-    },
-    {
-      "kind": "decision",
-      "id": "015-145"
     },
     {
       "kind": "decision",
@@ -14989,14 +17578,6 @@
     {
       "kind": "decision",
       "id": "015-162"
-    },
-    {
-      "kind": "decision",
-      "id": "015-163"
-    },
-    {
-      "kind": "decision",
-      "id": "015-164"
     },
     {
       "kind": "decision",
@@ -15384,142 +17965,6 @@
     },
     {
       "kind": "check",
-      "id": "resource-policy.artifact-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact-bytes.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifacts.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-artifacts.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-reference.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-reference.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.profile-id.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.profiles.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.reference-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.reference-bytes.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.references.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.references.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.bootstrap-candidate"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.candidate-body"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.compatible"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-decoded-allocation"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-envelope-depth"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-metadata-scan"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-validation-work"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-collection-entries.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-depth.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-longest-string.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-nodes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-string-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.selector.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.structural-analysis.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-artifacts.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-reference.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-reference.within-capability"
-    },
-    {
-      "kind": "check",
       "id": "specification.coverage.supported"
     },
     {
@@ -15624,14 +18069,6 @@
     },
     {
       "kind": "finding-code",
-      "id": "project-profile-artifact-collection-not-admitted"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-artifact-reference-not-admitted"
-    },
-    {
-      "kind": "finding-code",
       "id": "project-profile-coverage-rule-conflict"
     },
     {
@@ -15720,14 +18157,6 @@
     },
     {
       "kind": "finding-code",
-      "id": "project-profile-resource-policy-capability-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-resource-policy-not-admitted"
-    },
-    {
-      "kind": "finding-code",
       "id": "project-profile-specification-input-incomplete"
     },
     {
@@ -15752,51 +18181,11 @@
     },
     {
       "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/conflicting-content"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/duplicate-envelope"
-    },
-    {
-      "kind": "finding-reason",
       "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
     },
     {
       "kind": "finding-reason",
       "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/digest-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/identity-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/kind-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/not-found"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/revision-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/role-kind-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/specification-revision-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/specification-revision-unsupported"
     },
     {
       "kind": "finding-reason",
@@ -15933,22 +18322,6 @@
     {
       "kind": "finding-reason",
       "id": "project-profile-negotiation-specification-not-admitted/unsupported"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/body-integrity-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/body-schema-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-missing"
     },
     {
       "kind": "finding-reason",
