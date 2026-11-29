@@ -1,0 +1,48 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-specification-message-locale-fallback-incompatible",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-specification-message-locale-fallback-incompatible.common.json",
+    "digest": "sha256:66c1479d91fbf1ce344b29cea542de6caad7a12b126a9804b8debecaa277386d"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-specification-message-locale-fallback-incompatible.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-specification-message-locale-fallback-incompatible.file-expected.json",
+        "digest": "sha256:ddafe6f06a480bf367be5ce97a49a2264ee7f3556257cde7771c91197d55fd7c"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-specification-message-locale-fallback-incompatible.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-specification-message-locale-fallback-incompatible.programmatic-expected.json",
+        "digest": "sha256:55062ae7c0b564e84b3431b899c3f57e8f9303995bc4b1806ca1efb9ca0065e6"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-057",
+      "015-087",
+      "015-135"
+    ],
+    "ruleIds": [
+      "015.specification.message-locale-fallback.supported"
+    ],
+    "checkIds": [
+      "specification.message-locale-fallback.supported"
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-specification-intent-surface-class-vocabulary-missing",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.common.json",
+    "digest": "sha256:2704bb38278ce99d177073a91cb8e7bf1f7fd3172c0de4b69a0095cbc0770aba"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.file-expected.json",
+        "digest": "sha256:8c810a05e484284b6127538d2857a77943b5082b15e30dde28478011be321194"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.programmatic-expected.json",
+        "digest": "sha256:3ed4e22d63f113ff4540c5edddabf59a3694d89e0c8ae37fefca2bca838691bb"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-057",
+      "015-087",
+      "015-097",
+      "015-165"
+    ],
+    "ruleIds": [
+      "015.specification.intent-surface-class-vocabulary.supported"
+    ],
+    "checkIds": [
+      "specification.intent-surface-class-vocabulary.supported"
+    ]
+  }
+}

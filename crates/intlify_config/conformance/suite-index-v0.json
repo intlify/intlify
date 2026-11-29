@@ -1505,6 +1505,116 @@
       "digest": "sha256:0de7b3880456da6c9fc960dcbc19ebcea907c6102ebae2ba0e61b93e9e249979"
     },
     {
+      "id": "015-specification-coverage-incompatible",
+      "path": "cases/resolver/015-specification-coverage-incompatible.json",
+      "digest": "sha256:872dbe067331d45cef7aa6bd308e89ebd6892b09729d23f2f2685e1ce7fcaf8a"
+    },
+    {
+      "id": "015-specification-coverage-missing",
+      "path": "cases/resolver/015-specification-coverage-missing.json",
+      "digest": "sha256:db3b3b725e395f435a85be9c25d001ea1cc2b96b4735cb53f19d8d24dbcfeb2b"
+    },
+    {
+      "id": "015-specification-coverage-unsupported",
+      "path": "cases/resolver/015-specification-coverage-unsupported.json",
+      "digest": "sha256:3cde415e581d28ca56ebc58f78621321bb7f77d5481f83ed9b808d3e5a8159e1"
+    },
+    {
+      "id": "015-specification-delivery-graph-incompatible",
+      "path": "cases/resolver/015-specification-delivery-graph-incompatible.json",
+      "digest": "sha256:ec76eb0a5dd6eeb745a20d1b28e9742a8985665f419ca511a8d62e996818d0d9"
+    },
+    {
+      "id": "015-specification-delivery-graph-missing",
+      "path": "cases/resolver/015-specification-delivery-graph-missing.json",
+      "digest": "sha256:27320a7e526c68e27fc8e82de0487c934eda0daf2a2576f542966de90b8c05a0"
+    },
+    {
+      "id": "015-specification-delivery-graph-unsupported",
+      "path": "cases/resolver/015-specification-delivery-graph-unsupported.json",
+      "digest": "sha256:5824c0fa19c236c15c6c75db67c961639408c4806ab050da2b67567f49e01eae"
+    },
+    {
+      "id": "015-specification-delivery-placement-incompatible",
+      "path": "cases/resolver/015-specification-delivery-placement-incompatible.json",
+      "digest": "sha256:453b09377e4212a65b6fbd682745b0a0f01698616f3f8d573a6f3477d5e63079"
+    },
+    {
+      "id": "015-specification-delivery-placement-missing",
+      "path": "cases/resolver/015-specification-delivery-placement-missing.json",
+      "digest": "sha256:44f820d209102e25a019b93747aefdf321242561a5e322326d99a2b5470979e1"
+    },
+    {
+      "id": "015-specification-delivery-placement-unsupported",
+      "path": "cases/resolver/015-specification-delivery-placement-unsupported.json",
+      "digest": "sha256:2fa7afc7d182343d309f1df641ab6192b07b9628392a922edf006eca3f8c75cb"
+    },
+    {
+      "id": "015-specification-intent-surface-class-vocabulary-missing",
+      "path": "cases/resolver/015-specification-intent-surface-class-vocabulary-missing.json",
+      "digest": "sha256:480eb3cb352c7a39df4b411b7562d8a5b4a1c56d3aeae9e1bd56631aa364182d"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-incompatible",
+      "path": "cases/resolver/015-specification-locale-canonicalization-incompatible.json",
+      "digest": "sha256:aa40e0a1710c00ed315b56b9708cf297dda60785939f494d1894eb0ca15d4062"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-missing",
+      "path": "cases/resolver/015-specification-locale-canonicalization-missing.json",
+      "digest": "sha256:370082ef4fca8c9111b8b4203d56190ca7c62efdbe8da2808484469c6b97974c"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-unsupported",
+      "path": "cases/resolver/015-specification-locale-canonicalization-unsupported.json",
+      "digest": "sha256:e83c7e9da583657da5c89a44d30b35901af81282afdda6e9a29f88c59ce21673"
+    },
+    {
+      "id": "015-specification-locale-negotiation-incompatible",
+      "path": "cases/resolver/015-specification-locale-negotiation-incompatible.json",
+      "digest": "sha256:7378689f7eb321707a647b5f1051e52b7d4331e9f6ae5ae7b38cf8daa013475e"
+    },
+    {
+      "id": "015-specification-locale-negotiation-missing",
+      "path": "cases/resolver/015-specification-locale-negotiation-missing.json",
+      "digest": "sha256:17b724f714b0027c9ae5f564e94a2c9ba2b816a13b3aacb2a811aa1754aeaaef"
+    },
+    {
+      "id": "015-specification-locale-negotiation-unsupported",
+      "path": "cases/resolver/015-specification-locale-negotiation-unsupported.json",
+      "digest": "sha256:d4d43fae2f92e0532cc8a52e6166a3879293ec16d36ac4f8099428b72de53427"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-incompatible",
+      "path": "cases/resolver/015-specification-message-locale-fallback-incompatible.json",
+      "digest": "sha256:3d8fee413276805bf8445acd4556425b0f6259c8eca6b13a07d7b7c170e4bc67"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-missing",
+      "path": "cases/resolver/015-specification-message-locale-fallback-missing.json",
+      "digest": "sha256:fbcdedd80d80dbf675db7e78c64f7c3399a699d9a802f6f6766b9e91df3ba583"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-unsupported",
+      "path": "cases/resolver/015-specification-message-locale-fallback-unsupported.json",
+      "digest": "sha256:b755fae60b959dc2b91072e87dda08b1bdcc74a025c82c085a49ff00b99e3392"
+    },
+    {
+      "id": "015-specification-project-profile-incompatible",
+      "path": "cases/resolver/015-specification-project-profile-incompatible.json",
+      "digest": "sha256:4c00b326f2347e9249a2125b5295a7bc5ba77bf0129c57e99522e16b60835235"
+    },
+    {
+      "id": "015-specification-project-profile-missing",
+      "path": "cases/resolver/015-specification-project-profile-missing.json",
+      "digest": "sha256:a7824a4657998dba348132ed15765997c4be59a7a852de5acae8a2124165e753"
+    },
+    {
+      "id": "015-specification-project-profile-unsupported",
+      "path": "cases/resolver/015-specification-project-profile-unsupported.json",
+      "digest": "sha256:08321b9e33ae21130fcdc4cadaa338d06cfa917b3d96e88d89f8a4a683ffe00b"
+    },
+    {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
       "digest": "sha256:6126aa5e75d98ed5882a5b6265cf8b467dc3ab1baeea779589eced4096a06b87"
