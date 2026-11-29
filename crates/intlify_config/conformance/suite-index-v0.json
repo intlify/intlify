@@ -1020,6 +1020,121 @@
       "digest": "sha256:e96d44af150b25c1724113a66a594c6ef16d6e4a2024125c18d42ba87baba51b"
     },
     {
+      "id": "015-entry-snapshot-collection-entries-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-collection-entries-at-bound.json",
+      "digest": "sha256:4e443d2117d43661124a473cb5ee32abf84335caa2b321d03e21cbeb120ff3cb"
+    },
+    {
+      "id": "015-entry-snapshot-collection-entries-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-collection-entries-exceeded.json",
+      "digest": "sha256:acba57fd4719be64d9f433de1739537774b48c2034fb0a3d311303816b52847f"
+    },
+    {
+      "id": "015-entry-snapshot-cycle",
+      "path": "cases/resolver/015-entry-snapshot-cycle.json",
+      "digest": "sha256:8c14e6c7a6e00e2a035a80bdbd47e55b0d99f1a2cc98b9cfcfc98fefcdfc0b12"
+    },
+    {
+      "id": "015-entry-snapshot-depth-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-depth-at-bound.json",
+      "digest": "sha256:ebab805eefbea6e513352353ab357e49781bd12c71778de8ca523e4e829a8c24"
+    },
+    {
+      "id": "015-entry-snapshot-depth-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-depth-exceeded.json",
+      "digest": "sha256:c05eec6a3cebbcafa25ab80ccb8fa034ec6cba93f3c4d85e4aa6386b2192d328"
+    },
+    {
+      "id": "015-entry-snapshot-dynamic-container",
+      "path": "cases/resolver/015-entry-snapshot-dynamic-container.json",
+      "digest": "sha256:50d6fcd67e73d01d317ca1006d43af00ddb3cca286fb24c46931fd76213726a9"
+    },
+    {
+      "id": "015-entry-snapshot-dynamic-property",
+      "path": "cases/resolver/015-entry-snapshot-dynamic-property.json",
+      "digest": "sha256:1b9f13e7095f36197e0eeefcac6e13f24e61b171e8683f1ba51972980f7c17e0"
+    },
+    {
+      "id": "015-entry-snapshot-envelope-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-envelope-at-bound.json",
+      "digest": "sha256:bb694fb008dcc45566bd639d9876d9a604bba27b481d7303e1750713fe635929"
+    },
+    {
+      "id": "015-entry-snapshot-envelope-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-envelope-exceeded.json",
+      "digest": "sha256:43e3725bd26283eff43c5d9f090cb02bd406861669c7c909cfb4005aac27660e"
+    },
+    {
+      "id": "015-entry-snapshot-markers-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-markers-at-bound.json",
+      "digest": "sha256:2afdcee5c207a76a34d885e2f8deaa63d2cf0ef6b7c11dc4d20bfbb106af445a"
+    },
+    {
+      "id": "015-entry-snapshot-markers-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-markers-exceeded.json",
+      "digest": "sha256:95b1ebefcb0d8e5026406c92f6ba0aab5aa4f4db892d8444e25a308fcd905381"
+    },
+    {
+      "id": "015-entry-snapshot-nodes-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-nodes-at-bound.json",
+      "digest": "sha256:021361f258d12b11a104c99e0a9074e8cfcf35015072efdac1aefbf4a3cbd3b3"
+    },
+    {
+      "id": "015-entry-snapshot-nodes-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-nodes-exceeded.json",
+      "digest": "sha256:1ecff6f03084fa33d85db8a87434c4669b0fe0d39caebffd8f484b3c7bf94d0f"
+    },
+    {
+      "id": "015-entry-snapshot-non-finite-number",
+      "path": "cases/resolver/015-entry-snapshot-non-finite-number.json",
+      "digest": "sha256:57c7c41b444d0738cdeda3d040558c36af91d6b926812afde3a92ee5cc92452c"
+    },
+    {
+      "id": "015-entry-snapshot-non-string-key",
+      "path": "cases/resolver/015-entry-snapshot-non-string-key.json",
+      "digest": "sha256:3e64b76351f7be5a422653be2a0a7e14de774bde6eb1345a6fce9918bd66c04a"
+    },
+    {
+      "id": "015-entry-snapshot-single-string-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-single-string-at-bound.json",
+      "digest": "sha256:ec407de0839d9abb540e5128e1a4fc4dd7040da4d6bfb348122a571aedd004b4"
+    },
+    {
+      "id": "015-entry-snapshot-single-string-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-single-string-exceeded.json",
+      "digest": "sha256:bd432305fddbad99244a57f21f9500624af5d2b2df9bdbb321b44722b03fd816"
+    },
+    {
+      "id": "015-entry-snapshot-sparse-array",
+      "path": "cases/resolver/015-entry-snapshot-sparse-array.json",
+      "digest": "sha256:25676f6a151def91625cf86df5003124cfeb6644fe9b63497b3c0fc171ee774c"
+    },
+    {
+      "id": "015-entry-snapshot-string-bytes-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-string-bytes-at-bound.json",
+      "digest": "sha256:548ed06b5b89b017e93e35fb482004b4c2410c1607650c0aa7d6a00ea2327f78"
+    },
+    {
+      "id": "015-entry-snapshot-string-bytes-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-string-bytes-exceeded.json",
+      "digest": "sha256:b0d78851da485d3a55165ff6da3f4558ef1d657a148712350a0f52f67a54fcf8"
+    },
+    {
+      "id": "015-entry-snapshot-traversal-units-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-traversal-units-at-bound.json",
+      "digest": "sha256:23b2a2e576a840c9a3969dee5f1da2db499bb7b5078d33e273feea10b2901a6e"
+    },
+    {
+      "id": "015-entry-snapshot-traversal-units-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-traversal-units-exceeded.json",
+      "digest": "sha256:39dc9edf69e92295b8364a876253c73c14bdce814c501f04ac492f506c732717"
+    },
+    {
+      "id": "015-entry-snapshot-unsupported-type",
+      "path": "cases/resolver/015-entry-snapshot-unsupported-type.json",
+      "digest": "sha256:2d35887c1b4e7f8a1d7a156e48444320acbe8f4c67f5f66c48561231de7245ae"
+    },
+    {
       "id": "015-entry-string-bytes-at-bound",
       "path": "cases/resolver/015-entry-string-bytes-at-bound.json",
       "digest": "sha256:289d557b1adf1428b3284d1dcdced0f350c8981121499b58c9aaa2c3ef6133e5"

@@ -30,6 +30,7 @@ use crate::artifacts::content::sample;
 use crate::artifacts::envelope::{envelope_of, ArtifactKind, ExactTuple, FormalMember};
 use crate::artifacts::verification::{sealed, unsealed, VerificationInputArtifact};
 use crate::boundary::capability::ImplementationCapability;
+use crate::boundary::snapshot::{read_report, SnapshotReport};
 use crate::boundary::source::file_source_revision;
 use crate::construction::component::file_digest;
 use crate::construction::generate;
@@ -40,10 +41,12 @@ use crate::input_limits::{Bound, InputLimits, RawInputLimits, ValueLimits};
 use crate::locale::VersionedIdentity;
 use crate::materialize::{materialize_file, InputCounts, PortableNumber};
 use crate::profile_fixtures::complete_config;
+use crate::resolver::capability::SnapshotLimits;
 use crate::resolver::evidence_source::hex;
 use crate::resolver::limits::{fixture_limits, Group, ResolutionLimits, SECTION};
 use crate::resolver::origin::SafeOriginKind;
-use crate::snapshot::{Marker, MarkerReason, Node};
+use crate::snapshot::overrun::{overrun, submit};
+use crate::snapshot::{Marker, MarkerReason, Node, SnapshotBound, SnapshotCounts};
 
 use super::admission::node_view;
 use super::case::{ManifestKind, RelationKind, REVISION};
@@ -552,24 +555,46 @@ impl Storefront {
     /// The programmatic entry whose Snapshot holds the ordinary marker of
     /// `reason` in place of the `defaultRequestedLocale` member's value.
     fn marked(&self, reason: MarkerReason) -> Value {
-        let mut root = node(&self.config);
-        let Node::Object(top) = &mut root else {
-            unreachable!("the configuration is an object")
-        };
-        let at = top
-            .get_mut("profiles")
-            .and_then(|profiles| match profiles {
-                Node::Object(profiles) => profiles.get_mut(SELECTED),
-                _ => None,
-            })
-            .and_then(|profile| match profile {
-                Node::Object(profile) => profile.get_mut("defaultRequestedLocale"),
-                _ => None,
-            })
-            .expect("the selected profile has its default");
-        *at = Node::Marker(Marker::Rejected(reason));
-        snapshot_entry(&root)
+        snapshot_entry(&mark(node(&self.config), &DEFAULT, reason))
     }
+}
+
+/// One step of a path into a configuration's tree.
+enum Step {
+    Key(&'static str),
+    Index(usize),
+}
+
+/// Where the selected profile's `defaultRequestedLocale` is.
+const DEFAULT: [Step; 3] = [
+    Step::Key("profiles"),
+    Step::Key(SELECTED),
+    Step::Key("defaultRequestedLocale"),
+];
+
+/// Where the selected profile's first requested locale is.
+const FIRST_REQUESTED: [Step; 4] = [
+    Step::Key("profiles"),
+    Step::Key(SELECTED),
+    Step::Key("requestedLocales"),
+    Step::Index(0),
+];
+
+/// The tree at `root` with the ordinary marker of `reason` in place of the
+/// node at `path`, as a binding that could not represent that value submits
+/// it (D15:862).
+fn mark(mut root: Node, path: &[Step], reason: MarkerReason) -> Node {
+    let mut at = &mut root;
+    for step in path {
+        at = match (at, step) {
+            (Node::Object(members), Step::Key(key)) => members.get_mut(*key),
+            (Node::Array(items), Step::Index(index)) => items.get_mut(*index),
+            _ => None,
+        }
+        .expect("the path leads through the configuration");
+    }
+    *at = Node::Marker(Marker::Rejected(reason));
+    root
 }
 
 /// The programmatic entry's admission input fixture for the Snapshot whose
@@ -967,6 +992,81 @@ static ROOT_BOUNDS: [(&str, &str, &str, &str); 5] = [
     ),
 ];
 
+/// The `bootstrapOnly.snapshot` bounds a Snapshot of the storefront's value
+/// reaches, likewise. `maxRejectedMarkers` needs a Snapshot with markers, and
+/// `maxSingleMarkerCanonicalBytes` no marker frame reaches (Decision 015-219).
+static SNAPSHOT_BOUNDS: [(SnapshotBound, &str, &str, &str); 7] = [
+    (
+        SnapshotBound::Nodes,
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "entry.input.within-snapshot-nodes",
+    ),
+    (
+        SnapshotBound::Depth,
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-depth-at-bound",
+        "entry.input.within-snapshot-depth",
+    ),
+    (
+        SnapshotBound::CollectionEntries,
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "entry.input.within-snapshot-collection-entries",
+    ),
+    (
+        SnapshotBound::TotalStringBytes,
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "entry.input.within-snapshot-total-string-bytes",
+    ),
+    (
+        SnapshotBound::SingleStringBytes,
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-single-string-at-bound",
+        "entry.input.within-snapshot-single-string-bytes",
+    ),
+    (
+        SnapshotBound::EnvelopeCanonicalBytes,
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-envelope-at-bound",
+        "entry.input.within-snapshot-envelope-canonical-bytes",
+    ),
+    (
+        SnapshotBound::TraversalUnits,
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "entry.input.within-snapshot-traversal-units",
+    ),
+];
+
+/// The host-only reasons of an ordinary marker, which no file spells, each
+/// with the ID of its case.
+static HOST_MARKERS: [(MarkerReason, &str); 7] = [
+    (
+        MarkerReason::UnsupportedType,
+        "015-entry-snapshot-unsupported-type",
+    ),
+    (
+        MarkerReason::NonFiniteNumber,
+        "015-entry-snapshot-non-finite-number",
+    ),
+    (
+        MarkerReason::NonStringKey,
+        "015-entry-snapshot-non-string-key",
+    ),
+    (
+        MarkerReason::DynamicContainer,
+        "015-entry-snapshot-dynamic-container",
+    ),
+    (
+        MarkerReason::DynamicProperty,
+        "015-entry-snapshot-dynamic-property",
+    ),
+    (MarkerReason::SparseArray, "015-entry-snapshot-sparse-array"),
+    (MarkerReason::Cycle, "015-entry-snapshot-cycle"),
+];
+
 /// The entry's bounded and incompatible inputs on the resolver `constructed`.
 /// For each raw-input bound and each pre-policy root-value bound, a case
 /// whose bound is one below what the storefront's file counts, which the
@@ -1058,6 +1158,143 @@ fn entry_cases(constructed: &ConstructedResolver) -> Vec<Case> {
             relations: Vec::new(),
         });
     }
+    cases.extend(snapshot_cases(constructed, &storefront));
+    cases
+}
+
+/// The largest limit of `bound` below `count`, what the tree at `tree`
+/// counts, at which the Snapshot a binding submits of it is one the
+/// boundary admits, and that Snapshot: the terminal marker at the first
+/// overrun and no node after it (D15:868, Decision 015-199). It is one below
+/// the count unless the marker frames longer than what it takes the place of
+/// and so takes the envelope past the limit (D15:870), as the envelope's
+/// overrun at a configuration's last node, `schemaVersion`'s value, does;
+/// a lower limit then moves the overrun to an earlier node. A bound inspected
+/// as it streams has an at-least witness, so the limit need not be one below
+/// the count (D15:3485).
+fn first_over(tree: &Node, bound: SnapshotBound, count: u64) -> (u64, Node) {
+    (1..count)
+        .rev()
+        .find_map(|limit| {
+            let built = overrun(tree.clone(), bound, Bound::new(limit)?)?;
+            let report = SnapshotReport::Formal {
+                root: submit(&built)?,
+                digest: built.digest(),
+            };
+            read_report(Some(&report), &snapshot_limits(bound, limit))
+                .ok()
+                .map(|_| (limit, built))
+        })
+        .expect("a limit below the count admits a first-over Snapshot")
+}
+
+/// The storefront capability's `bootstrapOnly.snapshot` bounds, each with
+/// room for every Snapshot, but `bound` at `limit`.
+fn snapshot_limits(bound: SnapshotBound, limit: u64) -> SnapshotLimits {
+    let room: u64 = ROOMY.parse().expect("the room is a count");
+    let at = |each| Bound::new(if each == bound { limit } else { room }).expect("a positive bound");
+    SnapshotLimits {
+        max_nodes: at(SnapshotBound::Nodes),
+        max_depth: at(SnapshotBound::Depth),
+        max_collection_entries: at(SnapshotBound::CollectionEntries),
+        max_total_string_bytes: at(SnapshotBound::TotalStringBytes),
+        max_single_string_bytes: at(SnapshotBound::SingleStringBytes),
+        max_rejected_markers: at(SnapshotBound::RejectedMarkers),
+        max_envelope_canonical_bytes: at(SnapshotBound::EnvelopeCanonicalBytes),
+        max_single_marker_canonical_bytes: at(SnapshotBound::SingleMarkerCanonicalBytes),
+        max_traversal_units: at(SnapshotBound::TraversalUnits),
+    }
+}
+
+/// The cases of the `bootstrapOnly.snapshot` bounds and the host-only marker
+/// reasons, each programmatic-only where its Snapshot holds a marker no file
+/// spells (D15:3235). For each bound the storefront's tree reaches, a case
+/// one below its count, whose Snapshot holds the terminal marker at the first
+/// overrun (D15:868, Decision 015-199), and one at it, paired; for
+/// `maxRejectedMarkers`, a Snapshot whose default locale and first requested
+/// locale are markers, one below and at its two; and for each host-only
+/// reason, the default locale as that marker.
+fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) -> Vec<Case> {
+    let tree = node(&storefront.config);
+    let counted = SnapshotCounts::of(&tree).by_bound();
+    let only = || Side::Unpaired("programmatic-entry-snapshot");
+    let decisions: &[&str] = &["015-114", "015-199", "015-202"];
+    let mut cases = Vec::new();
+    for (bound, exceeded, at_bound, check) in &SNAPSHOT_BOUNDS {
+        let count = counted
+            .iter()
+            .find(|(each, _)| each == bound)
+            .map(|&(_, count)| count)
+            .expect("each bound is counted");
+        let name = bound.id().name;
+        let (limit, first) = first_over(&tree, *bound, count);
+        let over = Storefront::new().with_bootstrap("snapshot", name, limit);
+        cases.push(Case {
+            id: exceeded,
+            common: over.common(constructed),
+            file: only(),
+            programmatic: Side::Paired(snapshot_entry(&first)),
+            decisions,
+            checks: std::slice::from_ref(check),
+            relations: Vec::new(),
+        });
+        let at = Storefront::new().with_bootstrap("snapshot", name, count);
+        cases.push(Case {
+            id: at_bound,
+            common: at.common(constructed),
+            file: Side::Paired(at.file()),
+            programmatic: Side::Paired(at.programmatic()),
+            decisions,
+            checks: &[],
+            relations: Vec::new(),
+        });
+    }
+    let two = mark(
+        mark(tree, &DEFAULT, MarkerReason::UnsupportedType),
+        &FIRST_REQUESTED,
+        MarkerReason::UnsupportedType,
+    );
+    let (limit, first) = first_over(&two, SnapshotBound::RejectedMarkers, 2);
+    for (id, limit, submitted, checks) in [
+        (
+            "015-entry-snapshot-markers-exceeded",
+            limit,
+            first,
+            &[
+                "entry.input.json-compatible",
+                "entry.input.within-snapshot-rejected-markers",
+            ][..],
+        ),
+        (
+            "015-entry-snapshot-markers-at-bound",
+            2,
+            two,
+            &["entry.input.json-compatible"][..],
+        ),
+    ] {
+        let bounded = Storefront::new().with_bootstrap("snapshot", "maxRejectedMarkers", limit);
+        cases.push(Case {
+            id,
+            common: bounded.common(constructed),
+            file: only(),
+            programmatic: Side::Paired(snapshot_entry(&submitted)),
+            decisions: &["015-098", "015-114", "015-199"],
+            checks,
+            relations: Vec::new(),
+        });
+    }
+    let common = storefront.common(constructed);
+    for (reason, id) in &HOST_MARKERS {
+        cases.push(Case {
+            id,
+            common: common.clone(),
+            file: only(),
+            programmatic: Side::Paired(storefront.marked(*reason)),
+            decisions: &["015-098", "015-202"],
+            checks: &["entry.input.json-compatible"],
+            relations: Vec::new(),
+        });
+    }
     cases
 }
 
@@ -1123,7 +1360,9 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
                 }),
                 Side::Paired(input) => {
                     let outcome = resolved(&case.common, input, &bodies, constructed, &identity)
-                        .expect("each entry of a case runs")
+                        .unwrap_or_else(|unrunnable| {
+                            panic!("{} {side} does not run: {unrunnable:?}", case.id)
+                        })
                         .outcome;
                     let input = written(FIXTURES, case.id, input, &mut files, &mut kept);
                     let input = generate::write(&input)?;
@@ -1457,8 +1696,9 @@ mod tests {
     /// Both entries of a paired case reach one Materialized Resolution Input
     /// Set and agree where 015 makes them agree, unless an entry stops before
     /// it, which only an entry admission check's Finding does: then they
-    /// agree in their construction identity (D15:3233). A file-only case pairs no
-    /// programmatic entry and has no Shared evidence.
+    /// agree in their construction identity (D15:3233). A file-only or
+    /// programmatic-only case pairs no other entry and has no Shared evidence
+    /// (D15:3235).
     #[test]
     fn paired_entries_reach_one_set_and_agree() {
         for (case, done) in runs() {
@@ -1480,9 +1720,9 @@ mod tests {
                         case.id
                     );
                 }
-                [("file", file)] => {
-                    assert!(file.materialized.is_none(), "{}", case.id);
-                    assert!(file.outcome["resolutionEvidence"]["shared"].is_null());
+                [(_, only)] => {
+                    assert!(only.materialized.is_none(), "{}", case.id);
+                    assert!(only.outcome["resolutionEvidence"]["shared"].is_null());
                 }
                 _ => panic!("{} pairs neither side", case.id),
             }
@@ -1736,6 +1976,86 @@ mod tests {
                 assert_eq!(finding["details"]["reason"], reason.id(), "{id}/{side}");
             }
         }
+        // A Snapshot bound stops only the programmatic entry, whose Snapshot
+        // holds the terminal marker; at the bound, both entries are checked.
+        let tree = node(&Storefront::new().config);
+        let counted = SnapshotCounts::of(&tree).by_bound();
+        for (bound, exceeded, at_bound, check) in &SNAPSHOT_BOUNDS {
+            let count = counted.iter().find(|(each, _)| each == bound).unwrap().1;
+            let (limit, _) = first_over(&tree, *bound, count);
+            if *bound != SnapshotBound::EnvelopeCanonicalBytes {
+                assert_eq!(limit, count - 1, "{exceeded}");
+            }
+            let (_, done) = run_of(exceeded);
+            assert_eq!(done.len(), 1, "{exceeded}");
+            let (side, done) = &done[0];
+            assert_eq!(*side, "programmatic", "{exceeded}");
+            assert_eq!(done.outcome["outcome"], "blocked", "{exceeded}");
+            let finding = first(done).unwrap();
+            assert_eq!(finding["key"]["check"], *check, "{exceeded}");
+            assert_eq!(finding["details"]["bound"], bound.path(), "{exceeded}");
+            assert_eq!(finding["details"]["limit"], limit.to_string(), "{exceeded}");
+            for (side, done) in &run_of(at_bound).1 {
+                assert_eq!(done.outcome["outcome"], "checked", "{at_bound}/{side}");
+                assert!(first(done).is_none(), "{at_bound}/{side}");
+            }
+        }
+        // Two ordinary markers past a limit of one, and at a limit of two,
+        // where only the markers' own Finding stays.
+        let reported = |id: &str| -> Vec<Value> {
+            let (_, done) = run_of(id);
+            findings(&done[0].1.outcome)
+                .into_iter()
+                .map(|finding| finding["key"]["check"].clone())
+                .collect()
+        };
+        let markers = reported("015-entry-snapshot-markers-exceeded");
+        assert!(markers.contains(&json!("entry.input.within-snapshot-rejected-markers")));
+        assert!(markers.contains(&json!("entry.input.json-compatible")));
+        let markers = reported("015-entry-snapshot-markers-at-bound");
+        assert!(markers
+            .iter()
+            .all(|check| check == "entry.input.json-compatible"));
+        assert!(!markers.is_empty());
+        // Each host-only marker is refused for its own reason.
+        for (reason, id) in &HOST_MARKERS {
+            let (_, done) = run_of(id);
+            let finding = first(&done[0].1).unwrap();
+            assert_eq!(finding["details"]["reason"], reason.id(), "{id}");
+        }
+    }
+
+    /// A programmatic-only case names the reason its programmatic entry is
+    /// programmatic-only: its Snapshot holds a marker no file spells, an
+    /// ordinary one or the terminal one of a `bootstrapOnly.snapshot` bound
+    /// (D15:3235).
+    #[test]
+    fn a_programmatic_only_case_names_why_its_programmatic_entry_is_programmatic_only() {
+        fn holds_marker(node: &Value) -> bool {
+            match node {
+                Value::Object(members) => {
+                    members.contains_key("marker") || members.values().any(holds_marker)
+                }
+                Value::Array(items) => items.iter().any(holds_marker),
+                _ => false,
+            }
+        }
+        let mut programmatic_only = 0;
+        for case in all(committed()) {
+            let (Side::Unpaired(reason), Side::Paired(programmatic)) =
+                (&case.file, &case.programmatic)
+            else {
+                continue;
+            };
+            programmatic_only += 1;
+            assert_eq!(*reason, "programmatic-entry-snapshot", "{}", case.id);
+            let snapshot = &programmatic["configuration-programmatic"]["input"]["snapshot"];
+            assert!(holds_marker(&snapshot["snapshot"]), "{}", case.id);
+        }
+        assert_eq!(
+            programmatic_only,
+            SNAPSHOT_BOUNDS.len() + 2 + HOST_MARKERS.len()
+        );
     }
 
     /// Every file the cases write lies below the Resolver Cases' own

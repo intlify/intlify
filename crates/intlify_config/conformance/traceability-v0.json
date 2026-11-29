@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 65,
+      "mapped": 67,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 150
+      "gaps": 148
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 31,
+      "mapped": 39,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 160
+      "gaps": 152
     },
     {
       "kind": "construction-rule",
@@ -78,10 +78,10 @@
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 5,
+      "mapped": 12,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 61
+      "gaps": 54
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 189,
-      "mapped": 189,
+      "subjects": 212,
+      "mapped": 212,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -943,6 +943,15 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-number-not-portable",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ],
       "decisionClass": "resolver-semantic"
@@ -1210,6 +1219,37 @@
         "015-admission-vocabulary-repeated-member",
         "015-admission-vocabulary-strict-syntax",
         "015-admission-vocabulary-unknown-member"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-114"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2060,6 +2100,37 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-199"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-200"
       },
       "classes": [
@@ -2117,6 +2188,27 @@
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ],
       "decisionClass": "resolver-semantic"
@@ -2504,6 +2596,15 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-number-not-portable",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ]
     },
@@ -2625,6 +2726,126 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-single-string-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-collection-entries"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-collection-entries-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-depth"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-depth-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-envelope-canonical-bytes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-envelope-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-nodes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-nodes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-rejected-markers"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-markers-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-single-string-bytes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-single-string-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-total-string-bytes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-string-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "entry.input.within-snapshot-traversal-units"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-traversal-units-exceeded"
       ]
     },
     {
@@ -5697,6 +5918,13 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5741,6 +5969,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5785,6 +6036,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5830,6 +6104,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5875,6 +6172,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5920,6 +6240,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -5965,6 +6308,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -6011,6 +6377,13 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -6054,6 +6427,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -6098,6 +6494,29 @@
         "015-entry-parser-tokens-exceeded",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
+        "015-entry-snapshot-collection-entries-at-bound",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-depth-at-bound",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-envelope-at-bound",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-at-bound",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-single-string-at-bound",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-string-bytes-at-bound",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -6124,7 +6543,15 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-file-bytes-exceeded",
-        "015-entry-parser-tokens-exceeded"
+        "015-entry-parser-tokens-exceeded",
+        "015-entry-snapshot-collection-entries-exceeded",
+        "015-entry-snapshot-depth-exceeded",
+        "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-nodes-exceeded",
+        "015-entry-snapshot-single-string-exceeded",
+        "015-entry-snapshot-string-bytes-exceeded",
+        "015-entry-snapshot-traversal-units-exceeded"
       ]
     },
     {
@@ -6155,6 +6582,15 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-number-not-portable",
+        "015-entry-snapshot-cycle",
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-dynamic-property",
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-non-finite-number",
+        "015-entry-snapshot-non-string-key",
+        "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ]
     },
@@ -6241,6 +6677,51 @@
     {
       "subject": {
         "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/cycle"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-cycle"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/dynamic-container"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-dynamic-container"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/dynamic-property"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-dynamic-property"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
         "id": "project-profile-input-not-json-compatible/invalid-unicode"
       },
       "classes": [
@@ -6256,6 +6737,21 @@
     {
       "subject": {
         "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/non-finite-number"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-non-finite-number"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
         "id": "project-profile-input-not-json-compatible/non-portable-number"
       },
       "classes": [
@@ -6266,6 +6762,53 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-number-not-portable"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/non-string-key"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-non-string-key"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/sparse-array"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-sparse-array"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-input-not-json-compatible/unsupported-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-markers-at-bound",
+        "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-unsupported-type"
       ]
     },
     {
@@ -9080,6 +9623,368 @@
       "evidence": [
         "015-entry-single-string-exceeded",
         "entry.input.within-single-string-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-collection-entries-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-collection-entries-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-collection-entries-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-collection-entries-exceeded",
+        "entry.input.within-snapshot-collection-entries"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-cycle"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-cycle",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-depth-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-depth-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-depth-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-depth-exceeded",
+        "entry.input.within-snapshot-depth"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-dynamic-container"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-dynamic-container",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-dynamic-property"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-dynamic-property",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-envelope-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-envelope-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-envelope-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-envelope-exceeded",
+        "entry.input.within-snapshot-envelope-canonical-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-markers-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-markers-at-bound",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-markers-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-markers-exceeded",
+        "entry.input.json-compatible",
+        "entry.input.within-snapshot-rejected-markers"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-nodes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-nodes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-nodes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-nodes-exceeded",
+        "entry.input.within-snapshot-nodes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-non-finite-number"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-non-finite-number",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-non-string-key"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-non-string-key",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-single-string-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-single-string-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-single-string-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-single-string-exceeded",
+        "entry.input.within-snapshot-single-string-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-sparse-array"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-sparse-array",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-string-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-string-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-string-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-string-bytes-exceeded",
+        "entry.input.within-snapshot-total-string-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-traversal-units-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-traversal-units-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-traversal-units-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-traversal-units-exceeded",
+        "entry.input.within-snapshot-traversal-units"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-unsupported-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-unsupported-type",
+        "entry.input.json-compatible"
       ]
     },
     {
@@ -12212,10 +13117,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-114"
-    },
-    {
-      "kind": "decision",
       "id": "015-115"
     },
     {
@@ -12448,10 +13349,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-199"
-    },
-    {
-      "kind": "decision",
       "id": "015-203"
     },
     {
@@ -12568,39 +13465,7 @@
     },
     {
       "kind": "check",
-      "id": "entry.input.within-snapshot-collection-entries"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-depth"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-envelope-canonical-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-nodes"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-rejected-markers"
-    },
-    {
-      "kind": "check",
       "id": "entry.input.within-snapshot-single-marker-canonical-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-single-string-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-total-string-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "entry.input.within-snapshot-traversal-units"
     },
     {
       "kind": "check",
@@ -13409,34 +14274,6 @@
     {
       "kind": "finding-reason",
       "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/cycle"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/dynamic-container"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/dynamic-property"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/non-finite-number"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/non-string-key"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/sparse-array"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-input-not-json-compatible/unsupported-type"
     },
     {
       "kind": "finding-reason",

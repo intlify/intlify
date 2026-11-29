@@ -1,0 +1,44 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-snapshot-markers-at-bound",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-snapshot-markers-at-bound.common.json",
+    "digest": "sha256:181ef821453d69bd3a9680494503d471f5109718781a93fcd7202503156e00d8"
+  },
+  "entries": {
+    "file": {
+      "unpaired": {
+        "reason": "programmatic-entry-snapshot",
+        "verificationOwner": "intlify_config"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-snapshot-markers-at-bound.programmatic-input.json",
+        "digest": "sha256:f05ea0ba6fa55e0c4b61e169e0e0b4482ca9f528753c022bf0851ab1248ca277"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-snapshot-markers-at-bound.programmatic-expected.json",
+        "digest": "sha256:ddde022024069354c9f4f88c3b9175f683c1344688a11e79b9be237e3374b4c8"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-098",
+      "015-114",
+      "015-199"
+    ],
+    "ruleIds": [
+      "015.entry.input.json-compatible"
+    ],
+    "checkIds": [
+      "entry.input.json-compatible"
+    ]
+  }
+}

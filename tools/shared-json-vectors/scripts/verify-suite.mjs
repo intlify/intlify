@@ -1397,12 +1397,12 @@ for (const form of Object.keys(STEP_FORMS)) {
 // their keys' framing. A case names each check whose Finding its expected
 // outcomes report and, besides those, only checks that list no possible
 // Finding code and own a row of its outcomes, in byte order, each under its
-// rule (D15:3229); a file-only case expects no Shared evidence for its file
-// entry (D15:3235); paired entries that spell one value both reach
-// materialization unless an entry reports an entry admission Finding; and
-// paired entries carry one identity and, when both carry Shared evidence, one
-// Shared projection and Shared terminal state, and when both bundles are
-// also complete, one outcome, profile, and bindings (D15:3233).
+// rule (D15:3229); a file-only or programmatic-only case expects no Shared
+// evidence for its one entry (D15:3235); paired entries that spell one value
+// both reach materialization unless an entry reports an entry admission
+// Finding; and paired entries carry one identity and, when both carry Shared
+// evidence, one Shared projection and Shared terminal state, and when both
+// bundles are also complete, one outcome, profile, and bindings (D15:3233).
 const checkRegistry = named(registryMembers['check-registry'])
 const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId, row.ruleId]))
 const codelessChecks = new Set(
@@ -1683,6 +1683,14 @@ for (const entry of index.value.resolverCases ?? []) {
     file?.resolutionEvidence?.shared !== null
   ) {
     fail(`${entry.path}: a file-only case expects Shared evidence for its file entry`)
+  }
+  if (
+    manifest.entries?.file?.unpaired !== undefined &&
+    programmatic?.resolutionEvidence?.shared !== null
+  ) {
+    fail(
+      `${entry.path}: a programmatic-only case expects Shared evidence for its programmatic entry`
+    )
   }
   if (file === undefined || programmatic === undefined) {
     continue
