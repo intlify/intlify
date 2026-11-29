@@ -55,6 +55,7 @@ use super::resolution::resolved;
 mod bootstrap;
 mod capability_bounds;
 mod entry;
+mod policy_bounds;
 mod selection;
 mod structural;
 
@@ -760,8 +761,10 @@ impl Case {
 /// collection and references at the `artifactAdmission` bounds under the
 /// capability ([`capability_bounds::cases`]); and the selected policy's
 /// bootstrap at its work bounds, refused by candidate selection or body
-/// admission, or incompatible with the capability ([`bootstrap::cases`]).
-/// Each relation compares its case with the storefront (D15:3305).
+/// admission, or incompatible with the capability ([`bootstrap::cases`]);
+/// and each bound the admitted policy alone sets one below the count it
+/// rechecks ([`policy_bounds::cases`]). Each relation compares its case
+/// with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -916,6 +919,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(selection::cases(constructed));
     cases.extend(capability_bounds::cases(constructed));
     cases.extend(bootstrap::cases(constructed));
+    cases.extend(policy_bounds::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

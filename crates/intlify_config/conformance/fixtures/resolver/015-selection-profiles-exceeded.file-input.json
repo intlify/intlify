@@ -3,7 +3,7 @@
     "candidate": "configuration-file",
     "input": {
       "bytes": {
-        "path": "fixtures/resolver/015-selection-profiles-exceeded/configuration-file.input.bytes.json",
+        "path": "fixtures/resolver/015-recheck-profiles-exceeded/configuration-file.input.bytes.json",
         "digest": "sha256:04cf597f52a83fdcfca653d58fd411ca3753b14fbe287fa1550443160dd0623b"
       },
       "identity": "intlify-file-source.v0:storefront/intlify.config.json",

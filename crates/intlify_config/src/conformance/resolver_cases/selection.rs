@@ -34,7 +34,7 @@ fn string(value: &str) -> Value {
 
 /// `entry` with its selector, the CLI's or the programmatic one, reported
 /// as `report` instead.
-fn selecting(mut entry: Value, report: &Value) -> Value {
+pub(super) fn selecting(mut entry: Value, report: &Value) -> Value {
     for kind in [
         SafeOriginKind::ProfileSelectorCli,
         SafeOriginKind::ProfileSelectorProgrammatic,
@@ -46,12 +46,17 @@ fn selecting(mut entry: Value, report: &Value) -> Value {
     entry
 }
 
+/// Add the second declaration, a copy of the selected one.
+pub(super) fn declare_second(storefront: &mut Storefront) {
+    let declaration = storefront.config["profiles"][SELECTED].clone();
+    storefront.config["profiles"][SECOND] = declaration;
+}
+
 /// The storefront under `limits`, with a second declaration when `second`.
 fn storefront(limits: ResolutionLimits, second: bool) -> Storefront {
     let mut storefront = Storefront::at(limits);
     if second {
-        let declaration = storefront.config["profiles"][SELECTED].clone();
-        storefront.config["profiles"][SECOND] = declaration;
+        declare_second(&mut storefront);
     }
     storefront
 }

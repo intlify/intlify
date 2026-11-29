@@ -213,7 +213,7 @@ fn group(config: &mut Value) -> &mut Value {
 /// The units the storefront's schema-guided analysis counts: what the check
 /// reports past a limit of one, since the analysis counts every applicable
 /// evaluation before it compares the count with the bound (D15:1888).
-fn analysis_units(constructed: &ConstructedResolver) -> u64 {
+pub(super) fn analysis_units(constructed: &ConstructedResolver) -> u64 {
     let probe = Storefront::at(bound_at(Group::ConfigurationInput, UNITS, 1));
     let outcome = resolved(
         &probe.common(constructed),

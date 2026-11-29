@@ -31,16 +31,16 @@ const LONG_BROWSER: &str = "storefront-browser-hydration-client";
 /// What the storefront submits and its selected declaration references, as
 /// the `artifactAdmission` bounds count them: occurrences, and canonical
 /// bytes of each artifact and each reference.
-struct Counts {
-    artifacts: u64,
-    policy_artifacts: u64,
-    target_profile_artifacts: u64,
-    references: u64,
-    largest_artifact: u64,
-    artifact_bytes: u64,
-    largest_policy_reference: u64,
-    largest_target_profile_reference: u64,
-    reference_bytes: u64,
+pub(super) struct Counts {
+    pub(super) artifacts: u64,
+    pub(super) policy_artifacts: u64,
+    pub(super) target_profile_artifacts: u64,
+    pub(super) references: u64,
+    pub(super) largest_artifact: u64,
+    pub(super) artifact_bytes: u64,
+    pub(super) largest_policy_reference: u64,
+    pub(super) largest_target_profile_reference: u64,
+    pub(super) reference_bytes: u64,
 }
 
 /// `items` as a count.
@@ -49,7 +49,7 @@ fn count(items: usize) -> u64 {
 }
 
 impl Counts {
-    fn of(storefront: &Storefront) -> Self {
+    pub(super) fn of(storefront: &Storefront) -> Self {
         let members: Vec<FormalMember> = storefront
             .members
             .iter()
@@ -104,7 +104,7 @@ impl Counts {
 
 /// Rename the browser's Target Profile to `LONG_BROWSER`, so the browser's
 /// reference is the longest the declaration holds.
-fn long_browser(storefront: &mut Storefront) {
+pub(super) fn long_browser(storefront: &mut Storefront) {
     let (target, identity, _) = TARGETS[0];
     let member = storefront
         .members
@@ -279,21 +279,27 @@ fn bounded(name: &str, value: u64, long: bool) -> Storefront {
     storefront
 }
 
-/// The limit a case sets of the bound `name`: what `limit` takes from the
-/// storefront's counts with the bound at that very limit. The selected
+/// The limit a case sets: what `limit` takes from the counts of the
+/// storefront `build` makes with the bound at that very limit. The selected
 /// policy's section spells each bound in decimal, so the policy's own bytes,
 /// which the artifact bounds count, depend on how many digits the limit has;
 /// the limit is found once those digits stop changing.
-fn limit_of(name: &str, limit: fn(&Counts) -> u64, long: bool) -> u64 {
-    let mut value = limit(&Counts::of(&bounded(name, 1, long)));
+pub(super) fn settled(limit: fn(&Counts) -> u64, build: impl Fn(u64) -> Storefront) -> u64 {
+    let mut value = limit(&Counts::of(&build(1)));
     for _ in 0..4 {
-        let next = limit(&Counts::of(&bounded(name, value, long)));
+        let next = limit(&Counts::of(&build(value)));
         if next == value {
             return value;
         }
         value = next;
     }
-    panic!("the limit of {name} settles within four counts");
+    panic!("a limit settles within four counts");
+}
+
+/// The limit a case of the bound `name` sets, in the selected policy and the
+/// capability alike.
+fn limit_of(name: &str, limit: fn(&Counts) -> u64, long: bool) -> u64 {
+    settled(limit, |value| bounded(name, value, long))
 }
 
 /// The `artifactAdmission` cases on the resolver `constructed`, each bound

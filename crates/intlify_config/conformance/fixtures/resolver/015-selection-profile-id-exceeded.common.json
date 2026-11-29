@@ -42,7 +42,7 @@
     "input": {
       "members": [
         {
-          "path": "fixtures/resolver/015-selection-profile-id-exceeded/profile-resolution-artifact-collection.input.members.0.json",
+          "path": "fixtures/resolver/015-recheck-profile-id-exceeded/profile-resolution-artifact-collection.input.members.0.json",
           "digest": "sha256:f1b209501f5feec68ec89efe93216128510534f82f628804d59febd2f6e8c777"
         },
         {
@@ -83,7 +83,7 @@
   "resource-limit-policy-verification": {
     "candidate": "resource-limit-policy-verification",
     "input": {
-      "path": "fixtures/resolver/015-selection-profile-id-exceeded/resource-limit-policy-verification.input.json",
+      "path": "fixtures/resolver/015-recheck-profile-id-exceeded/resource-limit-policy-verification.input.json",
       "digest": "sha256:bada14d021337615ffb53b8f94f9e394ef18d8aa263c0fbfa591f07911f277f4"
     }
   },

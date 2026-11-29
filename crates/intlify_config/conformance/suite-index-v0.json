@@ -1365,6 +1365,96 @@
       "digest": "sha256:afe97e8fac0ec55f7d97139bd795a22d529cb1917b74d49b3ea595d63db24a0e"
     },
     {
+      "id": "015-recheck-artifact-bytes-exceeded",
+      "path": "cases/resolver/015-recheck-artifact-bytes-exceeded.json",
+      "digest": "sha256:dc54a334e1f5471f85322e2ed08761ac77ab81f4d3f6f01804dc76233af19ef9"
+    },
+    {
+      "id": "015-recheck-artifact-exceeded",
+      "path": "cases/resolver/015-recheck-artifact-exceeded.json",
+      "digest": "sha256:94345947b5930cdccf3e61cfc1cc48c1d0ab5b4fc957c4a4bbb8bf70941cbd24"
+    },
+    {
+      "id": "015-recheck-artifacts-exceeded",
+      "path": "cases/resolver/015-recheck-artifacts-exceeded.json",
+      "digest": "sha256:b975b20d50152b6f86f4c4ce8f2f8b9693265fef8646c5f5feef155fede707f9"
+    },
+    {
+      "id": "015-recheck-policy-artifacts-exceeded",
+      "path": "cases/resolver/015-recheck-policy-artifacts-exceeded.json",
+      "digest": "sha256:25d37e7b364442dd68cb3d4d188136270b22812af8e6c342f6fcc72fe58381e6"
+    },
+    {
+      "id": "015-recheck-policy-reference-exceeded",
+      "path": "cases/resolver/015-recheck-policy-reference-exceeded.json",
+      "digest": "sha256:e62a161708c2e71aee89fbcc50a7d0e58c6a2a1b49837d55964b127372072030"
+    },
+    {
+      "id": "015-recheck-profile-id-exceeded",
+      "path": "cases/resolver/015-recheck-profile-id-exceeded.json",
+      "digest": "sha256:27e5f987ed7522f85d5477382d1292dcca41ce815675296ceb202366d111264c"
+    },
+    {
+      "id": "015-recheck-profiles-exceeded",
+      "path": "cases/resolver/015-recheck-profiles-exceeded.json",
+      "digest": "sha256:4c6d9e9149c3bc1a95c0dbf2519173de32a973a584e8e6576afea1aecaa9213f"
+    },
+    {
+      "id": "015-recheck-reference-bytes-exceeded",
+      "path": "cases/resolver/015-recheck-reference-bytes-exceeded.json",
+      "digest": "sha256:ad26c46956848cff04bf14ef703ba9f7c38b7017c47b65b5dbd8c065830a8371"
+    },
+    {
+      "id": "015-recheck-references-exceeded",
+      "path": "cases/resolver/015-recheck-references-exceeded.json",
+      "digest": "sha256:eb7fb03b14a3bf8f564b174e2df18508791d6659dbf45bfad4193e43c98e959a"
+    },
+    {
+      "id": "015-recheck-root-collection-entries-exceeded",
+      "path": "cases/resolver/015-recheck-root-collection-entries-exceeded.json",
+      "digest": "sha256:774bf063f07e9d7694a919cbfbd94f4703bf4a70a62af2c8393ad515e29fc19c"
+    },
+    {
+      "id": "015-recheck-root-depth-exceeded",
+      "path": "cases/resolver/015-recheck-root-depth-exceeded.json",
+      "digest": "sha256:bec0eac99cdc4238fb7df73f95acbb4c6d1fecc961a385d5dbfc382d4e9d1579"
+    },
+    {
+      "id": "015-recheck-root-longest-string-exceeded",
+      "path": "cases/resolver/015-recheck-root-longest-string-exceeded.json",
+      "digest": "sha256:bb2716fc3dfb368006f9aee9b1b5e0cfdbb4f501ae485c3fa4003fb124df7328"
+    },
+    {
+      "id": "015-recheck-root-nodes-exceeded",
+      "path": "cases/resolver/015-recheck-root-nodes-exceeded.json",
+      "digest": "sha256:247779a865725c992f982e9c1f2626b0f0f99e3e4a0f58037d119670d736532a"
+    },
+    {
+      "id": "015-recheck-root-string-bytes-exceeded",
+      "path": "cases/resolver/015-recheck-root-string-bytes-exceeded.json",
+      "digest": "sha256:4a506e713e75a4473250fb29bd7536226cc0ee8945f4533a0bf27ad850701bd4"
+    },
+    {
+      "id": "015-recheck-selector-exceeded",
+      "path": "cases/resolver/015-recheck-selector-exceeded.json",
+      "digest": "sha256:dd507e4f4d73c5bc6556a3a7c0cbf851db6a92b9379fa9074d390a2900229ed9"
+    },
+    {
+      "id": "015-recheck-structural-analysis-exceeded",
+      "path": "cases/resolver/015-recheck-structural-analysis-exceeded.json",
+      "digest": "sha256:0ee9c1cb772596d2adb00d841940b92439baebb8327020d9e7e4dcfae98085bb"
+    },
+    {
+      "id": "015-recheck-target-profile-artifacts-exceeded",
+      "path": "cases/resolver/015-recheck-target-profile-artifacts-exceeded.json",
+      "digest": "sha256:d2adcb41cc21921985ebdc708756d9f05a46c74c0454c165845b9934216ee36a"
+    },
+    {
+      "id": "015-recheck-target-profile-reference-exceeded",
+      "path": "cases/resolver/015-recheck-target-profile-reference-exceeded.json",
+      "digest": "sha256:f012b80e41890a3408ec33f765776033a6f4712c00a6f98a43328d7dc1894c4e"
+    },
+    {
       "id": "015-reporting-entry-limit-exceeded",
       "path": "cases/resolver/015-reporting-entry-limit-exceeded.json",
       "digest": "sha256:6c23cb8b07b435e300f3da80181924e12a89d71994c36a8b343c005309542ce4"
@@ -1382,7 +1472,7 @@
     {
       "id": "015-selection-profile-id-exceeded",
       "path": "cases/resolver/015-selection-profile-id-exceeded.json",
-      "digest": "sha256:d54be06a176dc7dd9ad29a34bb9863195a953ae3f037739271780bb508ef4e4d"
+      "digest": "sha256:1d033a98b4c5cf1e56806f23601851f11a98f395bced05af392b1812b51ad5c0"
     },
     {
       "id": "015-selection-profiles-at-bound",
@@ -1392,7 +1482,7 @@
     {
       "id": "015-selection-profiles-exceeded",
       "path": "cases/resolver/015-selection-profiles-exceeded.json",
-      "digest": "sha256:511e47c653c3a496cbba80e2479ba0a8e4e838b8624b14e3971ec34aee637489"
+      "digest": "sha256:d85ba22742fda94d15d807c623cf508db1b9fc92c3063b7252d03d9a566259fa"
     },
     {
       "id": "015-selection-selector-exceeded",
@@ -1442,7 +1532,7 @@
     {
       "id": "015-structural-analysis-units-exceeded",
       "path": "cases/resolver/015-structural-analysis-units-exceeded.json",
-      "digest": "sha256:943d56d40e64a59b74993ddb17b6165d0e676904a745af5f93c208bea12f3647"
+      "digest": "sha256:5a5ba05fa8e7fbe6f940072cf98936be3b3841df21199e46d1de94909bb2a234"
     },
     {
       "id": "015-structural-group-field-missing",

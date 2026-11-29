@@ -15,10 +15,10 @@
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 90,
+      "mapped": 104,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 101
+      "gaps": 87
     },
     {
       "kind": "construction-rule",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 286,
-      "mapped": 286,
+      "subjects": 304,
+      "mapped": 304,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -605,7 +605,25 @@
         "015-capability-references-exceeded",
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
-        "015-capability-target-profile-reference-exceeded"
+        "015-capability-target-profile-reference-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -651,6 +669,24 @@
         "015-capability-reference-bytes-exceeded",
         "015-capability-references-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -1006,6 +1042,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-recheck-selector-exceeded",
         "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
@@ -3483,6 +3520,21 @@
     {
       "subject": {
         "kind": "check",
+        "id": "resource-policy.artifact-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "resource-policy.artifact-bytes.within-capability"
       },
       "classes": [
@@ -3493,6 +3545,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-capability-artifact-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-exceeded"
       ]
     },
     {
@@ -3513,6 +3580,21 @@
     {
       "subject": {
         "kind": "check",
+        "id": "resource-policy.artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "resource-policy.artifacts.within-capability"
       },
       "classes": [
@@ -3523,6 +3605,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-capability-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-artifacts-exceeded"
       ]
     },
     {
@@ -3552,7 +3649,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-capability-policy-reference-exceeded"
+        "015-capability-policy-reference-exceeded",
+        "015-recheck-policy-reference-exceeded"
       ]
     },
     {
@@ -3573,6 +3671,37 @@
     {
       "subject": {
         "kind": "check",
+        "id": "resource-policy.profile-id.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-selector-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.profiles.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profiles-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "resource-policy.reference-bytes.within-bound"
       },
       "classes": [
@@ -3582,7 +3711,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-capability-reference-bytes-exceeded"
+        "015-capability-reference-bytes-exceeded",
+        "015-recheck-reference-bytes-exceeded"
       ]
     },
     {
@@ -3612,7 +3742,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-capability-references-exceeded"
+        "015-capability-references-exceeded",
+        "015-recheck-references-exceeded"
       ]
     },
     {
@@ -3750,6 +3881,126 @@
     {
       "subject": {
         "kind": "check",
+        "id": "resource-policy.root-collection-entries.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-collection-entries-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-depth.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-depth-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-longest-string.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-longest-string-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-nodes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-nodes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.root-string-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-string-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.selector.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-selector-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.structural-analysis.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-structural-analysis-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-artifacts.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "resource-policy.target-profile-artifacts.within-capability"
       },
       "classes": [
@@ -3774,7 +4025,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-capability-target-profile-reference-exceeded"
+        "015-capability-target-profile-reference-exceeded",
+        "015-recheck-target-profile-reference-exceeded"
       ]
     },
     {
@@ -7303,6 +7555,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7444,6 +7714,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
@@ -7585,6 +7873,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7727,6 +8033,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -7869,6 +8193,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -8011,6 +8353,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -8153,6 +8513,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -8279,6 +8657,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -8419,6 +8815,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
@@ -8560,6 +8974,24 @@
         "015-entry-string-not-unicode",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-selection-profile-id-at-bound",
@@ -8840,6 +9272,24 @@
         "015-entry-nodes-exceeded",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-exceeded",
+        "015-recheck-artifact-bytes-exceeded",
+        "015-recheck-artifact-exceeded",
+        "015-recheck-artifacts-exceeded",
+        "015-recheck-policy-artifacts-exceeded",
+        "015-recheck-policy-reference-exceeded",
+        "015-recheck-profile-id-exceeded",
+        "015-recheck-profiles-exceeded",
+        "015-recheck-reference-bytes-exceeded",
+        "015-recheck-references-exceeded",
+        "015-recheck-root-collection-entries-exceeded",
+        "015-recheck-root-depth-exceeded",
+        "015-recheck-root-longest-string-exceeded",
+        "015-recheck-root-nodes-exceeded",
+        "015-recheck-root-string-bytes-exceeded",
+        "015-recheck-selector-exceeded",
+        "015-recheck-structural-analysis-exceeded",
+        "015-recheck-target-profile-artifacts-exceeded",
+        "015-recheck-target-profile-reference-exceeded",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-exceeded",
         "015-selection-selector-exceeded",
@@ -13225,6 +13675,295 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-recheck-artifact-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-bytes-exceeded",
+        "resource-policy.artifact-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-artifact-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifact-exceeded",
+        "resource-policy.artifact.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-artifacts-exceeded",
+        "resource-policy.artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-policy-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-artifacts-exceeded",
+        "resource-policy.policy-artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-policy-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-policy-reference-exceeded",
+        "resource-policy.policy-reference.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-profile-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profile-id-exceeded",
+        "resource-policy.profile-id.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-profiles-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-profiles-exceeded",
+        "resource-policy.profiles.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-reference-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-reference-bytes-exceeded",
+        "resource-policy.reference-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-references-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-references-exceeded",
+        "resource-policy.references.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-collection-entries-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-collection-entries-exceeded",
+        "resource-policy.root-collection-entries.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-depth-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-depth-exceeded",
+        "resource-policy.root-depth.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-longest-string-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-longest-string-exceeded",
+        "resource-policy.root-longest-string.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-nodes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-nodes-exceeded",
+        "resource-policy.root-nodes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-root-string-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-root-string-bytes-exceeded",
+        "resource-policy.root-string-bytes.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-selector-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-selector-exceeded",
+        "resource-policy.profile-id.within-bound",
+        "resource-policy.selector.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-structural-analysis-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-structural-analysis-exceeded",
+        "resource-policy.structural-analysis.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-target-profile-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-artifacts-exceeded",
+        "resource-policy.target-profile-artifacts.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-recheck-target-profile-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-recheck-target-profile-reference-exceeded",
+        "resource-policy.target-profile-reference.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-reporting-entry-limit-exceeded"
       },
       "classes": [
@@ -17223,62 +17962,6 @@
     {
       "kind": "check",
       "id": "negotiation.destination.member"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.profile-id.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.profiles.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-collection-entries.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-depth.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-longest-string.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-nodes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.root-string-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.selector.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.structural-analysis.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-artifacts.within-bound"
     },
     {
       "kind": "check",
