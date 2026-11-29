@@ -945,9 +945,214 @@
       "digest": "sha256:fb85eae36f90ccd7fb79a532f581f5535befc7e2aba8d364135d6ca0e5e4ac9c"
     },
     {
+      "id": "015-entry-collection-entries-at-bound",
+      "path": "cases/resolver/015-entry-collection-entries-at-bound.json",
+      "digest": "sha256:bfc5f1e23c27c29e75c9b4e838562fb54a996804f786d12f74da9a5c6e6bcc8d"
+    },
+    {
+      "id": "015-entry-collection-entries-exceeded",
+      "path": "cases/resolver/015-entry-collection-entries-exceeded.json",
+      "digest": "sha256:703e245a118706da67349dcebde2474854ed9fc713742fa5d9feca685f170959"
+    },
+    {
+      "id": "015-entry-depth-at-bound",
+      "path": "cases/resolver/015-entry-depth-at-bound.json",
+      "digest": "sha256:ac5450e5f4d2b9f60525c17034f323c12a5c4a39a786d6aaa1df809faadfe50c"
+    },
+    {
+      "id": "015-entry-depth-exceeded",
+      "path": "cases/resolver/015-entry-depth-exceeded.json",
+      "digest": "sha256:96eb1fe4549136064604980d70d2d868869b8cf95b5d6a741ea5d9e1e53b536b"
+    },
+    {
+      "id": "015-entry-file-bytes-at-bound",
+      "path": "cases/resolver/015-entry-file-bytes-at-bound.json",
+      "digest": "sha256:3b3e767734dea47f3d6db2ede1b49708a91ee25d9b78027bd401ec3c21939729"
+    },
+    {
+      "id": "015-entry-file-bytes-exceeded",
+      "path": "cases/resolver/015-entry-file-bytes-exceeded.json",
+      "digest": "sha256:4856e50326031e76d1e10b84d64415a6259192aad065fb7caa754f69b781d153"
+    },
+    {
       "id": "015-entry-json-invalid",
       "path": "cases/resolver/015-entry-json-invalid.json",
       "digest": "sha256:aacd0e254e283b14635b02ab067080de0a56e7405b2dcc79a6e2fcbbebf314bc"
+    },
+    {
+      "id": "015-entry-member-duplicate",
+      "path": "cases/resolver/015-entry-member-duplicate.json",
+      "digest": "sha256:cc1d8bf83c9c534d827bdb228fa3d10e1f5d87dac5af0fcefa140699867d6ab4"
+    },
+    {
+      "id": "015-entry-nodes-at-bound",
+      "path": "cases/resolver/015-entry-nodes-at-bound.json",
+      "digest": "sha256:4e952bf3c24501e32e73549e880e7e7a16e852bb9cda14770932ecf0d6959492"
+    },
+    {
+      "id": "015-entry-nodes-exceeded",
+      "path": "cases/resolver/015-entry-nodes-exceeded.json",
+      "digest": "sha256:90b4d443602b936225ffce6c6510a5b56316815c58d883cc280e49bf541f9eb6"
+    },
+    {
+      "id": "015-entry-number-not-portable",
+      "path": "cases/resolver/015-entry-number-not-portable.json",
+      "digest": "sha256:b43f7c551f25dbc86f969511bcbd691b302eff84b422f58f1f1e80a1ce77f722"
+    },
+    {
+      "id": "015-entry-parser-tokens-at-bound",
+      "path": "cases/resolver/015-entry-parser-tokens-at-bound.json",
+      "digest": "sha256:09254d10d55b012bbc376c4e511962abece17ca7368b3463bca7aa02b6552a04"
+    },
+    {
+      "id": "015-entry-parser-tokens-exceeded",
+      "path": "cases/resolver/015-entry-parser-tokens-exceeded.json",
+      "digest": "sha256:51a8ee79c6d94fd13a12900ca43c928a17957e68679e7748964097bcf7bf0fce"
+    },
+    {
+      "id": "015-entry-single-string-at-bound",
+      "path": "cases/resolver/015-entry-single-string-at-bound.json",
+      "digest": "sha256:058285d721db0341bdf6b95e71afbeaefa738ab8af6946c5a430aca9ae3de3b4"
+    },
+    {
+      "id": "015-entry-single-string-exceeded",
+      "path": "cases/resolver/015-entry-single-string-exceeded.json",
+      "digest": "sha256:e96d44af150b25c1724113a66a594c6ef16d6e4a2024125c18d42ba87baba51b"
+    },
+    {
+      "id": "015-entry-snapshot-collection-entries-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-collection-entries-at-bound.json",
+      "digest": "sha256:4e443d2117d43661124a473cb5ee32abf84335caa2b321d03e21cbeb120ff3cb"
+    },
+    {
+      "id": "015-entry-snapshot-collection-entries-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-collection-entries-exceeded.json",
+      "digest": "sha256:acba57fd4719be64d9f433de1739537774b48c2034fb0a3d311303816b52847f"
+    },
+    {
+      "id": "015-entry-snapshot-cycle",
+      "path": "cases/resolver/015-entry-snapshot-cycle.json",
+      "digest": "sha256:8c14e6c7a6e00e2a035a80bdbd47e55b0d99f1a2cc98b9cfcfc98fefcdfc0b12"
+    },
+    {
+      "id": "015-entry-snapshot-depth-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-depth-at-bound.json",
+      "digest": "sha256:ebab805eefbea6e513352353ab357e49781bd12c71778de8ca523e4e829a8c24"
+    },
+    {
+      "id": "015-entry-snapshot-depth-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-depth-exceeded.json",
+      "digest": "sha256:c05eec6a3cebbcafa25ab80ccb8fa034ec6cba93f3c4d85e4aa6386b2192d328"
+    },
+    {
+      "id": "015-entry-snapshot-dynamic-container",
+      "path": "cases/resolver/015-entry-snapshot-dynamic-container.json",
+      "digest": "sha256:50d6fcd67e73d01d317ca1006d43af00ddb3cca286fb24c46931fd76213726a9"
+    },
+    {
+      "id": "015-entry-snapshot-dynamic-property",
+      "path": "cases/resolver/015-entry-snapshot-dynamic-property.json",
+      "digest": "sha256:1b9f13e7095f36197e0eeefcac6e13f24e61b171e8683f1ba51972980f7c17e0"
+    },
+    {
+      "id": "015-entry-snapshot-envelope-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-envelope-at-bound.json",
+      "digest": "sha256:bb694fb008dcc45566bd639d9876d9a604bba27b481d7303e1750713fe635929"
+    },
+    {
+      "id": "015-entry-snapshot-envelope-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-envelope-exceeded.json",
+      "digest": "sha256:43e3725bd26283eff43c5d9f090cb02bd406861669c7c909cfb4005aac27660e"
+    },
+    {
+      "id": "015-entry-snapshot-markers-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-markers-at-bound.json",
+      "digest": "sha256:2afdcee5c207a76a34d885e2f8deaa63d2cf0ef6b7c11dc4d20bfbb106af445a"
+    },
+    {
+      "id": "015-entry-snapshot-markers-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-markers-exceeded.json",
+      "digest": "sha256:95b1ebefcb0d8e5026406c92f6ba0aab5aa4f4db892d8444e25a308fcd905381"
+    },
+    {
+      "id": "015-entry-snapshot-nodes-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-nodes-at-bound.json",
+      "digest": "sha256:021361f258d12b11a104c99e0a9074e8cfcf35015072efdac1aefbf4a3cbd3b3"
+    },
+    {
+      "id": "015-entry-snapshot-nodes-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-nodes-exceeded.json",
+      "digest": "sha256:1ecff6f03084fa33d85db8a87434c4669b0fe0d39caebffd8f484b3c7bf94d0f"
+    },
+    {
+      "id": "015-entry-snapshot-non-finite-number",
+      "path": "cases/resolver/015-entry-snapshot-non-finite-number.json",
+      "digest": "sha256:57c7c41b444d0738cdeda3d040558c36af91d6b926812afde3a92ee5cc92452c"
+    },
+    {
+      "id": "015-entry-snapshot-non-string-key",
+      "path": "cases/resolver/015-entry-snapshot-non-string-key.json",
+      "digest": "sha256:3e64b76351f7be5a422653be2a0a7e14de774bde6eb1345a6fce9918bd66c04a"
+    },
+    {
+      "id": "015-entry-snapshot-single-marker-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-single-marker-exceeded.json",
+      "digest": "sha256:347cfb5d9a583dfe45059eb5f2bc7da7d68ca79bef3006f38515698a672695d9"
+    },
+    {
+      "id": "015-entry-snapshot-single-string-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-single-string-at-bound.json",
+      "digest": "sha256:ec407de0839d9abb540e5128e1a4fc4dd7040da4d6bfb348122a571aedd004b4"
+    },
+    {
+      "id": "015-entry-snapshot-single-string-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-single-string-exceeded.json",
+      "digest": "sha256:bd432305fddbad99244a57f21f9500624af5d2b2df9bdbb321b44722b03fd816"
+    },
+    {
+      "id": "015-entry-snapshot-sparse-array",
+      "path": "cases/resolver/015-entry-snapshot-sparse-array.json",
+      "digest": "sha256:25676f6a151def91625cf86df5003124cfeb6644fe9b63497b3c0fc171ee774c"
+    },
+    {
+      "id": "015-entry-snapshot-string-bytes-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-string-bytes-at-bound.json",
+      "digest": "sha256:548ed06b5b89b017e93e35fb482004b4c2410c1607650c0aa7d6a00ea2327f78"
+    },
+    {
+      "id": "015-entry-snapshot-string-bytes-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-string-bytes-exceeded.json",
+      "digest": "sha256:b0d78851da485d3a55165ff6da3f4558ef1d657a148712350a0f52f67a54fcf8"
+    },
+    {
+      "id": "015-entry-snapshot-traversal-units-at-bound",
+      "path": "cases/resolver/015-entry-snapshot-traversal-units-at-bound.json",
+      "digest": "sha256:23b2a2e576a840c9a3969dee5f1da2db499bb7b5078d33e273feea10b2901a6e"
+    },
+    {
+      "id": "015-entry-snapshot-traversal-units-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-traversal-units-exceeded.json",
+      "digest": "sha256:39dc9edf69e92295b8364a876253c73c14bdce814c501f04ac492f506c732717"
+    },
+    {
+      "id": "015-entry-snapshot-unsupported-type",
+      "path": "cases/resolver/015-entry-snapshot-unsupported-type.json",
+      "digest": "sha256:2d35887c1b4e7f8a1d7a156e48444320acbe8f4c67f5f66c48561231de7245ae"
+    },
+    {
+      "id": "015-entry-string-bytes-at-bound",
+      "path": "cases/resolver/015-entry-string-bytes-at-bound.json",
+      "digest": "sha256:289d557b1adf1428b3284d1dcdced0f350c8981121499b58c9aaa2c3ef6133e5"
+    },
+    {
+      "id": "015-entry-string-bytes-exceeded",
+      "path": "cases/resolver/015-entry-string-bytes-exceeded.json",
+      "digest": "sha256:d0e927dfde62706cd8fef64d17033528b755bd8c29fd10f5904f2eafbc648c80"
+    },
+    {
+      "id": "015-entry-string-not-unicode",
+      "path": "cases/resolver/015-entry-string-not-unicode.json",
+      "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
       "id": "015-locale-default-not-in-project",

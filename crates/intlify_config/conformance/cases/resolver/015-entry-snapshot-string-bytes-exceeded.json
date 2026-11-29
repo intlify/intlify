@@ -1,0 +1,44 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-snapshot-string-bytes-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-snapshot-string-bytes-exceeded.common.json",
+    "digest": "sha256:a8d52583fde31c3baa9a4eeafe9e8b8119d9d4ba98d87f0e751c5aba5cbe5f36"
+  },
+  "entries": {
+    "file": {
+      "unpaired": {
+        "reason": "programmatic-entry-snapshot",
+        "verificationOwner": "intlify_config"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-snapshot-string-bytes-exceeded.programmatic-input.json",
+        "digest": "sha256:4ef7ebe1add96880b88e997b88fa83968877ea037758cd76dfd6c85a3262bf28"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-snapshot-string-bytes-exceeded.programmatic-expected.json",
+        "digest": "sha256:d737805b79d2243cb7eb7bda91a049db76a132c1e8a83aaad8139ddf0ee461dc"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-114",
+      "015-199",
+      "015-202"
+    ],
+    "ruleIds": [
+      "015.entry.input.within-snapshot-total-string-bytes"
+    ],
+    "checkIds": [
+      "entry.input.within-snapshot-total-string-bytes"
+    ]
+  }
+}

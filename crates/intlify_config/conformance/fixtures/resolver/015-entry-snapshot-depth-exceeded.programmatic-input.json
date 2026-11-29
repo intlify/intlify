@@ -1,0 +1,93 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "object": [
+            [
+              "$schema",
+              {
+                "string": "https://invalid.example/editor-only-schema"
+              }
+            ],
+            [
+              "profiles",
+              {
+                "object": [
+                  [
+                    "app",
+                    {
+                      "object": [
+                        [
+                          "coverage",
+                          {
+                            "object": [
+                              [
+                                "defaultMode",
+                                {
+                                  "string": "direct-required"
+                                }
+                              ],
+                              [
+                                "rules",
+                                {
+                                  "array": [
+                                    {
+                                      "object": [
+                                        [
+                                          "mode",
+                                          {
+                                            "string": "fallback-allowed"
+                                          }
+                                        ],
+                                        [
+                                          "requestedLocales",
+                                          {
+                                            "array": [
+                                              {
+                                                "marker": {
+                                                  "reason": "bootstrap-limit-exceeded",
+                                                  "boundPath": "bootstrapOnly.snapshot.maxDepth",
+                                                  "witness": "8"
+                                                }
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "digest": "sha256:85d6fc1b4d6a62f2d974e31e296585e4433b51048df8df49e47a358558f729cf"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:85d6fc1b4d6a62f2d974e31e296585e4433b51048df8df49e47a358558f729cf",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

@@ -1397,11 +1397,12 @@ for (const form of Object.keys(STEP_FORMS)) {
 // their keys' framing. A case names each check whose Finding its expected
 // outcomes report and, besides those, only checks that list no possible
 // Finding code and own a row of its outcomes, in byte order, each under its
-// rule (D15:3229); a file-only case expects no Shared evidence for its file
-// entry (D15:3235); and paired
-// entries carry one identity and, when both carry Shared evidence, one
-// Shared projection and Shared terminal state, and when both bundles are
-// also complete, one outcome, profile, and bindings (D15:3233).
+// rule (D15:3229); a file-only or programmatic-only case expects no Shared
+// evidence for its one entry (D15:3235); paired entries that spell one value
+// both reach materialization unless an entry reports an entry admission
+// Finding; and paired entries carry one identity and, when both carry Shared
+// evidence, one Shared projection and Shared terminal state, and when both
+// bundles are also complete, one outcome, profile, and bindings (D15:3233).
 const checkRegistry = named(registryMembers['check-registry'])
 const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId, row.ruleId]))
 const codelessChecks = new Set(
@@ -1683,21 +1684,38 @@ for (const entry of index.value.resolverCases ?? []) {
   ) {
     fail(`${entry.path}: a file-only case expects Shared evidence for its file entry`)
   }
+  if (
+    manifest.entries?.file?.unpaired !== undefined &&
+    programmatic?.resolutionEvidence?.shared !== null
+  ) {
+    fail(
+      `${entry.path}: a programmatic-only case expects Shared evidence for its programmatic entry`
+    )
+  }
   if (file === undefined || programmatic === undefined) {
     continue
   }
   // Two entries that spell one value under one selector, beside the one
-  // common input, reach one Materialized Resolution Input Set.
-  const oneSet =
+  // common input, reach one Materialized Resolution Input Set, unless an
+  // entry admission check stops one before it, as a raw-input bound stops
+  // only the file entry; that entry then reports the check's Finding
+  // (D15:3233).
+  const oneSpelling =
     values.file?.value !== undefined &&
     isDeepStrictEqual(values.file.value, values.programmatic?.value) &&
     isDeepStrictEqual(values.file.selector, values.programmatic?.selector)
+  const stops = [...reported].some(
+    check => typeof check === 'string' && check.startsWith('entry.input.')
+  )
+  const reached = materialized(file) && materialized(programmatic)
+  const oneSet = oneSpelling && reached
   const sharedStates = outcome =>
     (outcome.resolutionEvidence?.terminalStates ?? []).filter(state => state.domain === 'shared')
   const bothComplete =
     file.resolutionEvidence?.complete === true && programmatic.resolutionEvidence?.complete === true
   if (
     file.resolverConstructionIdentity !== programmatic.resolverConstructionIdentity ||
+    (oneSpelling && !stops && !reached) ||
     (oneSet &&
       (!isDeepStrictEqual(
         file.resolutionEvidence?.shared,

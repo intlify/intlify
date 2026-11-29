@@ -1,0 +1,32 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "marker": {
+            "reason": "bootstrap-limit-exceeded",
+            "boundPath": "bootstrapOnly.snapshot.maxEnvelopeCanonicalBytes",
+            "witness": "4380"
+          }
+        },
+        "digest": "sha256:dc4f44e684bac90e99de38b68885f32fb5b54c3a2fc9445874a78c4f7c367fff"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:dc4f44e684bac90e99de38b68885f32fb5b54c3a2fc9445874a78c4f7c367fff",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

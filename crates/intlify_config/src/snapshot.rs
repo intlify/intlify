@@ -16,6 +16,13 @@
 //! ([`crate::boundary::snapshot`]). Like the file entry's value, the tree
 //! carries configuration and has no `Debug`.
 
+#[cfg(any(
+    feature = "benchmark",
+    feature = "conformance",
+    all(test, feature = "icu4x")
+))]
+pub(crate) mod overrun;
+
 use std::collections::BTreeMap;
 
 use intlify_shared_json::encoding::digest_bytes;
