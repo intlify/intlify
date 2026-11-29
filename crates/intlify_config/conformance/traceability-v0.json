@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 83,
+      "mapped": 91,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 132
+      "gaps": 124
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 83,
+      "mapped": 90,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 108
+      "gaps": 101
     },
     {
       "kind": "construction-rule",
@@ -69,19 +69,19 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 16,
+      "mapped": 20,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 32
+      "gaps": 28
     },
     {
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 12,
+      "mapped": 26,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 54
+      "gaps": 40
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 263,
-      "mapped": 263,
+      "subjects": 286,
+      "mapped": 286,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -505,6 +505,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-041"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-044"
       },
       "classes": [
@@ -620,6 +637,16 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
         "015-capability-policy-reference-exceeded",
         "015-capability-reference-bytes-exceeded",
         "015-capability-references-exceeded",
@@ -928,7 +955,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-artifact-collection-reordered"
+        "015-artifact-collection-reordered",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-duplicate-envelope"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1185,6 +1214,7 @@
         "id": "015-101"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1201,7 +1231,37 @@
         "015-admission-capability-value-rules-malformed-capability",
         "015-admission-capability-value-rules-non-canonical-bound",
         "015-admission-capability-value-rules-non-positive-bound",
-        "015-admission-capability-value-rules-unrepresentable-bound"
+        "015-admission-capability-value-rules-unrepresentable-bound",
+        "015-bootstrap-capability-incompatible"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-103"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1281,6 +1341,7 @@
         "015-admission-capability-value-rules-non-canonical-bound",
         "015-admission-capability-value-rules-non-positive-bound",
         "015-admission-capability-value-rules-unrepresentable-bound",
+        "015-bootstrap-capability-incompatible",
         "015-construction-resolver-capability-specification-body-schema",
         "015-construction-resolver-capability-specification-envelope",
         "015-construction-resolver-capability-specification-file-digest",
@@ -1291,6 +1352,35 @@
         "015-entry-file-bytes-exceeded",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-111"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1482,6 +1572,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-118"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-119"
       },
       "classes": [
@@ -1533,6 +1640,7 @@
         "id": "015-120"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1552,7 +1660,8 @@
         "015-admission-verification-reserved-members-secret-bearing-input",
         "015-admission-verification-strict-syntax",
         "015-admission-verification-unknown-member",
-        "015-admission-verification-value-rules"
+        "015-admission-verification-value-rules",
+        "015-bootstrap-body-integrity-invalid"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1815,6 +1924,22 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-136"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2093,6 +2218,29 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-145"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-146"
       },
       "classes": [
@@ -2246,6 +2394,45 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-selection-selector-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-163"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-164"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -3441,6 +3628,123 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-capability-references-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.bootstrap-candidate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.candidate-body"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.compatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-decoded-allocation"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-envelope-depth"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-metadata-scan"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.resource-limits.within-validation-work"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-exceeded"
       ]
     },
     {
@@ -6932,6 +7236,29 @@
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7035,6 +7362,29 @@
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7151,6 +7501,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7270,6 +7643,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7389,6 +7785,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7508,6 +7927,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7627,6 +8069,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7747,6 +8212,29 @@
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7849,6 +8337,29 @@
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -7965,6 +8476,29 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-capability-incompatible",
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-duplicate-envelope",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-not-found",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded",
         "015-capability-artifact-at-bound",
         "015-capability-artifact-bytes-at-bound",
         "015-capability-artifact-bytes-exceeded",
@@ -8070,6 +8604,44 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-artifact-collection-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-artifact-reference-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch",
+        "015-bootstrap-identity-mismatch",
+        "015-bootstrap-kind-mismatch",
+        "015-bootstrap-not-found",
+        "015-bootstrap-revision-mismatch",
+        "015-bootstrap-role-kind-mismatch",
+        "015-bootstrap-specification-revision-mismatch",
+        "015-bootstrap-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-bootstrap-limit-exceeded"
       },
       "classes": [
@@ -8079,6 +8651,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-exceeded",
         "015-entry-file-bytes-exceeded",
         "015-entry-parser-tokens-exceeded",
         "015-entry-snapshot-collection-entries-exceeded",
@@ -8273,6 +8849,39 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-resource-policy-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-resource-policy-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "015-bootstrap-body-schema-invalid",
+        "015-bootstrap-resolution-invalid",
+        "015-bootstrap-resolution-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-schema-version-unsupported"
       },
       "classes": [
@@ -8361,6 +8970,156 @@
         "015-structural-profile-field-unknown",
         "015-structural-root-field-unknown",
         "015-structural-target-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-identity-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-kind-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-not-found"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-revision-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/specification-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-reference-not-admitted/specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-unsupported"
       ]
     },
     {
@@ -8528,6 +9287,66 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/body-schema-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-schema-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-missing"
       ]
     },
     {
@@ -10418,6 +11237,370 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-artifact-collection-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-body-schema-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-schema-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-capability-incompatible",
+        "resource-policy.resource-limits.compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-conflicting-content",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-decoded-allocation-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-decoded-allocation-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-exceeded",
+        "resource-policy.resource-limits.within-decoded-allocation"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-digest-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-duplicate-envelope",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-envelope-depth-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-envelope-depth-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-envelope-depth-exceeded",
+        "resource-policy.resource-limits.within-envelope-depth"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-identity-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-kind-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-metadata-scan-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-metadata-scan-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-metadata-scan-exceeded",
+        "resource-policy.resource-limits.within-metadata-scan"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-not-found",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-resolution-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-invalid",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-resolution-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-resolution-missing",
+        "resource-policy.resource-limits.candidate-body"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-revision-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-role-kind-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-specification-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-mismatch",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-specification-revision-unsupported",
+        "resource-policy.resource-limits.bootstrap-candidate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-validation-work-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-bootstrap-validation-work-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-validation-work-exceeded",
+        "resource-policy.resource-limits.within-validation-work"
       ]
     },
     {
@@ -15407,10 +16590,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-041"
-    },
-    {
-      "kind": "decision",
       "id": "015-042"
     },
     {
@@ -15547,10 +16726,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-103"
-    },
-    {
-      "kind": "decision",
       "id": "015-104"
     },
     {
@@ -15567,10 +16742,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-111"
-    },
-    {
-      "kind": "decision",
       "id": "015-113"
     },
     {
@@ -15580,10 +16751,6 @@
     {
       "kind": "decision",
       "id": "015-116"
-    },
-    {
-      "kind": "decision",
-      "id": "015-118"
     },
     {
       "kind": "decision",
@@ -15623,19 +16790,11 @@
     },
     {
       "kind": "decision",
-      "id": "015-136"
-    },
-    {
-      "kind": "decision",
       "id": "015-139"
     },
     {
       "kind": "decision",
       "id": "015-143"
-    },
-    {
-      "kind": "decision",
-      "id": "015-145"
     },
     {
       "kind": "decision",
@@ -15680,14 +16839,6 @@
     {
       "kind": "decision",
       "id": "015-162"
-    },
-    {
-      "kind": "decision",
-      "id": "015-163"
-    },
-    {
-      "kind": "decision",
-      "id": "015-164"
     },
     {
       "kind": "decision",
@@ -16099,34 +17250,6 @@
     },
     {
       "kind": "check",
-      "id": "resource-policy.resource-limits.bootstrap-candidate"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.candidate-body"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.compatible"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-decoded-allocation"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-envelope-depth"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-metadata-scan"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.resource-limits.within-validation-work"
-    },
-    {
-      "kind": "check",
       "id": "resource-policy.root-collection-entries.within-bound"
     },
     {
@@ -16263,14 +17386,6 @@
     },
     {
       "kind": "finding-code",
-      "id": "project-profile-artifact-collection-not-admitted"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-artifact-reference-not-admitted"
-    },
-    {
-      "kind": "finding-code",
       "id": "project-profile-coverage-rule-conflict"
     },
     {
@@ -16359,14 +17474,6 @@
     },
     {
       "kind": "finding-code",
-      "id": "project-profile-resource-policy-capability-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-resource-policy-not-admitted"
-    },
-    {
-      "kind": "finding-code",
       "id": "project-profile-specification-input-incomplete"
     },
     {
@@ -16391,51 +17498,11 @@
     },
     {
       "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/conflicting-content"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/duplicate-envelope"
-    },
-    {
-      "kind": "finding-reason",
       "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
     },
     {
       "kind": "finding-reason",
       "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/digest-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/identity-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/kind-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/not-found"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/revision-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/role-kind-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/specification-revision-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-reference-not-admitted/specification-revision-unsupported"
     },
     {
       "kind": "finding-reason",
@@ -16572,22 +17639,6 @@
     {
       "kind": "finding-reason",
       "id": "project-profile-negotiation-specification-not-admitted/unsupported"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/body-integrity-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/body-schema-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-resource-policy-not-admitted/project-profile-resolution-missing"
     },
     {
       "kind": "finding-reason",

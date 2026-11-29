@@ -28,15 +28,6 @@ use super::{
 };
 
 impl Storefront {
-    /// The storefront whose implementation capability sets the bootstrap
-    /// bound `name` of `group` to `value`.
-    fn with_bootstrap(mut self, group: &str, name: &str, value: u64) -> Self {
-        let bound = &mut self.capability["bootstrapOnly"][group][name];
-        assert!(bound.is_string(), "{group}.{name} is a bootstrap bound");
-        *bound = json!(value.to_string());
-        self
-    }
-
     /// The configuration's bytes with the selected profile's
     /// `defaultRequestedLocale` member spelled as `member` instead.
     fn spelled(&self, member: &str) -> Vec<u8> {

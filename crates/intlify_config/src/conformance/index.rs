@@ -710,7 +710,7 @@ mod tests {
         // The 20 bodies, then the 44 construction cases, the 118 input
         // admission cases, the 84 Resolver Cases, the 87 Handoff Vectors,
         // and the 19 conditional obligations.
-        assert_eq!(named.len(), 20 + 44 + 118 + 101 + 87 + 19);
+        assert_eq!(named.len(), 20 + 44 + 118 + 124 + 87 + 19);
         assert_eq!(
             named,
             artifacts
