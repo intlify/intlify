@@ -1758,6 +1758,41 @@
       "id": "015-structural-target-key-invalid",
       "path": "cases/resolver/015-structural-target-key-invalid.json",
       "digest": "sha256:02e30d984b85842f9a1bedffa1df5770a11244c32c827161e7eb62cfcd7fc63a"
+    },
+    {
+      "id": "015-vocabulary-body-integrity-invalid",
+      "path": "cases/resolver/015-vocabulary-body-integrity-invalid.json",
+      "digest": "sha256:b922d7afd1a7ab9d1c95e4b5788c431cc8b8bc83b745394306a5976be2b95fe7"
+    },
+    {
+      "id": "015-vocabulary-digest-mismatch",
+      "path": "cases/resolver/015-vocabulary-digest-mismatch.json",
+      "digest": "sha256:8c33f910f5b2e75e0a77784c8c003a36c4209411e1850b21f3523b2899c50e05"
+    },
+    {
+      "id": "015-vocabulary-identity-mismatch",
+      "path": "cases/resolver/015-vocabulary-identity-mismatch.json",
+      "digest": "sha256:5fab9ea7de9d32a3a13aac29bb82c4a436dc0b64b39270c642f10a931281ae49"
+    },
+    {
+      "id": "015-vocabulary-member-duplicate",
+      "path": "cases/resolver/015-vocabulary-member-duplicate.json",
+      "digest": "sha256:f8e3e7ed0ad1d3abc4098fbad3329980b25c6b38478ea6a226b8d88ebd4ea44f"
+    },
+    {
+      "id": "015-vocabulary-member-invalid",
+      "path": "cases/resolver/015-vocabulary-member-invalid.json",
+      "digest": "sha256:a2506187ed94c76b922c15671fc10b194b7a32bd3a81f979f8498254ccb431d4"
+    },
+    {
+      "id": "015-vocabulary-non-canonical-order",
+      "path": "cases/resolver/015-vocabulary-non-canonical-order.json",
+      "digest": "sha256:08e429f4af2619ce2db08ac82b39072c5a7c3a73807af6070188baf2b13dce0c"
+    },
+    {
+      "id": "015-vocabulary-revision-mismatch",
+      "path": "cases/resolver/015-vocabulary-revision-mismatch.json",
+      "digest": "sha256:27beaa7c58fca510017579db8b7474e3ceb1f1883c022ba44eccb22741b74665"
     }
   ],
   "handoffVectors": [

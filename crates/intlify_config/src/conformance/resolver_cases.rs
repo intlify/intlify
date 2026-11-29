@@ -59,6 +59,7 @@ mod policy_bounds;
 mod selection;
 mod slots;
 mod structural;
+mod vocabulary;
 
 /// Where the suite holds the Resolver Cases' manifests and their fixtures.
 const CASES: &str = "cases/resolver";
@@ -779,8 +780,9 @@ impl Case {
 /// each bound the admitted policy alone sets one below the count it
 /// rechecks ([`policy_bounds::cases`]); and each slot of the Profile
 /// Resolution Specification Input missing or asserting another
-/// specification ([`slots::cases`]). Each relation compares its case with
-/// the storefront (D15:3305).
+/// specification ([`slots::cases`]); and the vocabulary artifact refused
+/// for itself or against its assertion ([`vocabulary::cases`]). Each
+/// relation compares its case with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -937,6 +939,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(bootstrap::cases(constructed));
     cases.extend(policy_bounds::cases(constructed));
     cases.extend(slots::cases(constructed));
+    cases.extend(vocabulary::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

@@ -15,10 +15,10 @@
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 112,
+      "mapped": 114,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 79
+      "gaps": 77
     },
     {
       "kind": "construction-rule",
@@ -69,19 +69,19 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 27,
+      "mapped": 28,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 21
+      "gaps": 20
     },
     {
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 39,
+      "mapped": 46,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 27
+      "gaps": 20
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 326,
-      "mapped": 326,
+      "subjects": 333,
+      "mapped": 333,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -1311,6 +1311,7 @@
         "id": "015-099"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1324,7 +1325,14 @@
         "015-admission-vocabulary-raw-bounds",
         "015-admission-vocabulary-repeated-member",
         "015-admission-vocabulary-strict-syntax",
-        "015-admission-vocabulary-unknown-member"
+        "015-admission-vocabulary-unknown-member",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2117,6 +2125,7 @@
         "id": "015-138"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -2130,7 +2139,14 @@
         "015-admission-vocabulary-raw-bounds",
         "015-admission-vocabulary-repeated-member",
         "015-admission-vocabulary-strict-syntax",
-        "015-admission-vocabulary-unknown-member"
+        "015-admission-vocabulary-unknown-member",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -4387,6 +4403,41 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.vocabulary.asserted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-revision-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.vocabulary.intact"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order"
       ]
     },
     {
@@ -7888,7 +7939,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8068,7 +8126,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8250,7 +8315,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8432,7 +8504,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8614,7 +8693,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8796,7 +8882,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -8978,7 +9071,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -9144,7 +9244,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -9323,7 +9430,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -9505,7 +9619,14 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
-        "015-structural-target-key-invalid"
+        "015-structural-target-key-invalid",
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -9688,6 +9809,27 @@
         "015-entry-snapshot-sparse-array",
         "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-body-integrity-invalid",
+        "015-vocabulary-digest-mismatch",
+        "015-vocabulary-identity-mismatch",
+        "015-vocabulary-member-duplicate",
+        "015-vocabulary-member-invalid",
+        "015-vocabulary-non-canonical-order",
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -10364,6 +10506,111 @@
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-unsupported-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-body-integrity-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-digest-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-identity-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-member-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/member-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-member-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/non-canonical-order"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-non-canonical-order"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-intent-surface-class-vocabulary-not-admitted/revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-revision-mismatch"
       ]
     },
     {
@@ -15749,6 +15996,118 @@
     },
     {
       "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-body-integrity-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-body-integrity-invalid",
+        "specification.vocabulary.intact"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-digest-mismatch",
+        "specification.vocabulary.asserted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-identity-mismatch",
+        "specification.vocabulary.asserted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-member-duplicate",
+        "specification.vocabulary.intact"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-member-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-member-invalid",
+        "specification.vocabulary.intact"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-non-canonical-order"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-non-canonical-order",
+        "specification.vocabulary.intact"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-vocabulary-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-revision-mismatch",
+        "specification.vocabulary.asserted"
+      ]
+    },
+    {
+      "subject": {
         "kind": "handoff-vector",
         "id": "015-handoff-binding-subset-execution-integration"
       },
@@ -19160,14 +19519,6 @@
     },
     {
       "kind": "check",
-      "id": "specification.vocabulary.asserted"
-    },
-    {
-      "kind": "check",
-      "id": "specification.vocabulary.intact"
-    },
-    {
-      "kind": "check",
       "id": "target.requested-locales.directed"
     },
     {
@@ -19205,10 +19556,6 @@
     {
       "kind": "finding-code",
       "id": "project-profile-hydration-relation-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted"
     },
     {
       "kind": "finding-code",
@@ -19313,34 +19660,6 @@
     {
       "kind": "finding-reason",
       "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/body-integrity-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/digest-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/identity-mismatch"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/member-duplicate"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/member-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/non-canonical-order"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-intent-surface-class-vocabulary-not-admitted/revision-mismatch"
     },
     {
       "kind": "finding-reason",

@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-vocabulary-identity-mismatch",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-vocabulary-identity-mismatch.common.json",
+    "digest": "sha256:ed27b799bc1300b9380933b776c483850e9a4fe63e81a6e945f2bf24fae40759"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-vocabulary-identity-mismatch.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-vocabulary-identity-mismatch.file-expected.json",
+        "digest": "sha256:b85944203a11d382730fa817aef313f28e96e1fcabf297fc8840cb93868536ba"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-vocabulary-identity-mismatch.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-vocabulary-identity-mismatch.programmatic-expected.json",
+        "digest": "sha256:f47c8551597b82e7b0b981016a3db3187b4ef38e2e2ab2173da40cdd8ed4a5d5"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-099",
+      "015-138"
+    ],
+    "ruleIds": [
+      "015.specification.vocabulary.asserted"
+    ],
+    "checkIds": [
+      "specification.vocabulary.asserted"
+    ]
+  }
+}
