@@ -53,6 +53,7 @@ use super::index::SuiteFile;
 use super::resolution::resolved;
 
 mod entry;
+mod structural;
 
 /// Where the suite holds the Resolver Cases' manifests and their fixtures.
 const CASES: &str = "cases/resolver";
@@ -714,10 +715,10 @@ impl Case {
 /// evidence; and each diagnostic domain exhausting, Entry before any Shared
 /// evidence and Shared beside a complete Entry; the storefront without a
 /// source default and with three fallback sequences, checked; the storefront
-/// negotiating
-/// among six locales, with aliases and a second group, checked; and the
-/// storefront with a second group, checked; and the entry's bounded and
-/// incompatible inputs ([`entry::cases`]). Each relation compares its case
+/// negotiating among six locales, with aliases and a second group, checked;
+/// the storefront with a second group, checked; the entry's bounded and
+/// incompatible inputs ([`entry::cases`]); and the configurations structural
+/// admission refuses ([`structural::cases`]). Each relation compares its case
 /// with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
@@ -869,6 +870,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
         },
     ];
     cases.extend(entry::cases(constructed));
+    cases.extend(structural::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

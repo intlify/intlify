@@ -1193,6 +1193,131 @@
       "id": "015-storefront-two-groups",
       "path": "cases/resolver/015-storefront-two-groups.json",
       "digest": "sha256:109e0d494b5aaae2203c8c4e55acb4538da4b4fd6f71721273a6d4efc226aada"
+    },
+    {
+      "id": "015-structural-analysis-units-at-bound",
+      "path": "cases/resolver/015-structural-analysis-units-at-bound.json",
+      "digest": "sha256:09735fb38a92783c191b79a91db8a4fba9f2700cd4a3e74224ce7c6cb77efe1e"
+    },
+    {
+      "id": "015-structural-analysis-units-exceeded",
+      "path": "cases/resolver/015-structural-analysis-units-exceeded.json",
+      "digest": "sha256:943d56d40e64a59b74993ddb17b6165d0e676904a745af5f93c208bea12f3647"
+    },
+    {
+      "id": "015-structural-group-field-missing",
+      "path": "cases/resolver/015-structural-group-field-missing.json",
+      "digest": "sha256:195c5c9dd42c124e381a481c293aaf6b5c512abc19f1a42b7a3c782a60f14ba5"
+    },
+    {
+      "id": "015-structural-group-field-type",
+      "path": "cases/resolver/015-structural-group-field-type.json",
+      "digest": "sha256:8464fa6a47cb85119ea5544a84c6c48d0670cda37b68877f8bbf03e5764a3151"
+    },
+    {
+      "id": "015-structural-group-field-unknown",
+      "path": "cases/resolver/015-structural-group-field-unknown.json",
+      "digest": "sha256:a94ad0efd8f84ad2ef7a69ee940bee197389ba07b82ab19552e44bd1dded7e79"
+    },
+    {
+      "id": "015-structural-group-field-value",
+      "path": "cases/resolver/015-structural-group-field-value.json",
+      "digest": "sha256:91fae99fb9c852f7fea9e39997d003b54bd1e9f1b68fa8f3a5cd629797040bac"
+    },
+    {
+      "id": "015-structural-group-key-invalid",
+      "path": "cases/resolver/015-structural-group-key-invalid.json",
+      "digest": "sha256:e32c4a08fe5ba7aac3d02447923f8d32c560765e8ac3f0fb9a259f60e3254eb7"
+    },
+    {
+      "id": "015-structural-profile-field-missing",
+      "path": "cases/resolver/015-structural-profile-field-missing.json",
+      "digest": "sha256:20993fb907b2919f1fed3c1704d660473a9a283dc304abd3027ba633baa48a2f"
+    },
+    {
+      "id": "015-structural-profile-field-type",
+      "path": "cases/resolver/015-structural-profile-field-type.json",
+      "digest": "sha256:77e0f1f83492caeebb90b70cafffb7182360a1f7663ef0efa6677dfa86e08b82"
+    },
+    {
+      "id": "015-structural-profile-field-unknown",
+      "path": "cases/resolver/015-structural-profile-field-unknown.json",
+      "digest": "sha256:713dfdf857690eadb1d967699c4b2234526eb5ab2b427c0a2c3a2d2b400b0314"
+    },
+    {
+      "id": "015-structural-profile-field-value",
+      "path": "cases/resolver/015-structural-profile-field-value.json",
+      "digest": "sha256:a616e74f6fd11653b895297142d00f69837616395e45b828f118caf52a17b9bd"
+    },
+    {
+      "id": "015-structural-profile-key-invalid",
+      "path": "cases/resolver/015-structural-profile-key-invalid.json",
+      "digest": "sha256:1a10a8207fb34d47160fecf259ebfa94450cdc93c496ed7aa1368d1c9c03633b"
+    },
+    {
+      "id": "015-structural-root-field-missing",
+      "path": "cases/resolver/015-structural-root-field-missing.json",
+      "digest": "sha256:2e7e43dbcaf45aeb3e8a5606a1cfa69c9061a8654493fa11e64e1f68082f77c4"
+    },
+    {
+      "id": "015-structural-root-field-type",
+      "path": "cases/resolver/015-structural-root-field-type.json",
+      "digest": "sha256:79d02f31a1bbc3b13a38e36d5546d107d9f848626ce6950c0cf7d8d770e5263c"
+    },
+    {
+      "id": "015-structural-root-field-unknown",
+      "path": "cases/resolver/015-structural-root-field-unknown.json",
+      "digest": "sha256:b9358674b32a3eff8764a4a7724ecda313be4399ef03f27f2c2e4d98f64b634a"
+    },
+    {
+      "id": "015-structural-root-field-value",
+      "path": "cases/resolver/015-structural-root-field-value.json",
+      "digest": "sha256:ace1d7e28cffb9f08019a6505f9e7d2fc51cf274605c3610be847da243f4356f"
+    },
+    {
+      "id": "015-structural-root-not-object",
+      "path": "cases/resolver/015-structural-root-not-object.json",
+      "digest": "sha256:c8f397b60d24046863e96deb546c5ce13918e0d63d0fc32e6800f013289869aa"
+    },
+    {
+      "id": "015-structural-schema-version-missing",
+      "path": "cases/resolver/015-structural-schema-version-missing.json",
+      "digest": "sha256:b5328442fc8a64a01e27855d08163944ba9714fdc34bb532eed6e4b89b6925fb"
+    },
+    {
+      "id": "015-structural-schema-version-not-string",
+      "path": "cases/resolver/015-structural-schema-version-not-string.json",
+      "digest": "sha256:ed24542da84cc0b7edc012ddcd29dd4ef4dce0a8df06d7d1842fb2c31f0413ef"
+    },
+    {
+      "id": "015-structural-schema-version-unsupported",
+      "path": "cases/resolver/015-structural-schema-version-unsupported.json",
+      "digest": "sha256:fcf109145c949a45d9a7fdc7c29b466a107ac45f393917855a82ec641cb6819f"
+    },
+    {
+      "id": "015-structural-target-field-missing",
+      "path": "cases/resolver/015-structural-target-field-missing.json",
+      "digest": "sha256:80631c16f7584333588201dad814be7328a1dd543ab11c5365526726e3b3a4e6"
+    },
+    {
+      "id": "015-structural-target-field-type",
+      "path": "cases/resolver/015-structural-target-field-type.json",
+      "digest": "sha256:780ccfb588fdb84c89004b1c0ee9139b37790a4c384748513ac2063990510e4d"
+    },
+    {
+      "id": "015-structural-target-field-unknown",
+      "path": "cases/resolver/015-structural-target-field-unknown.json",
+      "digest": "sha256:b728c1a7f25dd1fc83b09a421234517282511522c15e058320a7abe4aea6e31d"
+    },
+    {
+      "id": "015-structural-target-field-value",
+      "path": "cases/resolver/015-structural-target-field-value.json",
+      "digest": "sha256:ada5e3f7f473a2c0f5f08575b42f89b3c768ea80b2fba691185ffabe30364405"
+    },
+    {
+      "id": "015-structural-target-key-invalid",
+      "path": "cases/resolver/015-structural-target-key-invalid.json",
+      "digest": "sha256:02e30d984b85842f9a1bedffa1df5770a11244c32c827161e7eb62cfcd7fc63a"
     }
   ],
   "handoffVectors": [

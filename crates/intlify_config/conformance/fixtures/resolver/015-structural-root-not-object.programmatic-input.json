@@ -1,0 +1,28 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "array": []
+        },
+        "digest": "sha256:af6688ff8e040089fc4357f858cdc784b55b73cbc4928bf511deab34a8e38c39"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:af6688ff8e040089fc4357f858cdc784b55b73cbc4928bf511deab34a8e38c39",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

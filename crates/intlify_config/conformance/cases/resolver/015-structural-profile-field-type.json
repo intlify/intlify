@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-structural-profile-field-type",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-structural-profile-field-type.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-structural-profile-field-type.file-input.json",
+        "digest": "sha256:79538a764823b3bb17df53c0ec20bb5e0f53d4f735f9346483d0fc6b384b43e8"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-structural-profile-field-type.file-expected.json",
+        "digest": "sha256:d32d2350c8c52cfd3b3dc4b26da6b5eccd7ea5732c65cb01e5db34764e54970a"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-structural-profile-field-type.programmatic-input.json",
+        "digest": "sha256:04f2b44d23f826a13af97f03332da90400236392baf35ae3d98bec61354d57a2"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-structural-profile-field-type.programmatic-expected.json",
+        "digest": "sha256:d312f0cbc83e5a953b7970aad77a748c2e25c67102ee8d4f35cfeae70c7bf29e"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-151",
+      "015-155"
+    ],
+    "ruleIds": [
+      "015.structural.profile.field-type"
+    ],
+    "checkIds": [
+      "structural.profile.field-type"
+    ]
+  }
+}

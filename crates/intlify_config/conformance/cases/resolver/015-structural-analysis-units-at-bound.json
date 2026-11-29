@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-structural-analysis-units-at-bound",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-structural-analysis-units-at-bound.common.json",
+    "digest": "sha256:eea39ad71287be6bdfe95cacaa9b9acc949d9bfa6bbd75ee2dc221efc2c39457"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-structural-analysis-units-at-bound.file-input.json",
+        "digest": "sha256:78448ed4dda3fa6e07d6db0c85e9f9b02ff2e4c2869388453b97281b82bb29c0"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-structural-analysis-units-at-bound.file-expected.json",
+        "digest": "sha256:fb0589ca51bdb570a60d7084eec064a4d4a0bdb0121c9547c991c21ce28a7abb"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-structural-analysis-units-at-bound.programmatic-input.json",
+        "digest": "sha256:97f0360e45211adc1889ffd6ce79ca0cd614c06d56afeda6e3b19d081a2c7a84"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-structural-analysis-units-at-bound.programmatic-expected.json",
+        "digest": "sha256:f0bc3a1e013fb405151d00c1bf330f230a2b8894e5931b87cbaae54c1b973f98"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-039",
+      "015-119"
+    ],
+    "ruleIds": [],
+    "checkIds": []
+  }
+}
