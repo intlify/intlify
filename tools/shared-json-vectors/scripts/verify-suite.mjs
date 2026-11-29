@@ -1394,14 +1394,21 @@ for (const form of Object.keys(STEP_FORMS)) {
 // Entry exhausts without Shared evidence, the reserve's cause have no owner,
 // each last in its array and naming the terminal state's cause
 // (D15:3271-3303); and its bindings are in ascending unsigned byte order of
-// their keys' framing. A case traces each check whose Finding its expected
-// outcomes report, in byte order, under that check's rule; a file-only case
-// expects no Shared evidence for its file entry (D15:3235); and paired
+// their keys' framing. A case names each check whose Finding its expected
+// outcomes report and, besides those, only checks that list no possible
+// Finding code and own a row of its outcomes, in byte order, each under its
+// rule (D15:3229); a file-only case expects no Shared evidence for its file
+// entry (D15:3235); and paired
 // entries carry one identity and, when both carry Shared evidence, one
 // Shared projection and Shared terminal state, and when both bundles are
 // also complete, one outcome, profile, and bindings (D15:3233).
 const checkRegistry = named(registryMembers['check-registry'])
 const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId, row.ruleId]))
+const codelessChecks = new Set(
+  (checkRegistry?.rows ?? [])
+    .filter(row => Array.isArray(row.possibleFindingCodes) && row.possibleFindingCodes.length === 0)
+    .map(row => row.checkId)
+)
 const icu4xData = resolve(crate, '../intlify_locale_icu4x/data')
 const dataAddresses = (
   readJson(resolve(icu4xData, 'manifest.json'), 'manifest.json').value?.payloads ?? []
@@ -1479,6 +1486,27 @@ const resolverListing = new Map()
 function findingRows(outcome) {
   const evidence = outcome?.resolutionEvidence ?? {}
   return DOMAINS.flatMap(domain => evidence[domain]?.findings ?? [])
+}
+
+/**
+ * The checks that own a row of an expected outcome's projections.
+ *
+ * @param outcome - The expected outcome.
+ * @returns The owners' check IDs; a reserved row has no owner.
+ */
+function rowOwners(outcome) {
+  const evidence = outcome?.resolutionEvidence ?? {}
+  return DOMAINS.flatMap(domain => {
+    const projection = evidence[domain]
+    if (projection === null || typeof projection !== 'object' || Array.isArray(projection)) {
+      return []
+    }
+    return Object.values(projection)
+      .filter(Array.isArray)
+      .flat()
+      .map(row => row?.owner?.check)
+      .filter(check => typeof check === 'string')
+  })
 }
 
 /**
@@ -1627,21 +1655,26 @@ for (const entry of index.value.resolverCases ?? []) {
     outcomes,
     relations: Array.isArray(manifest.relations) ? manifest.relations : []
   })
-  const checks = [
-    ...new Set(
-      Object.values(outcomes).flatMap(outcome =>
-        findingRows(outcome).map(row => row.record?.key?.check)
-      )
+  const reported = new Set(
+    Object.values(outcomes).flatMap(outcome =>
+      findingRows(outcome).map(row => row.record?.key?.check)
     )
-  ].sort(byBytes)
+  )
+  const owners = new Set(Object.values(outcomes).flatMap(rowOwners))
+  const traced = Array.isArray(traceability?.checkIds) ? traceability.checkIds : []
   if (
-    !isDeepStrictEqual(traceability?.checkIds, checks) ||
+    !Array.isArray(traceability?.checkIds) ||
+    !traced.every((check, at) => at === 0 || byBytes(traced[at - 1], check) < 0) ||
+    ![...reported].every(check => traced.includes(check)) ||
+    !traced.every(
+      check => reported.has(check) || (codelessChecks.has(check) && owners.has(check))
+    ) ||
     !isDeepStrictEqual(
       traceability?.ruleIds,
-      checks.map(check => ruleOfCheck.get(check))
+      traced.map(check => ruleOfCheck.get(check))
     )
   ) {
-    fail(`${entry.path}: does not trace each check its expected outcomes report under its rule`)
+    fail(`${entry.path}: does not trace the checks its expected outcomes show under their rules`)
   }
   const { file, programmatic } = outcomes
   if (

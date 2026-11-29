@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 218,
-      "mapped": 59,
+      "mapped": 60,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 155
+      "gaps": 154
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 4,
+      "mapped": 22,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 187
+      "gaps": 169
     },
     {
       "kind": "construction-rule",
@@ -2111,6 +2111,277 @@
     },
     {
       "subject": {
+        "kind": "decision",
+        "id": "015-218"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.rule.normalized-domain"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.table.complete"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "delivery.placement.effective-mode"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.coverage.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.delivery.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.deployment-groups.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.entry.established-slots"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.locale-canonicalization.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.locale-negotiation.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.materialized.established-slots"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.message-fallback.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.optional-policies.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.profile-specification.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.project-identity.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.project-locales.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.required-policies.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "dependency.targets.established"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
         "kind": "check",
         "id": "entry.input.well-formed-json"
       },
@@ -2122,6 +2393,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-json-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "identity.declaration-field.opaque"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
       ]
     },
     {
@@ -8143,7 +8429,25 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-storefront-checked"
+        "015-storefront-checked",
+        "coverage.rule.normalized-domain",
+        "coverage.table.complete",
+        "delivery.placement.effective-mode",
+        "dependency.coverage.established",
+        "dependency.delivery.established",
+        "dependency.deployment-groups.established",
+        "dependency.entry.established-slots",
+        "dependency.locale-canonicalization.established",
+        "dependency.locale-negotiation.established",
+        "dependency.materialized.established-slots",
+        "dependency.message-fallback.established",
+        "dependency.optional-policies.established",
+        "dependency.profile-specification.established",
+        "dependency.project-identity.established",
+        "dependency.project-locales.established",
+        "dependency.required-policies.established",
+        "dependency.targets.established",
+        "identity.declaration-field.opaque"
       ]
     },
     {
@@ -11435,10 +11739,6 @@
       "id": "015-217"
     },
     {
-      "kind": "decision",
-      "id": "015-218"
-    },
-    {
       "kind": "check",
       "id": "artifact.conflict-group.consistent-content"
     },
@@ -11492,10 +11792,6 @@
     },
     {
       "kind": "check",
-      "id": "coverage.rule.normalized-domain"
-    },
-    {
-      "kind": "check",
       "id": "coverage.rules.within-bound"
     },
     {
@@ -11509,70 +11805,6 @@
     {
       "kind": "check",
       "id": "coverage.surface-selectors.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.table.complete"
-    },
-    {
-      "kind": "check",
-      "id": "delivery.placement.effective-mode"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.coverage.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.delivery.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.deployment-groups.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.entry.established-slots"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.locale-canonicalization.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.locale-negotiation.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.materialized.established-slots"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.message-fallback.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.optional-policies.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.profile-specification.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.project-identity.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.project-locales.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.required-policies.established"
-    },
-    {
-      "kind": "check",
-      "id": "dependency.targets.established"
     },
     {
       "kind": "check",
@@ -11753,10 +11985,6 @@
     {
       "kind": "check",
       "id": "hydration.target.single-role"
-    },
-    {
-      "kind": "check",
-      "id": "identity.declaration-field.opaque"
     },
     {
       "kind": "check",
