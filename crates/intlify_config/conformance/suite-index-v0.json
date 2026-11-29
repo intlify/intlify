@@ -1355,6 +1355,96 @@
       "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
+      "id": "015-locale-data-codes-at-bound",
+      "path": "cases/resolver/015-locale-data-codes-at-bound.json",
+      "digest": "sha256:6750191b1b7349e45c671d8be918b2da7f6a6ff14a8b5da1a73d8cd74b55979f"
+    },
+    {
+      "id": "015-locale-data-codes-exceeded",
+      "path": "cases/resolver/015-locale-data-codes-exceeded.json",
+      "digest": "sha256:64571ef3e0a3810be91df87cbf1e32ef43bcadb9b556fe25a31fb701ba3b3ca2"
+    },
+    {
+      "id": "015-locale-data-corrections-at-bound",
+      "path": "cases/resolver/015-locale-data-corrections-at-bound.json",
+      "digest": "sha256:640260eae813689820208eaf549d9c7a1c25420905621e8a1f53038d02b70525"
+    },
+    {
+      "id": "015-locale-data-corrections-exceeded",
+      "path": "cases/resolver/015-locale-data-corrections-exceeded.json",
+      "digest": "sha256:f57b907aabd6124a324a1dd71f2f0d1a70fae4eacdc2aa8ed1d8672b44fd56e3"
+    },
+    {
+      "id": "015-locale-data-extension-keys-at-bound",
+      "path": "cases/resolver/015-locale-data-extension-keys-at-bound.json",
+      "digest": "sha256:75b91556395fae7a3567c059925f8bbd90021741add5e0cff45b60f4632867cd"
+    },
+    {
+      "id": "015-locale-data-extension-keys-exceeded",
+      "path": "cases/resolver/015-locale-data-extension-keys-exceeded.json",
+      "digest": "sha256:65824bf87e142c2b6f1742dd5faad0ab546fdddbcae95a476e5feaac2335e12d"
+    },
+    {
+      "id": "015-locale-data-marker-bytes-at-bound",
+      "path": "cases/resolver/015-locale-data-marker-bytes-at-bound.json",
+      "digest": "sha256:7be4ea8c13011c316be0c191d37fa5aa92497d4fbfade3929feb566aacc86284"
+    },
+    {
+      "id": "015-locale-data-marker-bytes-exceeded",
+      "path": "cases/resolver/015-locale-data-marker-bytes-exceeded.json",
+      "digest": "sha256:c2aeebb96de9c45b3d568e33bb91b94903d8a21a6943f855cdf058ad082c1e50"
+    },
+    {
+      "id": "015-locale-data-payload-bytes-at-bound",
+      "path": "cases/resolver/015-locale-data-payload-bytes-at-bound.json",
+      "digest": "sha256:3e7f31a1a82fb1c1735315c06507ee4565fd239dad0691be1554b7c1fbd63be4"
+    },
+    {
+      "id": "015-locale-data-payload-bytes-exceeded",
+      "path": "cases/resolver/015-locale-data-payload-bytes-exceeded.json",
+      "digest": "sha256:524e745a4dc4a000174cbcd6b8729468417ef2b7d9df4e9e6d75b3de119dc65b"
+    },
+    {
+      "id": "015-locale-data-payloads-at-bound",
+      "path": "cases/resolver/015-locale-data-payloads-at-bound.json",
+      "digest": "sha256:779eab81a5702761f6fc7a64668167bef2e910ecb66155ae9a7144bb69a8bd65"
+    },
+    {
+      "id": "015-locale-data-payloads-exceeded",
+      "path": "cases/resolver/015-locale-data-payloads-exceeded.json",
+      "digest": "sha256:22dfe6cc6a969cf652e68e8c5abda6a6926321e9299a0cf354d4ff134ec2f52b"
+    },
+    {
+      "id": "015-locale-data-types-at-bound",
+      "path": "cases/resolver/015-locale-data-types-at-bound.json",
+      "digest": "sha256:66a6df3248a1417b48b1c5ff9e81d46e80217d4127e36811e7a144ed65f4585c"
+    },
+    {
+      "id": "015-locale-data-types-exceeded",
+      "path": "cases/resolver/015-locale-data-types-exceeded.json",
+      "digest": "sha256:3e570200ee36a1b446aa30fc37f1e1e387e36be6bd72f391b9a69f15f712a80e"
+    },
+    {
+      "id": "015-locale-data-validation-work-at-bound",
+      "path": "cases/resolver/015-locale-data-validation-work-at-bound.json",
+      "digest": "sha256:242f01d95335d8e2278f3dcf681d6ef5231c3fd9dc7e05bc462fae32468a12c3"
+    },
+    {
+      "id": "015-locale-data-validation-work-exceeded",
+      "path": "cases/resolver/015-locale-data-validation-work-exceeded.json",
+      "digest": "sha256:5e702c7d6f43f481d24eba7b8d66c5786c1f7b56609c63659a48f9829d11ef5e"
+    },
+    {
+      "id": "015-locale-data-validity-groups-at-bound",
+      "path": "cases/resolver/015-locale-data-validity-groups-at-bound.json",
+      "digest": "sha256:92810a952534d1e1f25995edceaf9e85ea97302a7d757558d5a87978de8336fb"
+    },
+    {
+      "id": "015-locale-data-validity-groups-exceeded",
+      "path": "cases/resolver/015-locale-data-validity-groups-exceeded.json",
+      "digest": "sha256:9f25f32be274c72df7910441be4318653ed0a7ccfead2141292f1a82792f047f"
+    },
+    {
       "id": "015-locale-default-not-in-project",
       "path": "cases/resolver/015-locale-default-not-in-project.json",
       "digest": "sha256:f681709a6c2933026bdc38bf2703931b191defa4753e5a897855a88083692391"

@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 94,
+      "mapped": 95,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 121
+      "gaps": 120
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 114,
+      "mapped": 123,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 77
+      "gaps": 68
     },
     {
       "kind": "construction-rule",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 333,
-      "mapped": 333,
+      "subjects": 351,
+      "mapped": 351,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -2399,7 +2399,25 @@
         "015-bootstrap-metadata-scan-at-bound",
         "015-bootstrap-metadata-scan-exceeded",
         "015-bootstrap-validation-work-at-bound",
-        "015-bootstrap-validation-work-exceeded"
+        "015-bootstrap-validation-work-exceeded",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2533,6 +2551,23 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-157"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -4352,6 +4387,141 @@
         "015-specification-locale-canonicalization-incompatible",
         "015-specification-locale-canonicalization-missing",
         "015-specification-locale-canonicalization-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-codes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-codes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-corrections"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-corrections-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-extension-keys"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-extension-keys-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-marker-bytes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-marker-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-payload-bytes"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payload-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-payloads"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payloads-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-types"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-types-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-validation-work"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validation-work-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "specification.locale-data.within-validity-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validity-groups-exceeded"
       ]
     },
     {
@@ -7859,6 +8029,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8047,6 +8235,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8235,6 +8441,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8424,6 +8648,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8613,6 +8855,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8802,6 +9062,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -8991,6 +9269,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -9164,6 +9460,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -9351,6 +9665,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -9539,6 +9871,24 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-locale-data-codes-at-bound",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-at-bound",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-at-bound",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-at-bound",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-at-bound",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-at-bound",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-at-bound",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-at-bound",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-at-bound",
+        "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-recheck-artifact-bytes-exceeded",
@@ -9693,7 +10043,16 @@
         "015-entry-snapshot-single-marker-exceeded",
         "015-entry-snapshot-single-string-exceeded",
         "015-entry-snapshot-string-bytes-exceeded",
-        "015-entry-snapshot-traversal-units-exceeded"
+        "015-entry-snapshot-traversal-units-exceeded",
+        "015-locale-data-codes-exceeded",
+        "015-locale-data-corrections-exceeded",
+        "015-locale-data-extension-keys-exceeded",
+        "015-locale-data-marker-bytes-exceeded",
+        "015-locale-data-payload-bytes-exceeded",
+        "015-locale-data-payloads-exceeded",
+        "015-locale-data-types-exceeded",
+        "015-locale-data-validation-work-exceeded",
+        "015-locale-data-validity-groups-exceeded"
       ]
     },
     {
@@ -14689,6 +15048,285 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-data-codes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-codes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-codes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-codes-exceeded",
+        "specification.locale-data.within-codes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-corrections-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-corrections-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-corrections-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-corrections-exceeded",
+        "specification.locale-data.within-corrections"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-extension-keys-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-extension-keys-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-extension-keys-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-extension-keys-exceeded",
+        "specification.locale-data.within-extension-keys"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-marker-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-marker-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-marker-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-marker-bytes-exceeded",
+        "specification.locale-data.within-marker-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-payload-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payload-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-payload-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payload-bytes-exceeded",
+        "specification.locale-data.within-payload-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-payloads-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payloads-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-payloads-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-payloads-exceeded",
+        "specification.locale-data.within-payloads"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-types-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-types-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-types-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-types-exceeded",
+        "specification.locale-data.within-types"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-validation-work-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validation-work-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-validation-work-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validation-work-exceeded",
+        "specification.locale-data.within-validation-work"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-validity-groups-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validity-groups-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-data-validity-groups-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-validity-groups-exceeded",
+        "specification.locale-data.within-validity-groups"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-default-not-in-project"
       },
       "classes": [
@@ -19059,10 +19697,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-157"
-    },
-    {
-      "kind": "decision",
       "id": "015-158"
     },
     {
@@ -19480,42 +20114,6 @@
     {
       "kind": "check",
       "id": "specification.locale-data.matching"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-codes"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-corrections"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-extension-keys"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-marker-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-payload-bytes"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-payloads"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-types"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-validation-work"
-    },
-    {
-      "kind": "check",
-      "id": "specification.locale-data.within-validity-groups"
     },
     {
       "kind": "check",
