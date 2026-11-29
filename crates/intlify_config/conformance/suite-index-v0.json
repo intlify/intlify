@@ -1355,6 +1355,96 @@
       "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
+      "id": "015-locale-data-codes-at-bound",
+      "path": "cases/resolver/015-locale-data-codes-at-bound.json",
+      "digest": "sha256:6750191b1b7349e45c671d8be918b2da7f6a6ff14a8b5da1a73d8cd74b55979f"
+    },
+    {
+      "id": "015-locale-data-codes-exceeded",
+      "path": "cases/resolver/015-locale-data-codes-exceeded.json",
+      "digest": "sha256:64571ef3e0a3810be91df87cbf1e32ef43bcadb9b556fe25a31fb701ba3b3ca2"
+    },
+    {
+      "id": "015-locale-data-corrections-at-bound",
+      "path": "cases/resolver/015-locale-data-corrections-at-bound.json",
+      "digest": "sha256:640260eae813689820208eaf549d9c7a1c25420905621e8a1f53038d02b70525"
+    },
+    {
+      "id": "015-locale-data-corrections-exceeded",
+      "path": "cases/resolver/015-locale-data-corrections-exceeded.json",
+      "digest": "sha256:f57b907aabd6124a324a1dd71f2f0d1a70fae4eacdc2aa8ed1d8672b44fd56e3"
+    },
+    {
+      "id": "015-locale-data-extension-keys-at-bound",
+      "path": "cases/resolver/015-locale-data-extension-keys-at-bound.json",
+      "digest": "sha256:75b91556395fae7a3567c059925f8bbd90021741add5e0cff45b60f4632867cd"
+    },
+    {
+      "id": "015-locale-data-extension-keys-exceeded",
+      "path": "cases/resolver/015-locale-data-extension-keys-exceeded.json",
+      "digest": "sha256:65824bf87e142c2b6f1742dd5faad0ab546fdddbcae95a476e5feaac2335e12d"
+    },
+    {
+      "id": "015-locale-data-marker-bytes-at-bound",
+      "path": "cases/resolver/015-locale-data-marker-bytes-at-bound.json",
+      "digest": "sha256:7be4ea8c13011c316be0c191d37fa5aa92497d4fbfade3929feb566aacc86284"
+    },
+    {
+      "id": "015-locale-data-marker-bytes-exceeded",
+      "path": "cases/resolver/015-locale-data-marker-bytes-exceeded.json",
+      "digest": "sha256:c2aeebb96de9c45b3d568e33bb91b94903d8a21a6943f855cdf058ad082c1e50"
+    },
+    {
+      "id": "015-locale-data-payload-bytes-at-bound",
+      "path": "cases/resolver/015-locale-data-payload-bytes-at-bound.json",
+      "digest": "sha256:3e7f31a1a82fb1c1735315c06507ee4565fd239dad0691be1554b7c1fbd63be4"
+    },
+    {
+      "id": "015-locale-data-payload-bytes-exceeded",
+      "path": "cases/resolver/015-locale-data-payload-bytes-exceeded.json",
+      "digest": "sha256:524e745a4dc4a000174cbcd6b8729468417ef2b7d9df4e9e6d75b3de119dc65b"
+    },
+    {
+      "id": "015-locale-data-payloads-at-bound",
+      "path": "cases/resolver/015-locale-data-payloads-at-bound.json",
+      "digest": "sha256:779eab81a5702761f6fc7a64668167bef2e910ecb66155ae9a7144bb69a8bd65"
+    },
+    {
+      "id": "015-locale-data-payloads-exceeded",
+      "path": "cases/resolver/015-locale-data-payloads-exceeded.json",
+      "digest": "sha256:22dfe6cc6a969cf652e68e8c5abda6a6926321e9299a0cf354d4ff134ec2f52b"
+    },
+    {
+      "id": "015-locale-data-types-at-bound",
+      "path": "cases/resolver/015-locale-data-types-at-bound.json",
+      "digest": "sha256:66a6df3248a1417b48b1c5ff9e81d46e80217d4127e36811e7a144ed65f4585c"
+    },
+    {
+      "id": "015-locale-data-types-exceeded",
+      "path": "cases/resolver/015-locale-data-types-exceeded.json",
+      "digest": "sha256:3e570200ee36a1b446aa30fc37f1e1e387e36be6bd72f391b9a69f15f712a80e"
+    },
+    {
+      "id": "015-locale-data-validation-work-at-bound",
+      "path": "cases/resolver/015-locale-data-validation-work-at-bound.json",
+      "digest": "sha256:242f01d95335d8e2278f3dcf681d6ef5231c3fd9dc7e05bc462fae32468a12c3"
+    },
+    {
+      "id": "015-locale-data-validation-work-exceeded",
+      "path": "cases/resolver/015-locale-data-validation-work-exceeded.json",
+      "digest": "sha256:5e702c7d6f43f481d24eba7b8d66c5786c1f7b56609c63659a48f9829d11ef5e"
+    },
+    {
+      "id": "015-locale-data-validity-groups-at-bound",
+      "path": "cases/resolver/015-locale-data-validity-groups-at-bound.json",
+      "digest": "sha256:92810a952534d1e1f25995edceaf9e85ea97302a7d757558d5a87978de8336fb"
+    },
+    {
+      "id": "015-locale-data-validity-groups-exceeded",
+      "path": "cases/resolver/015-locale-data-validity-groups-exceeded.json",
+      "digest": "sha256:9f25f32be274c72df7910441be4318653ed0a7ccfead2141292f1a82792f047f"
+    },
+    {
       "id": "015-locale-default-not-in-project",
       "path": "cases/resolver/015-locale-default-not-in-project.json",
       "digest": "sha256:f681709a6c2933026bdc38bf2703931b191defa4753e5a897855a88083692391"
@@ -1505,6 +1595,116 @@
       "digest": "sha256:0de7b3880456da6c9fc960dcbc19ebcea907c6102ebae2ba0e61b93e9e249979"
     },
     {
+      "id": "015-specification-coverage-incompatible",
+      "path": "cases/resolver/015-specification-coverage-incompatible.json",
+      "digest": "sha256:872dbe067331d45cef7aa6bd308e89ebd6892b09729d23f2f2685e1ce7fcaf8a"
+    },
+    {
+      "id": "015-specification-coverage-missing",
+      "path": "cases/resolver/015-specification-coverage-missing.json",
+      "digest": "sha256:db3b3b725e395f435a85be9c25d001ea1cc2b96b4735cb53f19d8d24dbcfeb2b"
+    },
+    {
+      "id": "015-specification-coverage-unsupported",
+      "path": "cases/resolver/015-specification-coverage-unsupported.json",
+      "digest": "sha256:3cde415e581d28ca56ebc58f78621321bb7f77d5481f83ed9b808d3e5a8159e1"
+    },
+    {
+      "id": "015-specification-delivery-graph-incompatible",
+      "path": "cases/resolver/015-specification-delivery-graph-incompatible.json",
+      "digest": "sha256:ec76eb0a5dd6eeb745a20d1b28e9742a8985665f419ca511a8d62e996818d0d9"
+    },
+    {
+      "id": "015-specification-delivery-graph-missing",
+      "path": "cases/resolver/015-specification-delivery-graph-missing.json",
+      "digest": "sha256:27320a7e526c68e27fc8e82de0487c934eda0daf2a2576f542966de90b8c05a0"
+    },
+    {
+      "id": "015-specification-delivery-graph-unsupported",
+      "path": "cases/resolver/015-specification-delivery-graph-unsupported.json",
+      "digest": "sha256:5824c0fa19c236c15c6c75db67c961639408c4806ab050da2b67567f49e01eae"
+    },
+    {
+      "id": "015-specification-delivery-placement-incompatible",
+      "path": "cases/resolver/015-specification-delivery-placement-incompatible.json",
+      "digest": "sha256:453b09377e4212a65b6fbd682745b0a0f01698616f3f8d573a6f3477d5e63079"
+    },
+    {
+      "id": "015-specification-delivery-placement-missing",
+      "path": "cases/resolver/015-specification-delivery-placement-missing.json",
+      "digest": "sha256:44f820d209102e25a019b93747aefdf321242561a5e322326d99a2b5470979e1"
+    },
+    {
+      "id": "015-specification-delivery-placement-unsupported",
+      "path": "cases/resolver/015-specification-delivery-placement-unsupported.json",
+      "digest": "sha256:2fa7afc7d182343d309f1df641ab6192b07b9628392a922edf006eca3f8c75cb"
+    },
+    {
+      "id": "015-specification-intent-surface-class-vocabulary-missing",
+      "path": "cases/resolver/015-specification-intent-surface-class-vocabulary-missing.json",
+      "digest": "sha256:480eb3cb352c7a39df4b411b7562d8a5b4a1c56d3aeae9e1bd56631aa364182d"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-incompatible",
+      "path": "cases/resolver/015-specification-locale-canonicalization-incompatible.json",
+      "digest": "sha256:aa40e0a1710c00ed315b56b9708cf297dda60785939f494d1894eb0ca15d4062"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-missing",
+      "path": "cases/resolver/015-specification-locale-canonicalization-missing.json",
+      "digest": "sha256:370082ef4fca8c9111b8b4203d56190ca7c62efdbe8da2808484469c6b97974c"
+    },
+    {
+      "id": "015-specification-locale-canonicalization-unsupported",
+      "path": "cases/resolver/015-specification-locale-canonicalization-unsupported.json",
+      "digest": "sha256:e83c7e9da583657da5c89a44d30b35901af81282afdda6e9a29f88c59ce21673"
+    },
+    {
+      "id": "015-specification-locale-negotiation-incompatible",
+      "path": "cases/resolver/015-specification-locale-negotiation-incompatible.json",
+      "digest": "sha256:7378689f7eb321707a647b5f1051e52b7d4331e9f6ae5ae7b38cf8daa013475e"
+    },
+    {
+      "id": "015-specification-locale-negotiation-missing",
+      "path": "cases/resolver/015-specification-locale-negotiation-missing.json",
+      "digest": "sha256:17b724f714b0027c9ae5f564e94a2c9ba2b816a13b3aacb2a811aa1754aeaaef"
+    },
+    {
+      "id": "015-specification-locale-negotiation-unsupported",
+      "path": "cases/resolver/015-specification-locale-negotiation-unsupported.json",
+      "digest": "sha256:d4d43fae2f92e0532cc8a52e6166a3879293ec16d36ac4f8099428b72de53427"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-incompatible",
+      "path": "cases/resolver/015-specification-message-locale-fallback-incompatible.json",
+      "digest": "sha256:3d8fee413276805bf8445acd4556425b0f6259c8eca6b13a07d7b7c170e4bc67"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-missing",
+      "path": "cases/resolver/015-specification-message-locale-fallback-missing.json",
+      "digest": "sha256:fbcdedd80d80dbf675db7e78c64f7c3399a699d9a802f6f6766b9e91df3ba583"
+    },
+    {
+      "id": "015-specification-message-locale-fallback-unsupported",
+      "path": "cases/resolver/015-specification-message-locale-fallback-unsupported.json",
+      "digest": "sha256:b755fae60b959dc2b91072e87dda08b1bdcc74a025c82c085a49ff00b99e3392"
+    },
+    {
+      "id": "015-specification-project-profile-incompatible",
+      "path": "cases/resolver/015-specification-project-profile-incompatible.json",
+      "digest": "sha256:4c00b326f2347e9249a2125b5295a7bc5ba77bf0129c57e99522e16b60835235"
+    },
+    {
+      "id": "015-specification-project-profile-missing",
+      "path": "cases/resolver/015-specification-project-profile-missing.json",
+      "digest": "sha256:a7824a4657998dba348132ed15765997c4be59a7a852de5acae8a2124165e753"
+    },
+    {
+      "id": "015-specification-project-profile-unsupported",
+      "path": "cases/resolver/015-specification-project-profile-unsupported.json",
+      "digest": "sha256:08321b9e33ae21130fcdc4cadaa338d06cfa917b3d96e88d89f8a4a683ffe00b"
+    },
+    {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
       "digest": "sha256:6126aa5e75d98ed5882a5b6265cf8b467dc3ab1baeea779589eced4096a06b87"
@@ -1648,6 +1848,41 @@
       "id": "015-structural-target-key-invalid",
       "path": "cases/resolver/015-structural-target-key-invalid.json",
       "digest": "sha256:02e30d984b85842f9a1bedffa1df5770a11244c32c827161e7eb62cfcd7fc63a"
+    },
+    {
+      "id": "015-vocabulary-body-integrity-invalid",
+      "path": "cases/resolver/015-vocabulary-body-integrity-invalid.json",
+      "digest": "sha256:b922d7afd1a7ab9d1c95e4b5788c431cc8b8bc83b745394306a5976be2b95fe7"
+    },
+    {
+      "id": "015-vocabulary-digest-mismatch",
+      "path": "cases/resolver/015-vocabulary-digest-mismatch.json",
+      "digest": "sha256:8c33f910f5b2e75e0a77784c8c003a36c4209411e1850b21f3523b2899c50e05"
+    },
+    {
+      "id": "015-vocabulary-identity-mismatch",
+      "path": "cases/resolver/015-vocabulary-identity-mismatch.json",
+      "digest": "sha256:5fab9ea7de9d32a3a13aac29bb82c4a436dc0b64b39270c642f10a931281ae49"
+    },
+    {
+      "id": "015-vocabulary-member-duplicate",
+      "path": "cases/resolver/015-vocabulary-member-duplicate.json",
+      "digest": "sha256:f8e3e7ed0ad1d3abc4098fbad3329980b25c6b38478ea6a226b8d88ebd4ea44f"
+    },
+    {
+      "id": "015-vocabulary-member-invalid",
+      "path": "cases/resolver/015-vocabulary-member-invalid.json",
+      "digest": "sha256:a2506187ed94c76b922c15671fc10b194b7a32bd3a81f979f8498254ccb431d4"
+    },
+    {
+      "id": "015-vocabulary-non-canonical-order",
+      "path": "cases/resolver/015-vocabulary-non-canonical-order.json",
+      "digest": "sha256:08e429f4af2619ce2db08ac82b39072c5a7c3a73807af6070188baf2b13dce0c"
+    },
+    {
+      "id": "015-vocabulary-revision-mismatch",
+      "path": "cases/resolver/015-vocabulary-revision-mismatch.json",
+      "digest": "sha256:27beaa7c58fca510017579db8b7474e3ceb1f1883c022ba44eccb22741b74665"
     }
   ],
   "handoffVectors": [

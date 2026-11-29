@@ -55,9 +55,12 @@ use super::resolution::resolved;
 mod bootstrap;
 mod capability_bounds;
 mod entry;
+mod locale_data;
 mod policy_bounds;
 mod selection;
+mod slots;
 mod structural;
+mod vocabulary;
 
 /// Where the suite holds the Resolver Cases' manifests and their fixtures.
 const CASES: &str = "cases/resolver";
@@ -490,6 +493,16 @@ impl Storefront {
     /// specification asserting what the resolver supports and the
     /// vocabulary the committed one (D15:3252).
     pub(crate) fn common(&self, constructed: &ConstructedResolver) -> Value {
+        self.common_with(constructed, |_, _| {})
+    }
+
+    /// The common inputs, with the Profile Resolution Specification Input and
+    /// the Intent Surface-Class Vocabulary Artifact as `change` leaves them.
+    pub(crate) fn common_with(
+        &self,
+        constructed: &ConstructedResolver,
+        change: impl FnOnce(&mut Value, &mut Value),
+    ) -> Value {
         use SafeOriginKind as Kind;
         let vectors: Value =
             serde_json::from_slice(VOCABULARY_VECTORS).expect("the vocabulary vectors are JSON");
@@ -497,8 +510,11 @@ impl Storefront {
             .as_array()
             .and_then(|vectors| vectors.iter().find(|vector| vector["id"] == "fixture"))
             .expect("the vectors hold the fixture vocabulary");
-        let artifact = &vocabulary["artifact"];
-        let specification = specification(constructed, artifact, &vocabulary["semanticDigest"]);
+        let mut artifact = vocabulary["artifact"].clone();
+        let mut specification =
+            specification(constructed, &artifact, &vocabulary["semanticDigest"]);
+        change(&mut specification, &mut artifact);
+        let artifact = &artifact;
         let slot = |kind: Kind, input: Value| json!({ "candidate": kind.id(), "input": input });
         let mut payloads = Map::new();
         for (name, bytes) in PAYLOADS {
@@ -762,9 +778,14 @@ impl Case {
 /// capability ([`capability_bounds::cases`]); and the selected policy's
 /// bootstrap at its work bounds, refused by candidate selection or body
 /// admission, or incompatible with the capability ([`bootstrap::cases`]);
-/// and each bound the admitted policy alone sets one below the count it
-/// rechecks ([`policy_bounds::cases`]). Each relation compares its case
-/// with the storefront (D15:3305).
+/// each bound the admitted policy alone sets one below the count it
+/// rechecks ([`policy_bounds::cases`]); and each slot of the Profile
+/// Resolution Specification Input missing or asserting another
+/// specification ([`slots::cases`]); the vocabulary artifact refused for
+/// itself or against its assertion ([`vocabulary::cases`]); and the
+/// canonicalization data read at each `localeData` bound
+/// ([`locale_data::cases`]). Each relation compares its case with the
+/// storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -920,6 +941,9 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(capability_bounds::cases(constructed));
     cases.extend(bootstrap::cases(constructed));
     cases.extend(policy_bounds::cases(constructed));
+    cases.extend(slots::cases(constructed));
+    cases.extend(vocabulary::cases(constructed));
+    cases.extend(locale_data::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

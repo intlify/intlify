@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-vocabulary-member-duplicate",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-vocabulary-member-duplicate.common.json",
+    "digest": "sha256:2e456cac79595ba6f7c69fcd46cd9d5940a75b3c38176cfc9be7e1fdb1ff4695"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-vocabulary-member-duplicate.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-vocabulary-member-duplicate.file-expected.json",
+        "digest": "sha256:21a61ebac89fa531fe77014278623c8c9b10de55c5dc628c6fba71c306d96041"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-vocabulary-member-duplicate.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-vocabulary-member-duplicate.programmatic-expected.json",
+        "digest": "sha256:11a8976fcdf3189ff0c9821ca7349837510fd6474abfeb0f1b28cfeeae7e24f0"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-099",
+      "015-138"
+    ],
+    "ruleIds": [
+      "015.specification.vocabulary.intact"
+    ],
+    "checkIds": [
+      "specification.vocabulary.intact"
+    ]
+  }
+}
