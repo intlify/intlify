@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 82,
+      "mapped": 83,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 133
+      "gaps": 132
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 70,
+      "mapped": 83,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 121
+      "gaps": 108
     },
     {
       "kind": "construction-rule",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 246,
-      "mapped": 246,
+      "subjects": 263,
+      "mapped": 263,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -563,6 +563,38 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-050"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-051"
       },
       "classes": [
@@ -588,6 +620,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -1455,6 +1491,23 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -3238,6 +3291,201 @@
       "evidence": [
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact-bytes.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifact.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-reference.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.policy-reference.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.reference-bytes.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.reference-bytes.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.references.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.references.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-artifacts.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-reference.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "resource-policy.target-profile-reference.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded"
       ]
     },
     {
@@ -6684,6 +6932,23 @@
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6770,6 +7035,23 @@
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6869,6 +7151,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6971,6 +7270,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7073,6 +7389,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7175,6 +7508,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7277,6 +7627,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7380,6 +7747,23 @@
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7465,6 +7849,23 @@
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7564,6 +7965,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-capability-artifact-at-bound",
+        "015-capability-artifact-bytes-at-bound",
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-at-bound",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-at-bound",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-at-bound",
+        "015-capability-reference-bytes-at-bound",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-at-bound",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-at-bound",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7832,6 +8250,15 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-capability-artifact-bytes-exceeded",
+        "015-capability-artifact-exceeded",
+        "015-capability-artifacts-exceeded",
+        "015-capability-policy-artifacts-exceeded",
+        "015-capability-policy-reference-exceeded",
+        "015-capability-reference-bytes-exceeded",
+        "015-capability-references-exceeded",
+        "015-capability-target-profile-artifacts-exceeded",
+        "015-capability-target-profile-reference-exceeded",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-exceeded",
         "015-entry-nodes-exceeded",
@@ -9991,6 +10418,274 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-artifact-collection-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-bytes-exceeded",
+        "resource-policy.artifact-bytes.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifact-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifact-exceeded",
+        "resource-policy.artifact.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-exceeded",
+        "resource-policy.artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-artifacts-exceeded",
+        "resource-policy.policy-artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-policy-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-policy-reference-exceeded",
+        "resource-policy.policy-reference.within-bound",
+        "resource-policy.policy-reference.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-bytes-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-reference-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-reference-bytes-exceeded",
+        "resource-policy.reference-bytes.within-bound",
+        "resource-policy.reference-bytes.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-references-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-references-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-references-exceeded",
+        "resource-policy.references.within-bound",
+        "resource-policy.references.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-artifacts-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-artifacts-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-artifacts-exceeded",
+        "resource-policy.target-profile-artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-capability-target-profile-reference-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-target-profile-reference-exceeded",
+        "resource-policy.target-profile-reference.within-bound",
+        "resource-policy.target-profile-reference.within-capability"
       ]
     },
     {
@@ -14740,10 +15435,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-050"
-    },
-    {
-      "kind": "decision",
       "id": "015-052"
     },
     {
@@ -15388,15 +16079,7 @@
     },
     {
       "kind": "check",
-      "id": "resource-policy.artifact-bytes.within-capability"
-    },
-    {
-      "kind": "check",
       "id": "resource-policy.artifact.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.artifact.within-capability"
     },
     {
       "kind": "check",
@@ -15404,23 +16087,7 @@
     },
     {
       "kind": "check",
-      "id": "resource-policy.artifacts.within-capability"
-    },
-    {
-      "kind": "check",
       "id": "resource-policy.policy-artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-artifacts.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-reference.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.policy-reference.within-capability"
     },
     {
       "kind": "check",
@@ -15429,22 +16096,6 @@
     {
       "kind": "check",
       "id": "resource-policy.profiles.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.reference-bytes.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.reference-bytes.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.references.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.references.within-capability"
     },
     {
       "kind": "check",
@@ -15505,18 +16156,6 @@
     {
       "kind": "check",
       "id": "resource-policy.target-profile-artifacts.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-artifacts.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-reference.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "resource-policy.target-profile-reference.within-capability"
     },
     {
       "kind": "check",

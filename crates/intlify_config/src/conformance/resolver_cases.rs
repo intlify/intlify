@@ -52,6 +52,7 @@ use super::fixture::{written, Bodies};
 use super::index::SuiteFile;
 use super::resolution::resolved;
 
+mod capability_bounds;
 mod entry;
 mod selection;
 mod structural;
@@ -719,9 +720,11 @@ impl Case {
 /// negotiating among six locales, with aliases and a second group, checked;
 /// the storefront with a second group, checked; the entry's bounded and
 /// incompatible inputs ([`entry::cases`]); the configurations structural
-/// admission refuses ([`structural::cases`]); and the selections profile
-/// selection refuses or admits at a bound ([`selection::cases`]). Each
-/// relation compares its case with the storefront (D15:3305).
+/// admission refuses ([`structural::cases`]); the selections profile
+/// selection refuses or admits at a bound ([`selection::cases`]); and the
+/// collection and references at the `artifactAdmission` bounds under the
+/// capability ([`capability_bounds::cases`]). Each relation compares its
+/// case with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -874,6 +877,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(entry::cases(constructed));
     cases.extend(structural::cases(constructed));
     cases.extend(selection::cases(constructed));
+    cases.extend(capability_bounds::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }
