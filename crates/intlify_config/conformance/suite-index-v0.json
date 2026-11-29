@@ -972,7 +972,7 @@
     {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
-      "digest": "sha256:642a0ae743301d84aa593c261b3f46be5cd33acef9bc26b589e80fcf9c43cd28"
+      "digest": "sha256:6126aa5e75d98ed5882a5b6265cf8b467dc3ab1baeea779589eced4096a06b87"
     },
     {
       "id": "015-storefront-fallback",

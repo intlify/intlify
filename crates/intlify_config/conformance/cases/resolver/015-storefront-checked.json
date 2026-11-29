@@ -37,9 +37,48 @@
       "015-037",
       "015-060",
       "015-064",
-      "015-066"
+      "015-066",
+      "015-218"
     ],
-    "ruleIds": [],
-    "checkIds": []
+    "ruleIds": [
+      "015.coverage.rule.normalized-domain",
+      "015.coverage.table.complete",
+      "015.delivery.placement.effective-mode",
+      "015.dependency.coverage.established",
+      "015.dependency.delivery.established",
+      "015.dependency.deployment-groups.established",
+      "015.dependency.entry.established-slots",
+      "015.dependency.locale-canonicalization.established",
+      "015.dependency.locale-negotiation.established",
+      "015.dependency.materialized.established-slots",
+      "015.dependency.message-fallback.established",
+      "015.dependency.optional-policies.established",
+      "015.dependency.profile-specification.established",
+      "015.dependency.project-identity.established",
+      "015.dependency.project-locales.established",
+      "015.dependency.required-policies.established",
+      "015.dependency.targets.established",
+      "015.identity.declaration-field.opaque"
+    ],
+    "checkIds": [
+      "coverage.rule.normalized-domain",
+      "coverage.table.complete",
+      "delivery.placement.effective-mode",
+      "dependency.coverage.established",
+      "dependency.delivery.established",
+      "dependency.deployment-groups.established",
+      "dependency.entry.established-slots",
+      "dependency.locale-canonicalization.established",
+      "dependency.locale-negotiation.established",
+      "dependency.materialized.established-slots",
+      "dependency.message-fallback.established",
+      "dependency.optional-policies.established",
+      "dependency.profile-specification.established",
+      "dependency.project-identity.established",
+      "dependency.project-locales.established",
+      "dependency.required-policies.established",
+      "dependency.targets.established",
+      "identity.declaration-field.opaque"
+    ]
   }
 }

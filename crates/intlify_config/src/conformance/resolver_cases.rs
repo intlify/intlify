@@ -21,7 +21,7 @@
 //! checked-in expectation is reviewable evidence, not output accepted
 //! because the implementation produced it (D15:3800).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
@@ -772,8 +772,29 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common,
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: &["015-037", "015-060", "015-064", "015-066"],
-            checks: &[],
+            decisions: &["015-037", "015-060", "015-064", "015-066", "015-218"],
+            // The checks that list no possible Finding code, each of which
+            // owns a row of the storefront's outcomes (Decision 015-218).
+            checks: &[
+                "coverage.rule.normalized-domain",
+                "coverage.table.complete",
+                "delivery.placement.effective-mode",
+                "dependency.coverage.established",
+                "dependency.delivery.established",
+                "dependency.deployment-groups.established",
+                "dependency.entry.established-slots",
+                "dependency.locale-canonicalization.established",
+                "dependency.locale-negotiation.established",
+                "dependency.materialized.established-slots",
+                "dependency.message-fallback.established",
+                "dependency.optional-policies.established",
+                "dependency.profile-specification.established",
+                "dependency.project-identity.established",
+                "dependency.project-locales.established",
+                "dependency.required-policies.established",
+                "dependency.targets.established",
+                "identity.declaration-field.opaque",
+            ],
             relations: Vec::new(),
         },
         Case {
@@ -836,8 +857,9 @@ fn data_bodies() -> Bodies {
 ///
 /// # Panics
 ///
-/// Panics when an entry does not run or a case traces an unregistered
-/// check, which the cases rule out.
+/// Panics when an entry does not run, a case traces an unregistered check,
+/// or a case names checks its expected outcomes do not let it name, which
+/// the cases rule out.
 pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
     let constructed = committed();
     let identity = identity(constructed);
@@ -859,6 +881,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
     cases.sort_by_key(|case| case.id != STOREFRONT);
     for case in cases {
         let mut entries = Map::new();
+        let mut outcomes = Vec::new();
         for (side, entry) in case.sides() {
             let value = match entry {
                 Side::Unpaired(reason) => json!({
@@ -885,16 +908,17 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
                         path: expected_path,
                         bytes: expected,
                     });
+                    outcomes.push(outcome);
                     value
                 }
             };
             entries.insert(side.to_owned(), value);
         }
+        let checks = checked(case.id, case.checks, &outcomes, &registry);
         let common = written(FIXTURES, case.id, &case.common, &mut files, &mut kept);
         let common = generate::write(&common)?;
         let common_path = format!("{FIXTURES}/{}.common.json", case.id);
-        let rules = case
-            .checks
+        let rules = checks
             .iter()
             .map(|check| {
                 registry
@@ -918,7 +942,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             "traceability": {
                 "decisionIds": case.decisions,
                 "ruleIds": rules,
-                "checkIds": case.checks,
+                "checkIds": checks,
             },
         });
         if !case.relations.is_empty() {
@@ -942,6 +966,72 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
     }
     listing.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     Ok(Cases { files, listing })
+}
+
+/// The checks `named` that the case `id` names, once they trace its expected
+/// `outcomes` as 015 lets them.
+///
+/// # Panics
+///
+/// Panics when they do not, so the generator writes no such case.
+fn checked<'a>(
+    id: &str,
+    named: &'a [&'a str],
+    outcomes: &[Value],
+    registry: &CheckRegistry,
+) -> &'a [&'a str] {
+    assert!(
+        traces(named, outcomes, registry),
+        "{id} does not name the checks its expected outcomes show"
+    );
+    named
+}
+
+/// Whether a Resolver Case that names the checks `named` traces its expected
+/// `outcomes` as 015 lets it (D15:3229): it names every check whose Finding
+/// an outcome reports, and besides those only checks whose Check Registry
+/// row lists no possible Finding code and that own a row of an outcome. The
+/// suite names them once each, in ascending unsigned byte order.
+fn traces(named: &[&str], outcomes: &[Value], registry: &CheckRegistry) -> bool {
+    let reported = outcomes.iter().flat_map(reported).collect::<BTreeSet<_>>();
+    let owners = outcomes.iter().flat_map(owners).collect::<BTreeSet<_>>();
+    let codeless = |check: &str| {
+        registry
+            .rows
+            .iter()
+            .any(|row| row.check_id == check && row.possible_finding_codes.is_empty())
+    };
+    named.windows(2).all(|pair| pair[0] < pair[1])
+        && reported.iter().all(|check| named.contains(check))
+        && named
+            .iter()
+            .all(|check| reported.contains(check) || (codeless(check) && owners.contains(check)))
+}
+
+/// The checks whose Findings an expected outcome reports, in either
+/// projection.
+fn reported(outcome: &Value) -> impl Iterator<Item = &str> {
+    ["shared", "entry"].into_iter().flat_map(move |domain| {
+        outcome["resolutionEvidence"][domain]["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["record"]["key"]["check"].as_str())
+    })
+}
+
+/// The checks that own a row of an expected outcome's projections; a
+/// reserved row has no owner.
+fn owners(outcome: &Value) -> impl Iterator<Item = &str> {
+    ["shared", "entry"].into_iter().flat_map(move |domain| {
+        outcome["resolutionEvidence"][domain]
+            .as_object()
+            .into_iter()
+            .flat_map(Map::values)
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(|row| row["owner"]["check"].as_str())
+    })
 }
 
 /// Where the suite holds the outcome the `side` entry of the case `id`
@@ -1159,24 +1249,102 @@ mod tests {
         }
     }
 
-    /// A case traces each check whose Finding its outcomes report, and no
-    /// other.
+    /// A case names each check whose Finding its outcomes report, and
+    /// besides those only checks that list no possible Finding code and own
+    /// a row of its outcomes (D15:3229). The storefront names every such
+    /// check, so each is traced.
     #[test]
     fn each_case_traces_the_checks_its_outcomes_report() {
+        let registry = CheckRegistry::revision_zero();
         for (case, done) in runs() {
-            let mut reported = done
+            let outcomes = done
                 .iter()
-                .flat_map(|(_, done)| {
-                    findings(&done.outcome)
-                        .into_iter()
-                        .map(|finding| finding["key"]["check"].as_str().unwrap().to_owned())
-                        .collect::<Vec<_>>()
-                })
+                .map(|(_, done)| done.outcome.clone())
                 .collect::<Vec<_>>();
-            reported.sort();
-            reported.dedup();
-            assert_eq!(reported, case.checks, "{}", case.id);
+            assert!(traces(case.checks, &outcomes, &registry), "{}", case.id);
         }
+        let codeless = registry
+            .rows
+            .iter()
+            .filter(|row| row.possible_finding_codes.is_empty())
+            .map(|row| row.check_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(codeless.len(), 18);
+        let (storefront, _) = run_of(STOREFRONT);
+        assert!(codeless
+            .iter()
+            .all(|check| storefront.checks.contains(check)));
+    }
+
+    /// The rule a case's checks follow, on outcomes made for it: every check
+    /// whose Finding an outcome reports, a reserved row's too; a check with a
+    /// possible Finding code only when it reports one, not when it only owns
+    /// a row; a check without one only when it owns a row; each once, in
+    /// ascending unsigned byte order.
+    #[test]
+    fn a_case_names_only_the_checks_its_outcomes_let_it_name() {
+        let registry = CheckRegistry::revision_zero();
+        let row = |check: &str| json!({ "owner": { "check": check }, "record": {} });
+        let outcomes = [json!({
+            "resolutionEvidence": {
+                "shared": {
+                    "findings": [{
+                        "owner": { "check": "locale.default-requested.member" },
+                        "record": { "key": { "check": "locale.default-requested.member" } },
+                    }],
+                    "evaluationStatus": [row("target.requested-locales.project-subset")],
+                    "semanticDependencies": [row("dependency.project-locales.established")],
+                },
+                "entry": {
+                    "findings": [{
+                        "owner": null,
+                        "record": { "key": { "check": "reporting.diagnostic-domain.complete" } },
+                    }],
+                },
+            },
+        })];
+        let named = |checks: &[&str]| traces(checks, &outcomes, &registry);
+        let finding = "locale.default-requested.member";
+        let reserved = "reporting.diagnostic-domain.complete";
+        assert!(named(&[finding, reserved]));
+        assert!(named(&[
+            "dependency.project-locales.established",
+            finding,
+            reserved
+        ]));
+        // A reported check left out.
+        assert!(!named(&[finding]));
+        assert!(!named(&[reserved]));
+        // A check with a possible Finding code that only owns a row.
+        assert!(!named(&[
+            finding,
+            reserved,
+            "target.requested-locales.project-subset"
+        ]));
+        // A check without one that owns no row.
+        assert!(!named(&[
+            "dependency.delivery.established",
+            finding,
+            reserved
+        ]));
+        // Out of order, or twice.
+        assert!(!named(&[reserved, finding]));
+        assert!(!named(&[finding, finding, reserved]));
+        // An outcome without Resolution Evidence reports and owns nothing.
+        assert!(traces(&[], &[json!({})], &registry));
+    }
+
+    /// The generator writes no case whose checks break the rule.
+    #[test]
+    #[should_panic(expected = "015-x does not name the checks its expected outcomes show")]
+    fn the_generator_refuses_a_case_that_names_other_checks() {
+        let registry = CheckRegistry::revision_zero();
+        checked(
+            "015-x",
+            &["dependency.delivery.established"],
+            &[json!({})],
+            &registry,
+        );
     }
 
     /// The storefront resolves to a checked profile whose bindings are the
