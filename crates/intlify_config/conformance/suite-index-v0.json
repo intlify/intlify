@@ -1365,6 +1365,11 @@
       "digest": "sha256:64571ef3e0a3810be91df87cbf1e32ef43bcadb9b556fe25a31fb701ba3b3ca2"
     },
     {
+      "id": "015-locale-data-conformance-unreadable",
+      "path": "cases/resolver/015-locale-data-conformance-unreadable.json",
+      "digest": "sha256:03dbac1e6b0a3cfe72848f41e933606629b9a9abee7d438e2b357bc9d4e7b836"
+    },
+    {
       "id": "015-locale-data-corrections-at-bound",
       "path": "cases/resolver/015-locale-data-corrections-at-bound.json",
       "digest": "sha256:640260eae813689820208eaf549d9c7a1c25420905621e8a1f53038d02b70525"
@@ -1373,6 +1378,11 @@
       "id": "015-locale-data-corrections-exceeded",
       "path": "cases/resolver/015-locale-data-corrections-exceeded.json",
       "digest": "sha256:f57b907aabd6124a324a1dd71f2f0d1a70fae4eacdc2aa8ed1d8672b44fd56e3"
+    },
+    {
+      "id": "015-locale-data-dataset-mismatch",
+      "path": "cases/resolver/015-locale-data-dataset-mismatch.json",
+      "digest": "sha256:598094683b4b10b7c4f905e308c170e1750399f484db63a1981bd67654f8c182"
     },
     {
       "id": "015-locale-data-extension-keys-at-bound",
@@ -1385,6 +1395,11 @@
       "digest": "sha256:65824bf87e142c2b6f1742dd5faad0ab546fdddbcae95a476e5feaac2335e12d"
     },
     {
+      "id": "015-locale-data-integrity-invalid",
+      "path": "cases/resolver/015-locale-data-integrity-invalid.json",
+      "digest": "sha256:d30dc11dcf02107cdb6753c5cc043975d39d88f19d032174ef6598047a5d7f7e"
+    },
+    {
       "id": "015-locale-data-marker-bytes-at-bound",
       "path": "cases/resolver/015-locale-data-marker-bytes-at-bound.json",
       "digest": "sha256:7be4ea8c13011c316be0c191d37fa5aa92497d4fbfade3929feb566aacc86284"
@@ -1393,6 +1408,11 @@
       "id": "015-locale-data-marker-bytes-exceeded",
       "path": "cases/resolver/015-locale-data-marker-bytes-exceeded.json",
       "digest": "sha256:c2aeebb96de9c45b3d568e33bb91b94903d8a21a6943f855cdf058ad082c1e50"
+    },
+    {
+      "id": "015-locale-data-markers-unreadable",
+      "path": "cases/resolver/015-locale-data-markers-unreadable.json",
+      "digest": "sha256:aa8baf20fcbf8c829632317a2bd3f677206cadfca9c8d878c370d2815e3db336"
     },
     {
       "id": "015-locale-data-payload-bytes-at-bound",
@@ -1405,6 +1425,11 @@
       "digest": "sha256:524e745a4dc4a000174cbcd6b8729468417ef2b7d9df4e9e6d75b3de119dc65b"
     },
     {
+      "id": "015-locale-data-payload-missing",
+      "path": "cases/resolver/015-locale-data-payload-missing.json",
+      "digest": "sha256:6560cdd123a150d8c7307f57965a662e429679de2eb1a8f5a7f1716cca8c1656"
+    },
+    {
       "id": "015-locale-data-payloads-at-bound",
       "path": "cases/resolver/015-locale-data-payloads-at-bound.json",
       "digest": "sha256:779eab81a5702761f6fc7a64668167bef2e910ecb66155ae9a7144bb69a8bd65"
@@ -1413,6 +1438,21 @@
       "id": "015-locale-data-payloads-exceeded",
       "path": "cases/resolver/015-locale-data-payloads-exceeded.json",
       "digest": "sha256:22dfe6cc6a969cf652e68e8c5abda6a6926321e9299a0cf354d4ff134ec2f52b"
+    },
+    {
+      "id": "015-locale-data-provider-schema-mismatch",
+      "path": "cases/resolver/015-locale-data-provider-schema-mismatch.json",
+      "digest": "sha256:247e6a73f33ae473102a0d7e21fa79810bcbddfe0650feb12b6175008800f440"
+    },
+    {
+      "id": "015-locale-data-semantic-digest-mismatch",
+      "path": "cases/resolver/015-locale-data-semantic-digest-mismatch.json",
+      "digest": "sha256:235824ba5f1f3106e220ff10ef17b30df4bbfe93f944b6182362a67236b760bc"
+    },
+    {
+      "id": "015-locale-data-specification-mismatch",
+      "path": "cases/resolver/015-locale-data-specification-mismatch.json",
+      "digest": "sha256:be8da5fcc44aeb66593af6f95b41ea948fef0cca79628fcc331876735992a195"
     },
     {
       "id": "015-locale-data-types-at-bound",

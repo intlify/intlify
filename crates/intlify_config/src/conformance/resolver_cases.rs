@@ -783,9 +783,9 @@ impl Case {
 /// Resolution Specification Input missing or asserting another
 /// specification ([`slots::cases`]); the vocabulary artifact refused for
 /// itself or against its assertion ([`vocabulary::cases`]); and the
-/// canonicalization data read at each `localeData` bound
-/// ([`locale_data::cases`]). Each relation compares its case with the
-/// storefront (D15:3305).
+/// canonicalization data read at each `localeData` bound and refused by
+/// each of its reads ([`locale_data::cases`]). Each relation compares its
+/// case with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -956,11 +956,13 @@ fn identity(constructed: &ConstructedResolver) -> String {
 }
 
 /// The canonicalization data's files, as the suite holds them and as the
-/// runner keeps their verified bodies.
+/// runner keeps their verified bodies: the committed artifact's, and those
+/// the cases of the data's reads submit besides ([`locale_data::bodies`]).
 fn data_bodies() -> Bodies {
     data_files()
         .into_iter()
         .map(|(path, bytes)| (path, bytes.to_vec()))
+        .chain(locale_data::bodies())
         .collect()
 }
 
