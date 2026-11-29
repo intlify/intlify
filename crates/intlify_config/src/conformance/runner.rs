@@ -1049,8 +1049,8 @@ mod tests {
 
     use super::*;
     use crate::conformance::construction_cases::{self, CONSTRUCTED};
-    use crate::conformance::index::PATH;
-    use crate::conformance::{admission_cases, handoff_vectors, resolver_cases};
+    use crate::conformance::index::{written, PATH};
+    use crate::conformance::{admission_cases, resolver_cases};
     use crate::construction::generate;
 
     /// Every body the committed suite holds, in the order the runner verifies
@@ -1476,18 +1476,11 @@ mod tests {
     /// The paths of the files the committed cases, vectors, and
     /// obligations add to the suite.
     fn written_cases() -> BTreeSet<String> {
-        let construction = construction_cases::cases().unwrap().files;
-        let admission = admission_cases::cases().unwrap().files;
-        let resolver = resolver_cases::cases().unwrap();
-        let handoff = handoff_vectors::cases(&resolver).unwrap().files;
-        let obligations = obligations::cases().unwrap().files;
-        construction
+        written::cases()
+            .all()
             .into_iter()
-            .chain(admission)
-            .chain(resolver.files)
-            .chain(handoff)
-            .chain(obligations)
-            .map(|file| file.path)
+            .flat_map(|cases| &cases.files)
+            .map(|file| file.path.clone())
             .collect()
     }
 
@@ -1903,17 +1896,18 @@ mod tests {
     #[test]
     fn the_committed_cases_run_and_pass() {
         let outcomes = open(&committed().join(PATH)).unwrap().run();
-        let construction = construction_cases::cases().unwrap().listing;
-        let admission = admission_cases::cases().unwrap().listing;
-        let mut listed = construction
+        let written = written::cases();
+        let mut listed = written
+            .construction
+            .listing
             .iter()
-            .chain(&admission)
+            .chain(&written.admission.listing)
             .map(|entry| entry["id"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>();
         // A Resolver Case runs each paired entry and its duties, then the
         // pair when both entries are paired, then each relation on each side
         // both cases pair.
-        let resolver = resolver_cases::cases().unwrap();
+        let resolver = &written.resolver;
         let manifest = |path: &str| -> Value {
             let file = resolver.files.iter().find(|file| file.path == path);
             serde_json::from_slice(&file.unwrap().bytes).unwrap()
@@ -2609,7 +2603,8 @@ mod tests {
 
     /// The committed suite with the manifest `id` of `member` changed by
     /// `change`, which may write fixtures below the suite root, and its new
-    /// digest declared.
+    /// digest declared. It lists no input admission case: none is what a
+    /// Resolver Case, a vector, or an obligation needs.
     fn changed_manifest(
         member: Member,
         id: &str,
@@ -2624,6 +2619,9 @@ mod tests {
         change(&suite, &mut manifest);
         let pointer = format!("/{}/{at}/digest", member.name());
         suite.replace(&path, &bytes(&manifest), &pointer);
+        suite.change_index(|index| {
+            index[Member::ResolverInputAdmissionCases.name()] = json!([]);
+        });
         suite
     }
 
@@ -2725,7 +2723,8 @@ mod tests {
 
     /// A conditional obligation is inactive: an active one, evaluated or
     /// declared, would need cases its row names, which no revision-"0"
-    /// manifest can name (D15:3371).
+    /// manifest can name (D15:3371). The suite lists no case besides the
+    /// obligations, which need none.
     #[test]
     fn a_conditional_obligation_is_inactive_while_nothing_activates_it() {
         for id in ["015-XV-001", "015-XV-002", "015-AD-001", "015-HV-013"] {
@@ -2736,6 +2735,7 @@ mod tests {
                     .unwrap()
                     .remove("notApplicableReason");
             });
+            suite.list(Member::ResolverConstructionCases, &[]);
             assert_eq!(
                 suite.open(),
                 Err(HarnessFailure::UnmetObligation(id.to_owned())),

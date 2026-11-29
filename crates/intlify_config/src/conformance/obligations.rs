@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn each_row_is_one_inactive_manifest_under_the_decision_that_states_it() {
-        let written = cases().unwrap();
+        let written = &crate::conformance::index::written::cases().obligations;
         assert_eq!(written.files.len(), OBLIGATIONS.len());
         let ids = written
             .listing

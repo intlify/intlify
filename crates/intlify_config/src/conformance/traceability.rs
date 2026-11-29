@@ -819,8 +819,8 @@ mod tests {
     fn bytes() -> &'static [u8] {
         static REPORT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         REPORT.get_or_init(|| {
-            let files = super::super::index::artifacts().unwrap();
-            report(&files, &design()).unwrap().bytes
+            let files = super::super::index::written::suite();
+            report(files, &design()).unwrap().bytes
         })
     }
 
