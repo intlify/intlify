@@ -1175,6 +1175,46 @@
       "digest": "sha256:6ea46448dfe719fc6c074ad10529d1914c3c4d55d70b00426bf67b0f3d4bc2be"
     },
     {
+      "id": "015-selection-profile-id-at-bound",
+      "path": "cases/resolver/015-selection-profile-id-at-bound.json",
+      "digest": "sha256:a96f277cf77c4f3f06103aa9a4ad9ed5235659d8dc2b3f4b55326da74a94a9a0"
+    },
+    {
+      "id": "015-selection-profile-id-exceeded",
+      "path": "cases/resolver/015-selection-profile-id-exceeded.json",
+      "digest": "sha256:d54be06a176dc7dd9ad29a34bb9863195a953ae3f037739271780bb508ef4e4d"
+    },
+    {
+      "id": "015-selection-profiles-at-bound",
+      "path": "cases/resolver/015-selection-profiles-at-bound.json",
+      "digest": "sha256:e6c3e379c14c6344b59ef4697cfe844727e0386b9fb19d20ecef5c38a421b82a"
+    },
+    {
+      "id": "015-selection-profiles-exceeded",
+      "path": "cases/resolver/015-selection-profiles-exceeded.json",
+      "digest": "sha256:511e47c653c3a496cbba80e2479ba0a8e4e838b8624b14e3971ec34aee637489"
+    },
+    {
+      "id": "015-selection-selector-exceeded",
+      "path": "cases/resolver/015-selection-selector-exceeded.json",
+      "digest": "sha256:26b3c06cac766a9c83d1fb1582f53d6a426e6eca3302dc46379f296d7a7be7e8"
+    },
+    {
+      "id": "015-selection-selector-invalid",
+      "path": "cases/resolver/015-selection-selector-invalid.json",
+      "digest": "sha256:638d795aa75e05b5c5049cbc0b5a9a97dfbd6e2d118374714a435cc0bede4650"
+    },
+    {
+      "id": "015-selection-selector-required",
+      "path": "cases/resolver/015-selection-selector-required.json",
+      "digest": "sha256:bf44d9907be0e56a1c68938795ed6e79988814ece5c8d61b84b32fb327373270"
+    },
+    {
+      "id": "015-selection-selector-unknown",
+      "path": "cases/resolver/015-selection-selector-unknown.json",
+      "digest": "sha256:0de7b3880456da6c9fc960dcbc19ebcea907c6102ebae2ba0e61b93e9e249979"
+    },
+    {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
       "digest": "sha256:6126aa5e75d98ed5882a5b6265cf8b467dc3ab1baeea779589eced4096a06b87"

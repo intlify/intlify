@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 75,
+      "mapped": 82,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 140
+      "gaps": 133
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 64,
+      "mapped": 70,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 127
+      "gaps": 121
     },
     {
       "kind": "construction-rule",
@@ -69,10 +69,10 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 13,
+      "mapped": 16,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 35
+      "gaps": 32
     },
     {
       "kind": "finding-reason",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 238,
-      "mapped": 238,
+      "subjects": 246,
+      "mapped": 246,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -446,6 +446,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-038"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-039"
       },
       "classes": [
@@ -559,6 +575,25 @@
         "015-XV-001"
       ],
       "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-054"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
     },
     {
       "subject": {
@@ -782,6 +817,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-085"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-086"
       },
       "classes": [
@@ -841,6 +893,55 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-artifact-collection-reordered"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-089"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-090"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-091"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1364,6 +1465,10 @@
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded"
       ],
@@ -2086,7 +2191,8 @@
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-at-bound",
-        "015-entry-string-bytes-exceeded"
+        "015-entry-string-bytes-exceeded",
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2140,6 +2246,7 @@
         "id": "015-167"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -2149,7 +2256,8 @@
         "015-admission-selector-admitted",
         "015-admission-selector-closed-shape",
         "015-admission-selector-unsafe-host-inspection",
-        "015-admission-selector-value-rules"
+        "015-admission-selector-value-rules",
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2266,6 +2374,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-member-duplicate"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-196"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -3112,6 +3238,96 @@
       "evidence": [
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.profile-id.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.profiles.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.declared"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.valid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
       ]
     },
     {
@@ -6497,6 +6713,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -6589,6 +6813,14 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -6683,6 +6915,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -6777,6 +7017,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -6871,6 +7119,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -6965,6 +7221,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7059,6 +7323,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7137,6 +7409,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7228,6 +7508,14 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7322,6 +7610,14 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7541,6 +7837,9 @@
         "015-entry-nodes-exceeded",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-exceeded",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
         "015-structural-analysis-units-exceeded"
       ]
     },
@@ -7557,6 +7856,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-structural-schema-version-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown"
       ]
     },
     {
@@ -11035,6 +11379,132 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-selection-profile-id-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profile-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-exceeded",
+        "selection.profile-id.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profiles-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profiles-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-exceeded",
+        "selection.profiles.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded",
+        "selection.selector.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "selection.selector.valid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required",
+        "selection.selector.required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown",
+        "selection.selector.declared"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-storefront-checked"
       },
       "classes": [
@@ -14242,10 +14712,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-038"
-    },
-    {
-      "kind": "decision",
       "id": "015-041"
     },
     {
@@ -14283,10 +14749,6 @@
     {
       "kind": "decision",
       "id": "015-053"
-    },
-    {
-      "kind": "decision",
-      "id": "015-054"
     },
     {
       "kind": "decision",
@@ -14367,22 +14829,6 @@
     {
       "kind": "decision",
       "id": "015-083"
-    },
-    {
-      "kind": "decision",
-      "id": "015-085"
-    },
-    {
-      "kind": "decision",
-      "id": "015-089"
-    },
-    {
-      "kind": "decision",
-      "id": "015-090"
-    },
-    {
-      "kind": "decision",
-      "id": "015-091"
     },
     {
       "kind": "decision",
@@ -14639,10 +15085,6 @@
     {
       "kind": "decision",
       "id": "015-195"
-    },
-    {
-      "kind": "decision",
-      "id": "015-196"
     },
     {
       "kind": "decision",
@@ -15078,30 +15520,6 @@
     },
     {
       "kind": "check",
-      "id": "selection.profile-id.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "selection.profiles.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.declared"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.required"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.valid"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.within-capability"
-    },
-    {
-      "kind": "check",
       "id": "specification.coverage.supported"
     },
     {
@@ -15307,18 +15725,6 @@
     {
       "kind": "finding-code",
       "id": "project-profile-resource-policy-not-admitted"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-required"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-unknown"
     },
     {
       "kind": "finding-code",
