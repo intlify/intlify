@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-structural-analysis-units-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:d7a4bcabf62deac6366d02cf811af82fc0f828d032c34ada9e72ff1a14c2015c"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:996000c63154be06972bf0c15638fd3f982bee6c4f2328a97de43284ac36cc67",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

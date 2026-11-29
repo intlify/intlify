@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 68,
+      "mapped": 82,
       "notApplicable": 0,
       "ownedElsewhere": 4,
-      "gaps": 147
+      "gaps": 133
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 40,
+      "mapped": 70,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 151
+      "gaps": 121
     },
     {
       "kind": "construction-rule",
@@ -69,10 +69,10 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 8,
+      "mapped": 16,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 40
+      "gaps": 32
     },
     {
       "kind": "finding-reason",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 213,
-      "mapped": 213,
+      "subjects": 246,
+      "mapped": 246,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -147,6 +147,48 @@
     }
   ],
   "records": [
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-004"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-009"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-unknown",
+        "015-structural-profile-field-unknown",
+        "015-structural-root-field-unknown",
+        "015-structural-target-field-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
     {
       "subject": {
         "kind": "decision",
@@ -404,6 +446,43 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-038"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-039"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-040"
       },
       "classes": [
@@ -496,6 +575,25 @@
         "015-XV-001"
       ],
       "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-054"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
     },
     {
       "subject": {
@@ -719,6 +817,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-085"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-086"
       },
       "classes": [
@@ -778,6 +893,55 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-artifact-collection-reordered"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-089"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-090"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-091"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1032,6 +1196,7 @@
         "id": "015-108"
       },
       "classes": [
+        "resolver",
         "resolver-construction"
       ],
       "verificationStatus": "mapped",
@@ -1047,7 +1212,11 @@
         "015-construction-configuration-schema-member-file-digest",
         "015-construction-configuration-schema-member-identity",
         "015-construction-configuration-schema-member-meta-schema",
-        "015-construction-configuration-schema-member-revision"
+        "015-construction-configuration-schema-member-revision",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1295,7 +1464,13 @@
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-at-bound",
-        "015-entry-string-bytes-exceeded"
+        "015-entry-string-bytes-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1587,6 +1762,25 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-137"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-value",
+        "015-structural-profile-field-value",
+        "015-structural-root-field-value",
+        "015-structural-target-field-value"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1915,6 +2109,70 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-151"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-155"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-160"
       },
       "classes": [
@@ -1933,7 +2191,8 @@
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-at-bound",
-        "015-entry-string-bytes-exceeded"
+        "015-entry-string-bytes-exceeded",
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1987,6 +2246,7 @@
         "id": "015-167"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -1996,7 +2256,8 @@
         "015-admission-selector-admitted",
         "015-admission-selector-closed-shape",
         "015-admission-selector-unsafe-host-inspection",
-        "015-admission-selector-value-rules"
+        "015-admission-selector-value-rules",
+        "015-selection-selector-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2085,6 +2346,24 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-184"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-key-invalid",
+        "015-structural-profile-key-invalid",
+        "015-structural-target-key-invalid"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-194"
       },
       "classes": [
@@ -2095,6 +2374,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-member-duplicate"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-196"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2941,6 +3238,456 @@
       "evidence": [
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.profile-id.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.profiles.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.declared"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.valid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "selection.selector.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.analysis.within-capability"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-analysis-units-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.group-key.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-key-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.group.field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.group.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.group.known-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.group.required-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.profile-key.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-key-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.profile.field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.profile.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.profile.known-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.profile.required-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.root.field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.root.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.root.known-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.root.required-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.schema-selection.object-root"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-not-object"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.schema-selection.present-schema-version"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.schema-selection.string-schema-version"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-not-string"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.schema-selection.supported-schema-version"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.target-key.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-key-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.target.field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.target.field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.target.known-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "structural.target.required-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-missing"
       ]
     },
     {
@@ -5966,10 +6713,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6033,10 +6813,43 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6102,10 +6915,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6171,10 +7017,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6240,10 +7119,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6309,10 +7221,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6378,10 +7323,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6431,10 +7409,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6497,10 +7508,43 @@
         "015-locale-default-not-in-project",
         "015-locale-requested-added",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6566,10 +7610,43 @@
         "015-locale-requested-added",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-selection-profile-id-at-bound",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-at-bound",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-selection-selector-invalid",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
-        "015-storefront-two-groups"
+        "015-storefront-two-groups",
+        "015-structural-analysis-units-at-bound",
+        "015-structural-analysis-units-exceeded",
+        "015-structural-group-field-missing",
+        "015-structural-group-field-type",
+        "015-structural-group-field-unknown",
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-missing",
+        "015-structural-profile-field-type",
+        "015-structural-profile-field-unknown",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-missing",
+        "015-structural-root-field-type",
+        "015-structural-root-field-unknown",
+        "015-structural-root-field-value",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported",
+        "015-structural-target-field-missing",
+        "015-structural-target-field-type",
+        "015-structural-target-field-unknown",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6610,6 +7687,47 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-not-in-project"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-field-type-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-type",
+        "015-structural-profile-field-type",
+        "015-structural-root-field-type",
+        "015-structural-root-not-object",
+        "015-structural-schema-version-not-string",
+        "015-structural-target-field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-field-value-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-value",
+        "015-structural-group-key-invalid",
+        "015-structural-profile-field-value",
+        "015-structural-profile-key-invalid",
+        "015-structural-root-field-value",
+        "015-structural-target-field-value",
+        "015-structural-target-key-invalid"
       ]
     },
     {
@@ -6686,6 +7804,25 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-required-field-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-missing",
+        "015-structural-profile-field-missing",
+        "015-structural-root-field-missing",
+        "015-structural-schema-version-missing",
+        "015-structural-target-field-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-resource-limit-exceeded"
       },
       "classes": [
@@ -6699,7 +7836,71 @@
         "015-entry-depth-exceeded",
         "015-entry-nodes-exceeded",
         "015-entry-single-string-exceeded",
-        "015-entry-string-bytes-exceeded"
+        "015-entry-string-bytes-exceeded",
+        "015-selection-profile-id-exceeded",
+        "015-selection-profiles-exceeded",
+        "015-selection-selector-exceeded",
+        "015-structural-analysis-units-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-schema-version-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-selector-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown"
       ]
     },
     {
@@ -6715,6 +7916,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-not-in-project"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-unknown-field"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-unknown",
+        "015-structural-profile-field-unknown",
+        "015-structural-root-field-unknown",
+        "015-structural-target-field-unknown"
       ]
     },
     {
@@ -10160,6 +11379,132 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-selection-profile-id-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profile-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profile-id-exceeded",
+        "selection.profile-id.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profiles-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-profiles-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-exceeded",
+        "selection.profiles.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-exceeded",
+        "selection.selector.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-invalid",
+        "selection.selector.valid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-required"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-required",
+        "selection.selector.required"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-selection-selector-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-selector-unknown",
+        "selection.selector.declared"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-storefront-checked"
       },
       "classes": [
@@ -10233,6 +11578,405 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-storefront-two-groups"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-analysis-units-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-analysis-units-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-analysis-units-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-analysis-units-exceeded",
+        "structural.analysis.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-group-field-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-missing",
+        "structural.group.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-group-field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-type",
+        "structural.group.field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-group-field-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-unknown",
+        "structural.group.known-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-group-field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-field-value",
+        "structural.group.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-group-key-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-group-key-invalid",
+        "structural.group-key.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-profile-field-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-missing",
+        "structural.profile.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-profile-field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-type",
+        "structural.profile.field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-profile-field-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-unknown",
+        "structural.profile.known-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-profile-field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-field-value",
+        "structural.profile.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-profile-key-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-profile-key-invalid",
+        "structural.profile-key.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-root-field-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-missing",
+        "structural.root.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-root-field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-type",
+        "structural.root.field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-root-field-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-unknown",
+        "structural.root.known-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-root-field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-field-value",
+        "structural.root.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-root-not-object"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-root-not-object",
+        "structural.schema-selection.object-root"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-schema-version-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-missing",
+        "structural.schema-selection.present-schema-version"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-schema-version-not-string"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-not-string",
+        "structural.schema-selection.string-schema-version"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-schema-version-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-schema-version-unsupported",
+        "structural.schema-selection.supported-schema-version"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-field-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-missing",
+        "structural.target.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-field-type"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-type",
+        "structural.target.field-type"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-field-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-unknown",
+        "structural.target.known-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-field-value"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-value",
+        "structural.target.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-key-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-key-invalid",
+        "structural.target-key.field-value"
       ]
     },
     {
@@ -12876,10 +14620,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-004"
-    },
-    {
-      "kind": "decision",
       "id": "015-005"
     },
     {
@@ -12893,10 +14633,6 @@
     {
       "kind": "decision",
       "id": "015-008"
-    },
-    {
-      "kind": "decision",
-      "id": "015-009"
     },
     {
       "kind": "decision",
@@ -12976,14 +14712,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-038"
-    },
-    {
-      "kind": "decision",
-      "id": "015-039"
-    },
-    {
-      "kind": "decision",
       "id": "015-041"
     },
     {
@@ -13021,10 +14749,6 @@
     {
       "kind": "decision",
       "id": "015-053"
-    },
-    {
-      "kind": "decision",
-      "id": "015-054"
     },
     {
       "kind": "decision",
@@ -13105,22 +14829,6 @@
     {
       "kind": "decision",
       "id": "015-083"
-    },
-    {
-      "kind": "decision",
-      "id": "015-085"
-    },
-    {
-      "kind": "decision",
-      "id": "015-089"
-    },
-    {
-      "kind": "decision",
-      "id": "015-090"
-    },
-    {
-      "kind": "decision",
-      "id": "015-091"
     },
     {
       "kind": "decision",
@@ -13228,10 +14936,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-137"
-    },
-    {
-      "kind": "decision",
       "id": "015-139"
     },
     {
@@ -13252,10 +14956,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-151"
-    },
-    {
-      "kind": "decision",
       "id": "015-152"
     },
     {
@@ -13265,10 +14965,6 @@
     {
       "kind": "decision",
       "id": "015-154"
-    },
-    {
-      "kind": "decision",
-      "id": "015-155"
     },
     {
       "kind": "decision",
@@ -13352,10 +15048,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-184"
-    },
-    {
-      "kind": "decision",
       "id": "015-185"
     },
     {
@@ -13393,10 +15085,6 @@
     {
       "kind": "decision",
       "id": "015-195"
-    },
-    {
-      "kind": "decision",
-      "id": "015-196"
     },
     {
       "kind": "decision",
@@ -13832,30 +15520,6 @@
     },
     {
       "kind": "check",
-      "id": "selection.profile-id.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "selection.profiles.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.declared"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.required"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.valid"
-    },
-    {
-      "kind": "check",
-      "id": "selection.selector.within-capability"
-    },
-    {
-      "kind": "check",
       "id": "specification.coverage.supported"
     },
     {
@@ -13952,102 +15616,6 @@
     },
     {
       "kind": "check",
-      "id": "structural.analysis.within-capability"
-    },
-    {
-      "kind": "check",
-      "id": "structural.group-key.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.group.field-type"
-    },
-    {
-      "kind": "check",
-      "id": "structural.group.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.group.known-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.group.required-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.profile-key.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.profile.field-type"
-    },
-    {
-      "kind": "check",
-      "id": "structural.profile.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.profile.known-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.profile.required-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.root.field-type"
-    },
-    {
-      "kind": "check",
-      "id": "structural.root.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.root.known-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.root.required-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.schema-selection.object-root"
-    },
-    {
-      "kind": "check",
-      "id": "structural.schema-selection.present-schema-version"
-    },
-    {
-      "kind": "check",
-      "id": "structural.schema-selection.string-schema-version"
-    },
-    {
-      "kind": "check",
-      "id": "structural.schema-selection.supported-schema-version"
-    },
-    {
-      "kind": "check",
-      "id": "structural.target-key.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.target.field-type"
-    },
-    {
-      "kind": "check",
-      "id": "structural.target.field-value"
-    },
-    {
-      "kind": "check",
-      "id": "structural.target.known-field"
-    },
-    {
-      "kind": "check",
-      "id": "structural.target.required-field"
-    },
-    {
-      "kind": "check",
       "id": "target.requested-locales.directed"
     },
     {
@@ -14081,14 +15649,6 @@
     {
       "kind": "finding-code",
       "id": "project-profile-delivery-specification-not-admitted"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-field-type-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-field-value-invalid"
     },
     {
       "kind": "finding-code",
@@ -14160,31 +15720,11 @@
     },
     {
       "kind": "finding-code",
-      "id": "project-profile-required-field-missing"
-    },
-    {
-      "kind": "finding-code",
       "id": "project-profile-resource-policy-capability-incompatible"
     },
     {
       "kind": "finding-code",
       "id": "project-profile-resource-policy-not-admitted"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-schema-version-unsupported"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-required"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-selector-unknown"
     },
     {
       "kind": "finding-code",
@@ -14209,10 +15749,6 @@
     {
       "kind": "finding-code",
       "id": "project-profile-target-unassigned"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-unknown-field"
     },
     {
       "kind": "finding-reason",

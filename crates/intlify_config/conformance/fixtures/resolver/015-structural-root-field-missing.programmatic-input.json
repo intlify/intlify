@@ -1,0 +1,41 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "object": [
+            [
+              "$schema",
+              {
+                "string": "https://invalid.example/editor-only-schema"
+              }
+            ],
+            [
+              "schemaVersion",
+              {
+                "string": "0"
+              }
+            ]
+          ]
+        },
+        "digest": "sha256:91729db16826a7e1447ce060ae44c8a49afc3ef7e114306e964593563fba66f9"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:91729db16826a7e1447ce060ae44c8a49afc3ef7e114306e964593563fba66f9",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}
