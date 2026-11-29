@@ -1095,6 +1095,11 @@
       "digest": "sha256:3e64b76351f7be5a422653be2a0a7e14de774bde6eb1345a6fce9918bd66c04a"
     },
     {
+      "id": "015-entry-snapshot-single-marker-exceeded",
+      "path": "cases/resolver/015-entry-snapshot-single-marker-exceeded.json",
+      "digest": "sha256:347cfb5d9a583dfe45059eb5f2bc7da7d68ca79bef3006f38515698a672695d9"
+    },
+    {
       "id": "015-entry-snapshot-single-string-at-bound",
       "path": "cases/resolver/015-entry-snapshot-single-string-at-bound.json",
       "digest": "sha256:ec407de0839d9abb540e5128e1a4fc4dd7040da4d6bfb348122a571aedd004b4"

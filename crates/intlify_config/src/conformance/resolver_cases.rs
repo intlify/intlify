@@ -41,11 +41,11 @@ use crate::input_limits::{Bound, InputLimits, RawInputLimits, ValueLimits};
 use crate::locale::VersionedIdentity;
 use crate::materialize::{materialize_file, InputCounts, PortableNumber};
 use crate::profile_fixtures::complete_config;
-use crate::resolver::capability::SnapshotLimits;
+use crate::resolver::capability::{BootstrapLimits, SnapshotLimits};
 use crate::resolver::evidence_source::hex;
 use crate::resolver::limits::{fixture_limits, Group, ResolutionLimits, SECTION};
 use crate::resolver::origin::SafeOriginKind;
-use crate::snapshot::overrun::{overrun, submit};
+use crate::snapshot::overrun::{overrun, place, submit, Slot};
 use crate::snapshot::{Marker, MarkerReason, Node, SnapshotBound, SnapshotCounts};
 
 use super::admission::node_view;
@@ -1206,14 +1206,21 @@ fn snapshot_limits(bound: SnapshotBound, limit: u64) -> SnapshotLimits {
     }
 }
 
+/// The first-over case of the Snapshot's single-marker bound, which no
+/// marker frame reaches (D15:890, Decision 015-219).
+const SINGLE_MARKER: &str = "015-entry-snapshot-single-marker-exceeded";
+
 /// The cases of the `bootstrapOnly.snapshot` bounds and the host-only marker
 /// reasons, each programmatic-only where its Snapshot holds a marker no file
 /// spells (D15:3235). For each bound the storefront's tree reaches, a case
 /// one below its count, whose Snapshot holds the terminal marker at the first
 /// overrun (D15:868, Decision 015-199), and one at it, paired; for
-/// `maxRejectedMarkers`, a Snapshot whose default locale and first requested
-/// locale are markers, one below and at its two; and for each host-only
-/// reason, the default locale as that marker.
+/// `maxSingleMarkerCanonicalBytes`, which no marker frame reaches, only a
+/// case at its minimum whose terminal marker names it in place of the last
+/// node (D15:890, Decision 015-219); for `maxRejectedMarkers`, a Snapshot
+/// whose default locale and first requested locale are markers, one below
+/// and at its two; and for each host-only reason, the default locale as that
+/// marker.
 fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) -> Vec<Case> {
     let tree = node(&storefront.config);
     let counted = SnapshotCounts::of(&tree).by_bound();
@@ -1249,6 +1256,34 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
             relations: Vec::new(),
         });
     }
+    // No marker frame reaches the single-marker bound's minimum, so no
+    // Snapshot sits exactly at it; a terminal marker that names the bound at
+    // its minimum, its witness one past it, in place of the configuration's
+    // last node, `schemaVersion`'s value, is still admitted (D15:868).
+    let single = SnapshotBound::SingleMarkerCanonicalBytes;
+    let minimum = BootstrapLimits::MINIMUM
+        .snapshot
+        .max_single_marker_canonical_bytes
+        .get();
+    let named = place(
+        tree.clone(),
+        &[Slot::Member("schemaVersion".to_owned())],
+        Node::Marker(Marker::BootstrapLimitExceeded {
+            bound: single,
+            witness: minimum + 1,
+        }),
+    )
+    .expect("the configuration ends in its schema version");
+    let at_minimum = Storefront::new().with_bootstrap("snapshot", single.id().name, minimum);
+    cases.push(Case {
+        id: SINGLE_MARKER,
+        common: at_minimum.common(constructed),
+        file: only(),
+        programmatic: Side::Paired(snapshot_entry(&named)),
+        decisions: &["015-114", "015-199", "015-202", "015-219"],
+        checks: &["entry.input.within-snapshot-single-marker-canonical-bytes"],
+        relations: Vec::new(),
+    });
     let two = mark(
         mark(tree, &DEFAULT, MarkerReason::UnsupportedType),
         &FIRST_REQUESTED,
@@ -1756,6 +1791,34 @@ mod tests {
             .all(|check| storefront.checks.contains(check)));
     }
 
+    /// No marker frames as long as the mandatory minimum of
+    /// `maxSingleMarkerCanonicalBytes`: neither an ordinary marker of any
+    /// reason nor a terminal marker of any bound with the widest witness, so
+    /// no Snapshot has a marker frame exactly at that bound, and the bound has
+    /// no exact-bound case (D15:890, 3406, Decision 015-219).
+    #[test]
+    fn no_marker_frame_reaches_the_single_marker_minimum() {
+        let frame =
+            |marker| SnapshotCounts::of(&Node::Marker(marker)).single_marker_canonical_bytes;
+        let ordinary = MarkerReason::ALL.map(|reason| frame(Marker::Rejected(reason)));
+        let terminal = SnapshotBound::ALL.map(|bound| {
+            frame(Marker::BootstrapLimitExceeded {
+                bound,
+                witness: u64::MAX,
+            })
+        });
+        assert_eq!(ordinary.into_iter().max(), Some(37));
+        assert_eq!(terminal.into_iter().max(), Some(120));
+        let minimum = BootstrapLimits::MINIMUM
+            .snapshot
+            .max_single_marker_canonical_bytes
+            .get();
+        assert!(ordinary
+            .into_iter()
+            .chain(terminal)
+            .all(|bytes| bytes < minimum));
+    }
+
     /// The rule a case's checks follow, on outcomes made for it: every check
     /// whose Finding an outcome reports, a reserved row's too; a check with a
     /// possible Finding code only when it reports one, not when it only owns
@@ -2017,6 +2080,43 @@ mod tests {
             .iter()
             .all(|check| check == "entry.input.json-compatible"));
         assert!(!markers.is_empty());
+        // A terminal marker that names the single-marker bound at its
+        // minimum is admitted, and the bound's check reports it with the
+        // witness one past the minimum.
+        let (_, done) = run_of(SINGLE_MARKER);
+        assert_eq!(done.len(), 1);
+        let (side, done) = &done[0];
+        assert_eq!(*side, "programmatic");
+        assert_eq!(done.outcome["outcome"], "blocked");
+        let finding = first(done).unwrap();
+        assert_eq!(
+            finding["key"]["check"],
+            "entry.input.within-snapshot-single-marker-canonical-bytes"
+        );
+        let bound = SnapshotBound::SingleMarkerCanonicalBytes;
+        let minimum = BootstrapLimits::MINIMUM
+            .snapshot
+            .max_single_marker_canonical_bytes
+            .get();
+        assert_eq!(finding["details"]["bound"], bound.path());
+        assert_eq!(finding["details"]["limit"], minimum.to_string());
+        assert_eq!(finding["details"]["actual"], (minimum + 1).to_string());
+        // The marker stands in place of the configuration's last node,
+        // `schemaVersion`'s value, so the root keeps all its members.
+        let (case, _) = run_of(SINGLE_MARKER);
+        let Side::Paired(input) = &case.programmatic else {
+            panic!("{SINGLE_MARKER} submits its programmatic entry");
+        };
+        let root = &input["configuration-programmatic"]["input"]["snapshot"]["snapshot"]["object"];
+        let keys: Vec<&str> = root
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|member| member[0].as_str().unwrap())
+            .collect();
+        assert_eq!(keys, ["$schema", "profiles", "schemaVersion"]);
+        assert_eq!(root[2][1]["marker"]["boundPath"], bound.path());
+        assert_eq!(root[2][1]["marker"]["witness"], (minimum + 1).to_string());
         // Each host-only marker is refused for its own reason.
         for (reason, id) in &HOST_MARKERS {
             let (_, done) = run_of(id);
@@ -2054,7 +2154,7 @@ mod tests {
         }
         assert_eq!(
             programmatic_only,
-            SNAPSHOT_BOUNDS.len() + 2 + HOST_MARKERS.len()
+            SNAPSHOT_BOUNDS.len() + 1 + 2 + HOST_MARKERS.len()
         );
     }
 
