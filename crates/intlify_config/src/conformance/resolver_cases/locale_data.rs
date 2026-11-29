@@ -41,8 +41,8 @@ use crate::resolver::origin::SafeOriginKind;
 
 use super::super::resolution::resolved;
 use super::{
-    data_bodies, data_files, identity, reference, Case, Side, Storefront, FIXTURES, MANIFEST,
-    PAYLOADS,
+    data_bodies, data_files, identity, paired, reference, Case, Side, Storefront, FIXTURES,
+    MANIFEST, PAYLOADS,
 };
 
 /// How a bound's count is found.
@@ -167,25 +167,6 @@ fn count(constructed: &ConstructedResolver, name: &str, check: &str, how: Count)
                 .and_then(|actual| actual.parse().ok())
                 .expect("the probe reports the bound's count")
         }
-    }
-}
-
-/// A paired case of `storefront`.
-fn paired(
-    constructed: &ConstructedResolver,
-    id: &'static str,
-    storefront: &Storefront,
-    decisions: &'static [&'static str],
-    checks: &'static [&'static str],
-) -> Case {
-    Case {
-        id,
-        common: storefront.common(constructed),
-        file: Side::Paired(storefront.file()),
-        programmatic: Side::Paired(storefront.programmatic()),
-        decisions,
-        checks,
-        relations: Vec::new(),
     }
 }
 

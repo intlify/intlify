@@ -56,6 +56,7 @@ mod bootstrap;
 mod capability_bounds;
 mod entry;
 mod locale_data;
+mod locales;
 mod policy_bounds;
 mod selection;
 mod slots;
@@ -761,6 +762,26 @@ impl Case {
     }
 }
 
+/// A paired case of `storefront`, without relations: both entries spell
+/// its configuration over its common input.
+fn paired(
+    constructed: &ConstructedResolver,
+    id: &'static str,
+    storefront: &Storefront,
+    decisions: &'static [&'static str],
+    checks: &'static [&'static str],
+) -> Case {
+    Case {
+        id,
+        common: storefront.common(constructed),
+        file: Side::Paired(storefront.file()),
+        programmatic: Side::Paired(storefront.programmatic()),
+        decisions,
+        checks,
+        relations: Vec::new(),
+    }
+}
+
 /// The suite's Resolver Cases on the resolver `constructed`, in ascending
 /// unsigned byte order of their IDs: the storefront checked; its collection
 /// in the other order, an equivalence; its project default outside its
@@ -782,10 +803,14 @@ impl Case {
 /// rechecks ([`policy_bounds::cases`]); and each slot of the Profile
 /// Resolution Specification Input missing or asserting another
 /// specification ([`slots::cases`]); the vocabulary artifact refused for
-/// itself or against its assertion ([`vocabulary::cases`]); and the
+/// itself or against its assertion ([`vocabulary::cases`]); the
 /// canonicalization data read at each `localeData` bound and refused by
-/// each of its reads ([`locale_data::cases`]). Each relation compares its
-/// case with the storefront (D15:3305).
+/// each of its reads ([`locale_data::cases`]); and each locale spelling
+/// invalid, non-canonical, or past its bound in each place it sits, each
+/// requested set with a locale named twice, and each counting bound of
+/// locale resolution one past and at the storefront's count
+/// ([`locales::cases`]). Each relation compares its case with the
+/// storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -944,6 +969,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(slots::cases(constructed));
     cases.extend(vocabulary::cases(constructed));
     cases.extend(locale_data::cases(constructed));
+    cases.extend(locales::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

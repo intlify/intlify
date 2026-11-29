@@ -1355,6 +1355,36 @@
       "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
+      "id": "015-locale-alias-destination-identifier-exceeded",
+      "path": "cases/resolver/015-locale-alias-destination-identifier-exceeded.json",
+      "digest": "sha256:07ccf015294e5c733cb3b9b13b8055d9361c08f6768518b51d40a8d70daa125e"
+    },
+    {
+      "id": "015-locale-alias-destination-invalid",
+      "path": "cases/resolver/015-locale-alias-destination-invalid.json",
+      "digest": "sha256:de7d4f8e27cfedf3ba31715dcea7e3499c53b1a893ade7001979138038e644c2"
+    },
+    {
+      "id": "015-locale-alias-destination-non-canonical",
+      "path": "cases/resolver/015-locale-alias-destination-non-canonical.json",
+      "digest": "sha256:07497bb654e735ae3f443ed56611ed35f758c9e3bf509a8816fa4a4901e9b257"
+    },
+    {
+      "id": "015-locale-alias-key-identifier-exceeded",
+      "path": "cases/resolver/015-locale-alias-key-identifier-exceeded.json",
+      "digest": "sha256:0719abf96e03111c78407ba3656839132a4919393abeb487e4f9fdc287f0c85c"
+    },
+    {
+      "id": "015-locale-alias-key-invalid",
+      "path": "cases/resolver/015-locale-alias-key-invalid.json",
+      "digest": "sha256:f82cbb677c20e0b315c24f5e93b9205d036f11a6d58a0e2de1eec835c4d5891f"
+    },
+    {
+      "id": "015-locale-alias-key-non-canonical",
+      "path": "cases/resolver/015-locale-alias-key-non-canonical.json",
+      "digest": "sha256:ed08d15d93dc0151f6af8d4938896f34777d7a9a7b60dd86125684f3e1325a0b"
+    },
+    {
       "id": "015-locale-data-codes-at-bound",
       "path": "cases/resolver/015-locale-data-codes-at-bound.json",
       "digest": "sha256:6750191b1b7349e45c671d8be918b2da7f6a6ff14a8b5da1a73d8cd74b55979f"
@@ -1490,9 +1520,154 @@
       "digest": "sha256:f681709a6c2933026bdc38bf2703931b191defa4753e5a897855a88083692391"
     },
     {
+      "id": "015-locale-default-requested-identifier-exceeded",
+      "path": "cases/resolver/015-locale-default-requested-identifier-exceeded.json",
+      "digest": "sha256:f65f248a6eda0920d132b05327c51d507c4919da50a6331a696391bcf9be6ef5"
+    },
+    {
+      "id": "015-locale-default-requested-invalid",
+      "path": "cases/resolver/015-locale-default-requested-invalid.json",
+      "digest": "sha256:776e4f3feab0ec27972247a8e2f56955f0cfd35058d7cd94637ca1d15f7b4aaf"
+    },
+    {
+      "id": "015-locale-default-requested-non-canonical",
+      "path": "cases/resolver/015-locale-default-requested-non-canonical.json",
+      "digest": "sha256:6e9d0303c4cf324f4564c97e74100a0c3046806e10887d4300e95fa711a3e377"
+    },
+    {
+      "id": "015-locale-default-source-identifier-exceeded",
+      "path": "cases/resolver/015-locale-default-source-identifier-exceeded.json",
+      "digest": "sha256:c01f4a59816265c342a978c5edc8e0593edff6045babbfd818c049bdd47041d2"
+    },
+    {
+      "id": "015-locale-default-source-invalid",
+      "path": "cases/resolver/015-locale-default-source-invalid.json",
+      "digest": "sha256:bcaa5078f0fad1bcc28501676e76769494f0e9b8ddb0f01d982648d607d7bfa8"
+    },
+    {
+      "id": "015-locale-default-source-non-canonical",
+      "path": "cases/resolver/015-locale-default-source-non-canonical.json",
+      "digest": "sha256:fc48b41b403e26d184851a5919c87c44fb3db7a84b7a0fe4550168dc26c33c36"
+    },
+    {
+      "id": "015-locale-fallback-key-identifier-exceeded",
+      "path": "cases/resolver/015-locale-fallback-key-identifier-exceeded.json",
+      "digest": "sha256:29e1bbeb27695e953b14621f7a358e234c4d70b63dd74800b47b767925e6392e"
+    },
+    {
+      "id": "015-locale-fallback-key-invalid",
+      "path": "cases/resolver/015-locale-fallback-key-invalid.json",
+      "digest": "sha256:9effada739f79a834705aed75cac2b507ac8a3ccc2258211487609d7ffd703a9"
+    },
+    {
+      "id": "015-locale-fallback-key-non-canonical",
+      "path": "cases/resolver/015-locale-fallback-key-non-canonical.json",
+      "digest": "sha256:e79dfe421154c5c0676a2f2a19e5e3e29ec090f5f265eb72f4117d66c8c62f0e"
+    },
+    {
+      "id": "015-locale-identifier-at-bound",
+      "path": "cases/resolver/015-locale-identifier-at-bound.json",
+      "digest": "sha256:4cf74c62c0288766f725ed0da743d6e9f04c1dde787ec2f9108842c0c04279e0"
+    },
+    {
+      "id": "015-locale-occurrences-at-bound",
+      "path": "cases/resolver/015-locale-occurrences-at-bound.json",
+      "digest": "sha256:0c2acba70fd000c5394dd8dcb3e553521a3b36f17dd935cc9bcfe378dffc9162"
+    },
+    {
+      "id": "015-locale-occurrences-exceeded",
+      "path": "cases/resolver/015-locale-occurrences-exceeded.json",
+      "digest": "sha256:9adcb62ed98451041abda7cba5b8c105bbf64fcfe631605e4065c36c362d7da9"
+    },
+    {
       "id": "015-locale-requested-added",
       "path": "cases/resolver/015-locale-requested-added.json",
       "digest": "sha256:afe97e8fac0ec55f7d97139bd795a22d529cb1917b74d49b3ea595d63db24a0e"
+    },
+    {
+      "id": "015-locale-requested-duplicate",
+      "path": "cases/resolver/015-locale-requested-duplicate.json",
+      "digest": "sha256:6d9a64aba2eb00c5273d9c41fa40c387596d492d8b5c086321ccd18c4ec0e7ea"
+    },
+    {
+      "id": "015-locale-requested-identifier-exceeded",
+      "path": "cases/resolver/015-locale-requested-identifier-exceeded.json",
+      "digest": "sha256:1b3f70e236a732ba198a48982a70a313dc6b99ce295c33098f9234de9bf9b75d"
+    },
+    {
+      "id": "015-locale-requested-invalid",
+      "path": "cases/resolver/015-locale-requested-invalid.json",
+      "digest": "sha256:4b15d279394a116f6fe6182fff20a4f923b2902c8d8205892b6fcc6730449dd0"
+    },
+    {
+      "id": "015-locale-requested-non-canonical",
+      "path": "cases/resolver/015-locale-requested-non-canonical.json",
+      "digest": "sha256:55d7e3b2f7db01b9f92991997d70911641c126c8f5f715638e302c07baccb1b9"
+    },
+    {
+      "id": "015-locale-requested-set-at-bound",
+      "path": "cases/resolver/015-locale-requested-set-at-bound.json",
+      "digest": "sha256:207bf5fb807203c52707ac7536baf43365e1d154e27873dc078f5b3ef0e50aa9"
+    },
+    {
+      "id": "015-locale-requested-set-exceeded",
+      "path": "cases/resolver/015-locale-requested-set-exceeded.json",
+      "digest": "sha256:f551ed7e1aef83e3d62dfdbf2d65fadf1263a2b4be350219f4d3e3f62d4fbccc"
+    },
+    {
+      "id": "015-locale-target-default-requested-identifier-exceeded",
+      "path": "cases/resolver/015-locale-target-default-requested-identifier-exceeded.json",
+      "digest": "sha256:6b540299119c67cfd774d57c4a2181df986e274c08b383140a9c2ba65096a91d"
+    },
+    {
+      "id": "015-locale-target-default-requested-invalid",
+      "path": "cases/resolver/015-locale-target-default-requested-invalid.json",
+      "digest": "sha256:f204b0287a29fd9e81a6bf84a8175a7f9ade953b4f5887b7386830a1f64771ee"
+    },
+    {
+      "id": "015-locale-target-default-requested-non-canonical",
+      "path": "cases/resolver/015-locale-target-default-requested-non-canonical.json",
+      "digest": "sha256:213b0fbf08c90a50784115a82646f016b0ac626c041d19fbecf9c84dead0df4a"
+    },
+    {
+      "id": "015-locale-target-id-at-bound",
+      "path": "cases/resolver/015-locale-target-id-at-bound.json",
+      "digest": "sha256:fcdb7a19e63baa00246baa1579e9a2d110b29d18a4e976385b56057cfd8fff9f"
+    },
+    {
+      "id": "015-locale-target-id-exceeded",
+      "path": "cases/resolver/015-locale-target-id-exceeded.json",
+      "digest": "sha256:eefc0910315702079be4b6b19b0db8488bd57dbb576587d8fbfadacd5100c215"
+    },
+    {
+      "id": "015-locale-target-profiles-at-bound",
+      "path": "cases/resolver/015-locale-target-profiles-at-bound.json",
+      "digest": "sha256:fa315676ff408b3ec228b4089438be5422f242a291affc46c3fd7b3acb01d8b1"
+    },
+    {
+      "id": "015-locale-target-profiles-exceeded",
+      "path": "cases/resolver/015-locale-target-profiles-exceeded.json",
+      "digest": "sha256:c277870e9a3ab253602d2c8f6f5ce0d2a7e3847b1a8dc43f81637cecf1c6a7c0"
+    },
+    {
+      "id": "015-locale-target-requested-duplicate",
+      "path": "cases/resolver/015-locale-target-requested-duplicate.json",
+      "digest": "sha256:eba86a57c46e2caa64a78499c0660b7a4c49fc991caef35693e155fe8c81c879"
+    },
+    {
+      "id": "015-locale-target-requested-identifier-exceeded",
+      "path": "cases/resolver/015-locale-target-requested-identifier-exceeded.json",
+      "digest": "sha256:d32386e4793c037bb4fc37392dfa487b8839b5f12e9412e76c4b72ecaee6fb28"
+    },
+    {
+      "id": "015-locale-target-requested-invalid",
+      "path": "cases/resolver/015-locale-target-requested-invalid.json",
+      "digest": "sha256:b5dd91ef2648c7eb2cc9742de43e5755bfc1c613e66b367b3a60cd33c7dcb0f6"
+    },
+    {
+      "id": "015-locale-target-requested-non-canonical",
+      "path": "cases/resolver/015-locale-target-requested-non-canonical.json",
+      "digest": "sha256:a8d0c1a19fc1533da8a556269210a0e12f8e083268d90fc61c5407a41b998527"
     },
     {
       "id": "015-recheck-artifact-bytes-exceeded",
