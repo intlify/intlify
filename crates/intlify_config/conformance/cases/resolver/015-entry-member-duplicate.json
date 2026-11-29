@@ -1,0 +1,44 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-member-duplicate",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-member-duplicate.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-member-duplicate.file-input.json",
+        "digest": "sha256:5e2b6d8387b34d3cba791a933b6ee22459edce3876182f3b2e39af21022c029a"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-member-duplicate.file-expected.json",
+        "digest": "sha256:4a6e2b803c6bcf2796c2a885483e674081cfc476270ae25f2b91edf3df747367"
+      }
+    },
+    "programmatic": {
+      "unpaired": {
+        "reason": "duplicate-object-member",
+        "verificationOwner": "intlify_config"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-150",
+      "015-194",
+      "015-202"
+    ],
+    "ruleIds": [
+      "015.entry.input.unique-members"
+    ],
+    "checkIds": [
+      "entry.input.unique-members"
+    ]
+  }
+}

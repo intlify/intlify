@@ -945,9 +945,94 @@
       "digest": "sha256:fb85eae36f90ccd7fb79a532f581f5535befc7e2aba8d364135d6ca0e5e4ac9c"
     },
     {
+      "id": "015-entry-collection-entries-at-bound",
+      "path": "cases/resolver/015-entry-collection-entries-at-bound.json",
+      "digest": "sha256:bfc5f1e23c27c29e75c9b4e838562fb54a996804f786d12f74da9a5c6e6bcc8d"
+    },
+    {
+      "id": "015-entry-collection-entries-exceeded",
+      "path": "cases/resolver/015-entry-collection-entries-exceeded.json",
+      "digest": "sha256:703e245a118706da67349dcebde2474854ed9fc713742fa5d9feca685f170959"
+    },
+    {
+      "id": "015-entry-depth-at-bound",
+      "path": "cases/resolver/015-entry-depth-at-bound.json",
+      "digest": "sha256:ac5450e5f4d2b9f60525c17034f323c12a5c4a39a786d6aaa1df809faadfe50c"
+    },
+    {
+      "id": "015-entry-depth-exceeded",
+      "path": "cases/resolver/015-entry-depth-exceeded.json",
+      "digest": "sha256:96eb1fe4549136064604980d70d2d868869b8cf95b5d6a741ea5d9e1e53b536b"
+    },
+    {
+      "id": "015-entry-file-bytes-at-bound",
+      "path": "cases/resolver/015-entry-file-bytes-at-bound.json",
+      "digest": "sha256:3b3e767734dea47f3d6db2ede1b49708a91ee25d9b78027bd401ec3c21939729"
+    },
+    {
+      "id": "015-entry-file-bytes-exceeded",
+      "path": "cases/resolver/015-entry-file-bytes-exceeded.json",
+      "digest": "sha256:4856e50326031e76d1e10b84d64415a6259192aad065fb7caa754f69b781d153"
+    },
+    {
       "id": "015-entry-json-invalid",
       "path": "cases/resolver/015-entry-json-invalid.json",
       "digest": "sha256:aacd0e254e283b14635b02ab067080de0a56e7405b2dcc79a6e2fcbbebf314bc"
+    },
+    {
+      "id": "015-entry-member-duplicate",
+      "path": "cases/resolver/015-entry-member-duplicate.json",
+      "digest": "sha256:cc1d8bf83c9c534d827bdb228fa3d10e1f5d87dac5af0fcefa140699867d6ab4"
+    },
+    {
+      "id": "015-entry-nodes-at-bound",
+      "path": "cases/resolver/015-entry-nodes-at-bound.json",
+      "digest": "sha256:4e952bf3c24501e32e73549e880e7e7a16e852bb9cda14770932ecf0d6959492"
+    },
+    {
+      "id": "015-entry-nodes-exceeded",
+      "path": "cases/resolver/015-entry-nodes-exceeded.json",
+      "digest": "sha256:90b4d443602b936225ffce6c6510a5b56316815c58d883cc280e49bf541f9eb6"
+    },
+    {
+      "id": "015-entry-number-not-portable",
+      "path": "cases/resolver/015-entry-number-not-portable.json",
+      "digest": "sha256:b43f7c551f25dbc86f969511bcbd691b302eff84b422f58f1f1e80a1ce77f722"
+    },
+    {
+      "id": "015-entry-parser-tokens-at-bound",
+      "path": "cases/resolver/015-entry-parser-tokens-at-bound.json",
+      "digest": "sha256:09254d10d55b012bbc376c4e511962abece17ca7368b3463bca7aa02b6552a04"
+    },
+    {
+      "id": "015-entry-parser-tokens-exceeded",
+      "path": "cases/resolver/015-entry-parser-tokens-exceeded.json",
+      "digest": "sha256:51a8ee79c6d94fd13a12900ca43c928a17957e68679e7748964097bcf7bf0fce"
+    },
+    {
+      "id": "015-entry-single-string-at-bound",
+      "path": "cases/resolver/015-entry-single-string-at-bound.json",
+      "digest": "sha256:058285d721db0341bdf6b95e71afbeaefa738ab8af6946c5a430aca9ae3de3b4"
+    },
+    {
+      "id": "015-entry-single-string-exceeded",
+      "path": "cases/resolver/015-entry-single-string-exceeded.json",
+      "digest": "sha256:e96d44af150b25c1724113a66a594c6ef16d6e4a2024125c18d42ba87baba51b"
+    },
+    {
+      "id": "015-entry-string-bytes-at-bound",
+      "path": "cases/resolver/015-entry-string-bytes-at-bound.json",
+      "digest": "sha256:289d557b1adf1428b3284d1dcdced0f350c8981121499b58c9aaa2c3ef6133e5"
+    },
+    {
+      "id": "015-entry-string-bytes-exceeded",
+      "path": "cases/resolver/015-entry-string-bytes-exceeded.json",
+      "digest": "sha256:d0e927dfde62706cd8fef64d17033528b755bd8c29fd10f5904f2eafbc648c80"
+    },
+    {
+      "id": "015-entry-string-not-unicode",
+      "path": "cases/resolver/015-entry-string-not-unicode.json",
+      "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
       "id": "015-locale-default-not-in-project",

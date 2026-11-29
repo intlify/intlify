@@ -22,6 +22,7 @@
 //! because the implementation produced it (D15:3800).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
@@ -35,14 +36,14 @@ use crate::construction::generate;
 use crate::construction::registry::check::CheckRegistry;
 use crate::construction::resolver::{committed, ConstructedResolver};
 use crate::construction::root::ConstructionRoot;
-use crate::input_limits::Bound;
+use crate::input_limits::{Bound, InputLimits, RawInputLimits, ValueLimits};
 use crate::locale::VersionedIdentity;
-use crate::materialize::PortableNumber;
+use crate::materialize::{materialize_file, InputCounts, PortableNumber};
 use crate::profile_fixtures::complete_config;
 use crate::resolver::evidence_source::hex;
 use crate::resolver::limits::{fixture_limits, Group, ResolutionLimits, SECTION};
 use crate::resolver::origin::SafeOriginKind;
-use crate::snapshot::Node;
+use crate::snapshot::{Marker, MarkerReason, Node};
 
 use super::admission::node_view;
 use super::case::{ManifestKind, RelationKind, REVISION};
@@ -187,10 +188,15 @@ fn limits() -> ResolutionLimits {
 /// The scenario's limits with the `maxRecords` bound of the diagnostic
 /// domain `group` at `records`.
 fn records_at(group: Group, records: u64) -> ResolutionLimits {
+    bound_at(group, "maxRecords", records)
+}
+
+/// The scenario's limits with the bound `name` of `group` at `value`.
+fn bound_at(group: Group, name: &str, value: u64) -> ResolutionLimits {
     let current = limits().bounds();
-    let bound = Bound::new(records).expect("a finite positive bound");
+    let bound = Bound::new(value).expect("a finite positive bound");
     ResolutionLimits::from_bounds(|id| {
-        if id.group == group && id.name == "maxRecords" {
+        if id.group == group && id.name == name {
             Some(bound)
         } else {
             current
@@ -200,6 +206,34 @@ fn records_at(group: Group, records: u64) -> ResolutionLimits {
         }
     })
     .expect("every bound of the scenario's limits is set")
+}
+
+/// What strict file entry counts in `bytes` under bounds with room for each:
+/// the file's bytes and tokens, and its root value's counts. A case at a
+/// bound sets it from these, so it sits exactly at the count or one below.
+fn counts(bytes: &[u8]) -> InputCounts {
+    materialize_file(Arc::from(bytes), counts_room())
+        .ok()
+        .and_then(|document| document.counts())
+        .expect("a scenario's file materializes")
+}
+
+/// Strict file entry's bounds, with room for every scenario's file.
+fn counts_room() -> InputLimits {
+    let room = Bound::new(RECORDS).expect("a finite positive bound");
+    InputLimits {
+        raw: RawInputLimits {
+            max_file_bytes: room,
+            max_parser_tokens: room,
+        },
+        value: ValueLimits {
+            max_nodes: room,
+            max_depth: room,
+            max_collection_entries: room,
+            max_total_string_bytes: room,
+            max_single_string_bytes: room,
+        },
+    }
 }
 
 /// The canonicalization data's files below the suite root, each with its
@@ -324,6 +358,15 @@ impl Storefront {
             assertion,
             capability,
         }
+    }
+
+    /// The storefront whose implementation capability sets the bootstrap
+    /// bound `name` of `group` to `value`.
+    fn with_bootstrap(mut self, group: &str, name: &str, value: u64) -> Self {
+        let bound = &mut self.capability["bootstrapOnly"][group][name];
+        assert!(bound.is_string(), "{group}.{name} is a bootstrap bound");
+        *bound = json!(value.to_string());
+        self
     }
 
     /// The storefront with a second group, `jobs`, whose one member `worker`
@@ -491,30 +534,70 @@ impl Storefront {
     /// digest (D15:890), with a safe-label locator, and the programmatic
     /// selector naming the profile.
     pub(crate) fn programmatic(&self) -> Value {
-        use SafeOriginKind as Kind;
-        let root = node(&self.config);
-        let digest = root.digest();
-        json!({
-            Kind::ConfigurationProgrammatic.id(): {
-                "candidate": Kind::ConfigurationProgrammatic.id(),
-                "input": {
-                    "snapshot": { "snapshot": node_view(&root), "digest": digest },
-                    "identity": "intlify-programmatic-entry.v0:storefront",
+        snapshot_entry(&node(&self.config))
+    }
+
+    /// The configuration's bytes with the selected profile's
+    /// `defaultRequestedLocale` member spelled as `member` instead.
+    fn spelled(&self, member: &str) -> Vec<u8> {
+        const HELD: &str = "intlify-spelled-member";
+        let mut config = self.config.clone();
+        config["profiles"][SELECTED]["defaultRequestedLocale"] = json!(HELD);
+        let text = serde_json::to_string(&config).expect("a JSON value encodes");
+        let held = format!(r#""defaultRequestedLocale":"{HELD}""#);
+        assert_eq!(text.matches(&held).count(), 1, "one spelled member");
+        text.replacen(&held, member, 1).into_bytes()
+    }
+
+    /// The programmatic entry whose Snapshot holds the ordinary marker of
+    /// `reason` in place of the `defaultRequestedLocale` member's value.
+    fn marked(&self, reason: MarkerReason) -> Value {
+        let mut root = node(&self.config);
+        let Node::Object(top) = &mut root else {
+            unreachable!("the configuration is an object")
+        };
+        let at = top
+            .get_mut("profiles")
+            .and_then(|profiles| match profiles {
+                Node::Object(profiles) => profiles.get_mut(SELECTED),
+                _ => None,
+            })
+            .and_then(|profile| match profile {
+                Node::Object(profile) => profile.get_mut("defaultRequestedLocale"),
+                _ => None,
+            })
+            .expect("the selected profile has its default");
+        *at = Node::Marker(Marker::Rejected(reason));
+        snapshot_entry(&root)
+    }
+}
+
+/// The programmatic entry's admission input fixture for the Snapshot whose
+/// tree is `root`: its revision the Snapshot's digest (D15:890), with a
+/// safe-label locator, and the programmatic selector naming the profile.
+fn snapshot_entry(root: &Node) -> Value {
+    use SafeOriginKind as Kind;
+    let digest = root.digest();
+    json!({
+        Kind::ConfigurationProgrammatic.id(): {
+            "candidate": Kind::ConfigurationProgrammatic.id(),
+            "input": {
+                "snapshot": { "snapshot": node_view(root), "digest": digest },
+                "identity": "intlify-programmatic-entry.v0:storefront",
+                "nonSecret": true,
+                "revision": digest,
+                "locator": {
+                    "variant": "safe-label",
+                    "payload": "storefront",
                     "nonSecret": true,
-                    "revision": digest,
-                    "locator": {
-                        "variant": "safe-label",
-                        "payload": "storefront",
-                        "nonSecret": true,
-                    },
                 },
             },
-            Kind::ProfileSelectorProgrammatic.id(): {
-                "candidate": Kind::ProfileSelectorProgrammatic.id(),
-                "input": { "report": "string", "value": SELECTED },
-            },
-        })
-    }
+        },
+        Kind::ProfileSelectorProgrammatic.id(): {
+            "candidate": Kind::ProfileSelectorProgrammatic.id(),
+            "input": { "report": "string", "value": SELECTED },
+        },
+    })
 }
 
 /// The file entry's admission input fixture for `bytes`: under their source
@@ -674,8 +757,9 @@ impl Case {
 /// source default and with three fallback sequences, checked; the storefront
 /// negotiating
 /// among six locales, with aliases and a second group, checked; and the
-/// storefront with a second group, checked. Each relation compares its case with the
-/// storefront (D15:3305).
+/// storefront with a second group, checked; and the entry's bounded and
+/// incompatible inputs ([`entry_cases`]). Each relation compares its case
+/// with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -695,7 +779,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     let mut added = Storefront::new();
     added.config["profiles"][SELECTED]["requestedLocales"] = json!(["ja", "en", "fr"]);
     let changed = [Kind::InvocationStale, Kind::MaterializedInputChanged];
-    vec![
+    let mut cases = vec![
         Case {
             id: "015-artifact-collection-reordered",
             common: reordered,
@@ -824,7 +908,157 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             checks: &[],
             relations: Vec::new(),
         },
-    ]
+    ];
+    cases.extend(entry_cases(constructed));
+    cases.sort_by_key(|case| case.id);
+    cases
+}
+
+/// The bounds a file entry's raw input has (D15:1795-1796), each with the ID
+/// of its first-over case, the ID of its exact-bound case, and the check
+/// that refuses the first-over one.
+static RAW_BOUNDS: [(&str, &str, &str, &str); 2] = [
+    (
+        "maxFileBytes",
+        "015-entry-file-bytes-exceeded",
+        "015-entry-file-bytes-at-bound",
+        "entry.input.within-file-bytes",
+    ),
+    (
+        "maxParserTokens",
+        "015-entry-parser-tokens-exceeded",
+        "015-entry-parser-tokens-at-bound",
+        "entry.input.within-parser-tokens",
+    ),
+];
+
+/// The pre-policy root-value bounds of `configurationInput` (Decision
+/// 015-160), likewise.
+static ROOT_BOUNDS: [(&str, &str, &str, &str); 5] = [
+    (
+        "maxNodes",
+        "015-entry-nodes-exceeded",
+        "015-entry-nodes-at-bound",
+        "entry.input.within-nodes",
+    ),
+    (
+        "maxDepth",
+        "015-entry-depth-exceeded",
+        "015-entry-depth-at-bound",
+        "entry.input.within-depth",
+    ),
+    (
+        "maxCollectionEntries",
+        "015-entry-collection-entries-exceeded",
+        "015-entry-collection-entries-at-bound",
+        "entry.input.within-collection-entries",
+    ),
+    (
+        "maxTotalStringBytes",
+        "015-entry-string-bytes-exceeded",
+        "015-entry-string-bytes-at-bound",
+        "entry.input.within-total-string-bytes",
+    ),
+    (
+        "maxSingleStringBytes",
+        "015-entry-single-string-exceeded",
+        "015-entry-single-string-at-bound",
+        "entry.input.within-single-string-bytes",
+    ),
+];
+
+/// The entry's bounded and incompatible inputs on the resolver `constructed`.
+/// For each raw-input bound and each pre-policy root-value bound, a case
+/// whose bound is one below what the storefront's file counts, which the
+/// entry refuses, and one at it, which the entry admits (D15:3406): a
+/// raw-input bound holds only for the file, whose programmatic pair stays
+/// checked, and a root-value bound for both, set in the selected policy and
+/// the capability's `policyComparable` mirror alike. Then a file that repeats
+/// a member, a file-only case (D15:3235), and a file and a Snapshot whose
+/// default locale is a number past binary64 or a lone surrogate, which the
+/// Snapshot holds as the ordinary marker of that reason (D15:2290).
+fn entry_cases(constructed: &ConstructedResolver) -> Vec<Case> {
+    let storefront = Storefront::new();
+    let counted = counts(&storefront.bytes());
+    let value = counted.value;
+    let mut cases = Vec::new();
+    for ((name, exceeded, at_bound, check), count) in RAW_BOUNDS
+        .iter()
+        .zip([counted.file_bytes, counted.parser_tokens])
+    {
+        for (id, limit, checks) in [
+            (*exceeded, count - 1, std::slice::from_ref(check)),
+            (*at_bound, count, &[][..]),
+        ] {
+            let bounded = Storefront::new().with_bootstrap("rawInput", name, limit);
+            cases.push(Case {
+                id,
+                common: bounded.common(constructed),
+                file: Side::Paired(bounded.file()),
+                programmatic: Side::Paired(bounded.programmatic()),
+                decisions: &["015-110", "015-202"],
+                checks,
+                relations: Vec::new(),
+            });
+        }
+    }
+    for ((name, exceeded, at_bound, check), count) in ROOT_BOUNDS.iter().zip([
+        value.nodes,
+        value.depth,
+        value.collection_entries,
+        value.total_string_bytes,
+        value.single_string_bytes,
+    ]) {
+        for (id, limit, checks) in [
+            (*exceeded, count - 1, std::slice::from_ref(check)),
+            (*at_bound, count, &[][..]),
+        ] {
+            let bounded = Storefront::at(bound_at(Group::ConfigurationInput, name, limit));
+            cases.push(Case {
+                id,
+                common: bounded.common(constructed),
+                file: Side::Paired(bounded.file()),
+                programmatic: Side::Paired(bounded.programmatic()),
+                decisions: &["015-119", "015-160"],
+                checks,
+                relations: Vec::new(),
+            });
+        }
+    }
+    let common = storefront.common(constructed);
+    let default = r#""defaultRequestedLocale":"en""#;
+    cases.push(Case {
+        id: "015-entry-member-duplicate",
+        common: common.clone(),
+        file: Side::Paired(file(&storefront.spelled(&format!("{default},{default}")))),
+        programmatic: Side::Unpaired("duplicate-object-member"),
+        decisions: &["015-150", "015-194", "015-202"],
+        checks: &["entry.input.unique-members"],
+        relations: Vec::new(),
+    });
+    for (id, spelling, reason) in [
+        (
+            "015-entry-number-not-portable",
+            r#""defaultRequestedLocale":1e999"#,
+            MarkerReason::NonPortableNumber,
+        ),
+        (
+            "015-entry-string-not-unicode",
+            r#""defaultRequestedLocale":"\ud800""#,
+            MarkerReason::InvalidUnicode,
+        ),
+    ] {
+        cases.push(Case {
+            id,
+            common: common.clone(),
+            file: Side::Paired(file(&storefront.spelled(spelling))),
+            programmatic: Side::Paired(storefront.marked(reason)),
+            decisions: &["015-098", "015-202"],
+            checks: &["entry.input.json-compatible"],
+            relations: Vec::new(),
+        });
+    }
+    cases
 }
 
 /// The identity text of the resolver this crate commits, which every case
@@ -1221,21 +1455,27 @@ mod tests {
     }
 
     /// Both entries of a paired case reach one Materialized Resolution Input
-    /// Set and agree where 015 makes them agree; a file-only case pairs no
+    /// Set and agree where 015 makes them agree, unless an entry stops before
+    /// it, which only an entry admission check's Finding does: then they
+    /// agree in their construction identity (D15:3233). A file-only case pairs no
     /// programmatic entry and has no Shared evidence.
     #[test]
     fn paired_entries_reach_one_set_and_agree() {
         for (case, done) in runs() {
             match &done[..] {
                 [("file", file), ("programmatic", programmatic)] => {
-                    assert!(file.materialized.is_some(), "{}", case.id);
+                    let stops = [file, programmatic].iter().any(|entry| {
+                        findings(&entry.outcome).iter().any(|finding| {
+                            finding["key"]["check"]
+                                .as_str()
+                                .is_some_and(|check| check.starts_with("entry.input."))
+                        })
+                    });
+                    let materialized = file.materialized.is_some()
+                        && file.materialized == programmatic.materialized;
+                    assert_eq!(materialized, !stops, "{}", case.id);
                     assert!(
-                        file.materialized == programmatic.materialized,
-                        "{}",
-                        case.id
-                    );
-                    assert!(
-                        paired(&file.outcome, &programmatic.outcome, true),
+                        paired(&file.outcome, &programmatic.outcome, materialized),
                         "{}",
                         case.id
                     );
@@ -1378,7 +1618,9 @@ mod tests {
     }
 
     /// A file-only case names the reason its file entry is file-only: a
-    /// case of raw JSON syntax submits bytes that are no JSON (D15:3235).
+    /// case of raw JSON syntax submits bytes that are no JSON, and one of a
+    /// duplicate member bytes that strict JSON reads but strict file entry
+    /// refuses for a repeated member (D15:3235).
     #[test]
     fn a_file_only_case_names_why_its_file_entry_is_file_only() {
         let cases = all(committed());
@@ -1399,10 +1641,101 @@ mod tests {
                         case.id
                     );
                 }
+                "duplicate-object-member" => {
+                    assert!(
+                        serde_json::from_slice::<Value>(&bytes).is_ok(),
+                        "{}",
+                        case.id
+                    );
+                    let refused = materialize_file(Arc::from(&bytes[..]), counts_room())
+                        .err()
+                        .map(|error| error.reason);
+                    assert!(
+                        matches!(
+                            &refused,
+                            Some(crate::materialize::InputFailure::Inadmissible(inadmissible))
+                                if !inadmissible.duplicates.is_empty()
+                        ),
+                        "{}",
+                        case.id
+                    );
+                }
                 other => panic!("{}: no file-only case of {other}", case.id),
             }
         }
-        assert_eq!(file_only, 2);
+        assert_eq!(file_only, 3);
+    }
+
+    /// The entry cases do what their IDs say. A first-over case's entry
+    /// reports its bound one below what the storefront's file counts, and
+    /// only the file stops for a raw-input bound; an exact-bound case's
+    /// entries are checked; the repeated member is refused for the file; and
+    /// each spoiled value is refused for the same reason on both sides
+    /// (D15:2290, 3406).
+    #[test]
+    fn each_entry_case_bounds_or_spoils_what_its_id_says() {
+        let counted = counts(&Storefront::new().bytes());
+        let value = counted.value;
+        let raw = RAW_BOUNDS
+            .iter()
+            .zip([counted.file_bytes, counted.parser_tokens])
+            .map(|(bound, count)| (bound, count, true));
+        let root = ROOT_BOUNDS
+            .iter()
+            .zip([
+                value.nodes,
+                value.depth,
+                value.collection_entries,
+                value.total_string_bytes,
+                value.single_string_bytes,
+            ])
+            .map(|(bound, count)| (bound, count, false));
+        let first = |done: &Resolved| findings(&done.outcome).first().copied().cloned();
+        for ((name, exceeded, at_bound, check), count, file_only) in raw.chain(root) {
+            for (side, done) in &run_of(exceeded).1 {
+                if file_only && *side == "programmatic" {
+                    assert_eq!(done.outcome["outcome"], "checked", "{exceeded}");
+                    assert!(first(done).is_none(), "{exceeded}");
+                    continue;
+                }
+                assert_eq!(done.outcome["outcome"], "blocked", "{exceeded}/{side}");
+                let finding = first(done).unwrap();
+                assert_eq!(finding["key"]["check"], *check, "{exceeded}/{side}");
+                let details = &finding["details"];
+                assert!(
+                    details["bound"].as_str().unwrap().ends_with(name),
+                    "{exceeded}/{side}"
+                );
+                assert_eq!(
+                    details["limit"],
+                    (count - 1).to_string(),
+                    "{exceeded}/{side}"
+                );
+            }
+            for (side, done) in &run_of(at_bound).1 {
+                assert_eq!(done.outcome["outcome"], "checked", "{at_bound}/{side}");
+                assert!(first(done).is_none(), "{at_bound}/{side}");
+            }
+        }
+        let (_, done) = run_of("015-entry-member-duplicate");
+        let finding = first(&done[0].1).unwrap();
+        assert_eq!(finding["key"]["check"], "entry.input.unique-members");
+        for (id, reason) in [
+            (
+                "015-entry-number-not-portable",
+                MarkerReason::NonPortableNumber,
+            ),
+            ("015-entry-string-not-unicode", MarkerReason::InvalidUnicode),
+        ] {
+            for (side, done) in &run_of(id).1 {
+                let finding = first(done).unwrap();
+                assert_eq!(
+                    finding["key"]["check"], "entry.input.json-compatible",
+                    "{id}"
+                );
+                assert_eq!(finding["details"]["reason"], reason.id(), "{id}/{side}");
+            }
+        }
     }
 
     /// Every file the cases write lies below the Resolver Cases' own

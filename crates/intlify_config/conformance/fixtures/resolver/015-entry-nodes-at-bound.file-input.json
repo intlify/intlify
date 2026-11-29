@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-entry-nodes-at-bound/configuration-file.input.bytes.json",
+        "digest": "sha256:be732c4a483c0d19ed656779739b8a38001a1ac053272a9760fc24e2b20d6dc9"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:9051e299ce0dcfa1b3b1437140e3a0e3787dfcc80e45f925118e28dfdc541a7a",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}
