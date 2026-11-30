@@ -63,6 +63,7 @@ mod references;
 mod selection;
 mod slots;
 mod structural;
+mod targets;
 mod vocabulary;
 
 /// Where the suite holds the Resolver Cases' manifests and their fixtures.
@@ -815,10 +816,12 @@ fn paired(
 /// message fallback, or the coverage, a fallback candidate and a coverage
 /// locale selector spelled as the locale resolution cases spell theirs, and
 /// each counting bound of locale policy resolution one past and at the
-/// storefront's count ([`locale_policy::cases`]); and each refusal of the
+/// storefront's count ([`locale_policy::cases`]); each refusal of the
 /// artifact collection or of a Policy or Target Profile reference
-/// ([`references::cases`]). Each relation compares its case with the
-/// storefront (D15:3305).
+/// ([`references::cases`]); and each refusal of a target, a group, or a
+/// hydration relation, and each counting bound of target grouping one past
+/// and at the storefront's count ([`targets::cases`]). Each relation
+/// compares its case with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -980,6 +983,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(locales::cases(constructed));
     cases.extend(locale_policy::cases(constructed));
     cases.extend(references::cases(constructed));
+    cases.extend(targets::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

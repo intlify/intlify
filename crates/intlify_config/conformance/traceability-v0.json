@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 106,
+      "mapped": 107,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 110
+      "gaps": 109
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 172,
+      "mapped": 191,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 19
+      "gaps": 0
     },
     {
       "kind": "construction-rule",
@@ -69,19 +69,19 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 39,
+      "mapped": 48,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 9
+      "gaps": 0
     },
     {
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 56,
+      "mapped": 66,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 10
+      "gaps": 0
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 447,
-      "mapped": 447,
+      "subjects": 474,
+      "mapped": 474,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -290,7 +290,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported",
+        "015-target-locales-not-subset"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -450,6 +452,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
         "015-handoff-graph-admission-cycle",
         "015-handoff-graph-admission-duplicate-edge",
         "015-handoff-graph-admission-duplicate-node",
@@ -480,6 +486,16 @@
         "015-handoff-group-selection-two-groups-target-id",
         "015-handoff-group-selection-two-groups-two-group-ids",
         "015-handoff-group-selection-two-groups-unknown-group-id",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-storefront-two-groups"
       ],
       "decisionClass": "resolver-semantic"
@@ -809,6 +825,8 @@
         "015-handoff-negotiation-worker-repeated-preference",
         "015-handoff-negotiation-worker-truncation-after-an-inapplicable-alias",
         "015-handoff-negotiation-worker-whole-extension",
+        "015-hydration-effective-default-different",
+        "015-hydration-requested-locales-different",
         "015-storefront-negotiation"
       ],
       "decisionClass": "resolver-semantic"
@@ -2307,6 +2325,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-139"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-140"
       },
       "classes": [
@@ -2813,6 +2847,16 @@
         "015-fallback-sequence-exceeded",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-default-requested-identifier-exceeded",
@@ -4316,6 +4360,66 @@
     {
       "subject": {
         "kind": "check",
+        "id": "group.group-id.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.groups.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.member.known"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.member.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "group.member.within-bound"
       },
       "classes": [
@@ -4331,6 +4435,99 @@
     {
       "subject": {
         "kind": "check",
+        "id": "group.members.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.memberships.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.target.single-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.known"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "015-hydration-server-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.same-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "hydration.endpoint.within-bound"
       },
       "classes": [
@@ -4341,6 +4538,111 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-target-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.distinct-endpoints"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.same-effective-default"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.same-requested-locales"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.static-compatibility"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relations.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.target.single-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role"
       ]
     },
     {
@@ -6035,7 +6337,38 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "target.requested-locales.directed"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "target.requested-locales.project-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset"
       ]
     },
     {
@@ -9130,6 +9463,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9277,6 +9634,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9432,6 +9792,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9578,6 +9962,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9734,6 +10121,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9881,6 +10292,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10037,6 +10451,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10184,6 +10622,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10340,6 +10781,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10487,6 +10952,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10643,6 +11111,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10790,6 +11282,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10946,6 +11441,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -11093,6 +11612,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -11233,6 +11755,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -11380,6 +11926,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -11534,6 +12083,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -11680,6 +12253,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -11836,6 +12412,30 @@
         "015-fallback-source-not-requested",
         "015-fallback-sources-at-bound",
         "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -11983,6 +12583,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -12220,6 +12823,88 @@
         "015-structural-root-field-value",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-group-member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-group-member-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-locale-policy-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different",
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-relation-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-server-capability-missing"
       ]
     },
     {
@@ -12570,6 +13255,11 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-sequence-exceeded",
         "015-fallback-sources-exceeded",
+        "015-group-groups-exceeded",
+        "015-group-id-exceeded",
+        "015-group-members-exceeded",
+        "015-group-memberships-exceeded",
+        "015-hydration-relations-exceeded",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-default-requested-identifier-exceeded",
@@ -12741,6 +13431,21 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-target-assigned-to-multiple-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-target-default-locale-not-supported"
       },
       "classes": [
@@ -12750,7 +13455,53 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-locale-direction-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-locales-not-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-unassigned"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-unassigned"
       ]
     },
     {
@@ -13071,6 +13822,142 @@
       "evidence": [
         "015-specification-delivery-graph-unsupported",
         "015-specification-delivery-placement-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-locale-policy-incompatible/effective-default"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-locale-policy-incompatible/requested-locales"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/client-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/cross-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/dual-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/duplicate-relation"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/equal-endpoint"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/server-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-server-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown"
       ]
     },
     {
@@ -13620,6 +14507,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-specification-project-profile-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-target-default-locale-not-supported/explicit-override"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-locale-not-supported"
       ]
     },
     {
@@ -18228,6 +19130,386 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-group-groups-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-groups-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-exceeded",
+        "group.groups.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-id-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-exceeded",
+        "group.group-id.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate",
+        "group.member.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-member-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown",
+        "group.member.known"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-members-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-members-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-exceeded",
+        "group.members.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-memberships-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-memberships-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-exceeded",
+        "group.memberships.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-target-assigned-to-multiple-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups",
+        "group.target.single-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-target-unassigned"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-unassigned",
+        "group.target.single-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible",
+        "hydration.relation.static-compatibility"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-client-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "hydration.endpoint.role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-dual-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role",
+        "hydration.target.single-role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-effective-default-different"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different",
+        "hydration.relation.same-effective-default"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-cross-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "hydration.endpoint.same-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-equal"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal",
+        "hydration.relation.distinct-endpoints"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown",
+        "hydration.endpoint.known",
+        "hydration.endpoint.same-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relation-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate",
+        "hydration.relation.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relations-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relations-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-exceeded",
+        "hydration.relations.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-requested-locales-different"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different",
+        "hydration.relation.same-requested-locales"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-server-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-server-capability-missing",
+        "hydration.endpoint.role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-alias-destination-identifier-exceeded"
       },
       "classes": [
@@ -20576,6 +21858,54 @@
       "evidence": [
         "015-structural-target-key-invalid",
         "structural.target-key.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-default-locale-not-supported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-locale-not-supported",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-locale-direction-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing",
+        "target.requested-locales.directed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-locales-not-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset",
+        "target.requested-locales.project-subset"
       ]
     },
     {
@@ -23591,10 +24921,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-139"
-    },
-    {
-      "kind": "decision",
       "id": "015-143"
     },
     {
@@ -23756,158 +25082,6 @@
     {
       "kind": "decision",
       "id": "015-217"
-    },
-    {
-      "kind": "check",
-      "id": "group.group-id.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.groups.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.member.known"
-    },
-    {
-      "kind": "check",
-      "id": "group.member.unique"
-    },
-    {
-      "kind": "check",
-      "id": "group.members.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.memberships.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.target.single-group"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.known"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.role"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.same-group"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.distinct-endpoints"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.same-effective-default"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.same-requested-locales"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.static-compatibility"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.unique"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relations.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.target.single-role"
-    },
-    {
-      "kind": "check",
-      "id": "target.requested-locales.directed"
-    },
-    {
-      "kind": "check",
-      "id": "target.requested-locales.project-subset"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-group-member-duplicate"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-group-member-unknown"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-capability-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-locale-policy-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-relation-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-assigned-to-multiple-groups"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-locale-direction-missing"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-locales-not-subset"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-unassigned"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-locale-policy-incompatible/effective-default"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-locale-policy-incompatible/requested-locales"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/client-capability-missing"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/cross-group"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/dual-role"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/duplicate-relation"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/equal-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/server-capability-missing"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-target-default-locale-not-supported/explicit-override"
     },
     {
       "kind": "coverage-item",

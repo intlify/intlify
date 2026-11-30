@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-hydration-capability-incompatible/configuration-file.input.bytes.json",
+        "digest": "sha256:c3d74eeb428f1d842b9f3c9d6d023bf355cd9ac3eb1dc19820e49f8eefbfa816"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:01d1d45675d5a3500bd9f51c4a671bad41e68e113328b5df7a4dc0b66b09b0ed",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

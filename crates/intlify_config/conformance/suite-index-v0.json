@@ -1595,6 +1595,126 @@
       "digest": "sha256:1f2667dd97882d1a32b9c02bc3ee3376773f738e82a0942cddf615db13845912"
     },
     {
+      "id": "015-group-groups-at-bound",
+      "path": "cases/resolver/015-group-groups-at-bound.json",
+      "digest": "sha256:601fcd7757977d57bdc6da2228e10196468cdd0097c32a6ec771deb7e1041c67"
+    },
+    {
+      "id": "015-group-groups-exceeded",
+      "path": "cases/resolver/015-group-groups-exceeded.json",
+      "digest": "sha256:e75de7b7aaa6c3cd0cc1ad12a54792b91efa09a65940681d4432e3d058318441"
+    },
+    {
+      "id": "015-group-id-at-bound",
+      "path": "cases/resolver/015-group-id-at-bound.json",
+      "digest": "sha256:4b0c3cda74f936011c840e0d3a0c9e7729d21c6a75a02e1c682a352800144e6b"
+    },
+    {
+      "id": "015-group-id-exceeded",
+      "path": "cases/resolver/015-group-id-exceeded.json",
+      "digest": "sha256:bc7e258a34b71a0a9708ebecfb685b0f733e5926276f211d9ae9c475e283ae6a"
+    },
+    {
+      "id": "015-group-member-duplicate",
+      "path": "cases/resolver/015-group-member-duplicate.json",
+      "digest": "sha256:a9ec1c79c37644b5103bb3d0baec8a54ab6e67967801ced9d2aba3f3178abb1e"
+    },
+    {
+      "id": "015-group-member-unknown",
+      "path": "cases/resolver/015-group-member-unknown.json",
+      "digest": "sha256:a0c5c6d6cbfeb1ec9398f953039c815395454dd8cbf9c2aea1f5c426d83c9576"
+    },
+    {
+      "id": "015-group-members-at-bound",
+      "path": "cases/resolver/015-group-members-at-bound.json",
+      "digest": "sha256:e35abf1a9199fda39b35a5e626489a744f78b46a8629bd98dc9810fc4f9a4b82"
+    },
+    {
+      "id": "015-group-members-exceeded",
+      "path": "cases/resolver/015-group-members-exceeded.json",
+      "digest": "sha256:6a911ca78b654a35d5149373656339504a7c34dcb3df445b974f1cf3fd071b60"
+    },
+    {
+      "id": "015-group-memberships-at-bound",
+      "path": "cases/resolver/015-group-memberships-at-bound.json",
+      "digest": "sha256:d81cab4e5fd4f45d9a89ccc23711e961ce9c40ab9159671264716ad8130f2e01"
+    },
+    {
+      "id": "015-group-memberships-exceeded",
+      "path": "cases/resolver/015-group-memberships-exceeded.json",
+      "digest": "sha256:b8a7278b7d10e988e06e469a5a4f3042687f295d3798437499de8f2fe2ceb992"
+    },
+    {
+      "id": "015-group-target-assigned-to-multiple-groups",
+      "path": "cases/resolver/015-group-target-assigned-to-multiple-groups.json",
+      "digest": "sha256:18141fe2635329e06d11b60384abd11b418a904943d403757ef205482915e482"
+    },
+    {
+      "id": "015-group-target-unassigned",
+      "path": "cases/resolver/015-group-target-unassigned.json",
+      "digest": "sha256:db7b315387559495683ae94e667953c7b6a14778afc4279bcda3e464cb6c784f"
+    },
+    {
+      "id": "015-hydration-capability-incompatible",
+      "path": "cases/resolver/015-hydration-capability-incompatible.json",
+      "digest": "sha256:398ebc6905a35235d51b246475a5898110482fe3f9995ff11f941c9ab5b7a2e5"
+    },
+    {
+      "id": "015-hydration-client-capability-missing",
+      "path": "cases/resolver/015-hydration-client-capability-missing.json",
+      "digest": "sha256:32809b6e0798d0364205a79b1b3c3a16929e95db5f7ca6d592075bbe6923523c"
+    },
+    {
+      "id": "015-hydration-dual-role",
+      "path": "cases/resolver/015-hydration-dual-role.json",
+      "digest": "sha256:b3fdca30a3a8aa4b62ddc47917da6b04c23390ce40a15070fc9670f8acea6f7f"
+    },
+    {
+      "id": "015-hydration-effective-default-different",
+      "path": "cases/resolver/015-hydration-effective-default-different.json",
+      "digest": "sha256:0edc08a018432b8d3a63b4757dade248a04aa62cec6e5c7993893a0f02f860a4"
+    },
+    {
+      "id": "015-hydration-endpoint-cross-group",
+      "path": "cases/resolver/015-hydration-endpoint-cross-group.json",
+      "digest": "sha256:63b5de958983fb9c852a0386f77677f11d8a2179fdd531bbb26c82b057a1ae2c"
+    },
+    {
+      "id": "015-hydration-endpoint-equal",
+      "path": "cases/resolver/015-hydration-endpoint-equal.json",
+      "digest": "sha256:4bab02b440b3890eed1499f93defd6d66a254e496781e2a8892882f3628a1d98"
+    },
+    {
+      "id": "015-hydration-endpoint-unknown",
+      "path": "cases/resolver/015-hydration-endpoint-unknown.json",
+      "digest": "sha256:79c04ecff56cc2134063acaf1fa14a4bb9c302b84ea782c753c7f343e2bad2bf"
+    },
+    {
+      "id": "015-hydration-relation-duplicate",
+      "path": "cases/resolver/015-hydration-relation-duplicate.json",
+      "digest": "sha256:29ca6688c0ef986969d1095f53b5c0090a5bca8dd52c6f6ba56930b426e80837"
+    },
+    {
+      "id": "015-hydration-relations-at-bound",
+      "path": "cases/resolver/015-hydration-relations-at-bound.json",
+      "digest": "sha256:7c8b6944998286cb36eddc396c7dc08a2226062c571b4f0c650cfbbbff6cc13e"
+    },
+    {
+      "id": "015-hydration-relations-exceeded",
+      "path": "cases/resolver/015-hydration-relations-exceeded.json",
+      "digest": "sha256:1947dfadf70506be31f704a92c882546a829f3d91bede7641f2ee0f891e8b37b"
+    },
+    {
+      "id": "015-hydration-requested-locales-different",
+      "path": "cases/resolver/015-hydration-requested-locales-different.json",
+      "digest": "sha256:cc7db17093870fdcc3593f2833b61fd27bcc4b0f89b0c9195cb1d3b4b531dea2"
+    },
+    {
+      "id": "015-hydration-server-capability-missing",
+      "path": "cases/resolver/015-hydration-server-capability-missing.json",
+      "digest": "sha256:10f5c01fef037468026cbf608bfb269f6a100833ed0762d25e801eaae2899e29"
+    },
+    {
       "id": "015-locale-alias-destination-identifier-exceeded",
       "path": "cases/resolver/015-locale-alias-destination-identifier-exceeded.json",
       "digest": "sha256:2b69b4423a7fd0db29fe2197fee4bdf38ec9d9db1156aecb4dd330647711adcd"
@@ -2197,12 +2317,12 @@
     {
       "id": "015-storefront-negotiation",
       "path": "cases/resolver/015-storefront-negotiation.json",
-      "digest": "sha256:d354539be10b9702cc2433c944adbd4f8816a5cdb06185570c3c2446274fcd87"
+      "digest": "sha256:5dc6e7e4e3728d3284cf9dba09ef2d2b9f862b43168934a00b24bbf93831503e"
     },
     {
       "id": "015-storefront-two-groups",
       "path": "cases/resolver/015-storefront-two-groups.json",
-      "digest": "sha256:109e0d494b5aaae2203c8c4e55acb4538da4b4fd6f71721273a6d4efc226aada"
+      "digest": "sha256:4932d394e3095bafb39cc3d00e7b371918445758de56efbf342240c84ceacb1d"
     },
     {
       "id": "015-structural-analysis-units-at-bound",
@@ -2328,6 +2448,21 @@
       "id": "015-structural-target-key-invalid",
       "path": "cases/resolver/015-structural-target-key-invalid.json",
       "digest": "sha256:02e30d984b85842f9a1bedffa1df5770a11244c32c827161e7eb62cfcd7fc63a"
+    },
+    {
+      "id": "015-target-default-locale-not-supported",
+      "path": "cases/resolver/015-target-default-locale-not-supported.json",
+      "digest": "sha256:6ed96063a592082b77945c9e4f487b58d30e4a218de4326ec76dad6af4a63cb7"
+    },
+    {
+      "id": "015-target-locale-direction-missing",
+      "path": "cases/resolver/015-target-locale-direction-missing.json",
+      "digest": "sha256:3734ec6a78914bab5d39080b69a0206265f9494aa6df6863bcdb1960ae6c20e5"
+    },
+    {
+      "id": "015-target-locales-not-subset",
+      "path": "cases/resolver/015-target-locales-not-subset.json",
+      "digest": "sha256:2f1a809e5eb2dcb74ab5fb676322c277705eea5ab6cdf6b62b7a59e761115f6f"
     },
     {
       "id": "015-vocabulary-body-integrity-invalid",

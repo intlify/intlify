@@ -1,0 +1,42 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-hydration-relations-at-bound",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-hydration-relations-at-bound.common.json",
+    "digest": "sha256:3a7765362ba565a3e84c880ef009760e5034d37f2be94368120fb22be1bb96db"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-relations-at-bound.file-input.json",
+        "digest": "sha256:3606e355c0668a826c7e15ea5c7961a6654b85cac92996f76b564ef043c211d4"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-relations-at-bound.file-expected.json",
+        "digest": "sha256:335e06cb801084399688344a6a182342397e217ac78f728093539bc9613da703"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-relations-at-bound.programmatic-input.json",
+        "digest": "sha256:9ce22ed432607851d96b3eaccf382b03fcc2cd7cd21a92e5297ed13c33258588"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-relations-at-bound.programmatic-expected.json",
+        "digest": "sha256:b50eb2343ddcd9bc4973462cd5f50ac949f00864534ddc81bc30b3e4e3c049b7"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-162"
+    ],
+    "ruleIds": [],
+    "checkIds": []
+  }
+}
