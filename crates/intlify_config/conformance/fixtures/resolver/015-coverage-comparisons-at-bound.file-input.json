@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-coverage-comparisons-at-bound/configuration-file.input.bytes.json",
+        "digest": "sha256:a1f707f799f735db825b5bd268ea39f6a2df9cc295614d83e4ad836c7c1c51ac"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:4dddb0372329d54aa3776056f91bef35ba4a0a5530f3c7e5213d2c5513b062e9",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

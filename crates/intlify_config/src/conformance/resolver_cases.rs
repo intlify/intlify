@@ -56,6 +56,7 @@ mod bootstrap;
 mod capability_bounds;
 mod entry;
 mod locale_data;
+mod locale_policy;
 mod locales;
 mod policy_bounds;
 mod selection;
@@ -805,12 +806,16 @@ fn paired(
 /// specification ([`slots::cases`]); the vocabulary artifact refused for
 /// itself or against its assertion ([`vocabulary::cases`]); the
 /// canonicalization data read at each `localeData` bound and refused by
-/// each of its reads ([`locale_data::cases`]); and each locale spelling
+/// each of its reads ([`locale_data::cases`]); each locale spelling
 /// invalid, non-canonical, or past its bound in each place it sits, each
 /// requested set with a locale named twice, and each counting bound of
 /// locale resolution one past and at the storefront's count
-/// ([`locales::cases`]). Each relation compares its case with the
-/// storefront (D15:3305).
+/// ([`locales::cases`]); and each refusal of the negotiation aliases, the
+/// message fallback, or the coverage, a fallback candidate and a coverage
+/// locale selector spelled as the locale resolution cases spell theirs, and
+/// each counting bound of locale policy resolution one past and at the
+/// storefront's count ([`locale_policy::cases`]). Each relation compares
+/// its case with the storefront (D15:3305).
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -970,6 +975,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(vocabulary::cases(constructed));
     cases.extend(locale_data::cases(constructed));
     cases.extend(locales::cases(constructed));
+    cases.extend(locale_policy::cases(constructed));
     cases.sort_by_key(|case| case.id);
     cases
 }

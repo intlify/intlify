@@ -8,7 +8,7 @@
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-identifier-at-bound.common.json",
-    "digest": "sha256:97a030c02e80d8e3d979c0fa258aba46ed1aa67cd62e84214f341f9d468d094d"
+    "digest": "sha256:fc6f322243c6ec328558b8dfde9f44d7c16a4da93e76145a60246989cf1209ab"
   },
   "entries": {
     "file": {

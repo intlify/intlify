@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-coverage-cells-at-bound/configuration-file.input.bytes.json",
+        "digest": "sha256:529f17db6a4b0c69b408444875da08b1edd2e493e69ba0f7e6758591fee7d46a"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:1a8ac56d7b929114dd34af15aa26b7841c278b146e4cf2f27dd369a18ab4e960",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

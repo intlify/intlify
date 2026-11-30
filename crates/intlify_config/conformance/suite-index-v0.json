@@ -1145,6 +1145,101 @@
       "digest": "sha256:2d286ae1f46164c7074b808a73ba4b59663368cf1c14dbfad38e6e13a13f5fae"
     },
     {
+      "id": "015-coverage-cells-at-bound",
+      "path": "cases/resolver/015-coverage-cells-at-bound.json",
+      "digest": "sha256:cfa0eaa0767f13d310925dea24b902bd48ca78874622439c5a89ab53217b56ca"
+    },
+    {
+      "id": "015-coverage-cells-exceeded",
+      "path": "cases/resolver/015-coverage-cells-exceeded.json",
+      "digest": "sha256:f8db53f64ffe20b2184e3313a302fd4f562d4b9403990f0365a9f37c5ccf6344"
+    },
+    {
+      "id": "015-coverage-comparisons-at-bound",
+      "path": "cases/resolver/015-coverage-comparisons-at-bound.json",
+      "digest": "sha256:e41324602b07ce1e35ed329f43658a2bff934122474e8b3036952228e4cd3591"
+    },
+    {
+      "id": "015-coverage-comparisons-exceeded",
+      "path": "cases/resolver/015-coverage-comparisons-exceeded.json",
+      "digest": "sha256:eb12c1ea30a40d0a0d0e515db1b6abd2e4611c99aabf2df3d3637c33098fb5f3"
+    },
+    {
+      "id": "015-coverage-domain-duplicate",
+      "path": "cases/resolver/015-coverage-domain-duplicate.json",
+      "digest": "sha256:fb585a8a66df64537fe124fa14c3378bfe3c2116a97c30b9011d8b7ddfaca17b"
+    },
+    {
+      "id": "015-coverage-locale-duplicate",
+      "path": "cases/resolver/015-coverage-locale-duplicate.json",
+      "digest": "sha256:4ca135d9254938da301e3673c86ab79a6616f9ce075582a4b9aa7cc39c4f0f03"
+    },
+    {
+      "id": "015-coverage-locale-identifier-exceeded",
+      "path": "cases/resolver/015-coverage-locale-identifier-exceeded.json",
+      "digest": "sha256:3d751ad38058c6bf09c76c5a691a963d15e352c86bc48fb3bf7b90b7feb08ea7"
+    },
+    {
+      "id": "015-coverage-locale-invalid",
+      "path": "cases/resolver/015-coverage-locale-invalid.json",
+      "digest": "sha256:73ddd6d988aeb36ebe0c30bd8b882e2ed33a04b41204e9ec9aa01e9bd25e760e"
+    },
+    {
+      "id": "015-coverage-locale-non-canonical",
+      "path": "cases/resolver/015-coverage-locale-non-canonical.json",
+      "digest": "sha256:4c16bda531c98babe751e6e993efe9b4febed5cc158dd4d3db0931605e0e4ed0"
+    },
+    {
+      "id": "015-coverage-locale-not-requested",
+      "path": "cases/resolver/015-coverage-locale-not-requested.json",
+      "digest": "sha256:028a84e5c61bca6098133e5d435589a1fb84d4db0d54f969a146297957642c34"
+    },
+    {
+      "id": "015-coverage-locale-selectors-at-bound",
+      "path": "cases/resolver/015-coverage-locale-selectors-at-bound.json",
+      "digest": "sha256:b2c0407475777524d6fdfde5985021adc1aadefabb1530bc82108881932b2cfe"
+    },
+    {
+      "id": "015-coverage-locale-selectors-exceeded",
+      "path": "cases/resolver/015-coverage-locale-selectors-exceeded.json",
+      "digest": "sha256:084e85c65fed431e8d8cf9dba51a80586c7bae0fdc2efd164ac2e45eddcdb7c1"
+    },
+    {
+      "id": "015-coverage-rule-conflict",
+      "path": "cases/resolver/015-coverage-rule-conflict.json",
+      "digest": "sha256:8e70037627d0b4c1c3582a9833aec28eb320bd29e0ef134b57cf2e6ce4ccfde4"
+    },
+    {
+      "id": "015-coverage-rules-at-bound",
+      "path": "cases/resolver/015-coverage-rules-at-bound.json",
+      "digest": "sha256:dfadc6fa54c0bf8f8cbb3959ce6645a8d7bd2914f13f8a42d8099002c011ee52"
+    },
+    {
+      "id": "015-coverage-rules-exceeded",
+      "path": "cases/resolver/015-coverage-rules-exceeded.json",
+      "digest": "sha256:beba06ef1e8943005f1c5e6567b18b98b38fcb7ada02b8181d0b8d5f530cb221"
+    },
+    {
+      "id": "015-coverage-surface-class-duplicate",
+      "path": "cases/resolver/015-coverage-surface-class-duplicate.json",
+      "digest": "sha256:dde160a574cbdee503d0f21d86a5587f2bc3992f3987195b05be1adf2ea7e6a4"
+    },
+    {
+      "id": "015-coverage-surface-class-unknown",
+      "path": "cases/resolver/015-coverage-surface-class-unknown.json",
+      "digest": "sha256:21a00b1dc44ce0e74c6326c78d69c3120fa192519d13e87cf6c9e51997499a07"
+    },
+    {
+      "id": "015-coverage-surface-selectors-at-bound",
+      "path": "cases/resolver/015-coverage-surface-selectors-at-bound.json",
+      "digest": "sha256:6ca3271183f576c820ba365c87158d4db1ff73582000c1aa0fe14f8f7c47d8d1"
+    },
+    {
+      "id": "015-coverage-surface-selectors-exceeded",
+      "path": "cases/resolver/015-coverage-surface-selectors-exceeded.json",
+      "digest": "sha256:cc403d84c4aa98cc4a1af82d73b5c85b096891a52a4359e9e244e6c5122d258b"
+    },
+    {
       "id": "015-entry-collection-entries-at-bound",
       "path": "cases/resolver/015-entry-collection-entries-at-bound.json",
       "digest": "sha256:bfc5f1e23c27c29e75c9b4e838562fb54a996804f786d12f74da9a5c6e6bcc8d"
@@ -1355,9 +1450,69 @@
       "digest": "sha256:e4322206ce9709032383d9611ff09c49ca6cca7a3c84c55935b8268df1dbfde1"
     },
     {
+      "id": "015-fallback-candidate-identifier-exceeded",
+      "path": "cases/resolver/015-fallback-candidate-identifier-exceeded.json",
+      "digest": "sha256:04f456e2d4e496e4b15c69480e08e46d61f0d7c48ccb898c3a5c3ba7ab86d664"
+    },
+    {
+      "id": "015-fallback-candidate-invalid",
+      "path": "cases/resolver/015-fallback-candidate-invalid.json",
+      "digest": "sha256:0d27d0884ea8e06b57971882d4fe7df6a22c132db1e51d22d7681b99708d7b3e"
+    },
+    {
+      "id": "015-fallback-candidate-non-canonical",
+      "path": "cases/resolver/015-fallback-candidate-non-canonical.json",
+      "digest": "sha256:85b50b47786db1ea6b50a51a605b1227bf7c92fb1e6241de4f79c1dd5e53bdee"
+    },
+    {
+      "id": "015-fallback-intent-source-duplicate",
+      "path": "cases/resolver/015-fallback-intent-source-duplicate.json",
+      "digest": "sha256:3327c1b604801c80af615d8ff74b2d74acbae15c291e3ecc5b1682cf26656ca3"
+    },
+    {
+      "id": "015-fallback-literal-duplicate",
+      "path": "cases/resolver/015-fallback-literal-duplicate.json",
+      "digest": "sha256:182d8a9ff40b82177a4e91b3ce5f4ed82b042cefc4c4fc0ec7a4d43188ded7a6"
+    },
+    {
+      "id": "015-fallback-literal-self-reference",
+      "path": "cases/resolver/015-fallback-literal-self-reference.json",
+      "digest": "sha256:c96071303d3d7cfc7b09d49902c2d468d3a40fa880b6ad116e7009600b3aae48"
+    },
+    {
+      "id": "015-fallback-sequence-at-bound",
+      "path": "cases/resolver/015-fallback-sequence-at-bound.json",
+      "digest": "sha256:2b40656631dd60e634af8f9f4dc29f6968ba490043046403bb76bf0b29e218b2"
+    },
+    {
+      "id": "015-fallback-sequence-exceeded",
+      "path": "cases/resolver/015-fallback-sequence-exceeded.json",
+      "digest": "sha256:f1d8bce919e4e2e9d942c256bafcf77976c2fd96a7d0c33fc3d4aa8c7e5f3f16"
+    },
+    {
+      "id": "015-fallback-source-duplicate",
+      "path": "cases/resolver/015-fallback-source-duplicate.json",
+      "digest": "sha256:48bb1476b2cbfacf3f76fe6ebafd751ff8c8426953e58167cd3ca205f694891c"
+    },
+    {
+      "id": "015-fallback-source-not-requested",
+      "path": "cases/resolver/015-fallback-source-not-requested.json",
+      "digest": "sha256:ef19fa66bf7d5acb51519f82125b7dc0bfe10042886eb1e5833ea4e331d42a9d"
+    },
+    {
+      "id": "015-fallback-sources-at-bound",
+      "path": "cases/resolver/015-fallback-sources-at-bound.json",
+      "digest": "sha256:ee82656004929e16263a94d4629630327b5959f94164d38103d4d9b96e0c92d5"
+    },
+    {
+      "id": "015-fallback-sources-exceeded",
+      "path": "cases/resolver/015-fallback-sources-exceeded.json",
+      "digest": "sha256:1f2667dd97882d1a32b9c02bc3ee3376773f738e82a0942cddf615db13845912"
+    },
+    {
       "id": "015-locale-alias-destination-identifier-exceeded",
       "path": "cases/resolver/015-locale-alias-destination-identifier-exceeded.json",
-      "digest": "sha256:07ccf015294e5c733cb3b9b13b8055d9361c08f6768518b51d40a8d70daa125e"
+      "digest": "sha256:2b69b4423a7fd0db29fe2197fee4bdf38ec9d9db1156aecb4dd330647711adcd"
     },
     {
       "id": "015-locale-alias-destination-invalid",
@@ -1372,7 +1527,7 @@
     {
       "id": "015-locale-alias-key-identifier-exceeded",
       "path": "cases/resolver/015-locale-alias-key-identifier-exceeded.json",
-      "digest": "sha256:0719abf96e03111c78407ba3656839132a4919393abeb487e4f9fdc287f0c85c"
+      "digest": "sha256:c50ab9fcd2d10cfc669efc26ce5b0bcb7bc5fa2c3579f203f927a381bc77d76f"
     },
     {
       "id": "015-locale-alias-key-invalid",
@@ -1522,7 +1677,7 @@
     {
       "id": "015-locale-default-requested-identifier-exceeded",
       "path": "cases/resolver/015-locale-default-requested-identifier-exceeded.json",
-      "digest": "sha256:f65f248a6eda0920d132b05327c51d507c4919da50a6331a696391bcf9be6ef5"
+      "digest": "sha256:9730b809cd86827965118be0238c89754abe47586f1a6ffb5bd3f8779fd54f4e"
     },
     {
       "id": "015-locale-default-requested-invalid",
@@ -1537,7 +1692,7 @@
     {
       "id": "015-locale-default-source-identifier-exceeded",
       "path": "cases/resolver/015-locale-default-source-identifier-exceeded.json",
-      "digest": "sha256:c01f4a59816265c342a978c5edc8e0593edff6045babbfd818c049bdd47041d2"
+      "digest": "sha256:f68386aeb3b7fd9a4ebc7abb30c679aeab18e879cc44e99215e9e583ebc044f5"
     },
     {
       "id": "015-locale-default-source-invalid",
@@ -1552,7 +1707,7 @@
     {
       "id": "015-locale-fallback-key-identifier-exceeded",
       "path": "cases/resolver/015-locale-fallback-key-identifier-exceeded.json",
-      "digest": "sha256:29e1bbeb27695e953b14621f7a358e234c4d70b63dd74800b47b767925e6392e"
+      "digest": "sha256:2561607baebf33dc07c4a73053fab0dcc84c8b80ee5b6c47edf96a31299b48d7"
     },
     {
       "id": "015-locale-fallback-key-invalid",
@@ -1567,7 +1722,7 @@
     {
       "id": "015-locale-identifier-at-bound",
       "path": "cases/resolver/015-locale-identifier-at-bound.json",
-      "digest": "sha256:4cf74c62c0288766f725ed0da743d6e9f04c1dde787ec2f9108842c0c04279e0"
+      "digest": "sha256:2806f668cf649e7fc6e8f2a0fdbfe1f2a39ac678e1e5fb9626da41d4ee839f31"
     },
     {
       "id": "015-locale-occurrences-at-bound",
@@ -1592,7 +1747,7 @@
     {
       "id": "015-locale-requested-identifier-exceeded",
       "path": "cases/resolver/015-locale-requested-identifier-exceeded.json",
-      "digest": "sha256:1b3f70e236a732ba198a48982a70a313dc6b99ce295c33098f9234de9bf9b75d"
+      "digest": "sha256:ca93ffc1c7ab089fe5035a5190be68c816cada90b46dac9dfb6ae8ac55ea9e03"
     },
     {
       "id": "015-locale-requested-invalid",
@@ -1617,7 +1772,7 @@
     {
       "id": "015-locale-target-default-requested-identifier-exceeded",
       "path": "cases/resolver/015-locale-target-default-requested-identifier-exceeded.json",
-      "digest": "sha256:6b540299119c67cfd774d57c4a2181df986e274c08b383140a9c2ba65096a91d"
+      "digest": "sha256:ac9cd0b7344af95ae701fb564d866c241f708b87171522e31add996a42cd1c02"
     },
     {
       "id": "015-locale-target-default-requested-invalid",
@@ -1657,7 +1812,7 @@
     {
       "id": "015-locale-target-requested-identifier-exceeded",
       "path": "cases/resolver/015-locale-target-requested-identifier-exceeded.json",
-      "digest": "sha256:d32386e4793c037bb4fc37392dfa487b8839b5f12e9412e76c4b72ecaee6fb28"
+      "digest": "sha256:31d4e4d74dd826b9f2ea0d75e19f3fc5110ed79e776f0e429730a109b079c624"
     },
     {
       "id": "015-locale-target-requested-invalid",
@@ -1668,6 +1823,31 @@
       "id": "015-locale-target-requested-non-canonical",
       "path": "cases/resolver/015-locale-target-requested-non-canonical.json",
       "digest": "sha256:a8d0c1a19fc1533da8a556269210a0e12f8e083268d90fc61c5407a41b998527"
+    },
+    {
+      "id": "015-negotiation-alias-conflicting-destination",
+      "path": "cases/resolver/015-negotiation-alias-conflicting-destination.json",
+      "digest": "sha256:ac3ddf25d284430478a19eb554d5ad3063a7300157b55f70aaf2c8f7c5c5d20b"
+    },
+    {
+      "id": "015-negotiation-alias-same-destination",
+      "path": "cases/resolver/015-negotiation-alias-same-destination.json",
+      "digest": "sha256:110f6ad4efa998aaa1c703eda29cfc84296bec92d288837471f1970664b3b417"
+    },
+    {
+      "id": "015-negotiation-aliases-at-bound",
+      "path": "cases/resolver/015-negotiation-aliases-at-bound.json",
+      "digest": "sha256:2b84b70542a7e33592df0d003006a2ec4b9bc4e6d17dd36ad038eb55313c68a8"
+    },
+    {
+      "id": "015-negotiation-aliases-exceeded",
+      "path": "cases/resolver/015-negotiation-aliases-exceeded.json",
+      "digest": "sha256:249ad3a71fa2d738983de37451a2b2d726e97fe7886b9bb77b77fdb2c746af86"
+    },
+    {
+      "id": "015-negotiation-destination-not-requested",
+      "path": "cases/resolver/015-negotiation-destination-not-requested.json",
+      "digest": "sha256:4f7213d34e4e4586e46e999e8e0684d0d98c3d553bb502eb0b4bbd09c513d2f1"
     },
     {
       "id": "015-recheck-artifact-bytes-exceeded",

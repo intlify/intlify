@@ -1,0 +1,46 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-coverage-surface-class-duplicate",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-coverage-surface-class-duplicate.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-surface-class-duplicate.file-input.json",
+        "digest": "sha256:888d9344661093ff96c39955dde79967e8d4cd7f11c63cb23b2dad34b5a1a7c7"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-surface-class-duplicate.file-expected.json",
+        "digest": "sha256:5e7d22fd28a220deb31ca4da44fba610cc6c7bf460f83f11b21f0019e26abfbb"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-surface-class-duplicate.programmatic-input.json",
+        "digest": "sha256:973022bd50fa9f0d2f4ec8943a0558bd030dbf23c34056387cf7cbee1f145b83"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-surface-class-duplicate.programmatic-expected.json",
+        "digest": "sha256:886ee17d2fe1f3d1fec6de8499a1a5fb53c15bd23fb9901c169dec7d0d692e72"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-074"
+    ],
+    "ruleIds": [
+      "015.coverage.surface-class.unique"
+    ],
+    "checkIds": [
+      "coverage.surface-class.unique"
+    ]
+  }
+}

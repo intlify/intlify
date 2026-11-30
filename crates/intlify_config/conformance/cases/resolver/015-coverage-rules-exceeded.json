@@ -1,0 +1,46 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-coverage-rules-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-coverage-rules-exceeded.common.json",
+    "digest": "sha256:ee01b613f1ed7a1aef3a4648cbcd4637eeba7e01c0a4e697aaeb92683310ab4a"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-rules-exceeded.file-input.json",
+        "digest": "sha256:95cd396f1cf3b1a0e238927be531d8eb2daf0f50bbd88625f86cff8fcd05e66e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-rules-exceeded.file-expected.json",
+        "digest": "sha256:c749433d0e6c3285ace96257686fac92bddffabb52aa2aa076401ffdb5b6cf99"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-rules-exceeded.programmatic-input.json",
+        "digest": "sha256:b80397d8e124b4a5465027166c7bb15e3ac459266c4040000269601905a818db"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-rules-exceeded.programmatic-expected.json",
+        "digest": "sha256:08926abf07f7552e7ff627839f7dea78ee85c683707aa22468c177027f9dd51b"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-162"
+    ],
+    "ruleIds": [
+      "015.coverage.rules.within-bound"
+    ],
+    "checkIds": [
+      "coverage.rules.within-bound"
+    ]
+  }
+}
