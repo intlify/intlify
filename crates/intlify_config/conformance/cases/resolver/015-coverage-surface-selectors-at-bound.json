@@ -4,7 +4,7 @@
   "id": "015-coverage-surface-selectors-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-surface-selectors-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-surface-selectors-at-bound.file-expected.json",
-        "digest": "sha256:2941d71ef69aaf0d73f234a7b339cba298c33d9c9c84558aa1d583741e701744"
+        "digest": "sha256:ca7a95d601fb525ad6582d37c2dafbbe239527469e5631c611f05df34ccad76d"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-surface-selectors-at-bound.programmatic-expected.json",
-        "digest": "sha256:4b530e3ffbd659b65b6c5eebce4c38ed5e4f6b790093373de1100781112e1d67"
+        "digest": "sha256:7c5eda1bce2df1248a9dd02f083b20cf0b946419f4c29f1b836cd4a7749d8f4e"
       }
     }
   },

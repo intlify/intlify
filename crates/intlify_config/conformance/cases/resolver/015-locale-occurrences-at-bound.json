@@ -4,7 +4,7 @@
   "id": "015-locale-occurrences-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-occurrences-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-occurrences-at-bound.file-expected.json",
-        "digest": "sha256:f5e3def7b867475a6ceb58e46c6791ccc905965498aa678902d1c82de7f7301a"
+        "digest": "sha256:3983ee0fda725b99d67f906980845478bdeec17f30c1823f300bbc78cd812c3d"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-occurrences-at-bound.programmatic-expected.json",
-        "digest": "sha256:71bf6d02649aca42efd74db52e466aca159980845d3f7526604db363a9cc1a4c"
+        "digest": "sha256:e8bca352253eeffec703391dd8d3f6aa693b2c630fee45ea3e6b948089990436"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-non-string-key",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-non-string-key.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-non-string-key.programmatic-expected.json",
-        "digest": "sha256:e3ada62856bcd2b9c2b7a36e5b04a2c64e86f080bc83dc03aeb51fb254557564"
+        "digest": "sha256:ba1b46f2a060a04d2ffa0888f934bdbbfd49cf8d603770631e9a85fb0e1d5dd1"
       }
     }
   },

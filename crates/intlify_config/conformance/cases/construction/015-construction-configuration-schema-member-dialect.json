@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-member-dialect",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-member-dialect.json",
-    "digest": "sha256:4cc5e6eabd32cfa97a8a96d3c99a02f8caba5ed1ebbdcc3eba360b0d5551f64b"
+    "digest": "sha256:671ce4d0b2fdbd4139d2881a7d1ccc6227619ba3edb308b8d6eac1f11d8da648"
   },
   "expected": {
     "constructed": false,

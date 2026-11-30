@@ -4,12 +4,12 @@
   "id": "015-admission-construction-identity-closed-shape",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "boundaryKind": "resolver-construction-identity-reference",
   "inputFixture": {
     "path": "fixtures/admission/015-admission-construction-identity-closed-shape.json",
-    "digest": "sha256:c378f890849902596f28beca4958e56eeb6e9ad3282afbc5eae1ba56eaddb5a8"
+    "digest": "sha256:92083c72068ac27b6f993f01d891745df428576467176b5aec09220e38563ddc"
   },
   "expected": {
     "admitted": false,

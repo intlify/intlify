@@ -4,7 +4,7 @@
   "id": "015-coverage-domain-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-domain-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-domain-duplicate.file-expected.json",
-        "digest": "sha256:1c914b1edbd9d14c606704b61e74ac5ce38645c597c6f758806f8d131b4bccb6"
+        "digest": "sha256:f06011ede9e509c44988abb0c44af894d95085f607b55032cbeba5c2008d47d4"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-domain-duplicate.programmatic-expected.json",
-        "digest": "sha256:a4eda88bea4d2b78c9c33de12a785f23f620999cb4bb8273402ef588c0ffbdd9"
+        "digest": "sha256:64f61597f0fbf81ca67b66fb29ecd8a9d632575dae2f5b890633f6c445437d27"
       }
     }
   },

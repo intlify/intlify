@@ -4,7 +4,7 @@
   "id": "015-group-groups-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-group-groups-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-groups-at-bound.file-expected.json",
-        "digest": "sha256:810d4466cc8ed17c142cf3e368e7d9fe29af595673790e3dda4f6b1b86592180"
+        "digest": "sha256:a4b2c25084391fd73b655b5c0ff26990d5067d453589ec9b61a60bc9f5dad5f3"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-groups-at-bound.programmatic-expected.json",
-        "digest": "sha256:3c431d0d356a506f2455528df8eedea01e58f688c6871523cb8c0f25fe794a3d"
+        "digest": "sha256:606f81b3e4433d324ba85a9b197cfe1d85e518f9ec797f245ae2738b4460aff9"
       }
     }
   },

@@ -65,7 +65,7 @@ pub(crate) const PATH: &str = "registries/package-v0.json";
 
 /// The container's file digest, which the resolver is compiled from.
 pub(crate) const DIGEST: &str =
-    "sha256:3151bc45a6d917a08937d2c457a0eb9d11738375d7110bea50b8f3663fe22c53";
+    "sha256:0f7271e6509c3db7c8c0b25e7d19c5c173242ca6b79ff2844457be989842691c";
 
 /// A rank's spelling in a registry: a shortest decimal string.
 pub(crate) const RANK_PATTERN: &str = "^(0|[1-9][0-9]*)$";

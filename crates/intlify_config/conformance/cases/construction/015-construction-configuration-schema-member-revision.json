@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-member-revision",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-member-revision.json",
-    "digest": "sha256:9c93268c470c64f39df3755827a955c5c2438b1c0f01b3c8918aaf6bc7f270dd"
+    "digest": "sha256:a1c0f195a7ea187250017e0d139b320f8ef5cdf37b05b4a2c163443b6eb8b505"
   },
   "expected": {
     "constructed": false,

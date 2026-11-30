@@ -4,7 +4,7 @@
   "id": "015-entry-number-not-portable",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-number-not-portable.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-number-not-portable.file-expected.json",
-        "digest": "sha256:668dd6a416ac0b60d4b65035617e1620332b597f0450b64ab154ae53ee33771a"
+        "digest": "sha256:24d3528850e21f0a16b3aa28a053a4dc37cceccf23c6074f1a6050a0726033ce"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-number-not-portable.programmatic-expected.json",
-        "digest": "sha256:15bf20de255a1579c00530da59f3dfd07d5b0e149d6da7afbde206c0c5e0be11"
+        "digest": "sha256:24334835c8efa5a3e922b01fb949520e567e4004e7e4c1ddf3cd81122fccd4af"
       }
     }
   },

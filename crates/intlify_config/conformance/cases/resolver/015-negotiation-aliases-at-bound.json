@@ -4,7 +4,7 @@
   "id": "015-negotiation-aliases-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-negotiation-aliases-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-aliases-at-bound.file-expected.json",
-        "digest": "sha256:f031bf85d4ef78e85600ab25a27c0a27466a57d7d1238d86dbd4f902cccf22b3"
+        "digest": "sha256:67b97f9342c4a87c03eeec3616528394dc241173a4243705152a3cb0128866f8"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-aliases-at-bound.programmatic-expected.json",
-        "digest": "sha256:20e5a7b88f72c1ce6a91a89d55938cb8110e692f90befdda280239ec8f6798e1"
+        "digest": "sha256:a2070c7c5f7c2b0f9d2ffe398475030139e13a696dbb785e9e1b0a1fb58e1530"
       }
     }
   },

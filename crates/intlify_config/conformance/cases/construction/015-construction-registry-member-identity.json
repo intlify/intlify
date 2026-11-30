@@ -4,7 +4,7 @@
   "id": "015-construction-registry-member-identity",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-member-identity.json",
-    "digest": "sha256:87d287522fe20a4f864030cda354b7757dc980a005bf19abb28503b71b15bbd7"
+    "digest": "sha256:01bc679e9b3e4b96cf317540d6ecb25bfcb09eb001bc4f473a61fd36854f280e"
   },
   "expected": {
     "constructed": false,

@@ -23,7 +23,7 @@
     "check-registry": {
       "identity": "intlify-project-profile-check-registry",
       "revision": "0",
-      "digest": "sha256:c4c9ce4ed0d2e05aae2e900bd2a2c3c939c600cb130619586975d98cb07ec6a6"
+      "digest": "sha256:c8f95e257d0ab02f97a97bfe28c923fb6890f001c0a0efde9f35de11d3f2e3f2"
     },
     "finding-registry": {
       "identity": "intlify-other",

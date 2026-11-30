@@ -4,7 +4,7 @@
   "id": "015-vocabulary-member-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-vocabulary-member-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-member-invalid.file-expected.json",
-        "digest": "sha256:e0b3db680148e6bb527406fa9cf973afff7cf85921fa99e593f08743e361c83c"
+        "digest": "sha256:b58cd795a5fa88fcfeb70f9433ca7aca1dbb475c33285f65c9c89e4cc4c05472"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-member-invalid.programmatic-expected.json",
-        "digest": "sha256:9094d6acf0266513a54285b8d2fa812895ad051d4e7f5aedafa17125938f5add"
+        "digest": "sha256:51d92ce803c671f112ef413b64ef5842d06f9954feec27e3c3482ac4c4376c27"
       }
     }
   },

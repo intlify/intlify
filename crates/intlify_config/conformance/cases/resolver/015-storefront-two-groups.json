@@ -4,7 +4,7 @@
   "id": "015-storefront-two-groups",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-two-groups.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-two-groups.file-expected.json",
-        "digest": "sha256:9b768b75138a9633814d8a55ee0000975dc30af50a0f458c3680ff09f590962c"
+        "digest": "sha256:e08308b090b665cdc634a1458ff5386ea5a1b1f96db9891ecd85e311e46556ef"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-two-groups.programmatic-expected.json",
-        "digest": "sha256:83e42d430d3fb01b1a47d579376dab3969583d0cc142ee6660a2cfa3e13e476f"
+        "digest": "sha256:c68e691c4f4bca1e7fd4a30e612ffca4d12287cce43bfe0a2fb3d408f41696b9"
       }
     }
   },

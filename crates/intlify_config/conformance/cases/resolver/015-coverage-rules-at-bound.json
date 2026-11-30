@@ -4,7 +4,7 @@
   "id": "015-coverage-rules-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-rules-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rules-at-bound.file-expected.json",
-        "digest": "sha256:eb75370196ce4b3aacde3af2214e10fe0abd510a1f796004896b757a96976abe"
+        "digest": "sha256:1d1bfe69dc7c9129fe92e0cef32ea2002d2a9c799470552afebd8ffd3112c40a"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rules-at-bound.programmatic-expected.json",
-        "digest": "sha256:9dbd5de7ee247dd426772bcd220bcd763a0ff6d56dfc0c1a93b88046855bca2f"
+        "digest": "sha256:4869fcfc458ea3062714b88d7565f51afd6787d88a7ab9265c2196c8922e4622"
       }
     }
   },

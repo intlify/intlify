@@ -153,7 +153,7 @@ pub(crate) const SCHEMA_PATH: &str = "registries/check-v0.schema.json";
 
 /// The registry's file digest, which the resolver is compiled from.
 pub(crate) const DIGEST: &str =
-    "sha256:c4c9ce4ed0d2e05aae2e900bd2a2c3c939c600cb130619586975d98cb07ec6a6";
+    "sha256:c8f95e257d0ab02f97a97bfe28c923fb6890f001c0a0efde9f35de11d3f2e3f2";
 
 /// The registry schema's file digest, which the resolver is compiled from.
 pub(crate) const SCHEMA_DIGEST: &str =
@@ -2079,7 +2079,10 @@ fn payload_strategy(kind: SubjectKind, check: Check, codes: &[Code]) -> PayloadS
 /// hydration relations' and their endpoints'. Phase 9 never finds a
 /// specification revision mismatch: every member of its Set has the
 /// supported revision, which a reference is checked to request first
-/// (D15:2337).
+/// (D15:2337). Nor does a Target Profile reference name another role's
+/// kind: the configuration schema closes its kind to `target-profile`, and
+/// only structural admission reports a constraint the schema expresses
+/// (D15:2364).
 const fn reasons(kind: SubjectKind, check: Check, code: Code) -> &'static [Reason] {
     use Check as K;
     use Code as C;
@@ -2107,15 +2110,23 @@ const fn reasons(kind: SubjectKind, check: Check, code: Code) -> &'static [Reaso
             K::UniqueSurfaceClass => &[R::SurfaceClassDuplicate],
             _ => &[],
         },
-        C::ArtifactReferenceNotAdmitted => match check {
-            K::BootstrapCandidate => code.reasons(),
-            K::ResolvedReference => &[
+        C::ArtifactReferenceNotAdmitted => match (kind, check) {
+            (_, K::BootstrapCandidate) => code.reasons(),
+            (SubjectKind::ResolvedPolicyReference, K::ResolvedReference) => &[
                 R::NotFound,
                 R::KindMismatch,
                 R::IdentityMismatch,
                 R::RevisionMismatch,
                 R::SpecificationRevisionUnsupported,
                 R::RoleKindMismatch,
+                R::DigestMismatch,
+            ],
+            (SubjectKind::ResolvedTargetProfileReference, K::ResolvedReference) => &[
+                R::NotFound,
+                R::KindMismatch,
+                R::IdentityMismatch,
+                R::RevisionMismatch,
+                R::SpecificationRevisionUnsupported,
                 R::DigestMismatch,
             ],
             _ => &[],
@@ -3452,7 +3463,8 @@ mod tests {
 
     /// Where several checks report one code, each lists the reasons it
     /// decides (D15:2278); Phase 9 never finds a specification revision
-    /// mismatch (D15:2337).
+    /// mismatch (D15:2337), nor a Target Profile reference another role's
+    /// kind (D15:2364).
     #[test]
     fn a_row_lists_the_reasons_its_check_may_report_each_code_with() {
         use Code as C;
@@ -3486,17 +3498,18 @@ mod tests {
             ),
             C::ArtifactReferenceNotAdmitted.reasons()
         );
-        for kind in [
-            K::ResolvedPolicyReference,
-            K::ResolvedTargetProfileReference,
+        for (kind, roles) in [
+            (K::ResolvedPolicyReference, true),
+            (K::ResolvedTargetProfileReference, false),
         ] {
             let phase_9 = listed(
                 kind,
                 Check::ResolvedReference,
                 C::ArtifactReferenceNotAdmitted,
             );
-            assert_eq!(phase_9.len(), 7, "{kind:?}");
+            assert_eq!(phase_9.len(), 6 + usize::from(roles), "{kind:?}");
             assert!(!phase_9.contains(&R::SpecificationRevisionMismatch));
+            assert_eq!(phase_9.contains(&R::RoleKindMismatch), roles, "{kind:?}");
         }
         assert_eq!(
             listed(

@@ -4,7 +4,7 @@
   "id": "015-storefront-fallback",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-fallback.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-fallback.file-expected.json",
-        "digest": "sha256:cbc73c5432d090be0bc99cf483611a52332eb0bcdc04c23e3405e5d4c69c5e29"
+        "digest": "sha256:0045f90e99562cd676c7f0b628f9998f0381444d2f9ecfffac510d1ec8309db8"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-fallback.programmatic-expected.json",
-        "digest": "sha256:c6bb7f3d875974da64020fed6d41f1ce0a651d40933c08fc734ab0255ce92eaa"
+        "digest": "sha256:cc77efa885ae58a5956ef6e144492d04503357bea49bf1b99dcdd2761b1df39e"
       }
     }
   },

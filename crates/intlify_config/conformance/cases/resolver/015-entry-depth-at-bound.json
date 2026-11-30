@@ -4,7 +4,7 @@
   "id": "015-entry-depth-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-depth-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-depth-at-bound.file-expected.json",
-        "digest": "sha256:2a8af64dd3a4f4eb5c09c0425a345011c6f1025080575076869abb95bfa170bb"
+        "digest": "sha256:ad9b6ca8034a864f0354252b8480f63b78f8bf9fedeb0cbe439357443d79b2de"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-depth-at-bound.programmatic-expected.json",
-        "digest": "sha256:dbffbad65586ba73494dbd9235377cc849b0486a1edd24d2b1c2c48d556fd10f"
+        "digest": "sha256:ea1367d2c4354ace2363e3a64d574188421784f091fbe7d6bd36dead216dac1d"
       }
     }
   },

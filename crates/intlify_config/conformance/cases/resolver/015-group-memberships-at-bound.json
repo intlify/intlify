@@ -4,7 +4,7 @@
   "id": "015-group-memberships-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-group-memberships-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-memberships-at-bound.file-expected.json",
-        "digest": "sha256:d68bb049c46b178c3cfd6a50027ee4e8bbf3ef87714d05128dd3198aa367ec5e"
+        "digest": "sha256:989f076bb5b1188670da7168071738a696da7535f2e6e0168c4e1b140c3d824d"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-memberships-at-bound.programmatic-expected.json",
-        "digest": "sha256:fea7fcb0321ada832c022dd748e0c30b4ef4f8e6d8a3273daa7d11a22b5b070b"
+        "digest": "sha256:b20ac4c1d433f47e96d47e0f302d862be4765855c8ea819ea86e463d4280d1e8"
       }
     }
   },

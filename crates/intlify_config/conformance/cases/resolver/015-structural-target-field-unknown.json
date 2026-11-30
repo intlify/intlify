@@ -4,7 +4,7 @@
   "id": "015-structural-target-field-unknown",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-target-field-unknown.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-target-field-unknown.file-expected.json",
-        "digest": "sha256:15e52a5774750b8335e6bb4256ac20a5f42952f4444f01a53a38829f1d8b1506"
+        "digest": "sha256:da5858730629f85b558553292894f47db48b11b67240083e9b7e5215cf613c1b"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-target-field-unknown.programmatic-expected.json",
-        "digest": "sha256:e5c31437ef8693639fbde0f92a04eff21de2710798847f8ed64b4624ec5431d4"
+        "digest": "sha256:82ed0521bf6091f590ff98a3a175e7146dd4cd272c035073354e5b9d797132db"
       }
     }
   },
