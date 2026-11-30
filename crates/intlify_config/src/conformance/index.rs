@@ -708,9 +708,9 @@ mod tests {
             .map(|file| (file.path, file_digest(&file.bytes).as_str().to_owned()))
             .collect::<BTreeMap<_, _>>();
         // The 20 bodies, then the 44 construction cases, the 118 input
-        // admission cases, the 268 Resolver Cases, the 87 Handoff Vectors,
+        // admission cases, the 285 Resolver Cases, the 87 Handoff Vectors,
         // and the 19 conditional obligations.
-        assert_eq!(named.len(), 20 + 44 + 118 + 268 + 87 + 19);
+        assert_eq!(named.len(), 20 + 44 + 118 + 285 + 87 + 19);
         assert_eq!(
             named,
             artifacts

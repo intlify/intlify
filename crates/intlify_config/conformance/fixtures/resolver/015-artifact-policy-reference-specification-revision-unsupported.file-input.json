@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-artifact-policy-reference-specification-revision-unsupported/configuration-file.input.bytes.json",
+        "digest": "sha256:00b4d5b76abe7bd7a4ff5ed5b9548e29843074544f79ed002575dfc82815894b"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:36869d6c13cda3d536316ff2e4a0c10635befb571c81bf903e16bab447f18b83",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

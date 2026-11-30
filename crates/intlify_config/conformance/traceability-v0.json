@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 104,
+      "mapped": 106,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 112
+      "gaps": 110
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 167,
+      "mapped": 172,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 24
+      "gaps": 19
     },
     {
       "kind": "construction-rule",
@@ -78,10 +78,10 @@
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 54,
+      "mapped": 56,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 12
+      "gaps": 10
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 430,
-      "mapped": 430,
+      "subjects": 447,
+      "mapped": 447,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -563,6 +563,7 @@
         "id": "015-040"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -575,7 +576,11 @@
         "015-admission-collection-raw-bounds",
         "015-admission-collection-strict-syntax",
         "015-admission-collection-unsafe-host-inspection",
-        "015-admission-collection-value-rules"
+        "015-admission-collection-value-rules",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2232,6 +2237,19 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-role-kind-mismatch"
       ],
       "decisionClass": "resolver-semantic"
@@ -2728,6 +2746,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-159"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-160"
       },
       "classes": [
@@ -2993,6 +3027,22 @@
         "015-admission-entry-programmatic-no-call-site",
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-177"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -3321,6 +3371,93 @@
         "015-entry-snapshot-single-marker-exceeded"
       ],
       "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.conflict-group.consistent-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.member.admissible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.member.single-occurrence"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.policy-reference.resolved"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.target-profile-reference.resolved"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported"
+      ]
     },
     {
       "subject": {
@@ -8880,6 +9017,23 @@
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9150,6 +9304,23 @@
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9433,6 +9604,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9719,6 +9907,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10005,6 +10210,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10291,6 +10513,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10577,6 +10816,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10864,6 +11120,23 @@
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -11133,6 +11406,23 @@
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -11416,6 +11706,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -11697,6 +12004,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
         "015-bootstrap-conflicting-content",
         "015-bootstrap-duplicate-envelope"
       ]
@@ -11713,6 +12024,19 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-digest-mismatch",
         "015-bootstrap-identity-mismatch",
         "015-bootstrap-kind-mismatch",
@@ -12459,6 +12783,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
         "015-bootstrap-conflicting-content"
       ]
     },
@@ -12474,7 +12799,38 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-member-duplicate-envelope",
         "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-kind-unsupported"
       ]
     },
     {
@@ -12489,6 +12845,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-digest-mismatch",
         "015-bootstrap-digest-mismatch"
       ]
     },
@@ -12504,6 +12862,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
         "015-bootstrap-identity-mismatch"
       ]
     },
@@ -12519,6 +12879,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
         "015-bootstrap-kind-mismatch"
       ]
     },
@@ -12534,6 +12896,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-target-profile-reference-not-found",
         "015-bootstrap-not-found"
       ]
     },
@@ -12549,6 +12913,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-revision-mismatch",
         "015-bootstrap-revision-mismatch"
       ]
     },
@@ -12564,6 +12930,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-role-kind-mismatch",
         "015-bootstrap-role-kind-mismatch"
       ]
     },
@@ -12594,6 +12961,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-specification-revision-unsupported"
       ]
     },
@@ -15141,6 +15510,278 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-artifact-collection-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-conflict-group-conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
+        "artifact.conflict-group.consistent-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope",
+        "artifact.member.single-occurrence"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-envelope-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid",
+        "artifact.member.admissible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-kind-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-kind-unsupported",
+        "artifact.member.admissible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-identity-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-kind-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-not-found",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-revision-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-not-found",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
+        "artifact.target-profile-reference.resolved"
       ]
     },
     {
@@ -22982,10 +23623,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-159"
-    },
-    {
-      "kind": "decision",
       "id": "015-161"
     },
     {
@@ -23007,10 +23644,6 @@
     {
       "kind": "decision",
       "id": "015-176"
-    },
-    {
-      "kind": "decision",
-      "id": "015-177"
     },
     {
       "kind": "decision",
@@ -23126,26 +23759,6 @@
     },
     {
       "kind": "check",
-      "id": "artifact.conflict-group.consistent-content"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.member.admissible"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.member.single-occurrence"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.policy-reference.resolved"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.target-profile-reference.resolved"
-    },
-    {
-      "kind": "check",
       "id": "group.group-id.within-bound"
     },
     {
@@ -23255,14 +23868,6 @@
     {
       "kind": "finding-code",
       "id": "project-profile-target-unassigned"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
     },
     {
       "kind": "finding-reason",

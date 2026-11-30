@@ -945,6 +945,91 @@
       "digest": "sha256:fb85eae36f90ccd7fb79a532f581f5535befc7e2aba8d364135d6ca0e5e4ac9c"
     },
     {
+      "id": "015-artifact-conflict-group-conflicting-content",
+      "path": "cases/resolver/015-artifact-conflict-group-conflicting-content.json",
+      "digest": "sha256:f775d323a7b180c7b3e1c6a2f64f500788979a92236916e1352c472719b15f07"
+    },
+    {
+      "id": "015-artifact-member-duplicate-envelope",
+      "path": "cases/resolver/015-artifact-member-duplicate-envelope.json",
+      "digest": "sha256:b46d17f5b121c8bf40ca98379566a7937c92213cb0b7196786e77aca31f35564"
+    },
+    {
+      "id": "015-artifact-member-envelope-invalid",
+      "path": "cases/resolver/015-artifact-member-envelope-invalid.json",
+      "digest": "sha256:61305bed46a3c148c4da18a70b7d0865a7602a28951ffd1c1bda6e145222b52b"
+    },
+    {
+      "id": "015-artifact-member-kind-unsupported",
+      "path": "cases/resolver/015-artifact-member-kind-unsupported.json",
+      "digest": "sha256:83a731d73b52f322247921f87ed4edadfbe2472d25fe5ad9a6893b14ad407bfd"
+    },
+    {
+      "id": "015-artifact-policy-reference-digest-mismatch",
+      "path": "cases/resolver/015-artifact-policy-reference-digest-mismatch.json",
+      "digest": "sha256:565e7d87d9c2b6e13a9ebd07d0042679eb42bab31be6d275ad97c6128005d48a"
+    },
+    {
+      "id": "015-artifact-policy-reference-identity-mismatch",
+      "path": "cases/resolver/015-artifact-policy-reference-identity-mismatch.json",
+      "digest": "sha256:52290044df2a6f95cca0e42945ff73211b293eb071991ecb209344edc99e67c0"
+    },
+    {
+      "id": "015-artifact-policy-reference-kind-mismatch",
+      "path": "cases/resolver/015-artifact-policy-reference-kind-mismatch.json",
+      "digest": "sha256:a0965094805ff2fe94202e021d21427f5a12bd9618d5dfe86307efaab0e2c79e"
+    },
+    {
+      "id": "015-artifact-policy-reference-not-found",
+      "path": "cases/resolver/015-artifact-policy-reference-not-found.json",
+      "digest": "sha256:551acab7725b8352022e4f54d42f206f6ff3ced5c25187791ca1e6f0ada4f3fd"
+    },
+    {
+      "id": "015-artifact-policy-reference-revision-mismatch",
+      "path": "cases/resolver/015-artifact-policy-reference-revision-mismatch.json",
+      "digest": "sha256:4d6437561ac1c84adeff4de32afad0a76e6e40db874f6dadd629fa99761f3d72"
+    },
+    {
+      "id": "015-artifact-policy-reference-role-kind-mismatch",
+      "path": "cases/resolver/015-artifact-policy-reference-role-kind-mismatch.json",
+      "digest": "sha256:ad7e4e377a818b41fb685774a398b8db474db684465eb3011d95510add7b39ec"
+    },
+    {
+      "id": "015-artifact-policy-reference-specification-revision-unsupported",
+      "path": "cases/resolver/015-artifact-policy-reference-specification-revision-unsupported.json",
+      "digest": "sha256:420f4595e0c3fc7788277d54fedd73f27196d8ef91e222254cae0d54acf4557a"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-digest-mismatch",
+      "path": "cases/resolver/015-artifact-target-profile-reference-digest-mismatch.json",
+      "digest": "sha256:721e7092a0a3dc97b496999d203f46b1366c8cb42a59bce8ccc8e33fdcff12e4"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-identity-mismatch",
+      "path": "cases/resolver/015-artifact-target-profile-reference-identity-mismatch.json",
+      "digest": "sha256:af521f12df00ff66cf954d7fa15870f4bbc831e1ba1ba72b33682de12afe32dc"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-kind-mismatch",
+      "path": "cases/resolver/015-artifact-target-profile-reference-kind-mismatch.json",
+      "digest": "sha256:1839c1c8eb72a378e4f272c893d8f576156baa4a783550ad2aff8a472e180245"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-not-found",
+      "path": "cases/resolver/015-artifact-target-profile-reference-not-found.json",
+      "digest": "sha256:9483f66f377c5f351fbbc723f947429eda178c496e3f17d8ff727d7f420e86e0"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-revision-mismatch",
+      "path": "cases/resolver/015-artifact-target-profile-reference-revision-mismatch.json",
+      "digest": "sha256:c99f6e8ce9033b6593a1e720aa8a9d312bf18658ca00b577e96cd6854c43cf4b"
+    },
+    {
+      "id": "015-artifact-target-profile-reference-specification-revision-unsupported",
+      "path": "cases/resolver/015-artifact-target-profile-reference-specification-revision-unsupported.json",
+      "digest": "sha256:3a07ae0d172f650dda67c406f285489dd6ac4bf82e4e265d7ba33ff27f0a935c"
+    },
+    {
       "id": "015-bootstrap-body-integrity-invalid",
       "path": "cases/resolver/015-bootstrap-body-integrity-invalid.json",
       "digest": "sha256:6b0fce32b9e742d30849f1eda5a87f1c4eb33e45b0daa0e77339cffcab8f77f5"
