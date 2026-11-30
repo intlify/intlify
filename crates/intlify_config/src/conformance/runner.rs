@@ -1046,6 +1046,7 @@ fn semantic(path: &str, bytes: &[u8], declared: &str) -> Result<(), HarnessFailu
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::OnceLock;
 
     use super::*;
     use crate::conformance::construction_cases::{self, CONSTRUCTED};
@@ -1081,6 +1082,13 @@ mod tests {
     /// The committed suite's root.
     fn committed() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance")
+    }
+
+    /// The committed suite, opened once for the tests that read it as it
+    /// is: opening reads and verifies every body it names.
+    fn committed_opened() -> &'static Opened {
+        static OPENED: OnceLock<Opened> = OnceLock::new();
+        OPENED.get_or_init(|| open(&committed().join(PATH)).unwrap())
     }
 
     /// Copy a directory's files and subdirectories into another.
@@ -1160,7 +1168,7 @@ mod tests {
 
     #[test]
     fn the_committed_suite_opens_and_every_body_it_names_is_verified() {
-        let opened = open(&committed().join(PATH)).unwrap();
+        let opened = committed_opened();
         let paths = opened
             .verified
             .iter()
@@ -1182,14 +1190,26 @@ mod tests {
     }
 
     /// The suite root is the directory that holds the index, wherever that
-    /// is, and the runner looks nowhere else.
+    /// is, and the runner looks nowhere else: a copy elsewhere opens and
+    /// verifies the bodies and each case its index lists, here the producers
+    /// alone, the committed suite's own test opening every case.
     #[test]
     fn the_suite_root_is_the_directory_that_holds_the_index() {
         let suite = Suite::new();
-        assert_eq!(
-            suite.open().unwrap().verified.len(),
-            BODIES.len() + written_cases().len()
-        );
+        producers_only(&suite);
+        let opened = suite.open().unwrap();
+        let paths = opened
+            .verified
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(paths[..BODIES.len()], BODIES);
+        let index: Value = serde_json::from_slice(&suite.read(PATH)).unwrap();
+        let listed = index[Member::ResolverCases.name()].as_array().unwrap();
+        assert_eq!(listed.len(), PRODUCERS.len());
+        for entry in listed {
+            assert!(paths.contains(&entry["path"].as_str().unwrap()), "{entry}");
+        }
         let elsewhere = tempfile::tempdir().unwrap();
         let moved = elsewhere.path().join(PATH);
         std::fs::copy(suite.index_path(), &moved).unwrap();
@@ -1895,7 +1915,7 @@ mod tests {
     /// what it expects.
     #[test]
     fn the_committed_cases_run_and_pass() {
-        let outcomes = open(&committed().join(PATH)).unwrap().run();
+        let outcomes = committed_opened().run();
         let written = written::cases();
         let mut listed = written
             .construction
@@ -2632,10 +2652,47 @@ mod tests {
     /// it may copy from.
     type Change = fn(&mut Value, &Value);
 
+    /// The Resolver Cases the vector cases name as producers: the
+    /// storefront, another checked case, and a blocked one.
+    const PRODUCERS: [&str; 3] = [
+        STOREFRONT,
+        resolver_cases::TWO_GROUPS,
+        "015-locale-default-not-in-project",
+    ];
+
+    /// Keep in `suite`'s index only the Resolver Cases [`PRODUCERS`] names
+    /// and the vectors the committed suite has the storefront produce,
+    /// [`VECTOR`] the first of them, so that opening it reads those cases
+    /// and vectors alone. The committed suite, which another test opens
+    /// whole, holds every other case and vector.
+    fn producers_only(suite: &Suite) {
+        let read = |path: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(committed().join(path)).unwrap()).unwrap()
+        };
+        let produced = read(PATH)[Member::HandoffVectors.name()]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| read(entry["path"].as_str().unwrap())["producerCaseId"] == STOREFRONT)
+            .map(|entry| entry["id"].clone())
+            .collect::<Vec<_>>();
+        suite.change_index(|index| {
+            index[Member::ResolverCases.name()]
+                .as_array_mut()
+                .unwrap()
+                .retain(|entry| PRODUCERS.contains(&entry["id"].as_str().unwrap()));
+            index[Member::HandoffVectors.name()]
+                .as_array_mut()
+                .unwrap()
+                .retain(|entry| produced.contains(&entry["id"]));
+        });
+    }
+
     /// A Handoff Vector reproduces its producer: the facts are whole groups
     /// of each expected outcome of a listed checked Resolver Case, and the
     /// bindings exactly the rows they reference, in the outcome's order
-    /// (D15:3330, 3348).
+    /// (D15:3330, 3348). Each suite lists the producers and the storefront's
+    /// vectors alone, all the check reads.
     #[test]
     fn a_handoff_vector_reproduces_its_producer() {
         let vectors = Member::HandoffVectors;
@@ -2658,6 +2715,7 @@ mod tests {
             let (_, bindings) = produced(&expected, groups.iter().map(String::as_str)).unwrap();
             vector["producerArtifactBindings"] = bindings;
         });
+        producers_only(&suite);
         assert!(suite.open().is_ok());
         let changes: [(&str, Change); 7] = [
             ("a member out of order", |vector, _| {
@@ -2692,6 +2750,7 @@ mod tests {
         ];
         for (change, apply) in changes {
             let suite = changed_manifest(vectors, VECTOR, |_, vector| apply(vector, &expected));
+            producers_only(&suite);
             assert_eq!(suite.open(), unreproduced, "{change}");
         }
         // Each expected outcome must reproduce it, the programmatic one too:
@@ -2702,6 +2761,7 @@ mod tests {
                 outcome["profile"]["targets"]["browser"]["requestedLocales"] = json!(["ja"]);
             });
         });
+        producers_only(&suite);
         let index: Value = serde_json::from_slice(&suite.read(PATH)).unwrap();
         let first = index[vectors.name()]
             .as_array()
