@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-fallback-literal-duplicate",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-fallback-literal-duplicate.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-fallback-literal-duplicate.file-input.json",
+        "digest": "sha256:73f63734433bc5c773b24d3087785d427110f53e91c382935e4b9629d69a64d7"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-fallback-literal-duplicate.file-expected.json",
+        "digest": "sha256:d120047a58ff874a3f876bebd26a11c862001c1049654431709c1d8b77562433"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-fallback-literal-duplicate.programmatic-input.json",
+        "digest": "sha256:fbecc12fc061be567f86bbd23319e92e9d2b6cdd155cbb39e017a11a4fd56f4f"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-fallback-literal-duplicate.programmatic-expected.json",
+        "digest": "sha256:2dce8bef2eee047d9f9f451c7ee1e90fa2f07715033eef0b4377feb514940c09"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-030",
+      "015-158"
+    ],
+    "ruleIds": [
+      "015.fallback.literal.unique"
+    ],
+    "checkIds": [
+      "fallback.literal.unique"
+    ]
+  }
+}

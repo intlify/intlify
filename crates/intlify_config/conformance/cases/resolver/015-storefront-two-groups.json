@@ -8,7 +8,7 @@
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-two-groups.common.json",
-    "digest": "sha256:25eb9f56ed59513711ec0af0175ade921ec7eddc5ddc6893ec145c03bfd2855a"
+    "digest": "sha256:93af7791ee339e2775f995c491297fdf97f423f389e8000952196b70fb13215d"
   },
   "entries": {
     "file": {

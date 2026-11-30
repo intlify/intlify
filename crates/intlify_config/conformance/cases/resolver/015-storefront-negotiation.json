@@ -8,7 +8,7 @@
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-negotiation.common.json",
-    "digest": "sha256:15ffcfba8765485e29ec38fb2eb443360061d9a02b2edddf66baaaab2e126718"
+    "digest": "sha256:21ec25563d7ed1643579cd10b1da28f3b01276d2556f5700f11ff3637c9a4c73"
   },
   "entries": {
     "file": {

@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-fallback-sequence-at-bound/configuration-file.input.bytes.json",
+        "digest": "sha256:a159a77127836028781fe4719685facc5b19f54d89517a6db44d5415f4310eba"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:7c75016a9b6cf895403a9dbf764ee3cab6b29640e40dbbf8fa6652b21428033f",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

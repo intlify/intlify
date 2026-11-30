@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-target-default-locale-not-supported/configuration-file.input.bytes.json",
+        "digest": "sha256:ec61a6c22a9b8e71e78927cd4da2857f9e627e13126eb8c70b559ea9f0fdb806"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:da14f92603ec31182c6f210232e6a162cf2e78438b9892872de4cac463c95cd6",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

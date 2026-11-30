@@ -100,7 +100,7 @@ fn keyed(key: &str, value: Value) -> Value {
 
 /// What a case spells at its place.
 #[derive(Clone, Copy)]
-enum Spelling {
+pub(super) enum Spelling {
     /// `en_US`, which is no valid locale.
     Invalid,
     /// The storefront's spelling in upper case, which canonicalizes back to
@@ -112,20 +112,20 @@ enum Spelling {
 
 impl Spelling {
     /// Each spelling, in the order of a place's cases.
-    const ALL: [Self; 3] = [Self::Invalid, Self::NonCanonical, Self::Exceeded];
+    pub(super) const ALL: [Self; 3] = [Self::Invalid, Self::NonCanonical, Self::Exceeded];
 
-    /// What the case spells at `place`.
-    fn at(self, place: Place) -> String {
+    /// What the case spells in place of the storefront's `kept`.
+    pub(super) fn at(self, kept: &str) -> String {
         match self {
             Self::Invalid => "en_US".to_owned(),
-            Self::NonCanonical => place.kept().to_uppercase(),
+            Self::NonCanonical => kept.to_uppercase(),
             Self::Exceeded => LONGER.to_owned(),
         }
     }
 
     /// The storefront the case changes: for `fil`, the one under the
     /// two-byte identifier bound, and otherwise the storefront itself.
-    fn storefront(self) -> Storefront {
+    pub(super) fn storefront(self) -> Storefront {
         match self {
             Self::Exceeded => Storefront::at(identifier_bound()),
             Self::Invalid | Self::NonCanonical => Storefront::new(),
@@ -133,7 +133,7 @@ impl Spelling {
     }
 
     /// The decisions the case shows.
-    const fn decisions(self) -> &'static [&'static str] {
+    pub(super) const fn decisions(self) -> &'static [&'static str] {
         match self {
             Self::Invalid => &["015-012"],
             Self::NonCanonical => &["015-012", "015-023", "015-180"],
@@ -290,10 +290,14 @@ static COUNTED: [Counted; 4] = [
     ),
 ];
 
-/// What the storefront counts under the bound `name` of `group`: the
-/// largest count a Finding of the bound reports past a limit of one.
-fn count(constructed: &ConstructedResolver, group: Group, name: &str) -> u64 {
-    let probe = Storefront::at(bound_at(group, name, 1));
+/// What `probe`, which sets the bound `name` of `group` to one, counts
+/// under that bound: the largest count a Finding of the bound reports.
+pub(super) fn count(
+    constructed: &ConstructedResolver,
+    probe: &Storefront,
+    group: Group,
+    name: &str,
+) -> u64 {
     let outcome = resolved(
         &probe.common(constructed),
         &probe.file(),
@@ -324,7 +328,7 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             let mut storefront = spelling.storefront();
             place.put(
                 &mut storefront.config["profiles"][SELECTED],
-                &spelling.at(*place),
+                &spelling.at(place.kept()),
             );
             cases.push(paired(
                 constructed,
@@ -358,13 +362,58 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         ));
     }
     for &(group, name, exceeded, at_bound, checks) in &COUNTED {
-        let count = count(constructed, group, name);
-        let over = Storefront::at(bound_at(group, name, count - 1));
+        let at = |limit| Storefront::at(bound_at(group, name, limit));
+        let count = count(constructed, &at(1), group, name);
+        let over = at(count - 1);
         cases.push(paired(constructed, exceeded, &over, &["015-162"], checks));
-        let at = Storefront::at(bound_at(group, name, count));
-        cases.push(paired(constructed, at_bound, &at, &["015-162"], &[]));
+        cases.push(paired(constructed, at_bound, &at(count), &["015-162"], &[]));
     }
     cases
+}
+
+#[cfg(test)]
+impl Spelling {
+    /// Assert that the case `id`, which spells this in place of the
+    /// storefront's `kept`, reports it at `check` on both sides: `en_US` as
+    /// an invalid locale, blocked; the upper-case spelling as a
+    /// non-canonical one, a warning that suggests `kept`, the profile
+    /// checked; and `fil` one byte past the bound, blocked, with its length
+    /// by `relation`, `exact` for a single field's spelling and `at-least`,
+    /// the first-over witness, for one whose subject can group distinct raw
+    /// spellings (D15:1896, 2007, 2204, Decisions 015-012, 015-023, 015-180).
+    pub(super) fn assert_reported(self, id: &str, check: &str, kept: &str, relation: &str) {
+        let (_, done) = super::tests::run_of(id);
+        assert_eq!(done.len(), 2, "{id}");
+        for (side, done) in done {
+            let reported = super::tests::findings(&done.outcome);
+            assert_eq!(reported.len(), 1, "{id}/{side}");
+            let finding = reported[0];
+            assert_eq!(finding["key"]["check"], check, "{id}/{side}");
+            let (outcome, code) = match self {
+                Self::Invalid => ("blocked", "project-profile-locale-invalid"),
+                Self::NonCanonical => ("checked", "project-profile-locale-non-canonical"),
+                Self::Exceeded => ("blocked", "project-profile-resource-limit-exceeded"),
+            };
+            assert_eq!(done.outcome["outcome"], outcome, "{id}/{side}");
+            assert_eq!(finding["key"]["code"], code, "{id}/{side}");
+            match self {
+                Self::Invalid => {}
+                Self::NonCanonical => assert_eq!(
+                    finding["suggestion"],
+                    json!({ "canonical-locale-replacement": kept }),
+                    "{id}/{side}"
+                ),
+                Self::Exceeded => {
+                    let details = &finding["details"];
+                    assert_eq!(details["resourceGroup"], "localeResolution");
+                    assert_eq!(details["bound"], "maxLocaleIdentifierBytes");
+                    assert_eq!(details["limit"], IDENTIFIER_BYTES.to_string());
+                    assert_eq!(details["actual"], LONGER.len().to_string());
+                    assert_eq!(details["actualRelation"], relation, "{id}/{side}");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -382,53 +431,16 @@ mod tests {
         )
     }
 
-    /// Each canonical case reports its place's one check on both sides:
-    /// `en_US` as an invalid locale, blocked; the upper-case spelling as a
-    /// non-canonical one, a warning that suggests the storefront's spelling,
-    /// the profile checked; and `fil` one byte past the bound, blocked, with
-    /// a single field's exact length or a set's or a map's first-over
-    /// witness. The storefront under the bound is checked (D15:1896, 2204,
-    /// 3406, Decisions 015-012, 015-023, 015-180).
+    /// Each canonical case reports its place's spelling at its check, past
+    /// the bound with a single field's exact length or the first-over witness
+    /// of a spelling in a set or a map, and the storefront under the bound is
+    /// checked (D15:2204, 3406).
     #[test]
     fn each_canonical_case_reports_its_place_s_spelling() {
         for (place, check, ids) in &PLACES {
+            let relation = if single(*place) { "exact" } else { "at-least" };
             for (spelling, id) in Spelling::ALL.into_iter().zip(ids) {
-                let (_, done) = run_of(id);
-                assert_eq!(done.len(), 2, "{id}");
-                for (side, done) in done {
-                    let reported = findings(&done.outcome);
-                    assert_eq!(reported.len(), 1, "{id}/{side}");
-                    let finding = reported[0];
-                    assert_eq!(finding["key"]["check"], *check, "{id}/{side}");
-                    let (outcome, code) = match spelling {
-                        Spelling::Invalid => ("blocked", "project-profile-locale-invalid"),
-                        Spelling::NonCanonical => {
-                            ("checked", "project-profile-locale-non-canonical")
-                        }
-                        Spelling::Exceeded => {
-                            ("blocked", "project-profile-resource-limit-exceeded")
-                        }
-                    };
-                    assert_eq!(done.outcome["outcome"], outcome, "{id}/{side}");
-                    assert_eq!(finding["key"]["code"], code, "{id}/{side}");
-                    match spelling {
-                        Spelling::Invalid => {}
-                        Spelling::NonCanonical => assert_eq!(
-                            finding["suggestion"],
-                            json!({ "canonical-locale-replacement": place.kept() }),
-                            "{id}/{side}"
-                        ),
-                        Spelling::Exceeded => {
-                            let details = &finding["details"];
-                            assert_eq!(details["resourceGroup"], "localeResolution");
-                            assert_eq!(details["bound"], "maxLocaleIdentifierBytes");
-                            assert_eq!(details["limit"], IDENTIFIER_BYTES.to_string());
-                            assert_eq!(details["actual"], LONGER.len().to_string());
-                            let relation = if single(*place) { "exact" } else { "at-least" };
-                            assert_eq!(details["actualRelation"], relation, "{id}/{side}");
-                        }
-                    }
-                }
+                spelling.assert_reported(id, check, place.kept(), relation);
             }
         }
         let (_, done) = run_of("015-locale-identifier-at-bound");
@@ -465,7 +477,8 @@ mod tests {
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(group, name, exceeded, at_bound, checks) in &COUNTED {
-            let count = count(committed(), group, name);
+            let probe = Storefront::at(bound_at(group, name, 1));
+            let count = count(committed(), &probe, group, name);
             let (_, done) = run_of(exceeded);
             assert_eq!(done.len(), 2, "{exceeded}");
             for (side, done) in done {

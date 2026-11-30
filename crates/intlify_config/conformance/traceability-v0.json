@@ -6,19 +6,19 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 219,
-      "mapped": 100,
+      "mapped": 107,
       "notApplicable": 0,
-      "ownedElsewhere": 4,
-      "gaps": 115
+      "ownedElsewhere": 3,
+      "gaps": 109
     },
     {
       "kind": "check",
       "inventoried": true,
       "subjects": 191,
-      "mapped": 144,
+      "mapped": 191,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 47
+      "gaps": 0
     },
     {
       "kind": "construction-rule",
@@ -69,19 +69,19 @@
       "kind": "finding-code",
       "inventoried": true,
       "subjects": 48,
-      "mapped": 32,
+      "mapped": 48,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 16
+      "gaps": 0
     },
     {
       "kind": "finding-reason",
       "inventoried": true,
       "subjects": 66,
-      "mapped": 46,
+      "mapped": 66,
       "notApplicable": 0,
       "ownedElsewhere": 0,
-      "gaps": 20
+      "gaps": 0
     },
     {
       "kind": "registry-member",
@@ -95,8 +95,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 394,
-      "mapped": 394,
+      "subjects": 474,
+      "mapped": 474,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -201,6 +201,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
         "015-locale-alias-key-invalid",
@@ -232,6 +236,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-non-canonical",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-source-duplicate",
         "015-locale-alias-destination-non-canonical",
         "015-locale-alias-key-non-canonical",
         "015-locale-default-requested-non-canonical",
@@ -241,7 +248,9 @@
         "015-locale-requested-non-canonical",
         "015-locale-target-default-requested-non-canonical",
         "015-locale-target-requested-duplicate",
-        "015-locale-target-requested-non-canonical"
+        "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -281,7 +290,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported",
+        "015-target-locales-not-subset"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -318,6 +329,9 @@
         "015-handoff-negotiation-worker-repeated-preference",
         "015-handoff-negotiation-worker-truncation-after-an-inapplicable-alias",
         "015-handoff-negotiation-worker-whole-extension",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-destination-not-requested",
         "015-storefront-negotiation"
       ],
       "decisionClass": "resolver-semantic"
@@ -335,6 +349,11 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
         "015-handoff-coverage-direct-required-direct",
         "015-handoff-coverage-direct-required-invalid",
         "015-handoff-coverage-direct-required-missing-despite-a-fallback",
@@ -362,12 +381,16 @@
         "id": "015-031"
       },
       "classes": [
-        "handoff-vector"
+        "handoff-vector",
+        "resolver"
       ],
-      "verificationStatus": "owned-elsewhere",
-      "reason": "verified-by-owner",
-      "verificationOwner": "020",
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-not-requested",
+        "015-coverage-rule-conflict",
         "015-handoff-coverage-direct-required-direct",
         "015-handoff-coverage-direct-required-invalid",
         "015-handoff-coverage-direct-required-missing-despite-a-fallback",
@@ -429,6 +452,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
         "015-handoff-graph-admission-cycle",
         "015-handoff-graph-admission-duplicate-edge",
         "015-handoff-graph-admission-duplicate-node",
@@ -459,6 +486,16 @@
         "015-handoff-group-selection-two-groups-target-id",
         "015-handoff-group-selection-two-groups-two-group-ids",
         "015-handoff-group-selection-two-groups-unknown-group-id",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-storefront-two-groups"
       ],
       "decisionClass": "resolver-semantic"
@@ -542,6 +579,7 @@
         "id": "015-040"
       },
       "classes": [
+        "resolver",
         "resolver-input-admission"
       ],
       "verificationStatus": "mapped",
@@ -554,7 +592,11 @@
         "015-admission-collection-raw-bounds",
         "015-admission-collection-strict-syntax",
         "015-admission-collection-unsafe-host-inspection",
-        "015-admission-collection-value-rules"
+        "015-admission-collection-value-rules",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -783,6 +825,8 @@
         "015-handoff-negotiation-worker-repeated-preference",
         "015-handoff-negotiation-worker-truncation-after-an-inapplicable-alias",
         "015-handoff-negotiation-worker-whole-extension",
+        "015-hydration-effective-default-different",
+        "015-hydration-requested-locales-different",
         "015-storefront-negotiation"
       ],
       "decisionClass": "resolver-semantic"
@@ -959,6 +1003,39 @@
       "evidence": [
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-073"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-domain-duplicate"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-074"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-duplicate",
+        "015-coverage-surface-class-duplicate"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1382,6 +1459,7 @@
         "015-admission-vocabulary-repeated-member",
         "015-admission-vocabulary-strict-syntax",
         "015-admission-vocabulary-unknown-member",
+        "015-coverage-surface-class-unknown",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -2177,6 +2255,19 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-role-kind-mismatch"
       ],
       "decisionClass": "resolver-semantic"
@@ -2228,6 +2319,22 @@
         "015-vocabulary-member-invalid",
         "015-vocabulary-non-canonical-order",
         "015-vocabulary-revision-mismatch"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-139"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2655,6 +2762,40 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-158"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-159"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-160"
       },
       "classes": [
@@ -2690,6 +2831,32 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-default-requested-identifier-exceeded",
@@ -2706,7 +2873,9 @@
         "015-locale-target-id-exceeded",
         "015-locale-target-profiles-at-bound",
         "015-locale-target-profiles-exceeded",
-        "015-locale-target-requested-identifier-exceeded"
+        "015-locale-target-requested-identifier-exceeded",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2908,6 +3077,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-177"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-180"
       },
       "classes": [
@@ -2917,6 +3102,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-non-canonical",
+        "015-fallback-candidate-non-canonical",
         "015-locale-alias-destination-non-canonical",
         "015-locale-alias-key-non-canonical",
         "015-locale-default-requested-non-canonical",
@@ -3232,6 +3419,215 @@
     {
       "subject": {
         "kind": "check",
+        "id": "artifact.conflict-group.consistent-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.member.admissible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.member.single-occurrence"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.policy-reference.resolved"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "artifact.target-profile-reference.resolved"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.cell.effective-mode"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rule-conflict"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.cells.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-cells-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.comparisons.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-comparisons-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.domain.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-domain-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.locale-selectors.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-selectors-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.locale.canonical"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.locale.member"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-not-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.locale.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "coverage.rule.normalized-domain"
       },
       "classes": [
@@ -3242,6 +3638,66 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-storefront-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.rules.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rules-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.surface-class.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.surface-class.vocabulary-member"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "coverage.surface-selectors.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-selectors-exceeded"
       ]
     },
     {
@@ -3782,6 +4238,188 @@
     {
       "subject": {
         "kind": "check",
+        "id": "fallback.candidate.canonical"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.candidate.distinct-from-source"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-self-reference"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.intent-source.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-intent-source-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.literal.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.sequence.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sequence-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.source.member"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-source-not-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.source.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-source-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "fallback.sources.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sources-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.group-id.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.groups.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.member.known"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.member.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "group.member.within-bound"
       },
       "classes": [
@@ -3797,6 +4435,99 @@
     {
       "subject": {
         "kind": "check",
+        "id": "group.members.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.memberships.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "group.target.single-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.known"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "015-hydration-server-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.endpoint.same-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
         "id": "hydration.endpoint.within-bound"
       },
       "classes": [
@@ -3807,6 +4538,111 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-target-id-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.distinct-endpoints"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.same-effective-default"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.same-requested-locales"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.static-compatibility"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relation.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.relations.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "hydration.target.single-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role"
       ]
     },
     {
@@ -3855,7 +4691,9 @@
       "evidence": [
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
-        "015-locale-alias-key-non-canonical"
+        "015-locale-alias-key-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination"
       ]
     },
     {
@@ -3919,6 +4757,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-fallback-source-duplicate",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical"
@@ -4063,6 +4902,52 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-target-requested-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "negotiation.alias-key.unique"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "negotiation.aliases.within-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-aliases-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "negotiation.destination.member"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-destination-not-requested"
       ]
     },
     {
@@ -5452,7 +6337,38 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "target.requested-locales.directed"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "check",
+        "id": "target.requested-locales.project-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset"
       ]
     },
     {
@@ -8434,6 +9350,23 @@
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -8474,6 +9407,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8499,6 +9451,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -8562,6 +9550,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -8641,6 +9634,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -8668,6 +9664,23 @@
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -8708,6 +9721,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8748,6 +9780,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -8811,6 +9879,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -8889,6 +9962,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -8915,6 +9991,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -8955,6 +10048,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8997,6 +10109,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9060,6 +10208,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9139,6 +10292,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9165,6 +10321,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9205,6 +10378,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9247,6 +10439,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9310,6 +10538,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9389,6 +10622,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9415,6 +10651,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9455,6 +10708,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9497,6 +10769,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9560,6 +10868,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9639,6 +10952,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9665,6 +10981,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9705,6 +11038,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9747,6 +11099,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -9810,6 +11198,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9889,6 +11282,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9915,6 +11311,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -9955,6 +11368,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9997,6 +11429,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10060,6 +11528,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -10139,6 +11612,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10166,6 +11642,23 @@
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10206,6 +11699,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -10231,6 +11743,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10294,6 +11842,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -10373,6 +11926,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10399,6 +11955,23 @@
         "015-admission-entry-programmatic-refused-snapshot",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10439,6 +12012,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -10479,6 +12071,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10542,6 +12170,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -10620,6 +12253,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10646,6 +12282,23 @@
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
         "015-artifact-collection-reordered",
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-body-integrity-invalid",
         "015-bootstrap-body-schema-invalid",
         "015-bootstrap-capability-incompatible",
@@ -10686,6 +12339,25 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-at-bound",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-at-bound",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-domain-duplicate",
+        "015-coverage-locale-duplicate",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-invalid",
+        "015-coverage-locale-non-canonical",
+        "015-coverage-locale-not-requested",
+        "015-coverage-locale-selectors-at-bound",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rule-conflict",
+        "015-coverage-rules-at-bound",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown",
+        "015-coverage-surface-selectors-at-bound",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -10728,6 +12400,42 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-candidate-invalid",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference",
+        "015-fallback-sequence-at-bound",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-source-duplicate",
+        "015-fallback-source-not-requested",
+        "015-fallback-sources-at-bound",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-at-bound",
+        "015-group-groups-exceeded",
+        "015-group-id-at-bound",
+        "015-group-id-exceeded",
+        "015-group-member-duplicate",
+        "015-group-member-unknown",
+        "015-group-members-at-bound",
+        "015-group-members-exceeded",
+        "015-group-memberships-at-bound",
+        "015-group-memberships-exceeded",
+        "015-group-target-assigned-to-multiple-groups",
+        "015-group-target-unassigned",
+        "015-hydration-capability-incompatible",
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-effective-default-different",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-relations-at-bound",
+        "015-hydration-relations-exceeded",
+        "015-hydration-requested-locales-different",
+        "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-destination-non-canonical",
@@ -10791,6 +12499,11 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination",
+        "015-negotiation-aliases-at-bound",
+        "015-negotiation-aliases-exceeded",
+        "015-negotiation-destination-not-requested",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -10870,6 +12583,9 @@
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
+        "015-target-default-locale-not-supported",
+        "015-target-locale-direction-missing",
+        "015-target-locales-not-subset",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10891,6 +12607,10 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
+        "015-artifact-member-duplicate-envelope",
+        "015-artifact-member-envelope-invalid",
+        "015-artifact-member-kind-unsupported",
         "015-bootstrap-conflicting-content",
         "015-bootstrap-duplicate-envelope"
       ]
@@ -10907,6 +12627,19 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-not-found",
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-digest-mismatch",
         "015-bootstrap-identity-mismatch",
         "015-bootstrap-kind-mismatch",
@@ -10953,6 +12686,53 @@
         "015-locale-data-types-exceeded",
         "015-locale-data-validation-work-exceeded",
         "015-locale-data-validity-groups-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-coverage-rule-conflict"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rule-conflict"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-coverage-rule-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-domain-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-coverage-rule-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-not-requested",
+        "015-coverage-surface-class-duplicate",
+        "015-coverage-surface-class-unknown"
       ]
     },
     {
@@ -11043,6 +12823,88 @@
         "015-structural-root-field-value",
         "015-structural-target-field-value",
         "015-structural-target-key-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-group-member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-group-member-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-locale-policy-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different",
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-hydration-relation-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "015-hydration-dual-role",
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-equal",
+        "015-hydration-endpoint-unknown",
+        "015-hydration-relation-duplicate",
+        "015-hydration-server-capability-missing"
       ]
     },
     {
@@ -11155,6 +13017,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-duplicate",
+        "015-fallback-source-duplicate",
         "015-locale-requested-duplicate",
         "015-locale-target-requested-duplicate"
       ]
@@ -11171,6 +13035,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-invalid",
+        "015-fallback-candidate-invalid",
         "015-locale-alias-destination-invalid",
         "015-locale-alias-key-invalid",
         "015-locale-default-requested-invalid",
@@ -11193,6 +13059,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-coverage-locale-non-canonical",
+        "015-fallback-candidate-non-canonical",
+        "015-fallback-source-duplicate",
         "015-locale-alias-destination-non-canonical",
         "015-locale-alias-key-non-canonical",
         "015-locale-default-requested-non-canonical",
@@ -11200,7 +13069,9 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-requested-non-canonical",
         "015-locale-target-default-requested-non-canonical",
-        "015-locale-target-requested-non-canonical"
+        "015-locale-target-requested-non-canonical",
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination"
       ]
     },
     {
@@ -11222,6 +13093,38 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-message-fallback-sequence-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-intent-source-duplicate",
+        "015-fallback-literal-duplicate",
+        "015-fallback-literal-self-reference"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-message-fallback-source-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-source-not-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-message-fallback-specification-not-admitted"
       },
       "classes": [
@@ -11233,6 +13136,37 @@
       "evidence": [
         "015-specification-message-locale-fallback-incompatible",
         "015-specification-message-locale-fallback-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-negotiation-alias-destination-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-destination-not-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-negotiation-alias-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-conflicting-destination",
+        "015-negotiation-alias-same-destination"
       ]
     },
     {
@@ -11307,11 +13241,25 @@
         "015-capability-references-exceeded",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-coverage-cells-exceeded",
+        "015-coverage-comparisons-exceeded",
+        "015-coverage-locale-identifier-exceeded",
+        "015-coverage-locale-selectors-exceeded",
+        "015-coverage-rules-exceeded",
+        "015-coverage-surface-selectors-exceeded",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-exceeded",
         "015-entry-nodes-exceeded",
         "015-entry-single-string-exceeded",
         "015-entry-string-bytes-exceeded",
+        "015-fallback-candidate-identifier-exceeded",
+        "015-fallback-sequence-exceeded",
+        "015-fallback-sources-exceeded",
+        "015-group-groups-exceeded",
+        "015-group-id-exceeded",
+        "015-group-members-exceeded",
+        "015-group-memberships-exceeded",
+        "015-hydration-relations-exceeded",
         "015-locale-alias-destination-identifier-exceeded",
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-default-requested-identifier-exceeded",
@@ -11324,6 +13272,7 @@
         "015-locale-target-id-exceeded",
         "015-locale-target-profiles-exceeded",
         "015-locale-target-requested-identifier-exceeded",
+        "015-negotiation-aliases-exceeded",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -11482,6 +13431,21 @@
     {
       "subject": {
         "kind": "finding-code",
+        "id": "project-profile-target-assigned-to-multiple-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
         "id": "project-profile-target-default-locale-not-supported"
       },
       "classes": [
@@ -11491,7 +13455,53 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-target-default-locale-not-supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-locale-direction-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-locales-not-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-code",
+        "id": "project-profile-target-unassigned"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-unassigned"
       ]
     },
     {
@@ -11524,6 +13534,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
         "015-bootstrap-conflicting-content"
       ]
     },
@@ -11539,7 +13550,38 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-member-duplicate-envelope",
         "015-bootstrap-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-kind-unsupported"
       ]
     },
     {
@@ -11554,6 +13596,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-target-profile-reference-digest-mismatch",
         "015-bootstrap-digest-mismatch"
       ]
     },
@@ -11569,6 +13613,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-target-profile-reference-identity-mismatch",
         "015-bootstrap-identity-mismatch"
       ]
     },
@@ -11584,6 +13630,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-target-profile-reference-kind-mismatch",
         "015-bootstrap-kind-mismatch"
       ]
     },
@@ -11599,6 +13647,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-target-profile-reference-not-found",
         "015-bootstrap-not-found"
       ]
     },
@@ -11614,6 +13664,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-target-profile-reference-revision-mismatch",
         "015-bootstrap-revision-mismatch"
       ]
     },
@@ -11629,6 +13681,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-role-kind-mismatch",
         "015-bootstrap-role-kind-mismatch"
       ]
     },
@@ -11659,7 +13712,54 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
         "015-bootstrap-specification-revision-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-coverage-rule-invalid/locale-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-not-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-coverage-rule-invalid/surface-class-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-coverage-rule-invalid/surface-class-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-unknown"
       ]
     },
     {
@@ -11722,6 +13822,142 @@
       "evidence": [
         "015-specification-delivery-graph-unsupported",
         "015-specification-delivery-placement-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-locale-policy-incompatible/effective-default"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-locale-policy-incompatible/requested-locales"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/client-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/cross-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "015-hydration-endpoint-unknown"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/dual-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/duplicate-relation"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/equal-endpoint"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/server-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-server-capability-missing"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown"
       ]
     },
     {
@@ -11999,6 +14235,51 @@
     {
       "subject": {
         "kind": "finding-reason",
+        "id": "project-profile-message-fallback-sequence-invalid/intent-source-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-intent-source-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-message-fallback-sequence-invalid/literal-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-duplicate"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-message-fallback-sequence-invalid/literal-self-reference"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-self-reference"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
         "id": "project-profile-message-fallback-specification-not-admitted/incompatible"
       },
       "classes": [
@@ -12024,6 +14305,36 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-specification-message-locale-fallback-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-negotiation-alias-duplicate/conflicting-destination"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-conflicting-destination"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-negotiation-alias-duplicate/same-destination"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-same-destination"
       ]
     },
     {
@@ -12196,6 +14507,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-specification-project-profile-unsupported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "finding-reason",
+        "id": "project-profile-target-default-locale-not-supported/explicit-override"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-locale-not-supported"
       ]
     },
     {
@@ -14091,6 +16417,278 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-artifact-conflict-group-conflicting-content"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-conflict-group-conflicting-content",
+        "artifact.conflict-group.consistent-content"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-duplicate-envelope"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope",
+        "artifact.member.single-occurrence"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-envelope-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-envelope-invalid",
+        "artifact.member.admissible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-member-kind-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-kind-unsupported",
+        "artifact.member.admissible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-identity-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-kind-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-not-found",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-revision-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-role-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-policy-reference-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-specification-revision-unsupported",
+        "artifact.policy-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-digest-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-digest-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-identity-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-identity-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-kind-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-kind-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-not-found"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-not-found",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-revision-mismatch"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-revision-mismatch",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-artifact-target-profile-reference-specification-revision-unsupported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-target-profile-reference-specification-revision-unsupported",
+        "artifact.target-profile-reference.resolved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-bootstrap-body-integrity-invalid"
       },
       "classes": [
@@ -15383,6 +17981,305 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-coverage-cells-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-cells-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-cells-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-cells-exceeded",
+        "coverage.cells.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-comparisons-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-comparisons-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-comparisons-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-comparisons-exceeded",
+        "coverage.comparisons.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-domain-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-domain-duplicate",
+        "coverage.domain.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-duplicate",
+        "coverage.locale.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-identifier-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-identifier-exceeded",
+        "coverage.locale.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-invalid",
+        "coverage.locale.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-non-canonical"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-non-canonical",
+        "coverage.locale.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-not-requested",
+        "coverage.locale.member"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-selectors-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-selectors-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-locale-selectors-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-selectors-exceeded",
+        "coverage.locale-selectors.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-rule-conflict"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rule-conflict",
+        "coverage.cell.effective-mode"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-rules-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rules-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-rules-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-rules-exceeded",
+        "coverage.rules.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-surface-class-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-duplicate",
+        "coverage.surface-class.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-surface-class-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-class-unknown",
+        "coverage.surface-class.vocabulary-member"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-surface-selectors-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-selectors-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-surface-selectors-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-surface-selectors-exceeded",
+        "coverage.surface-selectors.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-entry-collection-entries-at-bound"
       },
       "classes": [
@@ -16037,6 +18934,577 @@
       "evidence": [
         "015-entry-string-not-unicode",
         "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-candidate-identifier-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-identifier-exceeded",
+        "fallback.candidate.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-candidate-invalid"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-invalid",
+        "fallback.candidate.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-candidate-non-canonical"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-non-canonical",
+        "fallback.candidate.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-intent-source-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-intent-source-duplicate",
+        "fallback.intent-source.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-literal-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-duplicate",
+        "fallback.literal.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-literal-self-reference"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literal-self-reference",
+        "fallback.candidate.distinct-from-source"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-sequence-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sequence-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-sequence-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sequence-exceeded",
+        "fallback.sequence.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-source-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-source-duplicate",
+        "fallback.source.unique",
+        "locale.fallback-key.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-source-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-source-not-requested",
+        "fallback.source.member"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-sources-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sources-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-fallback-sources-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-sources-exceeded",
+        "fallback.sources.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-groups-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-groups-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-groups-exceeded",
+        "group.groups.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-id-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-id-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-id-exceeded",
+        "group.group-id.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-member-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-duplicate",
+        "group.member.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-member-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-member-unknown",
+        "group.member.known"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-members-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-members-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-members-exceeded",
+        "group.members.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-memberships-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-memberships-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-memberships-exceeded",
+        "group.memberships.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-target-assigned-to-multiple-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-assigned-to-multiple-groups",
+        "group.target.single-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-group-target-unassigned"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-group-target-unassigned",
+        "group.target.single-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-capability-incompatible"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-capability-incompatible",
+        "hydration.relation.static-compatibility"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-client-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-client-capability-missing",
+        "hydration.endpoint.role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-dual-role"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-dual-role",
+        "hydration.target.single-role"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-effective-default-different"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-effective-default-different",
+        "hydration.relation.same-effective-default"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-cross-group"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-cross-group",
+        "hydration.endpoint.same-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-equal"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-equal",
+        "hydration.relation.distinct-endpoints"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-endpoint-unknown"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-endpoint-unknown",
+        "hydration.endpoint.known",
+        "hydration.endpoint.same-group"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relation-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relation-duplicate",
+        "hydration.relation.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relations-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relations-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-exceeded",
+        "hydration.relations.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-requested-locales-different"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-requested-locales-different",
+        "hydration.relation.same-requested-locales"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-server-capability-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-server-capability-missing",
+        "hydration.endpoint.role"
       ]
     },
     {
@@ -17033,6 +20501,87 @@
       "evidence": [
         "015-locale-target-requested-non-canonical",
         "locale.target-requested.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-alias-conflicting-destination"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-conflicting-destination",
+        "locale.alias-key.canonical",
+        "negotiation.alias-key.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-alias-same-destination"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-alias-same-destination",
+        "locale.alias-key.canonical",
+        "negotiation.alias-key.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-aliases-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-aliases-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-aliases-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-aliases-exceeded",
+        "negotiation.aliases.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-destination-not-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-destination-not-requested",
+        "negotiation.destination.member"
       ]
     },
     {
@@ -18309,6 +21858,54 @@
       "evidence": [
         "015-structural-target-key-invalid",
         "structural.target-key.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-default-locale-not-supported"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-locale-not-supported",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-locale-direction-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locale-direction-missing",
+        "target.requested-locales.directed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-locales-not-subset"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-locales-not-subset",
+        "target.requested-locales.project-subset"
       ]
     },
     {
@@ -21216,14 +24813,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-073"
-    },
-    {
-      "kind": "decision",
-      "id": "015-074"
-    },
-    {
-      "kind": "decision",
       "id": "015-075"
     },
     {
@@ -21332,10 +24921,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-139"
-    },
-    {
-      "kind": "decision",
       "id": "015-143"
     },
     {
@@ -21364,14 +24949,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-158"
-    },
-    {
-      "kind": "decision",
-      "id": "015-159"
-    },
-    {
-      "kind": "decision",
       "id": "015-161"
     },
     {
@@ -21393,10 +24970,6 @@
     {
       "kind": "decision",
       "id": "015-176"
-    },
-    {
-      "kind": "decision",
-      "id": "015-177"
     },
     {
       "kind": "decision",
@@ -21509,338 +25082,6 @@
     {
       "kind": "decision",
       "id": "015-217"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.conflict-group.consistent-content"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.member.admissible"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.member.single-occurrence"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.policy-reference.resolved"
-    },
-    {
-      "kind": "check",
-      "id": "artifact.target-profile-reference.resolved"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.cell.effective-mode"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.cells.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.comparisons.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.domain.unique"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.locale-selectors.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.locale.canonical"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.locale.member"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.locale.unique"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.rules.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.surface-class.unique"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.surface-class.vocabulary-member"
-    },
-    {
-      "kind": "check",
-      "id": "coverage.surface-selectors.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.candidate.canonical"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.candidate.distinct-from-source"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.intent-source.unique"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.literal.unique"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.sequence.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.source.member"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.source.unique"
-    },
-    {
-      "kind": "check",
-      "id": "fallback.sources.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.group-id.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.groups.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.member.known"
-    },
-    {
-      "kind": "check",
-      "id": "group.member.unique"
-    },
-    {
-      "kind": "check",
-      "id": "group.members.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.memberships.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "group.target.single-group"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.known"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.role"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.endpoint.same-group"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.distinct-endpoints"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.same-effective-default"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.same-requested-locales"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.static-compatibility"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relation.unique"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.relations.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "hydration.target.single-role"
-    },
-    {
-      "kind": "check",
-      "id": "negotiation.alias-key.unique"
-    },
-    {
-      "kind": "check",
-      "id": "negotiation.aliases.within-bound"
-    },
-    {
-      "kind": "check",
-      "id": "negotiation.destination.member"
-    },
-    {
-      "kind": "check",
-      "id": "target.requested-locales.directed"
-    },
-    {
-      "kind": "check",
-      "id": "target.requested-locales.project-subset"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-coverage-rule-conflict"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-coverage-rule-duplicate"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-coverage-rule-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-group-member-duplicate"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-group-member-unknown"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-capability-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-locale-policy-incompatible"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-hydration-relation-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-message-fallback-sequence-invalid"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-message-fallback-source-not-requested"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-negotiation-alias-destination-not-requested"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-negotiation-alias-duplicate"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-assigned-to-multiple-groups"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-locale-direction-missing"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-locales-not-subset"
-    },
-    {
-      "kind": "finding-code",
-      "id": "project-profile-target-unassigned"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/envelope-invalid"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-artifact-collection-not-admitted/kind-unsupported"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-coverage-rule-invalid/locale-not-requested"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-coverage-rule-invalid/surface-class-duplicate"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-coverage-rule-invalid/surface-class-unknown"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-locale-policy-incompatible/effective-default"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-locale-policy-incompatible/requested-locales"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/client-capability-missing"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/cross-group"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/dual-role"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/duplicate-relation"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/equal-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/server-capability-missing"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-hydration-relation-invalid/unknown-endpoint"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-message-fallback-sequence-invalid/intent-source-duplicate"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-message-fallback-sequence-invalid/literal-duplicate"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-message-fallback-sequence-invalid/literal-self-reference"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-negotiation-alias-duplicate/conflicting-destination"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-negotiation-alias-duplicate/same-destination"
-    },
-    {
-      "kind": "finding-reason",
-      "id": "project-profile-target-default-locale-not-supported/explicit-override"
     },
     {
       "kind": "coverage-item",

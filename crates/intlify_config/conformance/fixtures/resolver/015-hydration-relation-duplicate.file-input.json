@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-hydration-relation-duplicate/configuration-file.input.bytes.json",
+        "digest": "sha256:243e2950aece542d8a545a0de37a7af0d1ca63f7b95e6de470427d3bfd324f4f"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:f0c000dbc389c25ec6513f0015b8f50f73c636835afbf7e94fa5c48477f2b04d",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

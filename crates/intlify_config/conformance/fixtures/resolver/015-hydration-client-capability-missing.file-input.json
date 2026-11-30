@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-hydration-client-capability-missing/configuration-file.input.bytes.json",
+        "digest": "sha256:4f0a43a4ce8e43425efd8083dc9e6eb5a9d607967df8b13cd1679d3c6aa86a5f"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:7bf2dc85f3bb9fda962339849fb6603a61081f669710c5190b57eb5422524c40",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

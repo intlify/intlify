@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-hydration-endpoint-cross-group/configuration-file.input.bytes.json",
+        "digest": "sha256:003672edec0f4e8d244652e0caba807ad0837c71d12faba3daec0d30af2e2c01"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:14ad71e02470de8270b9a6869cf47b7941dcc9267d152a2ca7bc75d6b11c86d3",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

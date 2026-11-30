@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-hydration-requested-locales-different",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-hydration-requested-locales-different.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-requested-locales-different.file-input.json",
+        "digest": "sha256:50aeb439436a17957c7d917bf0a858f68e2cf75934f414866e2a6e0aa2c5b574"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-requested-locales-different.file-expected.json",
+        "digest": "sha256:cc317101ca65a4e43326d8588e8f9cdf26f419254624c5d6f9f840f99b5fc7fe"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-requested-locales-different.programmatic-input.json",
+        "digest": "sha256:5abf5fc76e8429955dbbdf09393b2fb02e0041a42f701dc4ea6cc2fd781e3af5"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-requested-locales-different.programmatic-expected.json",
+        "digest": "sha256:2b89f36e333e7432cdaae853247b84ba6b7cdc9aac5a13befe70c092b40970ee"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-034",
+      "015-055"
+    ],
+    "ruleIds": [
+      "015.hydration.relation.same-requested-locales"
+    ],
+    "checkIds": [
+      "hydration.relation.same-requested-locales"
+    ]
+  }
+}

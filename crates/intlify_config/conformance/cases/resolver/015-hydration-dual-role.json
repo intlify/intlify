@@ -1,0 +1,46 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-hydration-dual-role",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-hydration-dual-role.common.json",
+    "digest": "sha256:58a6e098f9da35140f00c7e803f6b35e82b2618085590feb06cc1970726fb966"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-dual-role.file-input.json",
+        "digest": "sha256:ee7149f0662e229b8e926463da45bd1042bbd899ef2e8dbcfe8845b1f6a8141c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-dual-role.file-expected.json",
+        "digest": "sha256:6698e1c7b20cc442a1628c283c16abdf88a65dcd7d0556b6f478ffff39c38c14"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-dual-role.programmatic-input.json",
+        "digest": "sha256:3701f1e755baa956dec47a1e7b7ef99ded982c351f9207772c84004be5b12c65"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-dual-role.programmatic-expected.json",
+        "digest": "sha256:c5b06f2c7b30225185f4a6178e074ce92b96f25e81be571a167be76582dace8f"
+      }
+    }
+  },
+  "traceability": {
+    "decisionIds": [
+      "015-034"
+    ],
+    "ruleIds": [
+      "015.hydration.target.single-role"
+    ],
+    "checkIds": [
+      "hydration.target.single-role"
+    ]
+  }
+}

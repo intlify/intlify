@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-coverage-surface-class-duplicate/configuration-file.input.bytes.json",
+        "digest": "sha256:2f589fa0b4a8c2d70f73e505e61b1b50f1ec7c82ea69844c9ea6151d7213c107"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:d57ea0c23ff921c5b4264e75af22db8a830ccd70b02d1befc03876171b9a8941",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}
