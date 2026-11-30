@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-locale-fallback-key-invalid/configuration-file.input.bytes.json",
+        "digest": "sha256:54dffc98c1b9f981ee5b7151799c620511645c6a8891d63b5ce9460cfe8c4e16"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:f1730307b7bc5e07dde6028e914f8a16aec2dd9bd95194f047ae36bfcda7df36",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

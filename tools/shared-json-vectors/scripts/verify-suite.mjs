@@ -1384,7 +1384,8 @@ for (const form of Object.keys(STEP_FORMS)) {
 // Each Resolver Case names the constructing case with the committed vector's
 // identity, and its fixtures and every body they reference have their
 // digests (D15:3174-3216); the locale data its common input submits is the
-// committed ICU4X artifact. Each expected outcome names that identity; it is
+// committed ICU4X artifact, unless it names a check whose Finding refuses
+// the data (D15:2307). Each expected outcome names that identity; it is
 // checked only with a complete bundle, Shared evidence, and no blocking
 // Finding, and is otherwise blocked, without a profile or bindings
 // (D15:1153-1158, 1186); it lists one terminal state for each exhausted
@@ -1408,6 +1409,17 @@ const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId,
 const codelessChecks = new Set(
   (checkRegistry?.rows ?? [])
     .filter(row => Array.isArray(row.possibleFindingCodes) && row.possibleFindingCodes.length === 0)
+    .map(row => row.checkId)
+)
+// The checks whose Finding refuses the locale data, which a case can only
+// show with other data.
+const dataChecks = new Set(
+  (checkRegistry?.rows ?? [])
+    .filter(
+      row =>
+        Array.isArray(row.possibleFindingCodes) &&
+        row.possibleFindingCodes.includes('project-profile-locale-data-not-admitted')
+    )
     .map(row => row.checkId)
 )
 const icu4xData = resolve(crate, '../intlify_locale_icu4x/data')
@@ -1608,7 +1620,9 @@ for (const entry of index.value.resolverCases ?? []) {
     referenced(body, common.path)
   }
   // The manifest and a payload at each address the committed manifest
-  // names, each the committed artifact's bytes for that address.
+  // names, each the committed artifact's bytes for that address, but in a
+  // case that names a check refusing the data.
+  const altered = (traceability?.checkIds ?? []).some(check => dataChecks.has(check))
   const data = commonFixture?.['locale-canonicalization-data']?.input ?? {}
   const supplied = data.payloads ?? {}
   const sameBytes = (reference, name) => {
@@ -1616,9 +1630,10 @@ for (const entry of index.value.resolverCases ?? []) {
     return existsSync(copy) && readFileSync(resolve(icu4xData, name)).equals(readFileSync(copy))
   }
   if (
-    !isDeepStrictEqual(Object.keys(supplied).toSorted(byBytes), dataAddresses) ||
-    !sameBytes(data.manifest, 'manifest.json') ||
-    dataAddresses.some(address => !sameBytes(supplied[address], address))
+    !altered &&
+    (!isDeepStrictEqual(Object.keys(supplied).toSorted(byBytes), dataAddresses) ||
+      !sameBytes(data.manifest, 'manifest.json') ||
+      dataAddresses.some(address => !sameBytes(supplied[address], address)))
   ) {
     fail(`${entry.path}: does not submit the committed locale data at each of its addresses`)
   }
