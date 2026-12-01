@@ -3,7 +3,7 @@
 
 //! Running a Resolver Input Admission Case: what one boundary does with the
 //! input its fixture materializes, in the form of the case's expected outcome
-//! (D15:3109-3170, 3239-3267).
+//! (D15:3110-3172, 3242-3270).
 //!
 //! The harness is the case's binding. It reads each part of the fixture as the
 //! boundary reads it: a raw input as bytes or as a decoded value, a report in
@@ -11,20 +11,20 @@
 //! Snapshot node outside the closed model, of an unknown variant, with a
 //! member the model does not have, or with a number or a witness that is no
 //! decimal, is submitted as a marker of no registered reason, which the
-//! boundary refuses at its closed model (D15:3250); a locator candidate of an
+//! boundary refuses at its closed model (D15:3253); a locator candidate of an
 //! unknown variant is no candidate, since a locator that is not admitted is
 //! absence (D15:750). A boundary that reads capability bounds takes them from
 //! the case's capability value, and the programmatic pair takes the case's
 //! Snapshot: the runner admits both before any case runs, and a case whose
-//! capability or Snapshot is refused does not run (D15:3162).
+//! capability or Snapshot is refused does not run (D15:3164).
 //!
 //! An admission step's case runs through the step itself: the Common
 //! Invocation Input Set's, which admits the capability as one of its slots,
 //! or an entry's under the capability the harness admits first, whose refusal
-//! the step reports as its own result (D15:3164-3168). Its fixture holds each
+//! the step reports as its own result (D15:3166-3170). Its fixture holds each
 //! slot's candidate and input in the form of the slot's boundary fixture.
 //!
-//! An admitted input is written in its normalized form (D15:3256-3267), every
+//! An admitted input is written in its normalized form (D15:3259-3270), every
 //! object's members in ascending unsigned byte order of their names; a step's
 //! admitted set as each slot's admitted value, keyed by the Safe Origin Kind ID
 //! its slot fixes, and a refused one as every failure in 015's order.
@@ -84,9 +84,9 @@ const TAGS: [(InvalidSelectorType, &str); 5] = [
 /// Whether the harness admits the parts of a case's fixture it admits before
 /// the boundary: the capability value of a boundary that reads bounds, and
 /// under it the programmatic pair's Snapshot. A refused part invalidates the
-/// case rather than becoming its expected reason (D15:3162, 3252). A step has
+/// case rather than becoming its expected reason (D15:3164, 3255). A step has
 /// none: its capability is one of its inputs, or bounds its entry, and its
-/// refusal is the step's own result (D15:3166, 3168).
+/// refusal is the step's own result (D15:3168, 3170).
 pub(crate) fn prepared(kind: &str, fixture: &Value, constructed: &Constructed) -> bool {
     if STEPS.contains(&kind) || fixture.get("capability").is_none() {
         return true;
@@ -215,7 +215,7 @@ const STEPS: [&str; 2] = ["common-invocation-input-set", "entry-admission-input-
 
 /// A step's result in the form of its case's expected outcome: the admitted
 /// set, or every failure, each its slot by the Safe Origin Kind ID the slot
-/// fixes, its boundary kind, and its reason (D15:3166).
+/// fixes, its boundary kind, and its reason (D15:3168).
 fn step(result: Result<Value, Vec<InputFailure>>) -> Value {
     match result {
         Ok(normalized) => admitted_outcome(&normalized),
@@ -242,7 +242,7 @@ pub(crate) type DataReader<'a> =
     Box<dyn FnOnce(Bound, Bound) -> Result<Icu4xData, EnvelopeReason> + 'a>;
 
 /// What the common input fixture `fixture` submits, slot by slot, each
-/// slot's input in its boundary fixture's form (D15:3252), and the data it
+/// slot's input in its boundary fixture's form (D15:3255), and the data it
 /// reads: `f` takes both before the bytes they borrow are released.
 pub(crate) fn with_common<T>(
     fixture: &Value,
@@ -292,7 +292,7 @@ pub(crate) fn with_common<T>(
 }
 
 /// The Common Invocation Input Set's step on the fixture's slots and the
-/// trusted setup path's assertion (D15:3164, 3166): each slot's admitted
+/// trusted setup path's assertion (D15:3166, 3168): each slot's admitted
 /// value, or every failure. The capability is one of the slots.
 fn common_step(
     fixture: &Value,
@@ -323,7 +323,7 @@ fn common_step(
 
 /// What the entry admission input fixture `entry` submits through its two
 /// slots, a file entry or a programmatic one, each with its selector
-/// (D15:3252): `f` takes it before the bytes it borrows are released.
+/// (D15:3255): `f` takes it before the bytes it borrows are released.
 pub(crate) fn with_entry<T>(
     entry: &Value,
     bodies: &Bodies,
@@ -382,7 +382,7 @@ pub(crate) fn with_entry<T>(
 
 /// A file or programmatic entry's step under the capability the harness
 /// admits first, `None` when it is refused, which leaves only the entry's
-/// origins evaluated (D15:3164, 3168): each slot's admitted value, or every
+/// origins evaluated (D15:3166, 3170): each slot's admitted value, or every
 /// failure.
 fn entry_step(
     fixture: &Value,
@@ -509,7 +509,7 @@ fn value_view(value: &impl serde::Serialize) -> Value {
 }
 
 /// The admitted specification input: each present slot's assertion
-/// (D15:3258).
+/// (D15:3261).
 fn specification_view(input: &SpecificationInput<String>) -> Value {
     let versioned = |identity: &VersionedIdentity<String>| json!({ "identity": identity.identity, "revision": identity.revision });
     let mut slots = Map::new();
@@ -605,7 +605,7 @@ impl DataInput {
     }
 
     /// The admitted data: the manifest, and the supplied payloads at the
-    /// addresses it names, each kept as its reference (D15:3258, 3267).
+    /// addresses it names, each kept as its reference (D15:3261, 3270).
     fn view(&self, data: &Icu4xData) -> Value {
         use intlify_locale_icu4x::Role;
         let mut supplied = Map::new();
@@ -671,7 +671,7 @@ fn collection_report<'a>(
 }
 
 /// The admitted collection: each member's decoded value, in the order
-/// submitted (D15:3259).
+/// submitted (D15:3262).
 fn collection_view(collection: &FormalCollection) -> Value {
     let members = collection
         .members()
@@ -697,7 +697,7 @@ fn origin(fixture: &Value) -> Result<Value, Refusal> {
         .map_err(Refusal::Origin)
 }
 
-/// The selector's closed report (D15:3252).
+/// The selector's closed report (D15:3255).
 fn selector_report(report: &Value) -> SelectorReport<'_> {
     match report["report"].as_str() {
         Some("absent") => SelectorReport::Absent,
@@ -737,7 +737,7 @@ fn selector_view(selector: &SelectorInput) -> Value {
     }
 }
 
-/// An admitted identity and revision pair with the fixture's mark (D15:3262).
+/// An admitted identity and revision pair with the fixture's mark (D15:3265).
 fn pair_view(pair: &Value, identity: &str, revision: &str) -> Value {
     json!({ "identity": identity, "nonSecret": pair["nonSecret"], "revision": revision })
 }
@@ -764,7 +764,7 @@ fn outside() -> SubmittedNode {
     })
 }
 
-/// The submitted node a fixture's node is (D15:3250).
+/// The submitted node a fixture's node is (D15:3253).
 fn submitted(node: &Value) -> SubmittedNode {
     let Some(members) = node.as_object().filter(|members| members.len() == 1) else {
         return outside();
@@ -825,7 +825,7 @@ fn marker_node(marker: &Map<String, Value>) -> SubmittedNode {
 }
 
 /// Whether `text` is a decimal number: an optional minus, an integer without
-/// a leading zero, an optional fraction, and an optional exponent (D15:3250).
+/// a leading zero, an optional fraction, and an optional exponent (D15:3253).
 fn decimal(text: &str) -> bool {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let (mantissa, exponent) = unsigned
@@ -870,8 +870,8 @@ fn code_unit(unit: &Value) -> Option<u16> {
 
 /// A fixture's number as the binary64 a binding reads from its text: the
 /// nearest value, and an infinity past binary64's range. A span coordinate
-/// and an index are such numbers (D15:3252); the call-site boundary decides
-/// which of them are byte coordinates and indexes (D15:746, 3170).
+/// and an index are such numbers (D15:3255); the call-site boundary decides
+/// which of them are byte coordinates and indexes (D15:746, 3172).
 fn binary64(number: &Value) -> f64 {
     number
         .as_number()
@@ -906,7 +906,7 @@ fn code_units(units: &[Value]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// The admitted Snapshot: its canonical tree and its digest (D15:3250, 3263).
+/// The admitted Snapshot: its canonical tree and its digest (D15:3253, 3266).
 fn snapshot_view(snapshot: &AdmittedSnapshot) -> Value {
     json!({ "snapshot": node_view(snapshot.root()), "digest": snapshot.digest() })
 }
@@ -1043,7 +1043,7 @@ fn number(value: f64) -> Value {
     }
 }
 
-/// The admitted sidecar (D15:3267): its pair and mark, its locator or none,
+/// The admitted sidecar (D15:3270): its pair and mark, its locator or none,
 /// its source as text, and its mappings in canonical order with each span as
 /// submitted.
 fn call_site_view(sidecar: &AdmittedCallSite) -> Value {
@@ -1161,7 +1161,7 @@ mod tests {
     }
 
     /// A node of the closed model is submitted as it is, and any other value
-    /// as a marker of no registered reason (D15:3250).
+    /// as a marker of no registered reason (D15:3253).
     #[test]
     fn a_fixture_node_is_submitted_in_the_closed_model_or_outside_it() {
         let node = |value: Value| submitted(&value);
@@ -1397,7 +1397,7 @@ mod tests {
     /// infinity a binding reads: a span with it is no Portable Source Span
     /// but no boundary failure either, so the sidecar is admitted with the
     /// span as submitted, while a path with it as an index is malformed
-    /// (D15:746, 3170, 3267).
+    /// (D15:746, 3172, 3270).
     #[test]
     fn a_call_site_number_past_binary64_s_range_reaches_its_boundary() {
         const FIXTURE: &[u8] = include_bytes!(
@@ -1466,7 +1466,7 @@ mod tests {
 
     /// An admitted Snapshot's markers are written in the Snapshot form: each
     /// rejected reason as its ID, and a terminal marker with its bound path
-    /// and decimal witness (D15:3250).
+    /// and decimal witness (D15:3253).
     #[test]
     fn an_admitted_snapshot_s_markers_are_written_in_their_form() {
         const VECTORS: &[u8] = include_bytes!("../../fixtures/snapshot/vectors.json");
@@ -1522,7 +1522,7 @@ mod tests {
     /// The common step reads the locale data under the capability's
     /// manifest bound and its depth bound, each in its own place: a manifest
     /// exactly at its bound is admitted under a depth bound far below it,
-    /// and a byte over it is not (D15:3164).
+    /// and a byte over it is not (D15:3166).
     #[test]
     fn the_locale_data_is_read_under_its_own_two_bounds() {
         use crate::conformance::resolution::{admissible, Unrunnable};

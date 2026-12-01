@@ -27,7 +27,7 @@
 //! differs from the requested locale and from every literal, since 020's
 //! Linker decides how such a candidate is probed (D15:1518).
 //!
-//! 016 and 020 own the form of the inputs and the relationships (D15:3330),
+//! 016 and 020 own the form of the inputs and the relationships (D15:3334),
 //! which these spell in 015's words until they define it.
 
 use serde_json::{json, Value};

@@ -5,7 +5,7 @@
 //! The enclosing owner supplies admitted immutable data and identities; reading
 //! 017's Locale Canonicalization Data Artifact is the adapter's job, not this
 //! module's. An adapter reads the envelope at 015's pre-invocation boundary and
-//! leaves the rest to specification admission as [`FormalData`] (D15:3170). A binding keeps what a checked profile would retain (the
+//! leaves the rest to specification admission as [`FormalData`] (D15:3172). A binding keeps what a checked profile would retain (the
 //! specification and the dataset it admits) apart from facts about the admitted
 //! artifact, which make a binding reproducible but never enter profile semantics.
 //! Behind the non-default `icu4x` feature, `icu4x` makes the ICU4X 2.2.0
@@ -273,7 +273,7 @@ impl<P> DataReading<P> {
 /// `project-profile-bootstrap-limit-exceeded` (D15:2357), and a failure of the
 /// integrity, a payload, or the dataset is
 /// `project-profile-locale-data-not-admitted`, Resolver Cases and not boundary
-/// failures (D15:3170). The data is a Common Invocation Input Set
+/// failures (D15:3172). The data is a Common Invocation Input Set
 /// value that invocation staleness compares by value and the Materialized
 /// Resolution Input Set retains (D15:2584, 2590, 2652), so it has a value
 /// equality and its caller keeps it past the invocation.

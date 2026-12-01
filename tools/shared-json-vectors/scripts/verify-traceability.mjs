@@ -8,7 +8,7 @@
  * decision-class table, Coverage inventory, and conditional obligation
  * table, builds its own list of every subject of each kind, and checks that
  * each has exactly one record or one gap, that each record follows 015's
- * rules for its status (D15:3431-3444), that a record is mapped exactly
+ * rules for its status (D15:3436-3449), that a record is mapped exactly
  * where its own reading of the suite finds evidence, and that the summary
  * counts each kind's records and gaps.
  */

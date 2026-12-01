@@ -398,7 +398,7 @@ if (source.match(/pub\(crate\) const DIGEST: &str =\s*"(sha256:[\da-f]{64})";/)?
   fail('schema: its file digest is not DIGEST in src/conformance/case.rs')
 }
 
-// The schema adds no default that 015 does not name (D15:3241): no schema in
+// The schema adds no default that 015 does not name (D15:3244): no schema in
 // it has a `default`. A member's name or a constant may spell `default`, and
 // neither is a schema.
 /**
@@ -1005,7 +1005,7 @@ closures.push(
     closedOf(definitions[name], [], ['input']) && isDeepStrictEqual(inputOf(name), ref('json'))
   ])
 )
-// The input fixtures of the two admission steps (D15:3166, 3168, 3252): the
+// The input fixtures of the two admission steps (D15:3168, 3170, 3255): the
 // common one holds the Verification Input assertion and one member per slot,
 // keyed by the Safe Origin Kind ID the slot fixes, with the slot's candidate
 // and, as its input, what the slot's boundary fixture holds as its input,
@@ -1094,12 +1094,12 @@ for (const [name, closedForm] of closures) {
   }
 }
 
-// The expected-outcome fixture (D15:3271-3303): a checked outcome with its
+// The expected-outcome fixture (D15:3274-3306): a checked outcome with its
 // profile view and binding keys, or a blocked one with neither, each with
 // the construction identity and the Resolution Evidence of both projections,
 // the Shared one absent after an entry failure. Each projection's arrays
 // list `{ owner, record }` rows, and only the terminal Finding and the Entry
-// reserve's cause have no owner (D15:3303).
+// reserve's cause have no owner (D15:3306).
 const OUTCOME_MEMBERS = [
   'outcome',
   'resolverConstructionIdentity',
@@ -1307,7 +1307,7 @@ for (const [index, row] of findingRows.entries()) {
   }
 }
 
-// The reserved records (D15:3303): the terminal Finding is the
+// The reserved records (D15:3306): the terminal Finding is the
 // reporting-limit code's own Finding, and the reserve's cause names its key.
 const TERMINAL_CODE = 'project-profile-reporting-limit-exceeded'
 const terminalBranch = findings[findingRows.findIndex(row => row.code === TERMINAL_CODE)]

@@ -3,7 +3,7 @@
 
 //! Running a Resolver Construction Case: the input its fixture materializes,
 //! and what construction does with it, in the form of the case's expected
-//! outcome (D15:3035-3105).
+//! outcome (D15:3035-3106).
 //!
 //! Construction runs under the built-in Resolver Construction Root Package,
 //! the Suite Index's (D15:3035). It succeeds with the identity derived from
@@ -12,7 +12,7 @@
 //! Construction never invokes the resolver, so neither outcome has anything
 //! of a resolution. A Resolver Input Admission Case names the construction
 //! case under which its boundary is evaluated, and the runner constructs it
-//! to learn its identity and Capability Specification (D15:3158).
+//! to learn its identity and Capability Specification (D15:3160).
 
 use serde_json::{json, Map, Value};
 
@@ -72,7 +72,7 @@ pub(crate) fn input(fixture: &Value, bodies: &Bodies) -> ConstructionInput {
 /// closes to the six.
 /// What a Resolver Input Admission Case's boundary is evaluated against: the
 /// identity and the Capability Specification of the resolver its
-/// construction case constructs (D15:3158).
+/// construction case constructs (D15:3160).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Constructed {
     pub(crate) identity: ConstructionIdentity,

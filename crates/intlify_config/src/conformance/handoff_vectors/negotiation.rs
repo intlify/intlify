@@ -21,7 +21,7 @@
 //! probe found, an exact member, an applicable or inapplicable alias, or no
 //! match. An invalid preference fails the whole invocation, and a direct
 //! selection outside the subset fails without negotiating or defaulting.
-//! 027 owns the form of both (D15:3330), which these spell in 015's words
+//! 027 owns the form of both (D15:3334), which these spell in 015's words
 //! until 027 defines it.
 
 use serde_json::{json, Map, Value};

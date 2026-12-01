@@ -260,7 +260,7 @@ pub(crate) struct ReferenceOccurrence {
 /// The canonical bytes of the references that have them: an exact total,
 /// since one that failed structural admission has none to add (D15:1925,
 /// 1998, 2007). Not evaluated only when every value is excluded, with the
-/// causes of each (D15:2185, 3490).
+/// causes of each (D15:2185, 3495).
 fn reference_total(references: &[ReferenceOccurrence]) -> Admitted<Tally> {
     let admitted = references
         .iter()
@@ -1981,7 +1981,7 @@ mod tests {
                 "{check:?}"
             );
             // The work it protects, and every check after it, waits on it,
-            // while what was proved before it stands (D15:2007, 3487).
+            // while what was proved before it stands (D15:2007, 3492).
             let rank = BOOTSTRAP.iter().position(|each| *each == check).unwrap();
             for earlier in &BOOTSTRAP[..rank] {
                 assert_eq!(
@@ -2002,7 +2002,7 @@ mod tests {
 
     /// A candidate without the section counts only the four rules of its
     /// body: at that total its body is admitted as far as the missing
-    /// section, and one below it the body is not evaluated (D15:3479).
+    /// section, and one below it the body is not evaluated (D15:3484).
     #[test]
     fn the_validation_total_without_the_section_is_bounded_at_four() {
         let sectionless = envelope_of(
@@ -2054,7 +2054,7 @@ mod tests {
 
     /// Several candidates of the closest mismatch tier are one reason whose
     /// related Evidence is the same in every submission order: no candidate
-    /// is chosen, and a farther tier is not used (D15:1735, 2250, 3479).
+    /// is chosen, and a farther tier is not used (D15:1735, 2250, 3484).
     #[test]
     fn several_candidates_of_one_tier_are_related_evidence_of_one_reason() {
         let policy = |identity: &str, revision: &str| {
@@ -3386,7 +3386,7 @@ mod tests {
     }
 
     /// The total is of the references with bytes, exact, and is not evaluated
-    /// only when none has any (D15:1925, 2007, 3490).
+    /// only when none has any (D15:1925, 2007, 3495).
     #[test]
     fn the_total_waits_only_when_every_reference_is_excluded() {
         let of = |bytes| ReferenceOccurrence {

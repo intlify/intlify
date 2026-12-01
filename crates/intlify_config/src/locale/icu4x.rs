@@ -10,7 +10,7 @@
 //!
 //! [`Icu4xData::read`] is 015's `locale-canonicalization-data-artifact`
 //! pre-invocation boundary, the manifest's envelope alone; specification
-//! admission reads the rest through [`FormalData`] (D15:3170).
+//! admission reads the rest through [`FormalData`] (D15:3172).
 //! [`Icu4xProvider::admit`] does both at once, for callers outside an
 //! invocation.
 
@@ -46,7 +46,7 @@ pub(crate) struct Icu4xData {
 
 impl Icu4xData {
     /// The manifest the boundary admitted, which the conformance harness
-    /// writes as part of the admitted value (D15:3267).
+    /// writes as part of the admitted value (D15:3270).
     #[cfg(any(test, feature = "conformance"))]
     pub(crate) const fn manifest(&self) -> &DecodedManifest {
         &self.manifest
@@ -858,7 +858,7 @@ mod tests {
         (found, bound.is_ok())
     }
 
-    /// D15:3406 over the committed artifact: each `localeData` bound admits
+    /// D15:3411 over the committed artifact: each `localeData` bound admits
     /// the artifact's exact value, and one below it is that bound's Finding
     /// alone, with its path, its value, and the exact total, except the
     /// payload length's first-over witness (Decision 015-157).

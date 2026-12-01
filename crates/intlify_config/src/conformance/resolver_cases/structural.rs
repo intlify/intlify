@@ -4,9 +4,9 @@
 //! The Resolver Cases of structural admission: for each check of Phase 2
 //! that can report a Finding, the storefront with one spoiled value the
 //! check refuses, and for the analysis's one bound, a case one below what
-//! the storefront counts and one at it (D15:3406). Structural admission
+//! the storefront counts and one at it (D15:3411). Structural admission
 //! reads the materialized value, so both entries spell each case and reach
-//! one Materialized Resolution Input Set (D15:3233).
+//! one Materialized Resolution Input Set (D15:3236).
 //!
 //! Configuration Schema Selection refuses a root that is not an object, a
 //! missing, non-string, or unsupported `schemaVersion` before anything else
@@ -286,7 +286,7 @@ mod tests {
     /// Each spoiled configuration is refused for the one check its ID names,
     /// on both sides, with Shared evidence; the analysis's first-over case
     /// reports its bound one below the count it measures exactly, and its
-    /// exact-bound case is checked (D15:1888, 3406).
+    /// exact-bound case is checked (D15:1888, 3411).
     #[test]
     fn each_structural_case_is_refused_for_its_check() {
         for (id, check, _, _) in &SPOILED {

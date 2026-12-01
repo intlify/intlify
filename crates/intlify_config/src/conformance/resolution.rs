@@ -1,27 +1,27 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The harness of a Resolver Case's entries (D15:3172-3237).
+//! The harness of a Resolver Case's entries (D15:3174-3240).
 //!
 //! An entry submits the case's common input and its own entry admission
 //! input as one Resolver Invocation Input Set, each slot's input in its
-//! boundary fixture's form (D15:3252). The harness admits the set against
+//! boundary fixture's form (D15:3255). The harness admits the set against
 //! the resolver the named construction case built, resolves it, and writes
-//! the outcome in the expected-outcome form (D15:3271-3303): each
+//! the outcome in the expected-outcome form (D15:3274-3306): each
 //! projection's records in their canonical order with their owners, the
 //! terminal Finding and the Entry reserve's cause last without one, and the
 //! binding keys in the order of their canonical bytes. A set the boundaries
 //! do not admit as the fixtures give it, or a locator candidate that is not
 //! in its canonical form, makes the case invalid rather than an expectation.
 //!
-//! The harness also checks what an outcome holds beyond its form (D15:3227,
-//! 3229): every ordinary record's owner is one its check's Check Registry
+//! The harness also checks what an outcome holds beyond its form (D15:3230,
+//! 3232): every ordinary record's owner is one its check's Check Registry
 //! row permits, no projection lists one Finding Key twice, and when both
 //! domains are complete the Coverage Decision Evidence covers each Basis
 //! exactly. Two paired entries carry one Resolver Construction Identity,
 //! and two that reach equal Materialized Resolution Input Sets share their
 //! Shared projection and Shared terminal state and, when both bundles are
-//! complete, their outcome, profile view, and bindings (D15:3233).
+//! complete, their outcome, profile view, and bindings (D15:3236).
 
 use std::collections::BTreeMap;
 
@@ -45,7 +45,7 @@ use super::case::RelationKind;
 use super::fixture::Bodies;
 
 /// The arrays of the Shared projection, each with the record kind it lists,
-/// in their order (D15:3271).
+/// in their order (D15:3274).
 pub(super) const SHARED: [(&str, RecordKind); 5] = [
     ("findings", RecordKind::SharedFinding),
     ("evaluationStatus", RecordKind::SharedEvaluationStatus),
@@ -58,7 +58,7 @@ pub(super) const SHARED: [(&str, RecordKind); 5] = [
 ];
 
 /// The arrays of the Entry projection, each with the record kind it lists,
-/// in their order (D15:3271).
+/// in their order (D15:3274).
 pub(super) const ENTRY: [(&str, RecordKind); 7] = [
     ("findings", RecordKind::EntryFinding),
     ("evaluationStatus", RecordKind::EntryEvaluationStatus),
@@ -90,10 +90,10 @@ pub(crate) struct Resolved {
 pub(crate) enum Unrunnable {
     /// The boundaries do not admit the set as the fixtures give it: a
     /// candidate that is not its slot's ID, or an input its boundary refuses
-    /// (D15:3252).
+    /// (D15:3255).
     NotAdmitted,
     /// A locator candidate is not in its canonical form, so its boundary
-    /// admits it as absence (D15:3252).
+    /// admits it as absence (D15:3255).
     LocatorNotCanonical,
     /// A phase found a resolver bug.
     Resolver,
@@ -101,7 +101,7 @@ pub(crate) enum Unrunnable {
 
 /// Admit one entry: the common input fixture `common` and the entry
 /// admission input fixture `entry`, submitted with the identity reference
-/// `reference` to the resolver `constructed` (D15:3172-3216, 3252); then `f`
+/// `reference` to the resolver `constructed` (D15:3174-3219, 3255); then `f`
 /// with the resolver and the admitted set.
 fn admitted<T>(
     common: &Value,
@@ -133,7 +133,7 @@ fn admitted<T>(
 }
 
 /// Whether one entry's set is one the boundaries admit as its fixtures give
-/// it, which the runner checks when it lists the case (D15:3252).
+/// it, which the runner checks when it lists the case (D15:3255).
 ///
 /// # Errors
 ///
@@ -185,7 +185,7 @@ pub(crate) fn resolved(
 
 /// Whether each locator candidate of `entry` is admitted as it is given, and
 /// each locator absent where the fixture gives none: the entry's own, and a
-/// programmatic entry's call-site sidecar's (D15:3252).
+/// programmatic entry's call-site sidecar's (D15:3255).
 fn canonical(entry: &Value, inputs: &InvocationInputs<Icu4xData>) -> bool {
     let same = |input: &Value, admitted: Option<&Locator>| {
         let candidate = input.get("locator").map(|candidate| {
@@ -216,7 +216,7 @@ fn canonical(entry: &Value, inputs: &InvocationInputs<Icu4xData>) -> bool {
     }
 }
 
-/// `outcome` in the expected-outcome form (D15:3271-3303).
+/// `outcome` in the expected-outcome form (D15:3274-3306).
 pub(crate) fn view(outcome: &Outcome<'_, '_>) -> Value {
     let evidence = &outcome.evidence;
     let checked = outcome.checked.as_ref();
@@ -250,7 +250,7 @@ pub(crate) fn view(outcome: &Outcome<'_, '_>) -> Value {
 }
 
 /// One row per exact binding key, `{ "key": <exact reference> }`, in the
-/// order of the keys' canonical bytes (D15:3303).
+/// order of the keys' canonical bytes (D15:3306).
 fn bindings(checked: &Checked<'_, '_>) -> Value {
     let mut keys = checked
         .bindings
@@ -279,7 +279,7 @@ fn bindings(checked: &Checked<'_, '_>) -> Value {
 /// `projection`'s records, array by array of `arrays`, each a row of its
 /// owner and its view; an exhausted domain's terminal Finding last in its
 /// `findings`, and the Entry reserve's cause last in its causes, neither
-/// with an owner (D15:3303).
+/// with an owner (D15:3306).
 fn projection(projection: &Projection<'_>, arrays: &[(&str, RecordKind)]) -> Value {
     let mut view = Map::new();
     for (name, kind) in arrays {
@@ -306,7 +306,7 @@ fn projection(projection: &Projection<'_>, arrays: &[(&str, RecordKind)]) -> Val
 }
 
 /// What `outcome`, in the expected-outcome form, breaks of what the harness
-/// checks beyond its form (D15:3227, 3229): each violation, in the order
+/// checks beyond its form (D15:3230, 3232): each violation, in the order
 /// found.
 pub(crate) fn duties(outcome: &Value) -> Vec<String> {
     let mut violations = Vec::new();
@@ -357,7 +357,7 @@ pub(crate) fn duties(outcome: &Value) -> Vec<String> {
 
 /// Where the Coverage Decision Evidence does not cover the Bases exactly:
 /// one mapping for each `default` Basis, one per matched rule domain for each
-/// `rule` Basis, and none besides (D15:3227).
+/// `rule` Basis, and none besides (D15:3230).
 fn cover(evidence: &Value) -> Vec<String> {
     let records = |projection: &Value, name: &str| -> Vec<Value> {
         projection[name]
@@ -401,7 +401,7 @@ fn cover(evidence: &Value) -> Vec<String> {
 /// Resolver Construction Identity always, and once both reached equal
 /// Materialized Resolution Input Sets (`materialized`), the Shared projection
 /// and the Shared terminal state, and when both bundles are complete, the
-/// outcome, the profile view, and the bindings (D15:3233).
+/// outcome, the profile view, and the bindings (D15:3236).
 pub(crate) fn paired(file: &Value, programmatic: &Value, materialized: bool) -> bool {
     fn evidence(outcome: &Value) -> &Value {
         &outcome["resolutionEvidence"]
@@ -430,7 +430,7 @@ pub(crate) fn paired(file: &Value, programmatic: &Value, materialized: bool) -> 
 }
 
 /// Whether `later` stands in the relation `kind` to `earlier`, two entries
-/// of one side of two cases on the resolver `constructed` (D15:3305): the
+/// of one side of two cases on the resolver `constructed` (D15:3308): the
 /// profile views of two checked outcomes equal or not, the later invocation
 /// fresh or invocation-stale against the earlier one, and two Materialized
 /// Resolution Input Sets equal or not.
@@ -603,7 +603,7 @@ mod tests {
     /// them: a refused input or a candidate of another slot is not admitted,
     /// and a locator, the entry's own or its call-site sidecar's, that its
     /// boundary admits as absence is not canonical; an absent locator is
-    /// absent (D15:3252).
+    /// absent (D15:3255).
     #[test]
     fn an_entry_runs_on_inputs_admitted_as_given_only() {
         use crate::boundary::source::call_site_source_revision;

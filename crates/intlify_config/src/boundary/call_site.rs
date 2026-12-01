@@ -4,7 +4,7 @@
 //! 015's `programmatic-call-site-evidence-input` boundary: the optional
 //! sidecar a programmatic frontend submits beside its Snapshot, admitted with
 //! its span candidates as submitted, or refused with one of the ten reasons of
-//! its row (D15:145, 742, 748, 750, 3154).
+//! its row (D15:145, 742, 748, 750, 3156).
 //!
 //! The sidecar holds one Call-Site Source identity and revision, whether the
 //! frontend marks that identity non-secret, an optional locator candidate,
@@ -19,7 +19,7 @@
 //! not a failure.
 //!
 //! A sidecar is a host value with no text to parse, so no check sits at the
-//! strict-syntax position of D15:3160, and the checks take its positions in
+//! strict-syntax position of D15:3162, and the checks take its positions in
 //! the order the row lists their reasons. The first that fails decides:
 //!
 //! 1. the binding inspected the sidecar safely, or it is
@@ -887,7 +887,7 @@ pub(crate) mod tests {
 
     /// The pair runs the file pair's checks other than its bounds, with the
     /// file row's reasons, against the Call-Site Source revision: the file
-    /// domain's revision of the same bytes is a mismatch (D15:744, 3525).
+    /// domain's revision of the same bytes is a mismatch (D15:744, 3530).
     #[test]
     fn the_pair_runs_the_file_pairs_other_checks() {
         let own = revision();
@@ -913,7 +913,7 @@ pub(crate) mod tests {
     }
 
     /// The whole boundary, not only its pair, applies the identity form and
-    /// takes no host fact for an identity or a revision (D15:744, 3524, 3525).
+    /// takes no host fact for an identity or a revision (D15:744, 3529, 3530).
     #[test]
     fn the_sidecar_applies_the_identity_form_and_takes_no_host_fact() {
         let own = revision();
@@ -943,7 +943,7 @@ pub(crate) mod tests {
     /// closed shape, the closed shape of every mapping before the source's
     /// UTF-8, the UTF-8 before a repeat, and a repeat before the pair. An
     /// absent part is held by no bound, and the identity's form decides
-    /// before the revision's presentation (D15:3160).
+    /// before the revision's presentation (D15:3162).
     #[test]
     fn the_first_failing_position_decides() {
         fn invalid(mut submitted: SubmittedCallSite<'_>) -> SubmittedCallSite<'_> {

@@ -263,7 +263,7 @@ mod tests {
     /// its accounting view. A Python script wrote each view from D15:2473-2519
     /// and framed it apart from this crate, reading only each row's strategy,
     /// scope, projection, severity, and blocking state from the committed
-    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`; D15:3455).
+    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`; D15:3460).
     #[test]
     fn each_record_kinds_accounting_view_is_its_frozen_vector() {
         let vectors: Value =
@@ -340,7 +340,7 @@ mod tests {
     /// bodies, keys, secret-resolving locators, and direct digests are absent,
     /// the position each was submitted at changes nothing, and an injected
     /// collision keeps the two keys apart by their ordinals (D15:826, 828,
-    /// 835, 3503).
+    /// 835, 3508).
     #[test]
     fn rejected_inputs_leave_nothing_raw_in_retained_records() {
         const CANARIES: [&str; 5] = [

@@ -169,7 +169,7 @@ pub(crate) enum Record<'e> {
 /// A retained record, of its record kind, with its view, its Evidence record
 /// owner's Unit view, and the length of `C` of its accounting view,
 /// `{ owner, record: { <record kind>: view } }` (D15:2519). An expected
-/// outcome lists each record with its owner (D15:3303).
+/// outcome lists each record with its owner (D15:3306).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Retained<'e> {
     pub(crate) kind: RecordKind,
@@ -535,7 +535,7 @@ impl<'e, 's> Reporting<'e, 's> {
                 }
                 // The owner requires no check, so it is evaluated whenever
                 // `structural-admission` runs, and every slot is established
-                // then (D15:1175, 2517, 3164; plan 025 interpretation #246).
+                // then (D15:1175, 2517, 3166; plan 025 interpretation #246).
                 if *unit == MATERIALIZED_OWNER {
                     for slot in MaterializedSlot::ALL {
                         records.push(self.retained(
@@ -681,7 +681,7 @@ impl<'e, 's> Reporting<'e, 's> {
         }
         // The owner requires no check, so it is evaluated whenever
         // `entry-admission` runs, and an entry's slots are established then,
-        // three or, beside a sidecar, four (D15:2517, 3164; plan 025
+        // three or, beside a sidecar, four (D15:2517, 3166; plan 025
         // interpretation #246).
         if *unit == ENTRY_OWNER {
             let dependencies = self
@@ -981,7 +981,7 @@ mod tests {
             let slices = reporting.slices().unwrap();
             let views = RecordViews::assign(PROFILE, &evaluation, &Sha256);
             // Each record keeps its Evidence record owner's Unit view, which
-            // an expected outcome lists beside it (D15:3303).
+            // an expected outcome lists beside it (D15:3306).
             for slice in &slices {
                 let owner = views.unit(slice.unit).unwrap();
                 assert!(

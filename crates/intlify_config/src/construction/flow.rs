@@ -578,7 +578,7 @@ mod tests {
 
     /// `input` in another order: every declared tuple's members, every
     /// body's members, and the order its members were found in. A container's
-    /// own keys keep their order, which is part of its form (D15:1012, 3078).
+    /// own keys keep their order, which is part of its form (D15:1012, 3079).
     fn in_another_order(input: &ConstructionInput) -> ConstructionInput {
         let mut input = input.clone();
         for submitted in [
@@ -666,7 +666,7 @@ mod tests {
 
     /// One failure is reported of several, the first in the precedence's
     /// order, whatever order their tuples', bodies', and mappings' members
-    /// come in and whichever worker finishes first (D15:3105, 3453).
+    /// come in and whichever worker finishes first (D15:3106, 3458).
     #[test]
     fn several_invalid_authorities_select_one_reason_in_any_order() {
         // The order alone refuses nothing: the committed authorities, every
@@ -724,7 +724,7 @@ mod tests {
     /// equal the Active Profile Specification's: they pass the rule together,
     /// and fail only at the implemented authority, which maps one. No mapped
     /// schema can name a Profile Specification of its own, in its record or
-    /// in its bytes (D15:1018-1021, 3078, 3456).
+    /// in its bytes (D15:1018-1021, 3079, 3461).
     #[test]
     fn several_mapped_schemas_target_the_one_association() {
         let second = compact(&value(CONFIGURATION_SCHEMA));

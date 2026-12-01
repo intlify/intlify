@@ -1032,7 +1032,7 @@ pub(super) fn declarations() -> Vec<Declaration> {
     // 419 rows, the same invocations on a resolver constructed before each
     // start mark, and on the prepared one right after it resolved the
     // Blocked recipe before each start mark, whose outcomes are the reused
-    // one's (D15:2752, 2792, 3825; plan 025 decision #33).
+    // one's (D15:2752, 2792, 3830; plan 025 decision #33).
     for resolver in [
         ResolverState::Reused,
         ResolverState::Fresh,

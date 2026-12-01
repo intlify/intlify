@@ -3,14 +3,14 @@
 
 //! The suite's Resolver Construction Cases: one that constructs from the
 //! committed input, and one for each row of the construction-failure
-//! precedence, refused with that row's reason (D15:3035-3105).
+//! precedence, refused with that row's reason (D15:3035-3106).
 //!
 //! Each fixture is a complete five-component Resolver Construction Input Set
-//! (D15:3252), changed only where its row looks, so that every row before it
-//! holds (D15:3060). A body the case does not change is a reference to the
+//! (D15:3255), changed only where its row looks, so that every row before it
+//! holds (D15:3061). A body the case does not change is a reference to the
 //! committed file below the suite root; one it changes is a file of its own
 //! beside the fixture, or its bytes in lowercase hexadecimal when they are
-//! not strict UTF-8 JSON (D15:3243-3248). A failing case expects its row's
+//! not strict UTF-8 JSON (D15:3246-3251). A failing case expects its row's
 //! reason, and the construction-root bounds' row also the bound the input
 //! exceeds. The constructing case expects the identity of the committed
 //! construction vector, which an independent checker derives, so no case's
@@ -78,7 +78,7 @@ impl Part {
         Self::Package,
     ];
 
-    /// The component's member of the fixture (D15:3252).
+    /// The component's member of the fixture (D15:3255).
     const fn name(self) -> &'static str {
         match self {
             Self::Schema => "profileSpecificationSchema",

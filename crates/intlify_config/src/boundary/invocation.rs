@@ -8,16 +8,16 @@
 //!
 //! The three are admitted in stages of their own: the reference at its
 //! boundary, the common set in its step, and the entry in the step of its
-//! kind, each with that step's own order (D15:3164). Every stage is
+//! kind, each with that step's own order (D15:3166). Every stage is
 //! evaluated whatever the others yield, and each keeps its own typed result,
 //! so several invalid components give several results, never one combined
-//! failure (D15:3164). The entry step reads the capability the common step's
+//! failure (D15:3166). The entry step reads the capability the common step's
 //! capability boundary admitted, and leaves its bound-reading boundaries
 //! unevaluated only when that boundary refused it, never because another
 //! common component was refused (plan 025 decision #304). The Verification
 //! Input assertion is the trusted setup path's parameter beside the set
 //! (D15:1107). The set exists only when every stage admits its part
-//! (D15:3164).
+//! (D15:3166).
 
 use std::sync::Arc;
 
@@ -106,7 +106,7 @@ impl<D: Eq> PartialEq for InvocationInputs<D> {
 /// A refused Resolver Invocation Input Set: each stage's own failures, `None`
 /// when that stage admitted its part. Under a refused capability the entry's
 /// list holds only its origin failures and may be empty, never the
-/// capability's own failure, which the common list holds (D15:3168).
+/// capability's own failure, which the common list holds (D15:3170).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct InvocationFailures {
     pub(crate) construction_identity: Option<IdentityRefusal>,

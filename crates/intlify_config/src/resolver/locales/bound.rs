@@ -129,7 +129,7 @@ pub(super) fn occurrences(
 /// The requested-set bound's unit: the canonical size of what the set holds,
 /// which a repeated locale does not grow and an element without an identity
 /// has none to add to, within `maxRequestedLocales`, observed past it at the
-/// project's `requestedLocales` (D15:1898, 2185, 3490).
+/// project's `requestedLocales` (D15:1898, 2185, 3495).
 pub(super) fn requested(
     evaluation: &mut Evaluation,
     policy: Result<&ConfirmedPolicy, &Causes>,
@@ -573,7 +573,7 @@ mod tests {
 
     /// An element without an identity has none to add: the bound holds over
     /// the others, exactly, and is found past them, observed at the field
-    /// that still holds them (D15:1898, 2185, 3490).
+    /// that still holds them (D15:1898, 2185, 3495).
     #[test]
     fn the_requested_set_is_bounded_by_what_it_holds_beside_a_failed_element() {
         let requested_unit = unit(LocaleSubject::RequestedLocales, Check::WithinBound);
