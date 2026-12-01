@@ -4,6 +4,43 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-015"
+      },
+      "tests": [
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::icu4x_canonicalizes_case_aliases_and_order_without_adding_subtags"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::only_the_generators_link_icu4x_compiled_data"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::the_engine_is_the_icu4x_release_cargo_locked"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::blob_schemas_from_before_icu4x_2_are_not_read"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::the_committed_blob_holds_exactly_the_four_markers"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::the_four_markers_are_named_as_017_records_them_in_name_order"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "reader::tests::a_blob_with_a_family_missing_or_added_is_refused_by_name"
+        }
+      ],
+      "commands": []
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-127"
       },
       "tests": [
@@ -316,6 +353,43 @@
       "commands": [
         "conformance:check"
       ]
+    },
+    {
+      "subject": {
+        "kind": "coverage-item",
+        "id": "015-COV-196"
+      },
+      "tests": [
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::icu4x_canonicalizes_case_aliases_and_order_without_adding_subtags"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::only_the_generators_link_icu4x_compiled_data"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "canonicalize::tests::the_engine_is_the_icu4x_release_cargo_locked"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::blob_schemas_from_before_icu4x_2_are_not_read"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::the_committed_blob_holds_exactly_the_four_markers"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "markers::tests::the_four_markers_are_named_as_017_records_them_in_name_order"
+        },
+        {
+          "crate": "intlify_locale_icu4x",
+          "path": "reader::tests::a_blob_with_a_family_missing_or_added_is_refused_by_name"
+        }
+      ],
+      "commands": []
     }
   ]
 }

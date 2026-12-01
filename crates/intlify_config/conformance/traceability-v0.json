@@ -6,10 +6,10 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 220,
-      "mapped": 115,
+      "mapped": 116,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 102
+      "gaps": 101
     },
     {
       "kind": "check",
@@ -132,10 +132,10 @@
       "kind": "coverage-item",
       "inventoried": true,
       "subjects": 372,
-      "mapped": 2,
+      "mapped": 3,
       "notApplicable": 58,
       "ownedElsewhere": 0,
-      "gaps": 312
+      "gaps": 311
     },
     {
       "kind": "benchmark-pair",
@@ -223,6 +223,28 @@
         "015-locale-target-requested-non-canonical"
       ],
       "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-015"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_locale_icu4x::canonicalize::tests::icu4x_canonicalizes_case_aliases_and_order_without_adding_subtags",
+        "intlify_locale_icu4x::canonicalize::tests::only_the_generators_link_icu4x_compiled_data",
+        "intlify_locale_icu4x::canonicalize::tests::the_engine_is_the_icu4x_release_cargo_locked",
+        "intlify_locale_icu4x::markers::tests::blob_schemas_from_before_icu4x_2_are_not_read",
+        "intlify_locale_icu4x::markers::tests::the_committed_blob_holds_exactly_the_four_markers",
+        "intlify_locale_icu4x::markers::tests::the_four_markers_are_named_as_017_records_them_in_name_order",
+        "intlify_locale_icu4x::reader::tests::a_blob_with_a_family_missing_or_added_is_refused_by_name"
+      ],
+      "decisionClass": "non-resolver"
     },
     {
       "subject": {
@@ -24050,6 +24072,27 @@
     {
       "subject": {
         "kind": "coverage-item",
+        "id": "015-COV-196"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_locale_icu4x::canonicalize::tests::icu4x_canonicalizes_case_aliases_and_order_without_adding_subtags",
+        "intlify_locale_icu4x::canonicalize::tests::only_the_generators_link_icu4x_compiled_data",
+        "intlify_locale_icu4x::canonicalize::tests::the_engine_is_the_icu4x_release_cargo_locked",
+        "intlify_locale_icu4x::markers::tests::blob_schemas_from_before_icu4x_2_are_not_read",
+        "intlify_locale_icu4x::markers::tests::the_committed_blob_holds_exactly_the_four_markers",
+        "intlify_locale_icu4x::markers::tests::the_four_markers_are_named_as_017_records_them_in_name_order",
+        "intlify_locale_icu4x::reader::tests::a_blob_with_a_family_missing_or_added_is_refused_by_name"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "coverage-item",
         "id": "015-COV-198"
       },
       "classes": [
@@ -24902,10 +24945,6 @@
     {
       "kind": "decision",
       "id": "015-014"
-    },
-    {
-      "kind": "decision",
-      "id": "015-015"
     },
     {
       "kind": "decision",
@@ -26022,10 +26061,6 @@
     {
       "kind": "coverage-item",
       "id": "015-COV-195"
-    },
-    {
-      "kind": "coverage-item",
-      "id": "015-COV-196"
     },
     {
       "kind": "coverage-item",
