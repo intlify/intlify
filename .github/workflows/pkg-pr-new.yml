@@ -117,8 +117,11 @@ jobs:
           TARGET: ${{ matrix.target }}
           EXTRA_ARGS: ${{ matrix.extra_args }}
         run: |
+          # Run the package's napi shim by path: started by its bare name, as
+          # npm exec does on Windows since Node 24.23.0, pnpm's sh shim looks
+          # for the CLI beside the working directory instead.
           # shellcheck disable=SC2086
-          npm exec -- napi build \
+          ./node_modules/.bin/napi build \
             --manifest-path ../../crates/ox_mf2_napi/Cargo.toml \
             --output-dir dist \
             --platform \
@@ -217,8 +220,11 @@ jobs:
           TARGET: ${{ matrix.target }}
           EXTRA_ARGS: ${{ matrix.extra_args }}
         run: |
+          # Run the package's napi shim by path: started by its bare name, as
+          # npm exec does on Windows since Node 24.23.0, pnpm's sh shim looks
+          # for the CLI beside the working directory instead.
           # shellcheck disable=SC2086
-          npm exec -- napi build \
+          ./node_modules/.bin/napi build \
             --manifest-path ../../crates/intlify_format_napi/Cargo.toml \
             --output-dir dist \
             --platform \
