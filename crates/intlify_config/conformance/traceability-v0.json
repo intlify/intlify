@@ -6,10 +6,10 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 222,
-      "mapped": 132,
+      "mapped": 150,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 87
+      "gaps": 69
     },
     {
       "kind": "check",
@@ -150,6 +150,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-002"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-004"
       },
       "classes": [
@@ -165,6 +181,61 @@
         "015-structural-root-field-unknown",
         "015-structural-root-field-value",
         "015-structural-root-not-object",
+        "015-structural-schema-version-missing",
+        "015-structural-schema-version-not-string",
+        "015-structural-schema-version-unsupported"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-005"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-not-in-project",
+        "015-storefront-checked",
+        "015-target-locales-not-subset"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-006"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-selection-profiles-at-bound",
+        "015-selection-selector-required",
+        "015-selection-selector-unknown"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-008"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked",
         "015-structural-schema-version-missing",
         "015-structural-schema-version-not-string",
         "015-structural-schema-version-unsupported"
@@ -631,6 +702,29 @@
         "015-handoff-coverage-fallback-allowed-later-candidate",
         "015-handoff-coverage-fallback-allowed-no-eligible-candidate",
         "015-handoff-coverage-fallback-allowed-source-equal",
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-032"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-policy-reference-digest-mismatch",
+        "015-artifact-policy-reference-identity-mismatch",
+        "015-artifact-policy-reference-kind-mismatch",
+        "015-artifact-policy-reference-not-found",
+        "015-artifact-policy-reference-revision-mismatch",
+        "015-artifact-policy-reference-role-kind-mismatch",
+        "015-artifact-policy-reference-specification-revision-unsupported",
         "015-storefront-checked"
       ],
       "decisionClass": "resolver-semantic"
@@ -1146,6 +1240,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-056"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-057"
       },
       "classes": [
@@ -1184,6 +1294,63 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-058"
+      },
+      "classes": [
+        "handoff-vector",
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-handoff-binding-subset-execution-integration",
+        "015-handoff-binding-subset-governance-and-store",
+        "015-handoff-binding-subset-message-linker-jobs",
+        "015-handoff-binding-subset-message-linker-web",
+        "015-handoff-binding-subset-project-graph",
+        "015-handoff-binding-subset-release-assembly-jobs",
+        "015-handoff-binding-subset-release-assembly-web",
+        "015-handoff-binding-subset-requirement-planner-jobs",
+        "015-handoff-binding-subset-requirement-planner-web",
+        "015-handoff-binding-subset-source-producer",
+        "015-handoff-binding-subset-synchronization",
+        "015-handoff-binding-subset-target-exporter-server",
+        "015-handoff-binding-subset-target-exporter-worker",
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-059"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-registry-member-file-digest",
+        "015-construction-registry-member-identity",
+        "015-construction-registry-member-member-schema",
+        "015-construction-registry-member-missing",
+        "015-construction-registry-member-revision",
+        "015-construction-registry-package-cross-references",
+        "015-construction-registry-package-envelope",
+        "015-construction-registry-package-file-digest",
+        "015-construction-registry-package-identity",
+        "015-construction-registry-package-missing",
+        "015-construction-registry-package-revision",
+        "015-construction-revision-0"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-060"
       },
       "classes": [
@@ -1196,6 +1363,29 @@
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
         "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-061"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-decoded-allocation-at-bound",
+        "015-bootstrap-decoded-allocation-exceeded",
+        "015-bootstrap-envelope-depth-at-bound",
+        "015-bootstrap-envelope-depth-exceeded",
+        "015-bootstrap-metadata-scan-at-bound",
+        "015-bootstrap-metadata-scan-exceeded",
+        "015-bootstrap-validation-work-at-bound",
+        "015-bootstrap-validation-work-exceeded"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -1602,6 +1792,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-094"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-095"
       },
       "classes": [
@@ -1847,6 +2053,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-100"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-profile-specification-semantic-digest",
+        "015-construction-revision-0"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-101"
       },
       "classes": [
@@ -1898,6 +2121,22 @@
         "015-bootstrap-role-kind-mismatch",
         "015-bootstrap-specification-revision-mismatch",
         "015-bootstrap-specification-revision-unsupported",
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-105"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
         "015-storefront-checked"
       ],
       "decisionClass": "resolver-semantic"
@@ -2161,6 +2400,22 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-113"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-114"
       },
       "classes": [
@@ -2187,6 +2442,23 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-116"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority",
+        "015-construction-revision-0"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -2560,6 +2832,23 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-126"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-cross-authority-rules",
+        "015-construction-revision-0"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-127"
       },
       "classes": [
@@ -2581,6 +2870,32 @@
         "vp run conformance:check"
       ],
       "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-128"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-capability-admitted",
+        "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch",
+        "015-admission-capability-assertion-comparison-capability-specification-revision-mismatch",
+        "015-admission-capability-closed-shape",
+        "015-admission-capability-missing-input",
+        "015-admission-capability-value-rules-below-bootstrap-minimum",
+        "015-admission-capability-value-rules-incomplete-capability",
+        "015-admission-capability-value-rules-malformed-capability",
+        "015-admission-capability-value-rules-non-canonical-bound",
+        "015-admission-capability-value-rules-non-positive-bound",
+        "015-admission-capability-value-rules-unrepresentable-bound"
+      ],
+      "decisionClass": "resolver-semantic"
     },
     {
       "subject": {
@@ -2892,6 +3207,29 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-143"
+      },
+      "classes": [
+        "resolver-construction",
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-construction-identity-admitted",
+        "015-admission-construction-identity-assertion-comparison",
+        "015-admission-construction-identity-closed-shape",
+        "015-admission-construction-identity-missing-input",
+        "015-admission-construction-identity-value-rules",
+        "015-construction-implemented-authority",
+        "015-construction-revision-0"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-144"
       },
       "classes": [
@@ -3082,6 +3420,22 @@
         "015-admission-snapshot-raw-bounds",
         "015-admission-snapshot-unsafe-host-inspection",
         "015-admission-snapshot-value-rules"
+      ],
+      "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-148"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-checked"
       ],
       "decisionClass": "resolver-semantic"
     },
@@ -25363,27 +25717,11 @@
     },
     {
       "kind": "decision",
-      "id": "015-002"
-    },
-    {
-      "kind": "decision",
       "id": "015-003"
     },
     {
       "kind": "decision",
-      "id": "015-005"
-    },
-    {
-      "kind": "decision",
-      "id": "015-006"
-    },
-    {
-      "kind": "decision",
       "id": "015-007"
-    },
-    {
-      "kind": "decision",
-      "id": "015-008"
     },
     {
       "kind": "decision",
@@ -25411,10 +25749,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-032"
-    },
-    {
-      "kind": "decision",
       "id": "015-035"
     },
     {
@@ -25436,22 +25770,6 @@
     {
       "kind": "decision",
       "id": "015-053"
-    },
-    {
-      "kind": "decision",
-      "id": "015-056"
-    },
-    {
-      "kind": "decision",
-      "id": "015-058"
-    },
-    {
-      "kind": "decision",
-      "id": "015-059"
-    },
-    {
-      "kind": "decision",
-      "id": "015-061"
     },
     {
       "kind": "decision",
@@ -25507,23 +25825,11 @@
     },
     {
       "kind": "decision",
-      "id": "015-094"
-    },
-    {
-      "kind": "decision",
-      "id": "015-100"
-    },
-    {
-      "kind": "decision",
       "id": "015-102"
     },
     {
       "kind": "decision",
       "id": "015-104"
-    },
-    {
-      "kind": "decision",
-      "id": "015-105"
     },
     {
       "kind": "decision",
@@ -25535,23 +25841,7 @@
     },
     {
       "kind": "decision",
-      "id": "015-113"
-    },
-    {
-      "kind": "decision",
       "id": "015-115"
-    },
-    {
-      "kind": "decision",
-      "id": "015-116"
-    },
-    {
-      "kind": "decision",
-      "id": "015-126"
-    },
-    {
-      "kind": "decision",
-      "id": "015-128"
     },
     {
       "kind": "decision",
@@ -25567,15 +25857,7 @@
     },
     {
       "kind": "decision",
-      "id": "015-143"
-    },
-    {
-      "kind": "decision",
       "id": "015-147"
-    },
-    {
-      "kind": "decision",
-      "id": "015-148"
     },
     {
       "kind": "decision",

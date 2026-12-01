@@ -176,13 +176,13 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "implementation-capability",
         short: "capability",
-        decisions: &["015-101", "015-110"],
+        decisions: &["015-101", "015-110", "015-128"],
         cases: implementation_capability,
     },
     Kind {
         name: "resolver-construction-identity-reference",
         short: "construction-identity",
-        decisions: &["015-095", "015-117", "015-125"],
+        decisions: &["015-095", "015-117", "015-125", "015-143"],
         cases: construction_identity,
     },
 ];

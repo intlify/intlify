@@ -26,7 +26,8 @@
       "015-144",
       "015-095",
       "015-117",
-      "015-125"
+      "015-125",
+      "015-143"
     ],
     "ruleIds": [
       "015.input-admission.resolver-construction-identity-reference.missing-construction-identity"

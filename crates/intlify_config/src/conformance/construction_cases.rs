@@ -371,15 +371,21 @@ const fn decisions(row: PrecedenceRow) -> &'static [&'static str] {
     use crate::construction::failure::{Check, Component};
     match (row.component, row.check) {
         (Component::All, Check::ConstructionBounds) => &["015-141", "015-142"],
-        (Component::All, Check::CrossAuthorityRules) => &["015-124", "015-142"],
+        (Component::All, Check::CrossAuthorityRules) => &["015-124", "015-126", "015-142"],
+        (Component::All, Check::ImplementedAuthority) => &["015-116", "015-142", "015-143"],
         (Component::All, _) => &["015-142"],
         (Component::ProfileSpecificationSchema, _) => &["015-107", "015-142"],
+        (Component::ProfileSpecification, Check::SemanticDigest) => {
+            &["015-100", "015-140", "015-142"]
+        }
         (Component::ProfileSpecification, _) => &["015-140", "015-142"],
         (Component::ConfigurationSchemaAuthoritySet | Component::ConfigurationSchemaMember, _) => {
             &["015-108", "015-142"]
         }
         (Component::ResolverCapabilitySpecification, _) => &["015-110", "015-142"],
-        (Component::RegistryPackage | Component::RegistryMember, _) => &["015-086", "015-142"],
+        (Component::RegistryPackage | Component::RegistryMember, _) => {
+            &["015-059", "015-086", "015-142"]
+        }
     }
 }
 

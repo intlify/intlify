@@ -2065,8 +2065,8 @@ mod tests {
             assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
         // Every decision a case names has the cases 015 asks for.
-        assert_eq!(summary("decision")["mapped"], 132);
-        assert_eq!(summary("decision")["gaps"], 87);
+        assert_eq!(summary("decision")["mapped"], 150);
+        assert_eq!(summary("decision")["gaps"], 69);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
         assert_eq!(summary("boundary-kind")["subjects"], 13);

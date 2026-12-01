@@ -144,7 +144,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-target-locales-not-subset",
         &["target.requested-locales.project-subset"],
-        &["015-028"],
+        &["015-005", "015-028"],
         |storefront| storefront.add_worker(&["ja", "de"]),
     ),
     (
