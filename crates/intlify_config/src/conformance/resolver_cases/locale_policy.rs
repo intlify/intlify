@@ -304,10 +304,23 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         let at = |limit| widened(name, widen, limit);
         let count = count(constructed, &at(1), Group::LocaleResolution, name);
         let over = at(count - 1);
-        cases.push(paired(constructed, exceeded, &over, &["015-162"], checks));
-        cases.push(paired(constructed, at_bound, &at(count), &["015-162"], &[]));
+        let decisions = counted_decisions(name);
+        cases.push(paired(constructed, exceeded, &over, decisions, checks));
+        cases.push(paired(constructed, at_bound, &at(count), decisions, &[]));
     }
     cases
+}
+
+/// The decisions a counting bound's cases show: the bound's (Decision
+/// 015-162), and for the coverage table's cells, the one that makes the
+/// table the one owner of its Basis and Evidence, so an incomplete table
+/// retains neither (Decision 015-161).
+fn counted_decisions(name: &str) -> &'static [&'static str] {
+    if name == "maxCoverageDecisionCells" {
+        &["015-161", "015-162"]
+    } else {
+        &["015-162"]
+    }
 }
 
 #[cfg(test)]

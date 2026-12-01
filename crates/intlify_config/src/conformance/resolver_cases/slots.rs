@@ -240,6 +240,18 @@ static REFUSED: [Refused; 22] = [
     ),
 ];
 
+/// The decisions a case of `change` in the slot `member` shows: the
+/// change's, and for another canonicalization specification, the decision
+/// that the toolchain alone supplies it (Decision 015-013).
+fn slot_decisions(member: &str, change: Change) -> &'static [&'static str] {
+    match (member, change) {
+        ("locale-canonicalization", Change::Unsupported | Change::Incompatible) => {
+            &["015-013", "015-057", "015-087", "015-135"]
+        }
+        _ => change.decisions(),
+    }
+}
+
 /// The slot cases on the resolver `constructed`.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let storefront = Storefront::new();
@@ -252,7 +264,7 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             }),
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: change.decisions(),
+            decisions: slot_decisions(member, *change),
             checks,
             relations: Vec::new(),
         })

@@ -122,7 +122,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "locale-canonicalization-data-artifact",
         short: "locale-data",
-        decisions: &["015-121"],
+        decisions: &["015-014", "015-121"],
         cases: locale_data,
     },
     Kind {

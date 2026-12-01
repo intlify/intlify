@@ -13,7 +13,12 @@
 //! `project-profile-locale-non-canonical`, a warning that suggests the
 //! canonical spelling (Decisions 015-023, 015-180), and one longer than
 //! `maxLocaleIdentifierBytes` is `project-profile-resource-limit-exceeded`
-//! (D15:1896). A case of each puts, in place of the storefront's spelling
+//! (D15:1896). An invalid spelling and a non-canonical one are also the
+//! negative and the positive case of the valid Unicode BCP 47 domain, the
+//! conformance layer that wraps ICU4X, the forms outside the domain, and
+//! the layer's pipeline (Decisions 015-011, 015-017, 015-018, 015-134), and
+//! an invalid source default of a present default's check (Decision
+//! 015-026). A case of each puts, in place of the storefront's spelling
 //! there, `en_US`, that spelling in upper case, or the three-byte `fil`
 //! under a limit of two bytes, which every storefront spelling meets, so
 //! the storefront under that limit is the bound's exact-bound case. Past the
@@ -98,7 +103,9 @@ impl Place {
     /// 015-026).
     const fn decisions(self, spelling: Spelling) -> &'static [&'static str] {
         match (self, spelling) {
-            (Self::DefaultSource, Spelling::Invalid) => &["015-012", "015-026"],
+            (Self::DefaultSource, Spelling::Invalid) => &[
+                "015-011", "015-012", "015-017", "015-018", "015-026", "015-134",
+            ],
             _ => spelling.decisions(),
         }
     }
@@ -146,8 +153,10 @@ impl Spelling {
     /// The decisions the case shows.
     pub(super) const fn decisions(self) -> &'static [&'static str] {
         match self {
-            Self::Invalid => &["015-012"],
-            Self::NonCanonical => &["015-012", "015-023", "015-180"],
+            Self::Invalid => &["015-011", "015-012", "015-017", "015-018", "015-134"],
+            Self::NonCanonical => &[
+                "015-011", "015-012", "015-017", "015-018", "015-023", "015-134", "015-180",
+            ],
             Self::Exceeded => &["015-162"],
         }
     }
@@ -301,6 +310,18 @@ static COUNTED: [Counted; 4] = [
     ),
 ];
 
+/// The decisions a counting bound's cases show: the bound's (Decision
+/// 015-162), and for the requested set, the one that bounds its canonical
+/// cardinality by the admitted policy without truncation (Decision
+/// 015-027).
+fn counted_decisions(name: &str) -> &'static [&'static str] {
+    if name == "maxRequestedLocales" {
+        &["015-027", "015-162"]
+    } else {
+        &["015-162"]
+    }
+}
+
 /// What `probe`, which sets the bound `name` of `group` to one, counts
 /// under that bound: the largest count a Finding of the bound reports.
 pub(super) fn count(
@@ -376,8 +397,9 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         let at = |limit| Storefront::at(bound_at(group, name, limit));
         let count = count(constructed, &at(1), group, name);
         let over = at(count - 1);
-        cases.push(paired(constructed, exceeded, &over, &["015-162"], checks));
-        cases.push(paired(constructed, at_bound, &at(count), &["015-162"], &[]));
+        let decisions = counted_decisions(name);
+        cases.push(paired(constructed, exceeded, &over, decisions, checks));
+        cases.push(paired(constructed, at_bound, &at(count), decisions, &[]));
     }
     cases
 }
@@ -442,24 +464,20 @@ mod tests {
         )
     }
 
-    /// A place's decisions keep its spelling's, which every place shows.
+    /// A place's decisions are its spelling's, which every place shows, and
+    /// an invalid source default's add Decision 015-026.
     #[test]
-    fn a_place_s_decisions_keep_its_spelling_s() {
+    fn a_place_s_decisions_are_its_spelling_s() {
         for (place, _, _) in &PLACES {
             for spelling in Spelling::ALL {
-                let decisions = place.decisions(spelling);
-                assert!(
-                    spelling
-                        .decisions()
-                        .iter()
-                        .all(|decision| decisions.contains(decision)),
-                    "{decisions:?}"
-                );
+                let mut decisions = spelling.decisions().to_vec();
+                if matches!((place, spelling), (Place::DefaultSource, Spelling::Invalid)) {
+                    decisions.push("015-026");
+                    decisions.sort_unstable();
+                }
+                assert_eq!(place.decisions(spelling), decisions);
             }
         }
-        assert!(Place::DefaultSource
-            .decisions(Spelling::Invalid)
-            .contains(&"015-026"));
     }
 
     /// Each canonical case reports its place's spelling at its check, past

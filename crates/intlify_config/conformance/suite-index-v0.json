@@ -670,37 +670,37 @@
     {
       "id": "015-admission-locale-data-admitted",
       "path": "cases/admission/015-admission-locale-data-admitted.json",
-      "digest": "sha256:4c25f112c0410b2a202e1ff1009de06adadaaef67c6350dafd963f54d7856d47"
+      "digest": "sha256:56e1e9a5b7a9f3326155960c7e4e5d0f79e89e1aec7a64eec27694a337286428"
     },
     {
       "id": "015-admission-locale-data-closed-shape",
       "path": "cases/admission/015-admission-locale-data-closed-shape.json",
-      "digest": "sha256:a70c64fd429fc35541112b060950c34f1a5a9d8afdfb0dfa83a5322a2e265b0f"
+      "digest": "sha256:daa600e597421b3503802247bf5cb48eda2092ddb05388b1a9186539c01a82f2"
     },
     {
       "id": "015-admission-locale-data-missing-input",
       "path": "cases/admission/015-admission-locale-data-missing-input.json",
-      "digest": "sha256:cf1e867033ccb654ec1450003d0ea45e577f0d7172a0665cfdf97a2905ea74e4"
+      "digest": "sha256:28202d21a5ed2f53258dc8d0dc0111be7d1987d55a0f47aa4929c2c5f0c2ed1a"
     },
     {
       "id": "015-admission-locale-data-raw-bounds",
       "path": "cases/admission/015-admission-locale-data-raw-bounds.json",
-      "digest": "sha256:354c3c7cb488a58bb95d48dfc15314054d29d91ff76621ca026855befb4d70ac"
+      "digest": "sha256:6273cb472dc2aabfae6befc29ea56950a9811c7d7a2d5b8fdcdac63e1d03d71d"
     },
     {
       "id": "015-admission-locale-data-repeated-member",
       "path": "cases/admission/015-admission-locale-data-repeated-member.json",
-      "digest": "sha256:a3727c55921152b3566cec6c9e5e540719b1b30eaac3845ed46f3d6ec5009228"
+      "digest": "sha256:4414a296775a5c8aad33912b97294350db7e01a469694b0796881bcd183fab4d"
     },
     {
       "id": "015-admission-locale-data-strict-syntax",
       "path": "cases/admission/015-admission-locale-data-strict-syntax.json",
-      "digest": "sha256:87274c623897e14291774eec309cb9cb250c4806a44683f569860bbfd499de23"
+      "digest": "sha256:1df5dd28dd9b6a795bc2ecad9e3d2c8ef77d11a0ce272349d681c49fd4a1a117"
     },
     {
       "id": "015-admission-locale-data-unknown-member",
       "path": "cases/admission/015-admission-locale-data-unknown-member.json",
-      "digest": "sha256:bfe50954d30c07149f9843307548bd0ff9093d958ede8e35c4cc559aa6b677a3"
+      "digest": "sha256:b3b8770a3754cf255fb15219cff132e42b00e08d59cea465f19b50e634902b58"
     },
     {
       "id": "015-admission-origin-admitted",
@@ -1232,12 +1232,12 @@
     {
       "id": "015-coverage-cells-at-bound",
       "path": "cases/resolver/015-coverage-cells-at-bound.json",
-      "digest": "sha256:03962dff3a57f01289a2bb36e144fd10394bfcaf11121c4f84d84f496669adca"
+      "digest": "sha256:016b2f5eda1c75a954cf3e1fda224dc8939802291e616b25270dd6127a1a3126"
     },
     {
       "id": "015-coverage-cells-exceeded",
       "path": "cases/resolver/015-coverage-cells-exceeded.json",
-      "digest": "sha256:e0d7fedb60989b7d8bfd863567441b3c9bb50435bc5f917f7072c2af82cb8c10"
+      "digest": "sha256:5e3df6bfd00b18f39bede4e0de75e536c52eeb7741d9fd7b466e940c413770c2"
     },
     {
       "id": "015-coverage-comparisons-at-bound",
@@ -1267,12 +1267,12 @@
     {
       "id": "015-coverage-locale-invalid",
       "path": "cases/resolver/015-coverage-locale-invalid.json",
-      "digest": "sha256:35e2ff7be670eeb4dbb6f82fba4e169978b43fcdce944e3031e2eef3efdb0bfa"
+      "digest": "sha256:985500a7c8edebaedc086a4bc5feefd1052a5e50bfbf5a52abb27dd5624e1e4c"
     },
     {
       "id": "015-coverage-locale-non-canonical",
       "path": "cases/resolver/015-coverage-locale-non-canonical.json",
-      "digest": "sha256:e979c07cb2dd43a97003f9c7fede7c098b08bcb477f097b66634c86f48566d57"
+      "digest": "sha256:cccc8a39ebdde3c9e481ff87f0b56dd6075b476a4b5925408986131fb576a9c3"
     },
     {
       "id": "015-coverage-locale-not-requested",
@@ -1542,12 +1542,12 @@
     {
       "id": "015-fallback-candidate-invalid",
       "path": "cases/resolver/015-fallback-candidate-invalid.json",
-      "digest": "sha256:5cdecd387dec3d24d8a61661cbfc69893fc774813cdec63d5c6fe0b4c9e1c83a"
+      "digest": "sha256:a6f93a60934788f41b533bad576d833ddac004f63a88cff38114c180014bbdc3"
     },
     {
       "id": "015-fallback-candidate-non-canonical",
       "path": "cases/resolver/015-fallback-candidate-non-canonical.json",
-      "digest": "sha256:8e2cf9463fd865ec780f3584a1fbdd478e24f920bb0fad058526ab668ee63797"
+      "digest": "sha256:dbe86b4e0610df6830e01fbe9c3ea27a54044811c10260093356f673d21e572a"
     },
     {
       "id": "015-fallback-intent-source-duplicate",
@@ -1722,12 +1722,12 @@
     {
       "id": "015-locale-alias-destination-invalid",
       "path": "cases/resolver/015-locale-alias-destination-invalid.json",
-      "digest": "sha256:3fe18d9be9c4c6111096d88bf3126e25f81b47244a9a6718c40d113124309bc8"
+      "digest": "sha256:c61f68ff74d87714724bb20e38ed3fa467ed2e0464fc18490928d0faeae0c9b7"
     },
     {
       "id": "015-locale-alias-destination-non-canonical",
       "path": "cases/resolver/015-locale-alias-destination-non-canonical.json",
-      "digest": "sha256:9c60dac0b33ff46db23f96990ec613aba98a159b722f05102e30c56dc1a8fc4a"
+      "digest": "sha256:b2ea6c334cd5206c256a3fdb9144d2c9b5eb6740d6645e88c866181eb45cb4a4"
     },
     {
       "id": "015-locale-alias-key-identifier-exceeded",
@@ -1737,12 +1737,12 @@
     {
       "id": "015-locale-alias-key-invalid",
       "path": "cases/resolver/015-locale-alias-key-invalid.json",
-      "digest": "sha256:bb1e929a71e1beb3f6045d9eeec02cf5687af0886c59831c46d61c9dc76625f0"
+      "digest": "sha256:205c09ce40c3e8bfa988ada75e15fa921a84275668428e6ddfd723bd72cfa7f3"
     },
     {
       "id": "015-locale-alias-key-non-canonical",
       "path": "cases/resolver/015-locale-alias-key-non-canonical.json",
-      "digest": "sha256:9b4d3da3fb18a997401990084e4cfab11b8303c98ff83f69ee7accb00d0a5f06"
+      "digest": "sha256:99b225f8711329be37dd37a3e6d2792770201d1f771f097743eb60ac560e5f95"
     },
     {
       "id": "015-locale-data-codes-at-bound",
@@ -1757,7 +1757,7 @@
     {
       "id": "015-locale-data-conformance-unreadable",
       "path": "cases/resolver/015-locale-data-conformance-unreadable.json",
-      "digest": "sha256:67eb6155e56b37efe89740f5db1aceccb6c3c376bf35dbf63417897f25a36175"
+      "digest": "sha256:337eba7cd5045898e8e8ffe3dad5a39e88aeae556c334d3185aa53e2e7b216b4"
     },
     {
       "id": "015-locale-data-corrections-at-bound",
@@ -1772,7 +1772,7 @@
     {
       "id": "015-locale-data-dataset-mismatch",
       "path": "cases/resolver/015-locale-data-dataset-mismatch.json",
-      "digest": "sha256:a55de93969d0f0133ebf71a308b65c38aa28e0ba34671fa7248c36957260441f"
+      "digest": "sha256:759f8fc69d1da9301f814453814b6d0202252a0c9cb745f6afe99565e6e7c0a0"
     },
     {
       "id": "015-locale-data-extension-keys-at-bound",
@@ -1787,7 +1787,7 @@
     {
       "id": "015-locale-data-integrity-invalid",
       "path": "cases/resolver/015-locale-data-integrity-invalid.json",
-      "digest": "sha256:5f0aaff5b1d513f281eae1d21ff04fea4abf5e1730d5ee5fca004b4eb58575f4"
+      "digest": "sha256:e54d6e0de53cf26ea9414f88585ac47a2f159612d9c3584526d805eeb96179cd"
     },
     {
       "id": "015-locale-data-marker-bytes-at-bound",
@@ -1802,7 +1802,7 @@
     {
       "id": "015-locale-data-markers-unreadable",
       "path": "cases/resolver/015-locale-data-markers-unreadable.json",
-      "digest": "sha256:fb77f245e538ab0252c72eef2e7e38b7b78d87bdb164431c475442a49d92b6ce"
+      "digest": "sha256:ad712c34ada8ce85504be442b6e0aa09f3b79fd45df5fae751cd445932e0b154"
     },
     {
       "id": "015-locale-data-payload-bytes-at-bound",
@@ -1817,7 +1817,7 @@
     {
       "id": "015-locale-data-payload-missing",
       "path": "cases/resolver/015-locale-data-payload-missing.json",
-      "digest": "sha256:7aa2bf6920645a84f505ff6b478e972baf12eb733c18da6049b89d73a231088c"
+      "digest": "sha256:ac40eb5e05274ba3e2aff1cdf82dddcee9a5b2e09cff34a32857aa9fd4f5e9ce"
     },
     {
       "id": "015-locale-data-payloads-at-bound",
@@ -1832,17 +1832,17 @@
     {
       "id": "015-locale-data-provider-schema-mismatch",
       "path": "cases/resolver/015-locale-data-provider-schema-mismatch.json",
-      "digest": "sha256:8b55f737287f045901ba50701225a8eedd3a2b5b5555d757163f877254579e3c"
+      "digest": "sha256:6b421eb450d177d1c0901836527aa49e83c297c81ab5d033d5c858851a3b3866"
     },
     {
       "id": "015-locale-data-semantic-digest-mismatch",
       "path": "cases/resolver/015-locale-data-semantic-digest-mismatch.json",
-      "digest": "sha256:461815932210e70e0ccf9160c62ad636c3b0a32fc7d873378221f969750bddf0"
+      "digest": "sha256:f2b65547c267570331f704a9e185ea8a92c7db10b662d112b063ccb55721fa86"
     },
     {
       "id": "015-locale-data-specification-mismatch",
       "path": "cases/resolver/015-locale-data-specification-mismatch.json",
-      "digest": "sha256:5233f019a571d3d8fd45850d77ce751f67620a2af3fd1d9ba8f2eadeaadfd4f3"
+      "digest": "sha256:c7d1e3b16940d98830689d8c33c188b4ea4ff693db7ac42391dca07ee9085000"
     },
     {
       "id": "015-locale-data-types-at-bound",
@@ -1887,12 +1887,12 @@
     {
       "id": "015-locale-default-requested-invalid",
       "path": "cases/resolver/015-locale-default-requested-invalid.json",
-      "digest": "sha256:882f5b6b0a59af0971341c6b972ca44ba8d8749cd69527f4c58158070282d097"
+      "digest": "sha256:e4276195d810212870034cd9c70180f191b738150f8bacba476ba28cb68b3276"
     },
     {
       "id": "015-locale-default-requested-non-canonical",
       "path": "cases/resolver/015-locale-default-requested-non-canonical.json",
-      "digest": "sha256:f8c6dfcf298d421484c6e4e014c7018543ee166a164bc2a32a20b0968690c1f4"
+      "digest": "sha256:b9625a1f7064eea587bcb0c799be00df3ddb7ffa81f4ea3a68bc623a259fe221"
     },
     {
       "id": "015-locale-default-source-identifier-exceeded",
@@ -1902,12 +1902,12 @@
     {
       "id": "015-locale-default-source-invalid",
       "path": "cases/resolver/015-locale-default-source-invalid.json",
-      "digest": "sha256:414959a5d72a0ee4413f671cb158390d2cba80dafda76b8e81c3d7bc870c4969"
+      "digest": "sha256:7ebabdda93975b831046b6d6517146bd86ed7eefd9072787ac8d5f91a1babc45"
     },
     {
       "id": "015-locale-default-source-non-canonical",
       "path": "cases/resolver/015-locale-default-source-non-canonical.json",
-      "digest": "sha256:eece35418d3eb0c7c340495279a8a8df6ff6c4bcb156119b05da9f32e9965598"
+      "digest": "sha256:28df30dc16d0c48a1e13eb0250a4871cdc5dc9bdf6df84182e6e56ee9acfd89d"
     },
     {
       "id": "015-locale-fallback-key-identifier-exceeded",
@@ -1917,12 +1917,12 @@
     {
       "id": "015-locale-fallback-key-invalid",
       "path": "cases/resolver/015-locale-fallback-key-invalid.json",
-      "digest": "sha256:9deeacd19198954b48aed9e1abbe82c4d8b6401de92e526c7f46273cf415160a"
+      "digest": "sha256:79e46a50e53ad5442126e8bc0e1e619ff2fcdaf97c67976420b90e0cb2eb2281"
     },
     {
       "id": "015-locale-fallback-key-non-canonical",
       "path": "cases/resolver/015-locale-fallback-key-non-canonical.json",
-      "digest": "sha256:5f6545edcb920c243c80e2b968e8d2a3d916edd47e18b0e4b7f73c05167aaad5"
+      "digest": "sha256:047d48cb5f6126c408db1c82282973c79e8320a3fdd6599759f3c82a5b8a17fc"
     },
     {
       "id": "015-locale-identifier-at-bound",
@@ -1942,7 +1942,7 @@
     {
       "id": "015-locale-requested-added",
       "path": "cases/resolver/015-locale-requested-added.json",
-      "digest": "sha256:3e12c2ce68d777730435aa8e2911b15716440e57f4b049b0a29e1a0bde036927"
+      "digest": "sha256:91531c223e58d24838c682efd1a96cd9f57dfe4d6fcad39c60f2b76abff57334"
     },
     {
       "id": "015-locale-requested-duplicate",
@@ -1957,22 +1957,22 @@
     {
       "id": "015-locale-requested-invalid",
       "path": "cases/resolver/015-locale-requested-invalid.json",
-      "digest": "sha256:86bfebf5925f3a9f8adc3cd40460c3e044290ac04dde33b7b79a9301dda0425b"
+      "digest": "sha256:86ce3f53ef9d0e29e1b0d96267ec8ef2b68011d6f90abd7727afb881e9bea0b1"
     },
     {
       "id": "015-locale-requested-non-canonical",
       "path": "cases/resolver/015-locale-requested-non-canonical.json",
-      "digest": "sha256:e5da6a091172c301625b0410d536d3fb21024267fb9104758b23f288a06a286c"
+      "digest": "sha256:a957d215a1a8ca5bca391d5eb74364fb482276c31539225998d7d0000ebe2b53"
     },
     {
       "id": "015-locale-requested-set-at-bound",
       "path": "cases/resolver/015-locale-requested-set-at-bound.json",
-      "digest": "sha256:7596946df3ff23b955d2724ba61d3a0007252a4470ba90da5ed852c626f5dcdf"
+      "digest": "sha256:c6a5164ca77ff03b207b14cac2c1a918f664ea495ec97ecbcfcbc710e2f900af"
     },
     {
       "id": "015-locale-requested-set-exceeded",
       "path": "cases/resolver/015-locale-requested-set-exceeded.json",
-      "digest": "sha256:2450b19e854e4dfcce6d5c2002d76ada9025828ecd77fd945b2f0ba3d41fa4f5"
+      "digest": "sha256:77ed5bb5d1a759e89b87fb91ac1f01331241e188345f5c664f60e717f194d750"
     },
     {
       "id": "015-locale-target-default-requested-identifier-exceeded",
@@ -1982,12 +1982,12 @@
     {
       "id": "015-locale-target-default-requested-invalid",
       "path": "cases/resolver/015-locale-target-default-requested-invalid.json",
-      "digest": "sha256:94171db5699b923a98d69233dc7253c6c4a338e636cec5de41614fda34d15aa2"
+      "digest": "sha256:4555a0daef2c257e2e8ae7613168befe2771a895e95a7ac4a285212b4b47ce03"
     },
     {
       "id": "015-locale-target-default-requested-non-canonical",
       "path": "cases/resolver/015-locale-target-default-requested-non-canonical.json",
-      "digest": "sha256:c45a7b2d2022f6d27da0f4f273e0429df4567ae83544397a14af9a15ed532ba5"
+      "digest": "sha256:ed2b50707c83eab162e59f5742b1ce7a1cb8713535fde1b59ef2d0f6a3b76fbf"
     },
     {
       "id": "015-locale-target-id-at-bound",
@@ -2022,12 +2022,12 @@
     {
       "id": "015-locale-target-requested-invalid",
       "path": "cases/resolver/015-locale-target-requested-invalid.json",
-      "digest": "sha256:59dbeac6a5d0fdb8f14affb249a395cecc5af983e60704f75d780dba3d82b81a"
+      "digest": "sha256:7c31533565d467b810e05b13ed4d4791e376b6d4c071f1df607ed25c1ffefe7c"
     },
     {
       "id": "015-locale-target-requested-non-canonical",
       "path": "cases/resolver/015-locale-target-requested-non-canonical.json",
-      "digest": "sha256:f1600d1e31b9b56fefbaffbeb22121775898ae9b2abaf3ccac8083146d99d830"
+      "digest": "sha256:493d2b67e47991fdd99b623291cc9aeb9921fd7322dd51501e75f5de0939801a"
     },
     {
       "id": "015-negotiation-alias-conflicting-destination",
@@ -2247,7 +2247,7 @@
     {
       "id": "015-specification-locale-canonicalization-incompatible",
       "path": "cases/resolver/015-specification-locale-canonicalization-incompatible.json",
-      "digest": "sha256:4698955b3abefe58fc0b9b9a458507c938dcf4582723296d41b1fa679c462118"
+      "digest": "sha256:7256b4718a7f47f2dcf7945d0bb6250e4bf2ca17ab60d4b82864ffc20f2b679a"
     },
     {
       "id": "015-specification-locale-canonicalization-missing",
@@ -2257,7 +2257,7 @@
     {
       "id": "015-specification-locale-canonicalization-unsupported",
       "path": "cases/resolver/015-specification-locale-canonicalization-unsupported.json",
-      "digest": "sha256:f5ef579d4d536f42b400ccaea8ec89da6ee00b05a53b8cadddb8c50fa174553a"
+      "digest": "sha256:4179698d899f6def90e52d1e1abf59c89815ce68be03ac5e08e7b058d2e13e88"
     },
     {
       "id": "015-specification-locale-negotiation-incompatible",
@@ -2307,7 +2307,7 @@
     {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
-      "digest": "sha256:3018208ed59e486fa70240df7ae97674992c11d349d8e02c0af9908e0ddb7578"
+      "digest": "sha256:9f8454d2af8d3b2772a37a41e7d9bb217d0582cb6318350bd97bb2e40a462aeb"
     },
     {
       "id": "015-storefront-fallback",
