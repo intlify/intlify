@@ -387,6 +387,37 @@
     },
     {
       "subject": {
+        "kind": "decision",
+        "id": "015-222"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::a_case_is_positive_or_negative_by_its_outcome"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::a_resolver_semantic_decision_needs_a_positive_and_a_negative_case"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_committed_report_is_the_one_this_crate_writes"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_inventories_hold_every_decision_and_coverage_item_of_015"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_inventory_reads_the_rows_of_the_table_of_decisions_without_a_rejection"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
         "kind": "coverage-item",
         "id": "015-COV-196"
       },

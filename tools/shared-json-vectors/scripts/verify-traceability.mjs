@@ -164,6 +164,20 @@ for (const line of design) {
   }
 }
 const decisions = design.flatMap(line => /^\| (015-\d{3}) \|/.exec(line)?.slice(1) ?? [])
+// The rows of the table of decisions without a meaningful rejection or
+// suppression, whose IDs are in backticks so that no row reads as the
+// Decision Log's.
+const withoutRejection = new Set()
+let inTable = false
+for (const line of design) {
+  if (line.startsWith('#')) {
+    inTable = line === '### Decisions without a meaningful rejection or suppression'
+  }
+  const match = inTable ? /^\| `(015-\d{3})` \|/.exec(line) : null
+  if (match) {
+    withoutRejection.add(match[1])
+  }
+}
 const items = design.flatMap(line => /^- `(015-COV-\d{3})`/.exec(line)?.slice(1) ?? [])
 const rows = new Map()
 for (const line of design) {
@@ -503,10 +517,51 @@ const expected = new Map(KINDS.map(kind => [kind, new Map()]))
 function expect(kind, id, evidence) {
   expected.get(kind).set(id, [...new Set(evidence)].sort(byBytes))
 }
+// Each Resolver Case's expected outcome fixtures, read once for the
+// decisions and the Findings.
+const outcomes = new Map(
+  manifests
+    .filter(manifest => manifest.array === 'resolverCases')
+    .map(manifest => [
+      manifest.value.id,
+      Object.values(manifest.value.entries ?? {})
+        .map(entry => entry?.expectedOutcomeFixture?.path)
+        .filter(path => typeof path === 'string')
+        .map(path => read(path).value)
+    ])
+)
+/**
+ * What a manifest is to the decisions it names (D15:3457): a Resolver Case
+ * is positive with a `checked` entry and negative with a `blocked` one, an
+ * admission case by whether it is accepted, and a construction case by
+ * whether it succeeds.
+ *
+ * @param manifest - The manifest.
+ * @returns Whether it is positive and whether it is negative, or undefined
+ *   for a Handoff Vector or an obligation, which is no case.
+ */
+function polarity(manifest) {
+  const { array, value } = manifest
+  const succeeding = flag => ({ positive: flag === true, negative: flag === false })
+  if (array === 'resolverCases') {
+    const found = (outcomes.get(value.id) ?? []).map(outcome => outcome.outcome)
+    return { positive: found.includes('checked'), negative: found.includes('blocked') }
+  }
+  if (array === 'resolverInputAdmissionCases') {
+    return succeeding(value.expected?.admitted)
+  }
+  if (array === 'resolverConstructionCases') {
+    return succeeding(value.expected?.constructed)
+  }
+  return undefined
+}
 // A decision is mapped when this suite verifies a manifest naming it or
 // the implementation evidence list gives it a test or command, owned
 // elsewhere when one other owner verifies the manifests naming it, and a
-// gap when several other owners share them.
+// gap when several other owners share them. A resolver-semantic decision
+// this suite verifies is a gap, too, until a positive case names it and,
+// unless the table lists it, a negative case as well; any case naming a
+// listed decision is a positive case of it (D15:3409, 3457).
 const decisionOwner = new Map()
 for (const id of decisions) {
   const naming = manifests.filter(manifest =>
@@ -517,7 +572,12 @@ for (const id of decisions) {
     ...naming.map(manifest => manifest.value.verificationOwner ?? SELF),
     ...(given.length > 0 ? [SELF] : [])
   ])
-  const owner = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
+  const cases = naming.map(polarity).filter(found => found !== undefined)
+  const verified = withoutRejection.has(id)
+    ? cases.length > 0
+    : cases.some(found => found.positive) && cases.some(found => found.negative)
+  const settled = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
+  const owner = settled === SELF && !decisionClass.has(id) && !verified ? undefined : settled
   decisionOwner.set(id, owner)
   expect(
     'decision',
@@ -605,17 +665,7 @@ for (const row of read('registries/safe-origin-kind-v0.json').value.rows) {
     fixtures.filter(fixture => fixture.held.has(row.id)).map(fixture => fixture.id)
   )
 }
-const findings = manifests
-  .filter(manifest => manifest.array === 'resolverCases')
-  .map(manifest => ({
-    id: manifest.value.id,
-    found: findingsIn(
-      Object.values(manifest.value.entries ?? {})
-        .map(entry => entry?.expectedOutcomeFixture?.path)
-        .filter(path => typeof path === 'string')
-        .map(path => read(path).value)
-    )
-  }))
+const findings = [...outcomes].map(([id, fixtures]) => ({ id, found: findingsIn(fixtures) }))
 for (const row of read('registries/finding-v0.json').value.rows) {
   const by = key => findings.filter(finding => finding.found.has(key)).map(finding => finding.id)
   expect('finding-code', row.code, by(row.code))
