@@ -6,10 +6,10 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 220,
-      "mapped": 108,
+      "mapped": 115,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 109
+      "gaps": 102
     },
     {
       "kind": "check",
@@ -2173,6 +2173,31 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-127"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::index::tests::a_path_is_suite_root_relative",
+        "intlify_config::conformance::index::tests::the_index_names_every_artifact_this_crate_writes",
+        "intlify_config::conformance::runner::tests::a_body_reached_through_a_symbolic_link_does_not_open",
+        "intlify_config::conformance::runner::tests::a_body_that_is_missing_or_changed_does_not_open",
+        "intlify_config::conformance::runner::tests::a_member_that_pins_another_artifact_is_not_revision_zero",
+        "intlify_config::conformance::runner::tests::the_committed_suite_opens_and_every_body_it_names_is_verified",
+        "intlify_config::conformance::runner::tests::the_suite_root_is_the_directory_that_holds_the_index",
+        "intlify_config::construction::root::tests::the_canonical_digest_commits_every_role_and_member_but_no_path",
+        "intlify_config::construction::root::tests::the_canonical_digest_frames_the_identity_the_revision_and_each_member",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-129"
       },
       "classes": [
@@ -3366,6 +3391,93 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-208"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::case::tests::ids_and_traceability_have_their_grammar",
+        "intlify_config::conformance::obligations::tests::each_row_is_one_inactive_manifest_under_the_decision_that_states_it",
+        "intlify_config::conformance::traceability::tests::the_suite_s_own_subjects_are_traced_by_its_manifests",
+        "intlify_config::construction::registry::check::tests::a_check_id_names_one_row_under_its_own_rule_id",
+        "intlify_config::construction::registry::check::tests::check_ids_are_unique_and_each_rule_id_is_its_check_id_under_015",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-209"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::case::tests::ids_and_traceability_have_their_grammar",
+        "intlify_config::conformance::traceability::tests::a_coverage_item_is_traced_through_the_manifests_naming_it",
+        "intlify_config::conformance::traceability::tests::a_manifest_names_only_what_015_lets_it_name",
+        "intlify_config::conformance::traceability::tests::the_inventories_hold_every_decision_and_coverage_item_of_015",
+        "intlify_config::conformance::traceability::tests::the_list_gives_a_subject_its_tests_and_commands",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-210"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::traceability::tests::a_decision_is_owned_where_the_manifests_naming_it_are",
+        "intlify_config::conformance::traceability::tests::every_subject_has_one_record_or_one_gap_and_each_record_follows_015",
+        "intlify_config::conformance::traceability::tests::the_committed_report_is_the_one_this_crate_writes",
+        "intlify_config::conformance::traceability::tests::the_inventories_hold_every_decision_and_coverage_item_of_015",
+        "intlify_config::conformance::traceability::tests::the_suite_s_own_subjects_are_traced_by_its_manifests",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-211"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::case::outcome::tests::an_expected_outcome_is_checked_or_blocked",
+        "intlify_config::conformance::case::tests::a_relation_names_a_class_of_its_role",
+        "intlify_config::conformance::case::tests::an_admitted_input_has_its_kind_s_form",
+        "intlify_config::conformance::case::tests::an_admitted_snapshot_node_is_closed",
+        "intlify_config::conformance::case::tests::each_admission_fixture_has_its_kind_s_form",
+        "intlify_config::conformance::case::tests::the_schema_pins_the_failure_precedence",
+        "intlify_config::conformance::fixture::tests::a_raw_input_of_strict_json_is_a_file_of_its_own",
+        "intlify_config::conformance::fixture::tests::hexadecimal_and_a_reference_give_their_bytes",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-212"
       },
       "classes": [
@@ -3381,6 +3493,63 @@
         "015-HV-001",
         "015-HV-002",
         "015-XV-002"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-213"
+      },
+      "classes": [
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "intlify_config::conformance::case::tests::a_resolver_case_pairs_its_entries_or_names_why_one_is_unpaired",
+        "intlify_config::conformance::case::tests::an_admission_case_pairs_each_boundary_kind_with_its_own_reasons",
+        "intlify_config::conformance::case::tests::ids_and_traceability_have_their_grammar",
+        "intlify_config::conformance::resolver_cases::tests::the_storefront_resolves_to_a_checked_profile_with_each_binding",
+        "intlify_config::conformance::runner::tests::manifests_are_listed_once_in_ascending_order",
+        "intlify_config::conformance::runner::tests::the_schema_is_read_from_its_fixed_path_and_must_be_the_pinned_one",
+        "intlify_config::conformance::runner::tests::the_suite_root_is_the_directory_that_holds_the_index",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-217"
+      },
+      "classes": [
+        "conditional-obligation",
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-HV-003",
+        "015-HV-004",
+        "015-HV-005",
+        "015-HV-006",
+        "015-HV-007",
+        "015-HV-008",
+        "015-HV-009",
+        "015-HV-010",
+        "015-HV-011",
+        "015-HV-012",
+        "015-HV-013",
+        "intlify_config::conformance::case::tests::a_conditional_obligation_is_one_row_of_the_table",
+        "intlify_config::conformance::case::tests::a_handoff_vector_names_its_producer_facts_and_owner",
+        "intlify_config::conformance::handoff_vectors::tests::each_relationship_is_what_015_s_selection_rules_conclude",
+        "intlify_config::conformance::obligations::tests::each_row_is_one_inactive_manifest_under_the_decision_that_states_it",
+        "intlify_config::conformance::runner::tests::a_conditional_obligation_is_inactive_while_nothing_activates_it",
+        "intlify_config::conformance::runner::tests::a_handoff_vector_reproduces_its_producer",
+        "vp run conformance:check"
       ],
       "decisionClass": "non-resolver"
     },
@@ -24940,10 +25109,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-127"
-    },
-    {
-      "kind": "decision",
       "id": "015-128"
     },
     {
@@ -25092,26 +25257,6 @@
     },
     {
       "kind": "decision",
-      "id": "015-208"
-    },
-    {
-      "kind": "decision",
-      "id": "015-209"
-    },
-    {
-      "kind": "decision",
-      "id": "015-210"
-    },
-    {
-      "kind": "decision",
-      "id": "015-211"
-    },
-    {
-      "kind": "decision",
-      "id": "015-213"
-    },
-    {
-      "kind": "decision",
       "id": "015-214"
     },
     {
@@ -25121,10 +25266,6 @@
     {
       "kind": "decision",
       "id": "015-216"
-    },
-    {
-      "kind": "decision",
-      "id": "015-217"
     },
     {
       "kind": "coverage-item",

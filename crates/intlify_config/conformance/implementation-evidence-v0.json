@@ -4,6 +4,263 @@
     {
       "subject": {
         "kind": "decision",
+        "id": "015-127"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::index::tests::a_path_is_suite_root_relative"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::index::tests::the_index_names_every_artifact_this_crate_writes"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::a_body_reached_through_a_symbolic_link_does_not_open"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::a_body_that_is_missing_or_changed_does_not_open"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::a_member_that_pins_another_artifact_is_not_revision_zero"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::the_committed_suite_opens_and_every_body_it_names_is_verified"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::the_suite_root_is_the_directory_that_holds_the_index"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "construction::root::tests::the_canonical_digest_commits_every_role_and_member_but_no_path"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "construction::root::tests::the_canonical_digest_frames_the_identity_the_revision_and_each_member"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-208"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::ids_and_traceability_have_their_grammar"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::obligations::tests::each_row_is_one_inactive_manifest_under_the_decision_that_states_it"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_suite_s_own_subjects_are_traced_by_its_manifests"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "construction::registry::check::tests::a_check_id_names_one_row_under_its_own_rule_id"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "construction::registry::check::tests::check_ids_are_unique_and_each_rule_id_is_its_check_id_under_015"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-209"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::ids_and_traceability_have_their_grammar"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::a_coverage_item_is_traced_through_the_manifests_naming_it"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::a_manifest_names_only_what_015_lets_it_name"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_inventories_hold_every_decision_and_coverage_item_of_015"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_list_gives_a_subject_its_tests_and_commands"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-210"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::a_decision_is_owned_where_the_manifests_naming_it_are"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::every_subject_has_one_record_or_one_gap_and_each_record_follows_015"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_committed_report_is_the_one_this_crate_writes"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_inventories_hold_every_decision_and_coverage_item_of_015"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::traceability::tests::the_suite_s_own_subjects_are_traced_by_its_manifests"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-211"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::outcome::tests::an_expected_outcome_is_checked_or_blocked"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::a_relation_names_a_class_of_its_role"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::an_admitted_input_has_its_kind_s_form"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::an_admitted_snapshot_node_is_closed"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::each_admission_fixture_has_its_kind_s_form"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::the_schema_pins_the_failure_precedence"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::fixture::tests::a_raw_input_of_strict_json_is_a_file_of_its_own"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::fixture::tests::hexadecimal_and_a_reference_give_their_bytes"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-213"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::a_resolver_case_pairs_its_entries_or_names_why_one_is_unpaired"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::an_admission_case_pairs_each_boundary_kind_with_its_own_reasons"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::ids_and_traceability_have_their_grammar"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::resolver_cases::tests::the_storefront_resolves_to_a_checked_profile_with_each_binding"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::manifests_are_listed_once_in_ascending_order"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::the_schema_is_read_from_its_fixed_path_and_must_be_the_pinned_one"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::the_suite_root_is_the_directory_that_holds_the_index"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-217"
+      },
+      "tests": [
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::a_conditional_obligation_is_one_row_of_the_table"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::case::tests::a_handoff_vector_names_its_producer_facts_and_owner"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::handoff_vectors::tests::each_relationship_is_what_015_s_selection_rules_conclude"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::obligations::tests::each_row_is_one_inactive_manifest_under_the_decision_that_states_it"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::a_conditional_obligation_is_inactive_while_nothing_activates_it"
+        },
+        {
+          "crate": "intlify_config",
+          "path": "conformance::runner::tests::a_handoff_vector_reproduces_its_producer"
+        }
+      ],
+      "commands": [
+        "conformance:check"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "decision",
         "id": "015-220"
       },
       "tests": [
