@@ -12,7 +12,12 @@
 //! obligation, or check as evidence; `not-applicable` records are inactive
 //! conditional obligations and the Coverage inventory items their rows
 //! name, with the obligation's reason; `owned-elsewhere` records are the
-//! Handoff Vectors, which their owners verify (D15:3312).
+//! Handoff Vectors, which their owners verify (D15:3312), and the decisions
+//! and Coverage inventory items that only one other owner's manifests name.
+//! A Coverage inventory subject is an item, or the part of an item with
+//! several owners that the obligation table or a manifest's
+//! `traceability.coverageItemIds` names; the generator refuses an entry 015
+//! does not let a manifest name (D15:3376, 3449).
 //!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
@@ -24,8 +29,9 @@
 //! the summary says so rather than counting them.
 //!
 //! This revision maps a subject only where the suite says so mechanically:
-//! a manifest's `traceability` names it, a case expects it, or an
-//! obligation's row names it. Mapping the rest is later work.
+//! a manifest's `traceability` names it, a case expects it, a relation's
+//! class is it, or an obligation's row names it. Mapping the rest is later
+//! work.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,13 +79,12 @@ const NOT_INVENTORIED: [&str; 2] = ["benchmark-pair", "benchmark-case"];
 const SELF: &str = "intlify_config";
 
 /// The ID inventories of design 015 the report traces: every Accepted
-/// Decision with its class, every Coverage inventory subject, an item split
-/// into the parts the obligation table names, and each obligation row's
-/// Coverage inventory subjects.
+/// Decision with its class, every Coverage inventory item, and each
+/// obligation row's Coverage inventory subjects, items or parts.
 #[derive(Debug)]
 pub(crate) struct Inventory {
     decisions: Vec<(String, &'static str)>,
-    coverage: Vec<String>,
+    items: Vec<String>,
     named: BTreeMap<String, Vec<String>>,
 }
 
@@ -151,27 +156,6 @@ impl Inventory {
                 }
             }
         }
-        // An item with parts the obligation table names is traced by those
-        // parts instead of as a whole.
-        let parts = named
-            .values()
-            .flatten()
-            .filter(|reference| reference.contains('/'))
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let mut coverage = Vec::new();
-        for item in items {
-            let split = parts
-                .iter()
-                .filter(|part| part.starts_with(&format!("{item}/")))
-                .cloned()
-                .collect::<Vec<_>>();
-            if split.is_empty() {
-                coverage.push(item);
-            } else {
-                coverage.extend(split);
-            }
-        }
         let decisions = decisions
             .into_iter()
             .map(|id| {
@@ -181,10 +165,113 @@ impl Inventory {
             .collect();
         Self {
             decisions,
-            coverage,
+            items,
             named,
         }
     }
+
+    /// The parts of items, `015-COV-NNN/<owner>`, that the obligation table
+    /// or a manifest of `suite` names.
+    fn parts(&self, suite: &Suite) -> BTreeSet<String> {
+        self.named
+            .values()
+            .flatten()
+            .cloned()
+            .chain(
+                suite
+                    .manifests
+                    .iter()
+                    .flat_map(|(_, manifest)| coverage_named(manifest).map(str::to_owned)),
+            )
+            .filter(|reference| reference.contains('/'))
+            .collect()
+    }
+
+    /// The Coverage inventory subjects of `suite`: each item, or the parts
+    /// that the obligation table or a manifest names in its place.
+    fn subjects(&self, suite: &Suite) -> Vec<String> {
+        split(&self.items, &self.parts(suite))
+    }
+}
+
+/// Each of `items`, or in its place the ones of `parts` that are its parts.
+fn split(items: &[String], parts: &BTreeSet<String>) -> Vec<String> {
+    let mut subjects = Vec::new();
+    for item in items {
+        let of = parts
+            .iter()
+            .filter(|part| part.starts_with(&format!("{item}/")))
+            .cloned()
+            .collect::<Vec<_>>();
+        if of.is_empty() {
+            subjects.push(item.clone());
+        } else {
+            subjects.extend(of);
+        }
+    }
+    subjects
+}
+
+/// The Coverage inventory references `manifest`'s `traceability` names.
+fn coverage_named(manifest: &Value) -> impl Iterator<Item = &str> {
+    manifest["traceability"]["coverageItemIds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+/// The verification owner of `manifest`: its `verificationOwner`, or this
+/// crate's for a manifest without one.
+fn owner_of(manifest: &Value) -> &str {
+    manifest["verificationOwner"].as_str().unwrap_or(SELF)
+}
+
+/// What the manifests of `suite` name in `traceability.coverageItemIds`
+/// that 015 does not let them name (D15:3376, 3449): an entry that is no
+/// inventory item's ID, a part of an owner other than the manifest's, an
+/// item whose parts the obligation table or a manifest names, and an
+/// obligation's entries other than exactly its row's. Empty when there is
+/// none.
+fn coverage_refused(suite: &Suite, inventory: &Inventory) -> Vec<String> {
+    let parts = inventory.parts(suite);
+    let mut refused = Vec::new();
+    for (array, manifest) in &suite.manifests {
+        let id = manifest["id"].as_str().unwrap_or_default();
+        let named = coverage_named(manifest).collect::<Vec<_>>();
+        if *array == "conditionalObligations" {
+            let row = inventory
+                .named
+                .get(id)
+                .map(|row| row.iter().map(String::as_str).collect::<Vec<_>>())
+                .unwrap_or_default();
+            if named != row {
+                refused.push(format!("{id} does not name exactly its row's items"));
+            }
+        }
+        for reference in named {
+            let (item, owner) = reference
+                .split_once('/')
+                .map_or((reference, None), |(item, owner)| (item, Some(owner)));
+            if !inventory.items.iter().any(|of| of == item) {
+                refused.push(format!(
+                    "{id} names {reference}, which is no inventory item"
+                ));
+            } else if let Some(owner) = owner {
+                if owner != owner_of(manifest) {
+                    refused.push(format!("{id} names {reference}, a part of another owner"));
+                }
+            } else if parts
+                .iter()
+                .any(|part| part.starts_with(&format!("{item}/")))
+            {
+                refused.push(format!(
+                    "{id} names {reference}, whose parts are traced instead"
+                ));
+            }
+        }
+    }
+    refused
 }
 
 /// A record or a gap for one subject.
@@ -326,9 +413,17 @@ fn findings_in(value: &Value, found: &mut BTreeSet<(String, Option<String>)>) {
 ///
 /// Returns the failure to parse a file of the suite, which this crate
 /// writes, or to serialize the report.
+///
+/// # Panics
+///
+/// Panics when a manifest's `traceability.coverageItemIds` names what 015
+/// does not let it name (D15:3376, 3449), so the generator writes no such
+/// suite.
 pub fn report(files: &[SuiteFile], design: &str) -> Result<SuiteFile, serde_json::Error> {
     let suite = Suite::read(files)?;
     let inventory = Inventory::read(design);
+    let refused = coverage_refused(&suite, &inventory);
+    assert!(refused.is_empty(), "{}", refused.join("; "));
     let mut traced = Vec::new();
     decisions(&suite, &inventory, &mut traced);
     checks(&suite, &mut traced);
@@ -430,7 +525,7 @@ fn decisions(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
             .collect::<BTreeSet<_>>();
         let owners = naming
             .iter()
-            .map(|(_, manifest)| manifest["verificationOwner"].as_str().unwrap_or(SELF))
+            .map(|(_, manifest)| owner_of(manifest))
             .collect::<BTreeSet<_>>();
         let owner = if owners.contains(SELF) {
             Some(SELF)
@@ -671,13 +766,16 @@ fn manifests(suite: &Suite, traced: &mut Vec<Traced>) {
             }
             _ => {
                 // A case traces something when its traceability names a
-                // decision, rule, or check. Its evidence is the case itself
-                // and the checks it names, references 015 permits.
-                let traces = ["decisionIds", "ruleIds", "checkIds"].iter().any(|member| {
-                    manifest["traceability"][*member]
-                        .as_array()
-                        .is_some_and(|named| !named.is_empty())
-                });
+                // decision, rule, check, or Coverage inventory item. Its
+                // evidence is the case itself and the checks it names,
+                // references 015 permits.
+                let traces = ["decisionIds", "ruleIds", "checkIds", "coverageItemIds"]
+                    .iter()
+                    .any(|member| {
+                        manifest["traceability"][*member]
+                            .as_array()
+                            .is_some_and(|named| !named.is_empty())
+                    });
                 let mut evidence = BTreeSet::new();
                 if traces {
                     evidence.insert(id.clone());
@@ -727,16 +825,17 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
         }
     }
     // Coverage inventory subjects: not applicable where an inactive
-    // obligation's row names them, mapped where a relation covers them.
+    // obligation's row names them, and otherwise traced through the
+    // manifests that name them and the relations whose class they are.
     let obligations = suite
         .of("conditionalObligations")
         .map(|manifest| (manifest["id"].as_str().unwrap_or_default(), manifest))
         .collect::<BTreeMap<_, _>>();
-    for subject in &inventory.coverage {
+    for subject in inventory.subjects(suite) {
         let naming = inventory
             .named
             .iter()
-            .find(|(_, named)| named.contains(subject))
+            .find(|(_, named)| named.contains(&subject))
             .and_then(|(row, _)| obligations.get(row.as_str()));
         let record = match naming {
             Some(obligation) if obligation["activationState"] == "inactive" => Some(json!({
@@ -747,22 +846,67 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
                 "verificationOwner": obligation["verificationOwner"],
                 "evidence": [obligation["id"]],
             })),
-            _ => {
-                mapped(
-                    "coverage-item",
-                    subject.clone(),
-                    &["resolver"],
-                    covered.get(subject).cloned().unwrap_or_default(),
-                )
-                .record
-            }
+            _ => covered_record(suite, &subject, covered.get(&subject)),
         };
         traced.push(Traced {
             kind: "coverage-item",
-            id: subject.clone(),
+            id: subject,
             record,
         });
     }
+}
+
+/// The record of the Coverage inventory `subject` that no inactive
+/// obligation names (D15:3449): mapped when this crate verifies a manifest
+/// that names it or a relation whose class it is, one of the cases
+/// `related`; owned elsewhere when the manifests naming it are one other
+/// owner's; and none, a gap, otherwise.
+fn covered_record(
+    suite: &Suite,
+    subject: &str,
+    related: Option<&BTreeSet<String>>,
+) -> Option<Value> {
+    let naming = suite
+        .manifests
+        .iter()
+        .filter(|(array, manifest)| {
+            *array != "conditionalObligations"
+                && coverage_named(manifest).any(|named| named == subject)
+        })
+        .collect::<Vec<_>>();
+    let mut evidence = naming
+        .iter()
+        .map(|(_, manifest)| manifest["id"].as_str().unwrap_or_default().to_owned())
+        .collect::<BTreeSet<_>>();
+    let mut classes = naming
+        .iter()
+        .map(|(array, _)| class_of(array))
+        .collect::<BTreeSet<_>>();
+    let mut owners = naming
+        .iter()
+        .map(|(_, manifest)| owner_of(manifest))
+        .collect::<BTreeSet<_>>();
+    if let Some(cases) = related {
+        evidence.extend(cases.iter().cloned());
+        classes.insert("resolver");
+        owners.insert(SELF);
+    }
+    let owner = if owners.contains(SELF) {
+        SELF
+    } else if owners.len() == 1 {
+        owners.first().copied()?
+    } else {
+        return None;
+    };
+    let elsewhere = owner != SELF;
+    Some(json!({
+        "subject": { "kind": "coverage-item", "id": subject },
+        "classes": classes,
+        "verificationStatus": if elsewhere { "owned-elsewhere" } else { "mapped" },
+        "reason": if elsewhere { json!("verified-by-owner") } else { Value::Null },
+        "verificationOwner": owner,
+        "evidence": evidence,
+    }))
 }
 
 /// Whether `manifest`'s `traceability` lists `id` under `member`.
@@ -948,7 +1092,22 @@ mod tests {
         let mut traced = Vec::new();
         manifests(
             &suite_of(
-                vec![case("empty", json!([])), case("named", json!(["check"]))],
+                vec![
+                    case("empty", json!([])),
+                    case("named", json!(["check"])),
+                    (
+                        "resolverCases",
+                        json!({
+                            "id": "covering",
+                            "traceability": {
+                                "decisionIds": [],
+                                "ruleIds": [],
+                                "checkIds": [],
+                                "coverageItemIds": ["015-COV-001"],
+                            },
+                        }),
+                    ),
+                ],
                 &[],
             ),
             &mut traced,
@@ -966,6 +1125,28 @@ mod tests {
             record("named").unwrap()["evidence"],
             json!(["check", "named"])
         );
+        assert_eq!(record("covering").unwrap()["evidence"], json!(["covering"]));
+    }
+
+    #[test]
+    #[should_panic(expected = "015-a names 015-COV-999, which is no inventory item")]
+    fn the_report_refuses_a_manifest_naming_what_015_does_not_let_it_name() {
+        let manifest = json!({
+            "id": "015-a",
+            "traceability": { "coverageItemIds": ["015-COV-999"] },
+        });
+        let index = json!({ "resolverCases": [{ "id": "015-a", "path": "cases/a.json" }] });
+        let files = [
+            SuiteFile {
+                path: crate::conformance::index::PATH.to_owned(),
+                bytes: serde_json::to_vec(&index).unwrap(),
+            },
+            SuiteFile {
+                path: "cases/a.json".to_owned(),
+                bytes: serde_json::to_vec(&manifest).unwrap(),
+            },
+        ];
+        let _ = report(&files, "- `015-COV-001` an item");
     }
 
     #[test]
@@ -1010,19 +1191,159 @@ mod tests {
             ])
         );
         // 347 items, 18 of them split into the 43 parts the obligation
-        // table names.
-        let parts = inventory
-            .coverage
-            .iter()
-            .filter(|id| id.contains('/'))
-            .count();
+        // table names, when no manifest names a part.
+        let coverage = inventory.subjects(&suite_of(Vec::new(), &[]));
+        let parts = coverage.iter().filter(|id| id.contains('/')).count();
         assert_eq!(parts, 43);
-        assert_eq!(inventory.coverage.len(), 347 - 18 + 43);
+        assert_eq!(inventory.items.len(), 347);
+        assert_eq!(coverage.len(), 347 - 18 + 43);
         assert_eq!(inventory.named.len(), 19);
         assert_eq!(
             coverage_references("`015-COV-219/020`, `015-COV-231`, 015-COV-12"),
             ["015-COV-219/020", "015-COV-231"]
         );
+    }
+
+    #[test]
+    fn a_coverage_item_is_traced_through_the_manifests_naming_it() {
+        let inventory = Inventory::read(concat!(
+            "- `015-COV-001` one\n- `015-COV-002` two\n",
+            "- `015-COV-003` three\n- `015-COV-004` four",
+        ));
+        let named = |id: &str, owner: Option<&str>, items: &[&str]| {
+            let mut manifest = json!({ "id": id, "traceability": { "coverageItemIds": items } });
+            if let Some(owner) = owner {
+                manifest["verificationOwner"] = json!(owner);
+            }
+            manifest
+        };
+        let suite = suite_of(
+            vec![
+                ("resolverCases", named("015-a", None, &["015-COV-001"])),
+                (
+                    "handoffVectors",
+                    named("015-v", Some("020"), &["015-COV-001", "015-COV-002/020"]),
+                ),
+                (
+                    "handoffVectors",
+                    named("015-w", Some("024"), &["015-COV-003"]),
+                ),
+                (
+                    "handoffVectors",
+                    named("015-x", Some("025"), &["015-COV-003"]),
+                ),
+            ],
+            &[],
+        );
+        assert!(coverage_refused(&suite, &inventory).is_empty());
+        // A part a manifest names stands for its item.
+        assert_eq!(
+            inventory.subjects(&suite),
+            [
+                "015-COV-001",
+                "015-COV-002/020",
+                "015-COV-003",
+                "015-COV-004"
+            ]
+        );
+        let record = |subject: &str| covered_record(&suite, subject, None);
+        // This crate verifies a case naming the item.
+        let one = record("015-COV-001").unwrap();
+        assert_eq!(one["verificationStatus"], "mapped");
+        assert_eq!(one["reason"], Value::Null);
+        assert_eq!(one["verificationOwner"], SELF);
+        assert_eq!(one["classes"], json!(["handoff-vector", "resolver"]));
+        assert_eq!(one["evidence"], json!(["015-a", "015-v"]));
+        // One other owner's vector alone names the part.
+        let part = record("015-COV-002/020").unwrap();
+        assert_eq!(part["verificationStatus"], "owned-elsewhere");
+        assert_eq!(part["reason"], "verified-by-owner");
+        assert_eq!(part["verificationOwner"], "020");
+        assert_eq!(part["classes"], json!(["handoff-vector"]));
+        assert_eq!(part["evidence"], json!(["015-v"]));
+        // Two other owners share an item, and nothing names the last.
+        assert!(record("015-COV-003").is_none());
+        assert!(record("015-COV-004").is_none());
+        // An obligation naming an item is no evidence that anyone
+        // verifies it.
+        let waiting = suite_of(
+            vec![(
+                "conditionalObligations",
+                named("015-HV-001", Some("027"), &["015-COV-004"]),
+            )],
+            &[],
+        );
+        assert!(covered_record(&waiting, "015-COV-004", None).is_none());
+        // A relation's class maps the item it is.
+        let related = BTreeSet::from(["015-b".to_owned()]);
+        let by_relation = covered_record(&suite, "015-COV-004", Some(&related)).unwrap();
+        assert_eq!(by_relation["verificationStatus"], "mapped");
+        assert_eq!(by_relation["classes"], json!(["resolver"]));
+        assert_eq!(by_relation["evidence"], json!(["015-b"]));
+    }
+
+    #[test]
+    fn a_manifest_names_only_what_015_lets_it_name() {
+        let inventory = Inventory::read(concat!(
+            "- `015-COV-001` one\n- `015-COV-002` two\n",
+            "| `015-HV-003` | form | declared | none | `016` | Vectors (`015-COV-002/016`) |",
+        ));
+        let named = |array: &'static str, id: &str, owner: &str, items: &[&str]| {
+            (
+                array,
+                json!({
+                    "id": id,
+                    "verificationOwner": owner,
+                    "traceability": { "coverageItemIds": items },
+                }),
+            )
+        };
+        let refused = |manifests: Vec<(&'static str, Value)>| {
+            coverage_refused(&suite_of(manifests, &[]), &inventory)
+        };
+        assert!(refused(vec![
+            named(
+                "conditionalObligations",
+                "015-HV-003",
+                "016",
+                &["015-COV-002/016"]
+            ),
+            named("resolverCases", "015-a", SELF, &["015-COV-001"]),
+        ])
+        .is_empty());
+        for (manifest, why) in [
+            (
+                named("conditionalObligations", "015-HV-003", "016", &[]),
+                "does not name exactly its row's items",
+            ),
+            (
+                named(
+                    "conditionalObligations",
+                    "015-HV-003",
+                    "016",
+                    &["015-COV-002/016", "015-COV-001"],
+                ),
+                "does not name exactly its row's items",
+            ),
+            (
+                named("resolverCases", "015-a", SELF, &["015-COV-009"]),
+                "which is no inventory item",
+            ),
+            (
+                named("handoffVectors", "015-v", "020", &["015-COV-001/024"]),
+                "a part of another owner",
+            ),
+            (
+                named("resolverCases", "015-a", SELF, &["015-COV-002"]),
+                "whose parts are traced instead",
+            ),
+        ] {
+            let refused = refused(vec![manifest]);
+            assert!(
+                refused.len() == 1 && refused[0].contains(why),
+                "{why}: {refused:?}"
+            );
+        }
     }
 
     #[test]
@@ -1107,9 +1428,11 @@ mod tests {
                 .unwrap()
                 .clone()
         };
-        // Every vector is its owner's and every obligation is inactive.
+        // Every vector is its owner's, every obligation is inactive, and so
+        // is every Coverage inventory subject an obligation's row names.
         assert_eq!(summary("handoff-vector")["ownedElsewhere"], 87);
         assert_eq!(summary("conditional-obligation")["notApplicable"], 19);
+        assert_eq!(summary("coverage-item")["notApplicable"], 58);
         // Every construction rule and reason, boundary kind, and admission
         // rule has its case.
         for kind in [

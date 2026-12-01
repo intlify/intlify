@@ -132,10 +132,10 @@
       "kind": "coverage-item",
       "inventoried": true,
       "subjects": 372,
-      "mapped": 1,
+      "mapped": 2,
       "notApplicable": 58,
       "ownedElsewhere": 0,
-      "gaps": 313
+      "gaps": 312
     },
     {
       "kind": "benchmark-pair",
@@ -24228,6 +24228,21 @@
     {
       "subject": {
         "kind": "coverage-item",
+        "id": "015-COV-245"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-not-in-project"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "coverage-item",
         "id": "015-COV-266"
       },
       "classes": [
@@ -25990,10 +26005,6 @@
     {
       "kind": "coverage-item",
       "id": "015-COV-244"
-    },
-    {
-      "kind": "coverage-item",
-      "id": "015-COV-245"
     },
     {
       "kind": "coverage-item",

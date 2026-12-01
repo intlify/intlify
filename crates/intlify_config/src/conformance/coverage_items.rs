@@ -8,8 +8,9 @@
 //! several owners, the ID of the part the manifest verifies,
 //! `015-COV-NNN/<owner>` with the manifest's verification owner. A
 //! conditional obligation names exactly the items and parts its row of the
-//! obligation table names (D15:3376). A manifest this table leaves out
-//! names no item yet.
+//! obligation table names (D15:3376). The report traces each item through
+//! the manifests that name it; a manifest this table leaves out names no
+//! item yet.
 
 /// The items and parts each obligation's row names, in the row's order,
 /// the rows in the order of the obligation table.
@@ -95,12 +96,17 @@ const OBLIGATIONS: [(&str, &[&str]); 19] = [
     ("015-HV-013", &["015-COV-228/030", "015-COV-230/030"]),
 ];
 
+/// The items and parts each case covers, for the cases mapped so far, in
+/// ascending unsigned byte order of their IDs.
+const CASES: [(&str, &[&str]); 1] = [("015-locale-default-not-in-project", &["015-COV-245"])];
+
 /// The items and parts the manifest `id` covers, in the order its
 /// `traceability.coverageItemIds` lists them: an obligation's are its
-/// row's, and every other manifest names none yet.
+/// row's, and a case's those it is mapped to.
 pub(crate) fn of(id: &str) -> &'static [&'static str] {
     OBLIGATIONS
         .iter()
+        .chain(&CASES)
         .find(|(of, _)| *of == id)
         .map_or(&[], |(_, items)| items)
 }
@@ -119,7 +125,8 @@ mod tests {
             assert!(!items.is_empty(), "{id}");
             assert_eq!(of(id), items);
         }
-        assert!(of("015-locale-default-not-in-project").is_empty());
+        assert_eq!(of("015-locale-default-not-in-project"), ["015-COV-245"]);
+        assert!(of("015-locale-requested-empty").is_empty());
         assert!(of("015-XV-999").is_empty());
     }
 
@@ -140,5 +147,23 @@ mod tests {
             manifests += 1;
         }
         assert!(manifests > 0);
+    }
+
+    #[test]
+    fn each_manifest_the_tables_name_is_in_the_committed_suite() {
+        let index: serde_json::Value =
+            serde_json::from_str(include_str!("../../conformance/suite-index-v0.json")).unwrap();
+        let ids = index
+            .as_object()
+            .unwrap()
+            .values()
+            .filter_map(serde_json::Value::as_array)
+            .flatten()
+            .filter_map(|entry| entry["id"].as_str())
+            .collect::<Vec<_>>();
+        for (id, _) in OBLIGATIONS.iter().chain(&CASES) {
+            assert!(ids.contains(id), "{id}");
+        }
+        assert!(CASES.windows(2).all(|pair| pair[0].0 < pair[1].0));
     }
 }

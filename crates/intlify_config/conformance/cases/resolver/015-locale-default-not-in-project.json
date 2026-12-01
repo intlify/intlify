@@ -46,7 +46,9 @@
       "locale.default-requested.member",
       "target.effective-default.supported"
     ],
-    "coverageItemIds": []
+    "coverageItemIds": [
+      "015-COV-245"
+    ]
   },
   "relations": [
     {

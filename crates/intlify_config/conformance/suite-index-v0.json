@@ -1877,7 +1877,7 @@
     {
       "id": "015-locale-default-not-in-project",
       "path": "cases/resolver/015-locale-default-not-in-project.json",
-      "digest": "sha256:04a5cc83b561700419f3a03d39edc7f40053270ba9f83919b3df2e9c79582e33"
+      "digest": "sha256:1e92aa23b57124e7e0c08d18d34861142eaee3b3de05eb08080f05712444f62a"
     },
     {
       "id": "015-locale-default-requested-identifier-exceeded",

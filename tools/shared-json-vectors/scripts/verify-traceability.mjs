@@ -171,11 +171,6 @@ for (const line of design) {
     rows.set(match[1], line.match(/015-COV-\d{3}(?:\/[0-9a-z-]+)?/g) ?? [])
   }
 }
-const parts = new Set([...rows.values()].flat().filter(reference => reference.includes('/')))
-const coverage = items.flatMap(item => {
-  const split = [...parts].filter(part => part.startsWith(`${item}/`))
-  return split.length > 0 ? split : [item]
-})
 
 // The suite.
 const index = read('suite-index-v0.json').value
@@ -183,6 +178,50 @@ const manifests = []
 for (const [array, kindClass] of Object.entries(ARRAYS)) {
   for (const entry of index[array] ?? []) {
     manifests.push({ array, kindClass, value: read(entry.path).value })
+  }
+}
+/**
+ * The Coverage inventory references a manifest's traceability names.
+ *
+ * @param manifest - The manifest.
+ * @returns The references.
+ */
+function coverageNamed(manifest) {
+  return manifest.value.traceability?.coverageItemIds ?? []
+}
+// Each item's parts, `015-COV-NNN/<owner>`, that the obligation table or a
+// manifest names; an item with parts is traced by them instead.
+const parts = new Set(
+  [...rows.values(), ...manifests.map(coverageNamed)]
+    .flat()
+    .filter(reference => reference.includes('/'))
+)
+const coverage = items.flatMap(item => {
+  const split = [...parts].filter(part => part.startsWith(`${item}/`))
+  return split.length > 0 ? split : [item]
+})
+// A manifest names an inventory item, or the part of one that its own
+// owner verifies, never an item traced by its parts; an obligation names
+// exactly its row's items.
+for (const manifest of manifests) {
+  const { array, value } = manifest
+  if (
+    array === 'conditionalObligations' &&
+    !isDeepStrictEqual(coverageNamed(manifest), rows.get(value.id) ?? [])
+  ) {
+    fail(`manifest ${value.id}: does not name exactly its row's items`)
+  }
+  for (const reference of coverageNamed(manifest)) {
+    const [item, owner] = reference.split('/')
+    if (!items.includes(item)) {
+      fail(`manifest ${value.id}: names ${reference}, which is no inventory item`)
+    } else if (owner !== undefined) {
+      if (owner !== (value.verificationOwner ?? SELF)) {
+        fail(`manifest ${value.id}: names ${reference}, a part of another owner`)
+      }
+    } else if ([...parts].some(part => part.startsWith(`${item}/`))) {
+      fail(`manifest ${value.id}: names ${reference}, whose parts are traced instead`)
+    }
   }
 }
 /**
@@ -369,11 +408,31 @@ for (const [row, named] of rows) {
     }
   }
 }
+// A subject no inactive obligation names is mapped when this suite
+// verifies a manifest naming it or a relation whose class it is, owned
+// elsewhere when the manifests naming it are one other owner's, and a gap
+// otherwise.
+const coverageOwner = new Map()
 for (const subject of coverage) {
+  if (notApplicable.has(subject)) {
+    expect('coverage-item', subject, [notApplicable.get(subject).id])
+    continue
+  }
+  const naming = manifests.filter(
+    manifest =>
+      manifest.array !== 'conditionalObligations' && coverageNamed(manifest).includes(subject)
+  )
+  const related = covered.get(subject) ?? []
+  const owners = new Set([
+    ...naming.map(manifest => manifest.value.verificationOwner ?? SELF),
+    ...(related.length > 0 ? [SELF] : [])
+  ])
+  const owner = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
+  coverageOwner.set(subject, owner)
   expect(
     'coverage-item',
     subject,
-    notApplicable.has(subject) ? [notApplicable.get(subject).id] : (covered.get(subject) ?? [])
+    owner === undefined ? [] : [...naming.map(manifest => manifest.value.id), ...related]
   )
 }
 
@@ -441,6 +500,14 @@ for (const record of report.records ?? []) {
       record.verificationOwner !== obligation?.verificationOwner
     ) {
       fail(`record ${kind}/${id}: is not applicable with its obligation's reason and owner`)
+    }
+  } else if (kind === 'coverage-item' && coverageOwner.get(id) !== SELF) {
+    if (
+      status !== 'owned-elsewhere' ||
+      record.reason !== 'verified-by-owner' ||
+      record.verificationOwner !== coverageOwner.get(id)
+    ) {
+      fail(`record ${kind}/${id}: is verified by the one owner of the manifests naming it`)
     }
   } else if (status !== 'mapped' || record.reason !== null || record.verificationOwner !== SELF) {
     fail(`record ${kind}/${id}: is not mapped by this suite`)
