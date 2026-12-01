@@ -5,11 +5,11 @@
     {
       "kind": "decision",
       "inventoried": true,
-      "subjects": 219,
+      "subjects": 220,
       "mapped": 107,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 109
+      "gaps": 110
     },
     {
       "kind": "check",
@@ -25082,6 +25082,10 @@
     {
       "kind": "decision",
       "id": "015-217"
+    },
+    {
+      "kind": "decision",
+      "id": "015-220"
     },
     {
       "kind": "coverage-item",
