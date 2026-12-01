@@ -6,10 +6,10 @@
       "kind": "decision",
       "inventoried": true,
       "subjects": 220,
-      "mapped": 116,
+      "mapped": 117,
       "notApplicable": 0,
       "ownedElsewhere": 3,
-      "gaps": 101
+      "gaps": 100
     },
     {
       "kind": "check",
@@ -667,6 +667,41 @@
         "015-storefront-two-groups"
       ],
       "decisionClass": "resolver-semantic"
+    },
+    {
+      "subject": {
+        "kind": "decision",
+        "id": "015-045"
+      },
+      "classes": [
+        "handoff-vector",
+        "implementation-validation"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-handoff-binding-subset-execution-integration",
+        "015-handoff-binding-subset-governance-and-store",
+        "015-handoff-binding-subset-message-linker-jobs",
+        "015-handoff-binding-subset-message-linker-web",
+        "015-handoff-binding-subset-project-graph",
+        "015-handoff-binding-subset-release-assembly-jobs",
+        "015-handoff-binding-subset-release-assembly-web",
+        "015-handoff-binding-subset-requirement-planner-jobs",
+        "015-handoff-binding-subset-requirement-planner-web",
+        "015-handoff-binding-subset-source-producer",
+        "015-handoff-binding-subset-synchronization",
+        "015-handoff-binding-subset-target-exporter-server",
+        "015-handoff-binding-subset-target-exporter-worker",
+        "intlify_config::conformance::handoff_vectors::bindings::tests::each_subset_is_what_015_s_consumer_table_gives",
+        "intlify_config::conformance::handoff_vectors::bindings::tests::every_consumer_of_the_table_has_its_vectors_and_owner",
+        "intlify_config::conformance::handoff_vectors::bindings::tests::every_subset_keeps_the_sidecar_s_order_and_the_resource_limits",
+        "intlify_config::conformance::handoff_vectors::tests::a_producer_hands_over_whole_groups_of_a_checked_outcome_only",
+        "intlify_config::conformance::runner::tests::a_handoff_vector_reproduces_its_producer",
+        "vp run conformance:check"
+      ],
+      "decisionClass": "non-resolver"
     },
     {
       "subject": {
@@ -25001,10 +25036,6 @@
     {
       "kind": "decision",
       "id": "015-043"
-    },
-    {
-      "kind": "decision",
-      "id": "015-045"
     },
     {
       "kind": "decision",
