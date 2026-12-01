@@ -91,6 +91,17 @@ impl Place {
             }
         }
     }
+
+    /// The decisions a case of `spelling` here shows: the spelling's, and for
+    /// an invalid project source default, the decision that a present
+    /// default is checked under the common locale rules (D15:1369, Decision
+    /// 015-026).
+    const fn decisions(self, spelling: Spelling) -> &'static [&'static str] {
+        match (self, spelling) {
+            (Self::DefaultSource, Spelling::Invalid) => &["015-012", "015-026"],
+            _ => spelling.decisions(),
+        }
+    }
 }
 
 /// An object of one member, `key` holding `value`.
@@ -334,7 +345,7 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 constructed,
                 id,
                 &storefront,
-                spelling.decisions(),
+                place.decisions(spelling),
                 std::slice::from_ref(check),
             ));
         }
@@ -429,6 +440,26 @@ mod tests {
             place,
             Place::DefaultSource | Place::DefaultRequested | Place::TargetDefaultRequested
         )
+    }
+
+    /// A place's decisions keep its spelling's, which every place shows.
+    #[test]
+    fn a_place_s_decisions_keep_its_spelling_s() {
+        for (place, _, _) in &PLACES {
+            for spelling in Spelling::ALL {
+                let decisions = place.decisions(spelling);
+                assert!(
+                    spelling
+                        .decisions()
+                        .iter()
+                        .all(|decision| decisions.contains(decision)),
+                    "{decisions:?}"
+                );
+            }
+        }
+        assert!(Place::DefaultSource
+            .decisions(Spelling::Invalid)
+            .contains(&"015-026"));
     }
 
     /// Each canonical case reports its place's spelling at its check, past

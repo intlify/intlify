@@ -146,7 +146,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "external-profile-selector-binding",
         short: "selector",
-        decisions: &["015-167"],
+        decisions: &["015-089", "015-167"],
         cases: selector,
     },
     Kind {
@@ -164,7 +164,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "programmatic-entry-snapshot",
         short: "snapshot",
-        decisions: &["015-146", "015-200"],
+        decisions: &["015-098", "015-146", "015-200"],
         cases: snapshot,
     },
     Kind {
@@ -182,7 +182,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "resolver-construction-identity-reference",
         short: "construction-identity",
-        decisions: &["015-117"],
+        decisions: &["015-095", "015-117", "015-125"],
         cases: construction_identity,
     },
 ];

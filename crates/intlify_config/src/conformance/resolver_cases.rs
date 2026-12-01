@@ -848,7 +848,8 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: reordered,
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: &["015-036", "015-088", "015-129"],
+            // The collection keyed by its members, not their positions.
+            decisions: &["015-036", "015-088", "015-129", "015-159", "015-177"],
             checks: &[],
             relations: Related::equivalence(
                 "015-COV-028",
@@ -919,7 +920,17 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common,
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: &["015-037", "015-060", "015-064", "015-066", "015-218"],
+            // The decisions it shows, among them the rule of each refusal
+            // case that the storefront meets, its positive case (Decision
+            // 015-222).
+            decisions: &[
+                "015-004", "015-009", "015-028", "015-031", "015-037", "015-038", "015-041",
+                "015-057", "015-060", "015-064", "015-065", "015-066", "015-067", "015-069",
+                "015-073", "015-074", "015-085", "015-090", "015-091", "015-097", "015-103",
+                "015-111", "015-118", "015-133", "015-135", "015-136", "015-137", "015-139",
+                "015-150", "015-151", "015-155", "015-163", "015-184", "015-194", "015-196",
+                "015-218",
+            ],
             // The checks that list no possible Finding code, each of which
             // owns a row of the storefront's outcomes (Decision 015-218).
             checks: &[
@@ -949,7 +960,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: fallback.common(constructed),
             file: Side::Paired(fallback.file()),
             programmatic: Side::Paired(fallback.programmatic()),
-            decisions: &["015-026", "015-030"],
+            decisions: &["015-026", "015-030", "015-158"],
             checks: &[],
             relations: Vec::new(),
         },

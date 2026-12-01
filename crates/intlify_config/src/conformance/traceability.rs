@@ -2007,6 +2007,35 @@ mod tests {
     }
 
     #[test]
+    fn every_decision_a_case_names_has_the_cases_015_asks_for() {
+        let report = &written();
+        let suite = Suite::read(super::super::index::written::suite()).unwrap();
+        let mapped = report["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| {
+                record["subject"]["kind"] == "decision" && record["verificationStatus"] == "mapped"
+            })
+            .map(|record| record["subject"]["id"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        for (array, manifest) in &suite.manifests {
+            // A vector or an obligation is no case.
+            if ["handoffVectors", "conditionalObligations"].contains(array) {
+                continue;
+            }
+            for id in manifest["traceability"]["decisionIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                let id = id.as_str().unwrap();
+                assert!(mapped.contains(id), "{} names {id}", manifest["id"]);
+            }
+        }
+    }
+
+    #[test]
     fn the_suite_s_own_subjects_are_traced_by_its_manifests() {
         let report = &written();
         let summary = |kind: &str| {
@@ -2035,6 +2064,9 @@ mod tests {
         ] {
             assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
+        // Every decision a case names has the cases 015 asks for.
+        assert_eq!(summary("decision")["mapped"], 118);
+        assert_eq!(summary("decision")["gaps"], 101);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
         assert_eq!(summary("boundary-kind")["subjects"], 13);

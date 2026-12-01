@@ -22,7 +22,9 @@
 //! one statically known incompatibility (D15:2099-2104, Decisions 015-034,
 //! 015-055); and the server and the browser each take both roles, with a
 //! relation each way. A Target Profile with both roles lists them in byte
-//! order, as its closed body requires.
+//! order, as its closed body requires. Each refusal of a group or a
+//! relation is one of the partition and the hydration validation that 015
+//! defines for every consumer (Decision 015-044).
 //!
 //! Each counting bound of `targetGrouping` these phases apply is set in the
 //! policy and the capability alike, one below and at what the storefront
@@ -166,19 +168,19 @@ static CHANGED: [Changed; 17] = [
     (
         "015-group-member-unknown",
         &["group.member.known"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| *members(storefront) = json!(["browser", "server", "mobile"]),
     ),
     (
         "015-group-member-duplicate",
         &["group.member.unique"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| *members(storefront) = json!(["browser", "server", "browser"]),
     ),
     (
         "015-group-target-unassigned",
         &["group.target.single-group"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             storefront.add_worker(&["ja"]);
             app(storefront)["deploymentGroups"]
@@ -190,7 +192,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-group-target-assigned-to-multiple-groups",
         &["group.target.single-group"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             storefront.add_worker(&["ja"]);
             app(storefront)["deploymentGroups"][JOBS.0]["members"] = json!(["worker", "browser"]);
@@ -199,13 +201,13 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-endpoint-unknown",
         &["hydration.endpoint.known", "hydration.endpoint.same-group"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| *relations(storefront) = json!([{ "server": "edge", "client": "browser" }]),
     ),
     (
         "015-hydration-endpoint-cross-group",
         &["hydration.endpoint.same-group"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             worker_in(storefront, JOBS.0, &[CLIENT]);
             *relations(storefront) = json!([
@@ -217,19 +219,19 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-server-capability-missing",
         &["hydration.endpoint.role"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| reprofile(storefront, "server", &[], |_| {}),
     ),
     (
         "015-hydration-client-capability-missing",
         &["hydration.endpoint.role"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| reprofile(storefront, "browser", &[], |_| {}),
     ),
     (
         "015-hydration-endpoint-equal",
         &["hydration.relation.distinct-endpoints"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT, SERVER], |_| {});
             *relations(storefront) = json!([{ "server": "browser", "client": "browser" }]);
@@ -238,7 +240,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-relation-duplicate",
         &["hydration.relation.unique"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             *relations(storefront) = json!([
                 { "server": "server", "client": "browser" },
@@ -249,7 +251,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-requested-locales-different",
         &["hydration.relation.same-requested-locales"],
-        &["015-034", "015-055"],
+        &["015-034", "015-044", "015-055"],
         |storefront| {
             app(storefront)["targetProfiles"]["server"]["requestedLocales"] = json!(["en"]);
         },
@@ -257,7 +259,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-effective-default-different",
         &["hydration.relation.same-effective-default"],
-        &["015-034", "015-055"],
+        &["015-034", "015-044", "015-055"],
         |storefront| {
             app(storefront)["targetProfiles"]["server"]["defaultRequestedLocale"] = json!("ja");
         },
@@ -265,7 +267,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-capability-incompatible",
         &["hydration.relation.static-compatibility"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT], |content| {
                 content["mf2Specification"]["revision"] = json!("47");
@@ -275,7 +277,7 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-dual-role",
         &["hydration.target.single-role"],
-        &["015-034"],
+        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT, SERVER], |_| {});
             reprofile(storefront, "server", &[CLIENT, SERVER], |_| {});
