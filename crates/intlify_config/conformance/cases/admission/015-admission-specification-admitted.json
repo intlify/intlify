@@ -69,6 +69,7 @@
       "015.input-admission.profile-resolution-specification-input.duplicate-member",
       "015.input-admission.profile-resolution-specification-input.unknown-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

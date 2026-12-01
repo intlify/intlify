@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "selection.profiles.within-capability"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

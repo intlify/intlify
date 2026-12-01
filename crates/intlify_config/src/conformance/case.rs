@@ -66,7 +66,7 @@ pub(crate) const PATH: &str = "schemas/case-v0.schema.json";
 
 /// The Case Schema's file digest, which the runner pins.
 pub(crate) const DIGEST: &str =
-    "sha256:d9401b8e436a76fa12453f39fa653f5a239de9bee542b549e889882550d636e7";
+    "sha256:36faa40dd78f573c1e0e6f07b5e60a93193764fb0d527c90ddb6b602b2dd66db";
 
 /// A case or Handoff Vector ID: `015-` and lowercase kebab-case.
 pub(crate) const CASE_ID_PATTERN: &str = "^015-[a-z0-9]+(?:-[a-z0-9]+)*$";
@@ -88,6 +88,16 @@ const INPUT_ADMISSION_RULE_PATTERN: &str =
 
 /// A Coverage inventory item's ID.
 const COVERAGE_ITEM_PATTERN: &str = "^015-COV-[0-9]{3}$";
+
+/// A Coverage inventory reference a manifest's `traceability` names: an
+/// item's ID, or the ID of the part of an item with several owners that one
+/// verification owner verifies, `015-COV-NNN/<owner>` (D15:3449).
+fn coverage_reference_pattern() -> String {
+    format!(
+        "^015-COV-[0-9]{{3}}(?:/(?:{}))?$",
+        VERIFICATION_OWNERS.join("|")
+    )
+}
 
 /// A Resolver Construction Identity's text: `rci0_` and the unpadded
 /// base64url of 32 bytes, whose last character carries four bits.
@@ -813,6 +823,10 @@ fn shared(definitions: &mut Map<String, Value>) {
                 })),
             ),
             ("checkIds", unique(pattern(CHECK_ID_PATTERN))),
+            (
+                "coverageItemIds",
+                unique(pattern(&coverage_reference_pattern())),
+            ),
         ]),
     );
     definitions.insert("verificationOwner".into(), strings(VERIFICATION_OWNERS));
@@ -1762,7 +1776,8 @@ mod tests {
         json!({
             "decisionIds": ["015-086"],
             "ruleIds": ["015.construction.registryMember.file-digest"],
-            "checkIds": []
+            "checkIds": [],
+            "coverageItemIds": []
         })
     }
 
@@ -2093,6 +2108,13 @@ mod tests {
                 "checkIds",
                 "locale.default-requested.member",
                 "015.locale.default-requested.member",
+            ),
+            ("coverageItemIds", "015-COV-002", "015-COV-02"),
+            ("coverageItemIds", "015-COV-326/016", "015-COV-326/017"),
+            (
+                "coverageItemIds",
+                "015-COV-344/product-integration",
+                "015-COV-344/",
             ),
         ] {
             assert!(

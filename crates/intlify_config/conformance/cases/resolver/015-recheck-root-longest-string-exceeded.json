@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "resource-policy.root-longest-string.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

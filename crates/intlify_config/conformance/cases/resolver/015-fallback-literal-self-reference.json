@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "fallback.candidate.distinct-from-source"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

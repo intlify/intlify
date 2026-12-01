@@ -50,7 +50,8 @@
       "required": [
         "decisionIds",
         "ruleIds",
-        "checkIds"
+        "checkIds",
+        "coverageItemIds"
       ],
       "properties": {
         "decisionIds": {
@@ -86,6 +87,14 @@
           "items": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+          },
+          "uniqueItems": true
+        },
+        "coverageItemIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^015-COV-[0-9]{3}(?:/(?:intlify_config|016|019|020|021|022|023|024|025|026|027|029|030|product-integration))?$"
           },
           "uniqueItems": true
         }

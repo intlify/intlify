@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.registryPackage.revision"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

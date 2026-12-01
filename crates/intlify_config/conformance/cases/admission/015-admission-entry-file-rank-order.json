@@ -42,6 +42,7 @@
       "015.input-admission.file-source-identity-revision.unstable-source-identity",
       "015.input-admission.external-profile-selector-binding.unsafe-host-inspection"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

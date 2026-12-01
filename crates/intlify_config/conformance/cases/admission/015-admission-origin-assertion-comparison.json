@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.safe-origin-kind.evidence-kind-incompatible"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

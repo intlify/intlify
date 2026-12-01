@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.file-source-identity-revision.source-snapshot-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

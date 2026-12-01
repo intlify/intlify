@@ -63,6 +63,7 @@
       "015.input-admission.resource-limit-policy-verification-input.verification-revision-mismatch",
       "015.input-admission.resource-limit-policy-verification-input.verification-digest-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

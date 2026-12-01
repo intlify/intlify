@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "structural.target-key.field-value"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

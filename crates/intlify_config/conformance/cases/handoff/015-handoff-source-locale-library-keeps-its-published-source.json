@@ -35,6 +35,7 @@
       "015-026"
     ],
     "ruleIds": [],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

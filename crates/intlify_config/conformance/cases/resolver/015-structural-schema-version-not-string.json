@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "structural.schema-selection.string-schema-version"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

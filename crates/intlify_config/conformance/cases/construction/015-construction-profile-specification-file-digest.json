@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.profileSpecification.file-digest"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "structural.root.field-value"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

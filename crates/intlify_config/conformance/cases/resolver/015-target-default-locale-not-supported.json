@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "target.effective-default.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -45,7 +45,8 @@
     ],
     "checkIds": [
       "reporting.diagnostic-domain.complete"
-    ]
+    ],
+    "coverageItemIds": []
   },
   "relations": [
     {

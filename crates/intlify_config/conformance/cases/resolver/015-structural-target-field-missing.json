@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "structural.target.required-field"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "specification.message-locale-fallback.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -125,6 +125,7 @@
       "015-049"
     ],
     "ruleIds": [],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

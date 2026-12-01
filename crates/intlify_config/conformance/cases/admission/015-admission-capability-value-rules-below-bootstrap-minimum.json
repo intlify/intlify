@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.implementation-capability.below-bootstrap-minimum"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

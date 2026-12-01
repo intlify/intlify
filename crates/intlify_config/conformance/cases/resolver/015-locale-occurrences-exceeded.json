@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "locale.occurrences.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

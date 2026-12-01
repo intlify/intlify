@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.safe-origin-kind.unknown-safe-origin-kind"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

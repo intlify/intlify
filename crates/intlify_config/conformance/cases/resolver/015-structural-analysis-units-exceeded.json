@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "structural.analysis.within-capability"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

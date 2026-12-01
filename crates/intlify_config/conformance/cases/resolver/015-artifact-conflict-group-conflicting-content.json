@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "artifact.conflict-group.consistent-content"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "coverage.domain.unique"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -54,6 +54,7 @@
       "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound",
       "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -39,6 +39,7 @@
     ],
     "checkIds": [
       "entry.input.well-formed-json"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

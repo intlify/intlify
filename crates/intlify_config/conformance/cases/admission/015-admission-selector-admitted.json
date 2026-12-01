@@ -35,6 +35,7 @@
       "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
       "015.input-admission.external-profile-selector-binding.malformed-normalized-selector"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

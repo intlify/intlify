@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "negotiation.destination.member"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "locale.target-requested.canonical"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

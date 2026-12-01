@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "specification.locale-data.conformance-readable"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

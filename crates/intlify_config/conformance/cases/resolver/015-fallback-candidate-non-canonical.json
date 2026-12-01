@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "fallback.candidate.canonical"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

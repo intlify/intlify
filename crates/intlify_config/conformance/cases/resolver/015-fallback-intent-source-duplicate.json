@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "fallback.intent-source.unique"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

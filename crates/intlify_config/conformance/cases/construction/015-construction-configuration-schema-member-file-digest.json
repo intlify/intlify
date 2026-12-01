@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.configurationSchemaMember.file-digest"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

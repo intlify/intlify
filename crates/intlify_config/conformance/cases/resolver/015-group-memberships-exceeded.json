@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "group.memberships.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

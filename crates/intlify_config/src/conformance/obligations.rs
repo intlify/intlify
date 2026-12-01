@@ -21,6 +21,7 @@ use crate::construction::generate;
 
 use super::case::{ManifestKind, OBLIGATIONS, REVISION};
 use super::construction_cases::Cases;
+use super::coverage_items;
 use super::index::SuiteFile;
 
 /// Where the suite holds the obligations' manifests.
@@ -95,7 +96,12 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             "activationState": "inactive",
             "notApplicableReason": reason,
             "verificationOwner": owner,
-            "traceability": { "decisionIds": [decision(id)], "ruleIds": [], "checkIds": [] },
+            "traceability": {
+                "decisionIds": [decision(id)],
+                "ruleIds": [],
+                "checkIds": [],
+                "coverageItemIds": coverage_items::of(id),
+            },
         }))?;
         let path = format!("{CASES}/{id}.json");
         listing.push(json!({

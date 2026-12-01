@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.profileSpecificationSchema.presence"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

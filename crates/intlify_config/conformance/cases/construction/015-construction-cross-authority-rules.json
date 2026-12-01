@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.all.cross-authority-rules"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "artifact.target-profile-reference.resolved"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.profileSpecification.body-schema"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

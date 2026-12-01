@@ -39,6 +39,7 @@
       "015.input-admission.programmatic-entry-identity-revision.unbound-entry-revision",
       "015.input-admission.programmatic-entry-identity-revision.snapshot-identity-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

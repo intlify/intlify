@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.resource-limit-policy-verification-input.duplicate-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

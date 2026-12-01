@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.resolverCapabilitySpecification.file-digest"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

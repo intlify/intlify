@@ -32,6 +32,7 @@
       "015.input-admission.resolver-construction-identity-reference.malformed-construction-identity",
       "015.input-admission.resolver-construction-identity-reference.construction-identity-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.intent-surface-class-vocabulary-artifact.duplicate-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

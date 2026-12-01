@@ -43,6 +43,7 @@
     "checkIds": [
       "hydration.endpoint.known",
       "hydration.endpoint.same-group"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

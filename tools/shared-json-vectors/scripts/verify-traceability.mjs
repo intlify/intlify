@@ -4,13 +4,14 @@
  * The Rust crate writes the conformance suite's traceability report beside
  * the Suite Index. This script shares no code with it. It reads the report,
  * the suite, the committed registries and construction-admission body, the
- * Case Schema's boundary precedence, and design 015's Decision Log,
+ * Case Schema's boundary precedence, design 015's Decision Log,
  * decision-class table, Coverage inventory, and conditional obligation
- * table, builds its own list of every subject of each kind, and checks that
- * each has exactly one record or one gap, that each record follows 015's
- * rules for its status (D15:3436-3449), that a record is mapped exactly
- * where its own reading of the suite finds evidence, and that the summary
- * counts each kind's records and gaps.
+ * table, and the implementation evidence list, whose tests and scripts it
+ * finds in the repository. It builds its own list of every subject of each
+ * kind, and checks that each has exactly one record or one gap, that each
+ * record follows 015's rules for its status (D15:3436-3449), that a record
+ * is mapped exactly where its own reading of the suite and the list finds
+ * evidence, and that the summary counts each kind's records and gaps.
  */
 
 import { readFileSync } from 'node:fs'
@@ -171,11 +172,6 @@ for (const line of design) {
     rows.set(match[1], line.match(/015-COV-\d{3}(?:\/[0-9a-z-]+)?/g) ?? [])
   }
 }
-const parts = new Set([...rows.values()].flat().filter(reference => reference.includes('/')))
-const coverage = items.flatMap(item => {
-  const split = [...parts].filter(part => part.startsWith(`${item}/`))
-  return split.length > 0 ? split : [item]
-})
 
 // The suite.
 const index = read('suite-index-v0.json').value
@@ -184,6 +180,291 @@ for (const [array, kindClass] of Object.entries(ARRAYS)) {
   for (const entry of index[array] ?? []) {
     manifests.push({ array, kindClass, value: read(entry.path).value })
   }
+}
+/**
+ * The Coverage inventory references a manifest's traceability names.
+ *
+ * @param manifest - The manifest.
+ * @returns The references.
+ */
+function coverageNamed(manifest) {
+  return manifest.value.traceability?.coverageItemIds ?? []
+}
+// Each item's parts, `015-COV-NNN/<owner>`, that the obligation table or a
+// manifest names; an item with parts is traced by them instead.
+const parts = new Set(
+  [...rows.values(), ...manifests.map(coverageNamed)]
+    .flat()
+    .filter(reference => reference.includes('/'))
+)
+const coverage = items.flatMap(item => {
+  const split = [...parts].filter(part => part.startsWith(`${item}/`))
+  return split.length > 0 ? split : [item]
+})
+// A manifest names an inventory item, or the part of one that its own
+// owner verifies, never an item traced by its parts; an obligation names
+// exactly its row's items.
+for (const manifest of manifests) {
+  const { array, value } = manifest
+  if (
+    array === 'conditionalObligations' &&
+    !isDeepStrictEqual(coverageNamed(manifest), rows.get(value.id) ?? [])
+  ) {
+    fail(`manifest ${value.id}: does not name exactly its row's items`)
+  }
+  for (const reference of coverageNamed(manifest)) {
+    const [item, owner] = reference.split('/')
+    if (!items.includes(item)) {
+      fail(`manifest ${value.id}: names ${reference}, which is no inventory item`)
+    } else if (owner !== undefined) {
+      if (owner !== (value.verificationOwner ?? SELF)) {
+        fail(`manifest ${value.id}: names ${reference}, a part of another owner`)
+      }
+    } else if ([...parts].some(part => part.startsWith(`${item}/`))) {
+      fail(`manifest ${value.id}: names ${reference}, whose parts are traced instead`)
+    }
+  }
+}
+// The implementation evidence list (D15:3449): each record's subject and
+// the tests and commands that verify it, each one the repository defines.
+const LIST = 'implementation-evidence-v0.json'
+const LISTED_KINDS = ['decision', 'coverage-item']
+const IDENTIFIER = /^[a-z_][a-z0-9_]*$/
+const SCRIPT = /^[a-z0-9-]+(?::[a-z0-9-]+)*$/
+/**
+ * Whether a value is an object of exactly these members.
+ *
+ * @param value - The value.
+ * @param names - The member names.
+ * @returns Whether it is.
+ */
+function closed(value, names) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === names.length &&
+    names.every(name => Object.hasOwn(value, name))
+  )
+}
+/**
+ * Compares two keys, each a string or a list of numbers and strings, item by
+ * item, strings by their UTF-8 bytes.
+ *
+ * @param left - One key.
+ * @param right - The other.
+ * @returns Their order.
+ */
+function compareKeys(left, right) {
+  const [one, other] = [[left].flat(), [right].flat()]
+  for (let at = 0; at < Math.min(one.length, other.length); at += 1) {
+    const order = typeof one[at] === 'number' ? one[at] - other[at] : byBytes(one[at], other[at])
+    if (order !== 0) {
+      return order
+    }
+  }
+  return one.length - other.length
+}
+/**
+ * Whether each key comes after the one before it.
+ *
+ * @param keys - The keys.
+ * @returns Whether they ascend.
+ */
+function ascending(keys) {
+  return keys.every((key, at) => at === 0 || compareKeys(keys[at - 1], key) < 0)
+}
+/**
+ * The text of a file of the repository, or undefined when there is none.
+ *
+ * @param path - The repository-relative path.
+ * @returns The text.
+ */
+function repositoryText(path) {
+  try {
+    return readFileSync(resolve(repository, path), 'utf8')
+  } catch {
+    return undefined
+  }
+}
+/**
+ * A line of Rust without its leading whitespace and its visibility.
+ *
+ * @param line - The line.
+ * @returns The rest.
+ */
+function unqualified(line) {
+  return line.trim().replace(/^pub(?:\((?:crate|super)\))? /, '')
+}
+/**
+ * Whether the package in a crate directory's Cargo.toml is that crate.
+ *
+ * @param crate - The crate.
+ * @returns Whether it is.
+ */
+function isPackage(crate) {
+  const lines = (repositoryText(`crates/${crate}/Cargo.toml`) ?? '').split('\n')
+  const start = lines.findIndex(line => line.trim() === '[package]')
+  const section = start < 0 ? [] : lines.slice(start + 1)
+  const end = section.findIndex(line => line.trimStart().startsWith('['))
+  return (end < 0 ? section : section.slice(0, end)).some(
+    line => line.trim() === `name = "${crate}"`
+  )
+}
+/**
+ * Whether Rust source holds, below inline modules opened in their order, a
+ * function under #[test] and not #[ignore]: the attributes right above the
+ * function, past doc comments, one that spans lines included.
+ *
+ * @param source - The source.
+ * @param inline - The inline modules.
+ * @param name - The function.
+ * @returns Whether it does.
+ */
+function holdsTest(source, inline, name) {
+  const lines = source.split('\n').map(line => line.trim())
+  let from = 0
+  for (const module of inline) {
+    const at = lines.slice(from).findIndex(line => unqualified(line) === `mod ${module} {`)
+    if (at < 0) {
+      return false
+    }
+    from += at + 1
+  }
+  const at = lines.slice(from).findIndex(line => unqualified(line).startsWith(`fn ${name}(`))
+  if (at < 0) {
+    return false
+  }
+  const attributes = []
+  let spanning = false
+  for (const line of lines.slice(from, from + at).reverse()) {
+    if (spanning) {
+      if (line.startsWith('#[')) {
+        attributes.push(line)
+        spanning = false
+      }
+    } else if (line.startsWith('#[')) {
+      attributes.push(line)
+    } else if (line.endsWith(']')) {
+      spanning = true
+    } else if (!line.startsWith('//')) {
+      break
+    }
+  }
+  return attributes.includes('#[test]') && !attributes.some(line => line.startsWith('#[ignore'))
+}
+/**
+ * Whether a crate of the repository defines a test: the crate's directory
+ * holds its package, and the source file its path reaches from src/lib.rs,
+ * through the file modules each file declares and then the inline modules,
+ * holds the test's function.
+ *
+ * @param crate - The crate.
+ * @param path - The test's path in the crate.
+ * @returns Whether it does.
+ */
+function definesTest(crate, path) {
+  if (!isPackage(crate)) {
+    return false
+  }
+  const modules = path.split('::')
+  const name = modules.pop()
+  let directory = `crates/${crate}/src`
+  let source = repositoryText(`${directory}/lib.rs`)
+  const inline = []
+  for (const module of modules) {
+    if (source === undefined) {
+      return false
+    }
+    if (
+      inline.length === 0 &&
+      source.split('\n').some(line => unqualified(line) === `mod ${module};`)
+    ) {
+      source =
+        repositoryText(`${directory}/${module}.rs`) ??
+        repositoryText(`${directory}/${module}/mod.rs`)
+      directory = `${directory}/${module}`
+    } else {
+      inline.push(module)
+    }
+  }
+  return source !== undefined && holdsTest(source, inline, name)
+}
+/**
+ * Whether a list record has its form: a subject of a kind the list may name
+ * with its ID, and tests and commands of their grammars, at least one, each
+ * in byte order.
+ *
+ * @param record - The record.
+ * @returns Whether it has.
+ */
+function isRecord(record) {
+  const { subject, tests, commands } = record ?? {}
+  return (
+    closed(record, ['subject', 'tests', 'commands']) &&
+    closed(subject, ['kind', 'id']) &&
+    LISTED_KINDS.includes(subject.kind) &&
+    typeof subject.id === 'string' &&
+    Array.isArray(tests) &&
+    Array.isArray(commands) &&
+    tests.every(
+      test =>
+        closed(test, ['crate', 'path']) &&
+        typeof test.crate === 'string' &&
+        IDENTIFIER.test(test.crate) &&
+        typeof test.path === 'string' &&
+        test.path.split('::').length >= 2 &&
+        test.path.split('::').every(segment => IDENTIFIER.test(segment))
+    ) &&
+    commands.every(command => typeof command === 'string' && SCRIPT.test(command)) &&
+    tests.length + commands.length > 0 &&
+    ascending(tests.map(test => [test.crate, test.path])) &&
+    ascending(commands)
+  )
+}
+const scripts = new Set(
+  Object.keys(JSON.parse(repositoryText('package.json') ?? '{}').scripts ?? {})
+)
+const list = read(LIST).value
+const listed = new Map(LISTED_KINDS.map(kind => [kind, new Map()]))
+if (
+  !closed(list, ['listRevision', 'records']) ||
+  list.listRevision !== '0' ||
+  !Array.isArray(list.records)
+) {
+  fail(`${LIST}: is not exactly listRevision "0" and an array of records`)
+}
+let previous
+for (const [at, record] of (Array.isArray(list.records) ? list.records : []).entries()) {
+  if (!isRecord(record)) {
+    fail(`${LIST}: record ${at} is not a subject with its tests and commands in order`)
+    continue
+  }
+  const { subject, tests, commands } = record
+  const key = [LISTED_KINDS.indexOf(subject.kind), subject.id]
+  if (previous !== undefined && compareKeys(previous, key) >= 0) {
+    fail(`${LIST}: the records are not in the report's order of their subjects, each once`)
+  }
+  previous = key
+  const named = `${subject.kind}/${subject.id}`
+  for (const test of tests) {
+    if (!definesTest(test.crate, test.path)) {
+      fail(
+        `${LIST}: ${named} names the test ${test.crate}::${test.path}, which the implementation does not define`
+      )
+    }
+  }
+  for (const command of commands) {
+    if (!scripts.has(command)) {
+      fail(`${LIST}: ${named} names the script ${command}, which the repository does not define`)
+    }
+  }
+  listed
+    .get(subject.kind)
+    .set(subject.id, [
+      ...tests.map(test => `${test.crate}::${test.path}`),
+      ...commands.map(command => `vp run ${command}`)
+    ])
 }
 /**
  * The IDs of the manifests whose traceability lists an ID under a member.
@@ -222,18 +503,27 @@ const expected = new Map(KINDS.map(kind => [kind, new Map()]))
 function expect(kind, id, evidence) {
   expected.get(kind).set(id, [...new Set(evidence)].sort(byBytes))
 }
-// A decision is mapped when this suite verifies a manifest naming it,
-// owned elsewhere when one other owner verifies them all, and a gap when
-// several other owners share them.
+// A decision is mapped when this suite verifies a manifest naming it or
+// the implementation evidence list gives it a test or command, owned
+// elsewhere when one other owner verifies the manifests naming it, and a
+// gap when several other owners share them.
 const decisionOwner = new Map()
 for (const id of decisions) {
   const naming = manifests.filter(manifest =>
     manifest.value.traceability?.decisionIds?.includes(id)
   )
-  const owners = new Set(naming.map(manifest => manifest.value.verificationOwner ?? SELF))
+  const given = listed.get('decision').get(id) ?? []
+  const owners = new Set([
+    ...naming.map(manifest => manifest.value.verificationOwner ?? SELF),
+    ...(given.length > 0 ? [SELF] : [])
+  ])
   const owner = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
   decisionOwner.set(id, owner)
-  expect('decision', id, owner === undefined ? [] : naming.map(manifest => manifest.value.id))
+  expect(
+    'decision',
+    id,
+    owner === undefined ? [] : [...naming.map(manifest => manifest.value.id), ...given]
+  )
 }
 for (const row of read('registries/check-v0.json').value.rows) {
   expect('check', row.checkId, tracing('checkIds', row.checkId))
@@ -369,11 +659,51 @@ for (const [row, named] of rows) {
     }
   }
 }
+// The list names a decision that is not resolver-semantic, which its cases
+// verify instead (D15:3407, 3449), and a Coverage inventory subject that no
+// inactive obligation's row names.
+for (const id of listed.get('decision').keys()) {
+  if (!decisions.includes(id)) {
+    fail(`${LIST}: decision/${id} is no Accepted Decision of design 015`)
+  } else if (!decisionClass.has(id)) {
+    fail(`${LIST}: decision/${id} is resolver-semantic, which its cases verify`)
+  }
+}
+for (const id of listed.get('coverage-item').keys()) {
+  if (!coverage.includes(id)) {
+    fail(`${LIST}: coverage-item/${id} is no Coverage inventory subject`)
+  } else if (notApplicable.has(id)) {
+    fail(
+      `${LIST}: coverage-item/${id} is not applicable while an inactive obligation's row names it`
+    )
+  }
+}
+// A subject no inactive obligation names is mapped when this suite
+// verifies a manifest naming it or a relation whose class it is, or the
+// list gives it a test or command, owned elsewhere when the manifests
+// naming it are one other owner's, and a gap otherwise.
+const coverageOwner = new Map()
 for (const subject of coverage) {
+  if (notApplicable.has(subject)) {
+    expect('coverage-item', subject, [notApplicable.get(subject).id])
+    continue
+  }
+  const naming = manifests.filter(
+    manifest =>
+      manifest.array !== 'conditionalObligations' && coverageNamed(manifest).includes(subject)
+  )
+  const related = covered.get(subject) ?? []
+  const given = listed.get('coverage-item').get(subject) ?? []
+  const owners = new Set([
+    ...naming.map(manifest => manifest.value.verificationOwner ?? SELF),
+    ...(related.length > 0 || given.length > 0 ? [SELF] : [])
+  ])
+  const owner = owners.has(SELF) ? SELF : owners.size === 1 ? [...owners][0] : undefined
+  coverageOwner.set(subject, owner)
   expect(
     'coverage-item',
     subject,
-    notApplicable.has(subject) ? [notApplicable.get(subject).id] : (covered.get(subject) ?? [])
+    owner === undefined ? [] : [...naming.map(manifest => manifest.value.id), ...related, ...given]
   )
 }
 
@@ -402,6 +732,12 @@ for (const record of report.records ?? []) {
     !classes.every(name => CLASSES.includes(name))
   ) {
     fail(`record ${kind}/${id}: does not have classes of 015's vocabulary`)
+  }
+  if (
+    Array.isArray(classes) &&
+    classes.includes('implementation-validation') !== (listed.get(kind)?.has(id) === true)
+  ) {
+    fail(`record ${kind}/${id}: is implementation-validation exactly where the list gives evidence`)
   }
   if (Object.hasOwn(record, 'decisionClass') !== (kind === 'decision')) {
     fail(`record ${kind}/${id}: a decision's record alone names its class`)
@@ -441,6 +777,14 @@ for (const record of report.records ?? []) {
       record.verificationOwner !== obligation?.verificationOwner
     ) {
       fail(`record ${kind}/${id}: is not applicable with its obligation's reason and owner`)
+    }
+  } else if (kind === 'coverage-item' && coverageOwner.get(id) !== SELF) {
+    if (
+      status !== 'owned-elsewhere' ||
+      record.reason !== 'verified-by-owner' ||
+      record.verificationOwner !== coverageOwner.get(id)
+    ) {
+      fail(`record ${kind}/${id}: is verified by the one owner of the manifests naming it`)
     }
   } else if (status !== 'mapped' || record.reason !== null || record.verificationOwner !== SELF) {
     fail(`record ${kind}/${id}: is not mapped by this suite`)

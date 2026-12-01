@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.configurationSchemaMember.meta-schema"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

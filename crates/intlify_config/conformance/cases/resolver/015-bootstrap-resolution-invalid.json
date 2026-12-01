@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "resource-policy.resource-limits.candidate-body"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

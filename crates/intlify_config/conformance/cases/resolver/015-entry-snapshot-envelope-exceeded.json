@@ -39,6 +39,7 @@
     ],
     "checkIds": [
       "entry.input.within-snapshot-envelope-canonical-bytes"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

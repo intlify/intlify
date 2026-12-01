@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "coverage.comparisons.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

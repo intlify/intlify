@@ -48,6 +48,7 @@
       "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope",
       "015.input-admission.safe-origin-kind.missing-safe-origin-kind"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

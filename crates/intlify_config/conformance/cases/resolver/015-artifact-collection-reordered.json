@@ -39,7 +39,8 @@
       "015-129"
     ],
     "ruleIds": [],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   },
   "relations": [
     {

@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "resource-policy.resource-limits.within-envelope-depth"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

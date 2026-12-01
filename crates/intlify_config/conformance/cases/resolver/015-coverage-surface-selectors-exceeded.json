@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "coverage.surface-selectors.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

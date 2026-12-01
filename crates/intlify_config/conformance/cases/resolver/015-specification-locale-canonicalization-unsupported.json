@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "specification.locale-canonicalization.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

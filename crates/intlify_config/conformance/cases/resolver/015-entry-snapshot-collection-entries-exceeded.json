@@ -39,6 +39,7 @@
     ],
     "checkIds": [
       "entry.input.within-snapshot-collection-entries"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

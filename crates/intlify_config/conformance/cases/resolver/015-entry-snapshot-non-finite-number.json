@@ -38,6 +38,7 @@
     ],
     "checkIds": [
       "entry.input.json-compatible"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

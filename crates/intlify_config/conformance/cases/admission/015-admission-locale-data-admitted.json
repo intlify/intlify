@@ -178,6 +178,7 @@
       "015.input-admission.locale-canonicalization-data-artifact.duplicate-member",
       "015.input-admission.locale-canonicalization-data-artifact.unknown-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

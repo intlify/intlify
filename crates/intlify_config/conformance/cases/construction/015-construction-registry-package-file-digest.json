@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.registryPackage.file-digest"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

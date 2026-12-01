@@ -46,6 +46,7 @@ use crate::resolver::dependency::SemanticGroup;
 
 use super::case::{ManifestKind, REVISION};
 use super::construction_cases::Cases;
+use super::coverage_items;
 use super::index::SuiteFile;
 use super::resolver_cases::{expected_path, FALLBACK, NEGOTIATION, STOREFRONT, TWO_GROUPS};
 
@@ -469,7 +470,12 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             "consumerInputs": { "json": vector.inputs },
             "expectedRelationship": { "json": vector.relationship },
             "verificationOwner": vector.owner,
-            "traceability": { "decisionIds": vector.decisions, "ruleIds": [], "checkIds": [] },
+            "traceability": {
+                "decisionIds": vector.decisions,
+                "ruleIds": [],
+                "checkIds": [],
+                "coverageItemIds": coverage_items::of(&vector.id),
+            },
         }))?;
         let path = format!("{CASES}/{}.json", vector.id);
         listing.push(json!({

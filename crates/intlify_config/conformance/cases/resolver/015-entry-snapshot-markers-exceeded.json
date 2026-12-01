@@ -41,6 +41,7 @@
     "checkIds": [
       "entry.input.json-compatible",
       "entry.input.within-snapshot-rejected-markers"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

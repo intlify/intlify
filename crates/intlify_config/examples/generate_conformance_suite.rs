@@ -24,8 +24,11 @@
 //! or remove a file outside the suite.
 //!
 //! It also writes the traceability report beside the Suite Index, from the
-//! suite it writes and the ID inventories of design 015, which it reads from
-//! this repository's `design` directory.
+//! suite it writes, the ID inventories of design 015, which it reads from
+//! this repository's `design` directory, and the implementation evidence
+//! list committed beside the suite, whose tests and scripts it finds in this
+//! repository. A list that names a test, script, or subject it may not name
+//! stops it before it writes anything.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -35,6 +38,9 @@ const ROOT: &str = "conformance";
 
 /// Design 015, relative to this crate's directory.
 const DESIGN: &str = "../../design/015-intlify-project-profile-and-locale-policy-design.md";
+
+/// This repository's root, relative to this crate's directory.
+const REPOSITORY: &str = "../..";
 
 fn main() -> ExitCode {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -54,12 +60,24 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let evidence_path = manifest_dir
+        .join(ROOT)
+        .join(intlify_config::conformance_support::IMPLEMENTATION_EVIDENCE_PATH);
+    let evidence = match std::fs::read_to_string(&evidence_path) {
+        Ok(evidence) => evidence,
+        Err(error) => {
+            eprintln!("could not read {}: {error}", evidence_path.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let repository = manifest_dir.join(REPOSITORY);
+    let read = |path: &str| std::fs::read_to_string(repository.join(path)).ok();
     let support = (|| {
         use intlify_config::conformance_support as support;
         let mut artifacts = support::artifacts()?;
-        let report = support::traceability(&artifacts, &design)?;
+        let report = support::traceability(&artifacts, &design, &evidence, &read)?;
         artifacts.push(report);
-        Ok::<_, serde_json::Error>((
+        Ok::<_, support::ReportError>((
             artifacts,
             support::schema_digest()?,
             support::case_schema_digest()?,
