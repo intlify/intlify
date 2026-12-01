@@ -2,22 +2,28 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The traceability report: one record for each subject the suite traces,
-//! generated from the suite this crate writes, the registries, and the ID
-//! inventories of design 015 (D15:3400-3449).
+//! generated from the suite this crate writes, the registries, the ID
+//! inventories of design 015, and the implementation evidence list
+//! (D15:3400-3449).
 //!
 //! A record follows 015's form: the subject's kind and ID, its classes, its
 //! verification status, the reason, the verification owner, and the
 //! evidence, and a decision's record also names the decision's class
 //! (D15:3422-3447). `mapped` records name at least one case, vector,
-//! obligation, or check as evidence; `not-applicable` records are inactive
-//! conditional obligations and the Coverage inventory items their rows
-//! name, with the obligation's reason; `owned-elsewhere` records are the
-//! Handoff Vectors, which their owners verify (D15:3312), and the decisions
-//! and Coverage inventory items that only one other owner's manifests name.
-//! A Coverage inventory subject is an item, or the part of an item with
-//! several owners that the obligation table or a manifest's
-//! `traceability.coverageItemIds` names; the generator refuses an entry 015
-//! does not let a manifest name (D15:3376, 3449).
+//! obligation, check, or implementation test or command as evidence;
+//! `not-applicable` records are inactive conditional obligations and the
+//! Coverage inventory items their rows name, with the obligation's reason;
+//! `owned-elsewhere` records are the Handoff Vectors, which their owners
+//! verify (D15:3312), and the decisions and Coverage inventory items that
+//! only one other owner's manifests name. A Coverage inventory subject is
+//! an item, or the part of an item with several owners that the obligation
+//! table or a manifest's `traceability.coverageItemIds` names; the
+//! generator refuses an entry 015 does not let a manifest name (D15:3376,
+//! 3449). The implementation evidence list gives a decision or a Coverage
+//! inventory subject the tests and commands that verify it, evidence of
+//! the `implementation-validation` class; the generator refuses a list
+//! that names a test or script the repository does not define, or a
+//! subject 015 does not let it name.
 //!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
@@ -28,10 +34,11 @@
 //! Profile's benchmark cases and phase/cost pairs are not inventoried yet:
 //! the summary says so rather than counting them.
 //!
-//! This revision maps a subject only where the suite says so mechanically:
-//! a manifest's `traceability` names it, a case expects it, a relation's
-//! class is it, or an obligation's row names it. Mapping the rest is later
-//! work.
+//! This revision maps a subject only where the suite or the list says so
+//! mechanically: a manifest's `traceability` names it, a case expects it, a
+//! relation's class is it, an obligation's row names it, or the
+//! implementation evidence list gives it a test or command. Mapping the
+//! rest is later work.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +52,7 @@ use crate::resolver::evaluation::Code;
 use crate::resolver::origin::SafeOriginKind;
 
 use super::case::BOUNDARIES;
+use super::implementation_evidence::{self, Record};
 use super::index::SuiteFile;
 
 /// Where the report is written below the suite root.
@@ -274,6 +282,59 @@ fn coverage_refused(suite: &Suite, inventory: &Inventory) -> Vec<String> {
     refused
 }
 
+/// What the implementation evidence list `records` names that 015 does
+/// not let it name: no Accepted Decision; a resolver-semantic decision,
+/// which its positive and negative cases verify, never a test (D15:3407,
+/// 3449); no Coverage inventory subject, such as an item traced by its
+/// parts; and a subject an inactive obligation's row names, which is not
+/// applicable (D15:3439). Empty when there is none.
+fn evidence_refused(records: &[Record], suite: &Suite, inventory: &Inventory) -> Vec<String> {
+    let subjects = inventory.subjects(suite);
+    let mut refused = Vec::new();
+    for record in records {
+        let id = record.id.as_str();
+        let why = if record.kind == "decision" {
+            match inventory.decisions.iter().find(|(of, _)| of == id) {
+                None => Some("no Accepted Decision of design 015"),
+                Some((_, "resolver-semantic")) => Some("resolver-semantic, which its cases verify"),
+                Some(_) => None,
+            }
+        } else if !subjects.iter().any(|of| of == id) {
+            Some("no Coverage inventory subject")
+        } else if inactive(suite, inventory, id).is_some() {
+            Some("not applicable while an inactive obligation's row names it")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            refused.push(format!("{}/{id} is {why}", record.kind));
+        }
+    }
+    refused
+}
+
+/// The tests and commands the implementation evidence list `records` gives
+/// the subject of `kind` and `id`, when it gives any.
+fn listed(records: &[Record], kind: &str, id: &str) -> Option<BTreeSet<String>> {
+    records
+        .iter()
+        .find(|record| record.kind == kind && record.id == id)
+        .map(|record| record.evidence().collect())
+}
+
+/// The inactive obligation whose row names the Coverage inventory
+/// `subject`, which makes the subject not applicable, when there is one.
+fn inactive<'a>(suite: &'a Suite, inventory: &Inventory, subject: &str) -> Option<&'a Value> {
+    let (row, _) = inventory
+        .named
+        .iter()
+        .find(|(_, named)| named.iter().any(|of| of == subject))?;
+    suite
+        .of("conditionalObligations")
+        .find(|manifest| manifest["id"] == row.as_str())
+        .filter(|obligation| obligation["activationState"] == "inactive")
+}
+
 /// A record or a gap for one subject.
 struct Traced {
     kind: &'static str,
@@ -406,26 +467,73 @@ fn findings_in(value: &Value, found: &mut BTreeSet<(String, Option<String>)>) {
     }
 }
 
-/// The report for the suite `files` this crate writes and the text of
-/// design 015.
+/// Why the report was not written.
+#[derive(Debug)]
+pub enum ReportError {
+    /// A file of the suite, which this crate writes, did not parse, or the
+    /// report did not serialize.
+    Json(serde_json::Error),
+    /// Each way the implementation evidence list departs from its form or
+    /// names a test, script, or subject it may not name.
+    Evidence(Vec<String>),
+}
+
+impl std::fmt::Display for ReportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Json(error) => error.fmt(formatter),
+            Self::Evidence(wrong) => write!(
+                formatter,
+                "the implementation evidence list is refused: {}",
+                wrong.join("; ")
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ReportError {}
+
+impl From<serde_json::Error> for ReportError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
+    }
+}
+
+/// The report for the suite `files` this crate writes, the text of design
+/// 015, and the implementation evidence list `evidence`, whose tests and
+/// scripts `repository` finds: it gives the text of a file of this
+/// repository by its repository-relative path.
 ///
 /// # Errors
 ///
 /// Returns the failure to parse a file of the suite, which this crate
-/// writes, or to serialize the report.
+/// writes, or to serialize the report, and each way the implementation
+/// evidence list departs from its form, names a test or script the
+/// repository does not define, or names a subject 015 does not let it name.
 ///
 /// # Panics
 ///
 /// Panics when a manifest's `traceability.coverageItemIds` names what 015
 /// does not let it name (D15:3376, 3449), so the generator writes no such
 /// suite.
-pub fn report(files: &[SuiteFile], design: &str) -> Result<SuiteFile, serde_json::Error> {
+pub fn report(
+    files: &[SuiteFile],
+    design: &str,
+    evidence: &str,
+    repository: &dyn Fn(&str) -> Option<String>,
+) -> Result<SuiteFile, ReportError> {
     let suite = Suite::read(files)?;
     let inventory = Inventory::read(design);
     let refused = coverage_refused(&suite, &inventory);
     assert!(refused.is_empty(), "{}", refused.join("; "));
+    let records = implementation_evidence::read(evidence).map_err(ReportError::Evidence)?;
+    let mut wrong = implementation_evidence::undefined(&records, repository);
+    wrong.extend(evidence_refused(&records, &suite, &inventory));
+    if !wrong.is_empty() {
+        return Err(ReportError::Evidence(wrong));
+    }
     let mut traced = Vec::new();
-    decisions(&suite, &inventory, &mut traced);
+    decisions(&suite, &inventory, &records, &mut traced);
     checks(&suite, &mut traced);
     construction(&suite, &mut traced)?;
     admission(&suite, &mut traced);
@@ -433,8 +541,8 @@ pub fn report(files: &[SuiteFile], design: &str) -> Result<SuiteFile, serde_json
     findings(&suite, &mut traced)?;
     registry(&suite, &mut traced);
     manifests(&suite, &mut traced);
-    relations(&suite, &inventory, &mut traced);
-    written(traced)
+    relations(&suite, &inventory, &records, &mut traced);
+    written(traced).map_err(ReportError::Json)
 }
 
 /// The report's file: the summary of each kind, the records, and the gaps,
@@ -503,30 +611,37 @@ fn written(mut traced: Vec<Traced>) -> Result<SuiteFile, serde_json::Error> {
     })
 }
 
-/// Accepted Decisions, traced by every manifest that names them: mapped
-/// when this suite verifies one of those manifests, owned elsewhere when
-/// they all belong to one other owner, such as a decision only that owner's
-/// Handoff Vectors name, and a gap when several other owners share them,
-/// until the decision's owner is settled.
-fn decisions(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
+/// Accepted Decisions, traced by every manifest that names them and the
+/// tests and commands the implementation evidence list `records` gives
+/// them: mapped when this suite verifies one of those manifests or the list
+/// gives evidence, owned elsewhere when the manifests all belong to one
+/// other owner, such as a decision only that owner's Handoff Vectors name,
+/// and a gap when several other owners share them, until the decision's
+/// owner is settled.
+fn decisions(suite: &Suite, inventory: &Inventory, records: &[Record], traced: &mut Vec<Traced>) {
     for (id, class) in &inventory.decisions {
         let naming = suite
             .manifests
             .iter()
             .filter(|(_, manifest)| subject_named(manifest, "decisionIds", id))
             .collect::<Vec<_>>();
-        let classes = naming
+        let mut classes = naming
             .iter()
             .map(|(array, _)| class_of(array))
             .collect::<BTreeSet<_>>();
-        let evidence = naming
+        let mut evidence = naming
             .iter()
             .map(|(_, manifest)| manifest["id"].as_str().unwrap_or_default().to_owned())
             .collect::<BTreeSet<_>>();
-        let owners = naming
+        let mut owners = naming
             .iter()
             .map(|(_, manifest)| owner_of(manifest))
             .collect::<BTreeSet<_>>();
+        if let Some(listed) = listed(records, "decision", id) {
+            evidence.extend(listed);
+            classes.insert("implementation-validation");
+            owners.insert(SELF);
+        }
         let owner = if owners.contains(SELF) {
             Some(SELF)
         } else if owners.len() == 1 {
@@ -795,8 +910,10 @@ fn manifests(suite: &Suite, traced: &mut Vec<Traced>) {
 
 /// Relations, each traced by the case that declares it, and the Coverage
 /// inventory subjects: not applicable where an inactive obligation's row
-/// names them, mapped where a relation covers them.
-fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
+/// names them, and otherwise traced through the manifests that name them,
+/// the relations whose class they are, and the implementation evidence list
+/// `records`.
+fn relations(suite: &Suite, inventory: &Inventory, records: &[Record], traced: &mut Vec<Traced>) {
     let mut covered = BTreeMap::<String, BTreeSet<String>>::new();
     let mut declared = BTreeSet::new();
     for manifest in suite.of("resolverCases") {
@@ -824,21 +941,9 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
             }
         }
     }
-    // Coverage inventory subjects: not applicable where an inactive
-    // obligation's row names them, and otherwise traced through the
-    // manifests that name them and the relations whose class they are.
-    let obligations = suite
-        .of("conditionalObligations")
-        .map(|manifest| (manifest["id"].as_str().unwrap_or_default(), manifest))
-        .collect::<BTreeMap<_, _>>();
     for subject in inventory.subjects(suite) {
-        let naming = inventory
-            .named
-            .iter()
-            .find(|(_, named)| named.contains(&subject))
-            .and_then(|(row, _)| obligations.get(row.as_str()));
-        let record = match naming {
-            Some(obligation) if obligation["activationState"] == "inactive" => Some(json!({
+        let record = match inactive(suite, inventory, &subject) {
+            Some(obligation) => Some(json!({
                 "subject": { "kind": "coverage-item", "id": subject },
                 "classes": ["conditional-obligation"],
                 "verificationStatus": "not-applicable",
@@ -846,7 +951,12 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
                 "verificationOwner": obligation["verificationOwner"],
                 "evidence": [obligation["id"]],
             })),
-            _ => covered_record(suite, &subject, covered.get(&subject)),
+            None => covered_record(
+                suite,
+                &subject,
+                covered.get(&subject),
+                listed(records, "coverage-item", &subject),
+            ),
         };
         traced.push(Traced {
             kind: "coverage-item",
@@ -859,12 +969,14 @@ fn relations(suite: &Suite, inventory: &Inventory, traced: &mut Vec<Traced>) {
 /// The record of the Coverage inventory `subject` that no inactive
 /// obligation names (D15:3449): mapped when this crate verifies a manifest
 /// that names it or a relation whose class it is, one of the cases
-/// `related`; owned elsewhere when the manifests naming it are one other
-/// owner's; and none, a gap, otherwise.
+/// `related`, or when the implementation evidence list gives it the tests
+/// and commands `listed`; owned elsewhere when the manifests naming it are
+/// one other owner's; and none, a gap, otherwise.
 fn covered_record(
     suite: &Suite,
     subject: &str,
     related: Option<&BTreeSet<String>>,
+    listed: Option<BTreeSet<String>>,
 ) -> Option<Value> {
     let naming = suite
         .manifests
@@ -889,6 +1001,11 @@ fn covered_record(
     if let Some(cases) = related {
         evidence.extend(cases.iter().cloned());
         classes.insert("resolver");
+        owners.insert(SELF);
+    }
+    if let Some(listed) = listed {
+        evidence.extend(listed);
+        classes.insert("implementation-validation");
         owners.insert(SELF);
     }
     let owner = if owners.contains(SELF) {
@@ -959,12 +1076,26 @@ mod tests {
         std::fs::read_to_string(path).unwrap()
     }
 
+    /// A file of this repository by its repository-relative path.
+    fn repository(path: &str) -> Option<String> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        std::fs::read_to_string(root.join(path)).ok()
+    }
+
+    /// The implementation evidence list this crate commits.
+    const EVIDENCE: &str = include_str!("../../conformance/implementation-evidence-v0.json");
+
+    /// A list without records.
+    const NO_EVIDENCE: &str = "{\"listRevision\": \"0\", \"records\": []}";
+
     /// The report this crate writes.
     fn bytes() -> &'static [u8] {
         static REPORT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         REPORT.get_or_init(|| {
             let files = super::super::index::written::suite();
-            report(files, &design()).unwrap().bytes
+            report(files, &design(), EVIDENCE, &repository)
+                .unwrap()
+                .bytes
         })
     }
 
@@ -1066,7 +1197,7 @@ mod tests {
         let inventory = Inventory::read("| 015-001 | A decision |");
         let record = |manifests| {
             let mut traced = Vec::new();
-            decisions(&suite_of(manifests, &[]), &inventory, &mut traced);
+            decisions(&suite_of(manifests, &[]), &inventory, &[], &mut traced);
             traced.pop().unwrap().record
         };
         let one = record(vec![manifest("a", "020"), manifest("b", "020")]).unwrap();
@@ -1146,7 +1277,7 @@ mod tests {
                 bytes: serde_json::to_vec(&manifest).unwrap(),
             },
         ];
-        let _ = report(&files, "- `015-COV-001` an item");
+        let _ = report(&files, "- `015-COV-001` an item", NO_EVIDENCE, &|_| None);
     }
 
     #[test]
@@ -1158,7 +1289,7 @@ mod tests {
         )];
         let inventory = Inventory::read("- `015-COV-114` an item");
         let mut traced = Vec::new();
-        relations(&suite_of(manifests, &[]), &inventory, &mut traced);
+        relations(&suite_of(manifests, &[]), &inventory, &[], &mut traced);
         let relations = traced
             .iter()
             .filter(|subject| subject.kind == "relation")
@@ -1246,7 +1377,7 @@ mod tests {
                 "015-COV-004"
             ]
         );
-        let record = |subject: &str| covered_record(&suite, subject, None);
+        let record = |subject: &str| covered_record(&suite, subject, None, None);
         // This crate verifies a case naming the item.
         let one = record("015-COV-001").unwrap();
         assert_eq!(one["verificationStatus"], "mapped");
@@ -1273,10 +1404,10 @@ mod tests {
             )],
             &[],
         );
-        assert!(covered_record(&waiting, "015-COV-004", None).is_none());
+        assert!(covered_record(&waiting, "015-COV-004", None, None).is_none());
         // A relation's class maps the item it is.
         let related = BTreeSet::from(["015-b".to_owned()]);
-        let by_relation = covered_record(&suite, "015-COV-004", Some(&related)).unwrap();
+        let by_relation = covered_record(&suite, "015-COV-004", Some(&related), None).unwrap();
         assert_eq!(by_relation["verificationStatus"], "mapped");
         assert_eq!(by_relation["classes"], json!(["resolver"]));
         assert_eq!(by_relation["evidence"], json!(["015-b"]));
@@ -1344,6 +1475,148 @@ mod tests {
                 "{why}: {refused:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_list_gives_a_subject_its_tests_and_commands() {
+        let inventory = Inventory::read(concat!(
+            "| 015-001 | A decision |\n| 015-002 | Another |\n",
+            "| non-resolver | 015-002 |\n- `015-COV-001` one\n",
+        ));
+        let vector = json!({
+            "id": "015-v",
+            "verificationOwner": "020",
+            "traceability": { "decisionIds": ["015-002"], "coverageItemIds": ["015-COV-001"] },
+        });
+        let suite = suite_of(vec![("handoffVectors", vector)], &[]);
+        let record = |kind: &str, id: &str| Record {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+            tests: vec![("intlify_config".to_owned(), "m::tests::t".to_owned())],
+            commands: vec!["c:check".to_owned()],
+        };
+        let records = [
+            record("decision", "015-002"),
+            record("coverage-item", "015-COV-001"),
+        ];
+        assert!(evidence_refused(&records, &suite, &inventory).is_empty());
+        let decision = |records: &[Record]| {
+            let mut traced = Vec::new();
+            decisions(&suite, &inventory, records, &mut traced);
+            traced.pop().unwrap().record.unwrap()
+        };
+        let item = |records: &[Record]| {
+            covered_record(
+                &suite,
+                "015-COV-001",
+                None,
+                listed(records, "coverage-item", "015-COV-001"),
+            )
+            .unwrap()
+        };
+        // The list's evidence maps what another owner's vector names.
+        let evidence = json!(["015-v", "intlify_config::m::tests::t", "vp run c:check"]);
+        let classes = json!(["handoff-vector", "implementation-validation"]);
+        for traced in [decision(&records), item(&records)] {
+            assert_eq!(traced["verificationStatus"], "mapped");
+            assert_eq!(traced["reason"], Value::Null);
+            assert_eq!(traced["verificationOwner"], SELF);
+            assert_eq!(traced["classes"], classes);
+            assert_eq!(traced["evidence"], evidence);
+        }
+        // Without it, the vector's owner verifies both.
+        for traced in [decision(&[]), item(&[])] {
+            assert_eq!(traced["verificationStatus"], "owned-elsewhere");
+            assert_eq!(traced["verificationOwner"], "020");
+            assert_eq!(traced["classes"], json!(["handoff-vector"]));
+        }
+    }
+
+    #[test]
+    fn the_list_names_only_what_015_lets_it_name() {
+        let inventory = Inventory::read(concat!(
+            "| 015-001 | A decision |\n| 015-002 | Another |\n",
+            "| implementation-measurement | 015-002 |\n",
+            "- `015-COV-001` one\n- `015-COV-002` two\n- `015-COV-003` three\n",
+            "| `015-HV-003` | form | declared | none | `016` | Vectors (`015-COV-002/016`) |\n",
+            "| `015-HV-004` | form | declared | none | `019` | Vectors (`015-COV-003`) |",
+        ));
+        let suite = suite_of(
+            vec![
+                (
+                    "conditionalObligations",
+                    json!({ "id": "015-HV-003", "activationState": "active" }),
+                ),
+                (
+                    "conditionalObligations",
+                    json!({ "id": "015-HV-004", "activationState": "inactive" }),
+                ),
+            ],
+            &[],
+        );
+        let refused = |kind: &str, id: &str| {
+            let record = Record {
+                kind: kind.to_owned(),
+                id: id.to_owned(),
+                tests: Vec::new(),
+                commands: vec!["c".to_owned()],
+            };
+            evidence_refused(&[record], &suite, &inventory)
+        };
+        assert!(refused("decision", "015-002").is_empty());
+        assert!(refused("coverage-item", "015-COV-001").is_empty());
+        // An active obligation's row leaves its part to be verified.
+        assert!(refused("coverage-item", "015-COV-002/016").is_empty());
+        assert_eq!(
+            refused("decision", "015-003"),
+            ["decision/015-003 is no Accepted Decision of design 015"]
+        );
+        assert_eq!(
+            refused("decision", "015-001"),
+            ["decision/015-001 is resolver-semantic, which its cases verify"]
+        );
+        for id in ["015-COV-002", "015-COV-002/020", "015-COV-004"] {
+            assert_eq!(
+                refused("coverage-item", id),
+                [format!(
+                    "coverage-item/{id} is no Coverage inventory subject"
+                )]
+            );
+        }
+        assert_eq!(
+            refused("coverage-item", "015-COV-003"),
+            ["coverage-item/015-COV-003 is not applicable while an inactive obligation's row names it"]
+        );
+    }
+
+    #[test]
+    fn the_report_refuses_a_list_015_does_not_let_name() {
+        let files = [SuiteFile {
+            path: crate::conformance::index::PATH.to_owned(),
+            bytes: b"{}".to_vec(),
+        }];
+        let refusal = |design: &str, list: &str| match report(&files, design, list, &|_| None) {
+            Err(ReportError::Evidence(wrong)) => wrong,
+            other => panic!("{other:?}"),
+        };
+        let list = concat!(
+            "{\"listRevision\": \"0\", \"records\": [{\"subject\": ",
+            "{\"kind\": \"decision\", \"id\": \"015-001\"}, \"tests\": [], \"commands\": [\"c\"]}]}",
+        );
+        assert_eq!(
+            refusal("| 015-001 | A decision |", list),
+            [
+                "decision/015-001 names the script c, which the repository does not define",
+                "decision/015-001 is resolver-semantic, which its cases verify",
+            ]
+        );
+        assert_eq!(
+            refusal("", "{}"),
+            [format!(
+                "{} is not exactly listRevision \"0\" and an array of records",
+                implementation_evidence::PATH
+            )]
+        );
     }
 
     #[test]
