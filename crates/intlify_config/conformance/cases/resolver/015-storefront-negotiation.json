@@ -4,7 +4,7 @@
   "id": "015-storefront-negotiation",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-negotiation.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-negotiation.file-expected.json",
-        "digest": "sha256:4e4f9b7cbd372595068343af8fcf106fbc94ebb208a84d8f77f0afb8c9f4ff77"
+        "digest": "sha256:2cf034d456da6b75b8d86c369801de5c02ff86e572d7882fa222d6b6adec2c1c"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-negotiation.programmatic-expected.json",
-        "digest": "sha256:ae54bc521d78eedafa175a59d5276f58a0615c56a2c0c19751d473e8d120fd11"
+        "digest": "sha256:f40338531b202fb6a5fdc5ee6d1d1a815b58d44338a6bd791d789be68cf91b2f"
       }
     }
   },

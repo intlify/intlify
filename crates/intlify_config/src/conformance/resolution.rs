@@ -46,7 +46,7 @@ use super::fixture::Bodies;
 
 /// The arrays of the Shared projection, each with the record kind it lists,
 /// in their order (D15:3271).
-const SHARED: [(&str, RecordKind); 5] = [
+pub(super) const SHARED: [(&str, RecordKind); 5] = [
     ("findings", RecordKind::SharedFinding),
     ("evaluationStatus", RecordKind::SharedEvaluationStatus),
     ("coverageDecisionBases", RecordKind::CoverageDecisionBasis),
@@ -59,7 +59,7 @@ const SHARED: [(&str, RecordKind); 5] = [
 
 /// The arrays of the Entry projection, each with the record kind it lists,
 /// in their order (D15:3271).
-const ENTRY: [(&str, RecordKind); 7] = [
+pub(super) const ENTRY: [(&str, RecordKind); 7] = [
     ("findings", RecordKind::EntryFinding),
     ("evaluationStatus", RecordKind::EntryEvaluationStatus),
     ("occurrences", RecordKind::FindingOccurrence),

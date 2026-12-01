@@ -4,7 +4,7 @@
   "id": "015-construction-implemented-authority",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-implemented-authority.json",
-    "digest": "sha256:395d25bcf2d63ef22c0af2d85e6bf7539a8a783df5d94f5f50826449e33d63b2"
+    "digest": "sha256:f5ca85a6ae70504fb3c5458f5f3d6edcc66094023348e6161149c00ac02c3c06"
   },
   "expected": {
     "constructed": false,

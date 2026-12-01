@@ -4,7 +4,7 @@
   "id": "015-entry-json-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-json-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-json-invalid.file-expected.json",
-        "digest": "sha256:86d6bdfffff017c0cfdb3ed6483f3e5b3c9e9c8a0fa21c70d46a2cbd8caa1d6c"
+        "digest": "sha256:a5510c92d7dee45e9c7715ff370459358737bdcf26ed6188ba0674fb883cf6ce"
       }
     },
     "programmatic": {

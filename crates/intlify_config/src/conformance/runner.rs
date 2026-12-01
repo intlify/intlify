@@ -1051,8 +1051,10 @@ mod tests {
     use super::*;
     use crate::conformance::construction_cases::{self, CONSTRUCTED};
     use crate::conformance::index::{written, PATH};
+    use crate::conformance::resolution::{ENTRY, SHARED};
     use crate::conformance::{admission_cases, resolver_cases};
     use crate::construction::generate;
+    use crate::construction::registry::check::{CheckRegistry, CheckRow, RecordKind};
 
     /// Every body the committed suite holds, in the order the runner verifies
     /// them.
@@ -1979,6 +1981,84 @@ mod tests {
                 outcome.expected,
                 outcome.actual
             );
+        }
+    }
+
+    /// The committed Resolver Cases reach everything the Check Registry
+    /// allows (D15:2278): some case reports each check with each code it
+    /// may report and each reason it lists for the code, every row owns a
+    /// record of each ordinary Evidence record kind it may own, and so the
+    /// cases reach every subject-key strategy and Subject content projection
+    /// a row uses. The terminal Finding and the Entry reserve's cause have
+    /// no owner: the Finding counts for what it reports, and neither for a
+    /// row's records.
+    #[test]
+    fn the_committed_cases_reach_everything_the_check_registry_allows() {
+        let registry = CheckRegistry::revision_zero();
+        let mut allowed = BTreeSet::new();
+        let mut owners = BTreeSet::new();
+        for row in &registry.rows {
+            for &code in &row.possible_finding_codes {
+                let reasons = row
+                    .finding_payload_strategy
+                    .details
+                    .iter()
+                    .find(|details| details.code == code)
+                    .map_or(&[][..], |details| &details.reasons[..]);
+                if reasons.is_empty() {
+                    allowed.insert((row.check_id.clone(), code.as_str(), None));
+                }
+                for reason in reasons {
+                    allowed.insert((row.check_id.clone(), code.as_str(), Some(reason.as_str())));
+                }
+            }
+            for &kind in &row.possible_evidence_record_kinds {
+                owners.insert((row.check_id.clone(), kind.id()));
+            }
+        }
+        let mut reported = BTreeSet::new();
+        let mut owned = BTreeSet::new();
+        for case in &committed_opened().resolver {
+            for entry in &case.entries {
+                let evidence = &entry.expected["resolutionEvidence"];
+                for (domain, arrays) in [("shared", &SHARED[..]), ("entry", &ENTRY[..])] {
+                    for (name, kind) in arrays {
+                        for item in evidence[domain][*name].as_array().into_iter().flatten() {
+                            if matches!(kind, RecordKind::SharedFinding | RecordKind::EntryFinding)
+                            {
+                                let key = &item["record"]["key"];
+                                reported.insert((
+                                    key["check"].as_str().unwrap().to_owned(),
+                                    key["code"].as_str().unwrap(),
+                                    key["reason"].as_str(),
+                                ));
+                            }
+                            if let Some(check) = item["owner"]["check"].as_str() {
+                                owned.insert((check.to_owned(), kind.id()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let unreached: Vec<_> = allowed.difference(&reported).collect();
+        assert!(unreached.is_empty(), "{unreached:?}");
+        let unowned: Vec<_> = owners.difference(&owned).collect();
+        assert!(unowned.is_empty(), "{unowned:?}");
+        let reached: BTreeSet<&str> = owned.iter().map(|(check, _)| check.as_str()).collect();
+        let shapes: [fn(&CheckRow) -> &'static str; 2] = [
+            |row| row.subject_key_strategy.id(),
+            |row| row.subject_content_projection.id(),
+        ];
+        for shape in shapes {
+            let used: BTreeSet<_> = registry.rows.iter().map(shape).collect();
+            let met: BTreeSet<_> = registry
+                .rows
+                .iter()
+                .filter(|row| reached.contains(row.check_id.as_str()))
+                .map(shape)
+                .collect();
+            assert_eq!(met, used);
         }
     }
 

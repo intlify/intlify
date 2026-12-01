@@ -4,7 +4,7 @@
   "id": "015-hydration-relations-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-relations-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-exceeded.file-expected.json",
-        "digest": "sha256:f9942ad47e0d89ce27bcae360f4dd67259952274866be65c49f82e6ab22e03a7"
+        "digest": "sha256:5999b80694b4e2f8531ab725283afb12569d947fa56665a10243b04d7ca4dc7c"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-exceeded.programmatic-expected.json",
-        "digest": "sha256:ac55143dc7cf287fa7f71832131179ea0c6aea543947c0439788808b3219509b"
+        "digest": "sha256:6548577f76b62a7ba60a6f122bc67485d574204acbe4958016e35c3c90b160c0"
       }
     }
   },

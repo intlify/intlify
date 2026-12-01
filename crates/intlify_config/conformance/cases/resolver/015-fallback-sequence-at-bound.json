@@ -4,7 +4,7 @@
   "id": "015-fallback-sequence-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-sequence-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-at-bound.file-expected.json",
-        "digest": "sha256:19d05818312fc9ea9fdefd656ebc3d42252738778902b23a4d6dc1207e0278db"
+        "digest": "sha256:b307ec5acd0c83989fbcd969b17102408326de332ca6313a53ec4f64f340c463"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-at-bound.programmatic-expected.json",
-        "digest": "sha256:6e0c3ce926475af6d41d380841a751ab075d2cb7958b39727f22f0a094a5919d"
+        "digest": "sha256:3ab7d8a1cdcaf304ee010ba31c8174cba8ff33f3a1f935abc2d5772ebd59fd13"
       }
     }
   },

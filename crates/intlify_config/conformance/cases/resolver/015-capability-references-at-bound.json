@@ -4,7 +4,7 @@
   "id": "015-capability-references-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-capability-references-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-references-at-bound.file-expected.json",
-        "digest": "sha256:6b3cb4f83b45c7e8f29019ab12f46f978caf4b8975160571cdacb1673700c5ed"
+        "digest": "sha256:a1947a4460f038f383ec155860730312e1ccb199cb062e3bf76e5e2b497e6119"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-references-at-bound.programmatic-expected.json",
-        "digest": "sha256:71818c50460ab7f4d71e30fc3e951eec6eccf4c694f1a32a91f64c286eccf784"
+        "digest": "sha256:fc4377dbae4a2de325974a09092d26d9da680bdd36627274c8529e4a170639c5"
       }
     }
   },

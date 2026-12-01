@@ -4,7 +4,7 @@
   "id": "015-coverage-cells-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-cells-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-cells-at-bound.file-expected.json",
-        "digest": "sha256:8befa82bd16525e621e7413f42cc1b9b2d6cd62a8487dac3a978b5d0b86a94b5"
+        "digest": "sha256:f3994b14e31bcfed616f30e6d33220f6b3eea84ff6e9b8c6852a72e35bad57e6"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-cells-at-bound.programmatic-expected.json",
-        "digest": "sha256:1c1c0e077afc87b96d8152fa107193e4c28e3c53b8157af952f3adc0621cbea6"
+        "digest": "sha256:f7b97c684881e0d6294368c3c727700354c874ffaa818a8585bd836883cb6fea"
       }
     }
   },

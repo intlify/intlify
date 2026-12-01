@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-single-string-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-single-string-exceeded.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-single-string-exceeded.programmatic-expected.json",
-        "digest": "sha256:ca999b40b4d6efa16bf5f8db497baa3d28f8c33be1b63caa4edcf3abd6af0c92"
+        "digest": "sha256:2dfab0a5340d97687f7460fad9d11b9af60cd2e1ce8701b7c3ed497870772138"
       }
     }
   },

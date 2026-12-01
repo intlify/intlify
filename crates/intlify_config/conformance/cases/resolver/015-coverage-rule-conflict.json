@@ -4,7 +4,7 @@
   "id": "015-coverage-rule-conflict",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-rule-conflict.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rule-conflict.file-expected.json",
-        "digest": "sha256:ac9081341182cb272230751561ffde46e75b9e0ac682870e134fa8176cccb22b"
+        "digest": "sha256:3d3bbbcdfc6771f581d9c3ee8cd6b170e5d26ba2638071827d715fb24e7db2fe"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rule-conflict.programmatic-expected.json",
-        "digest": "sha256:e0bec8d4413c2462f97a1478a2729111b1b01ddda1baed47d171275619305517"
+        "digest": "sha256:201a6ff9e9421ad0245018de677fe3f5aa4b0c9c5f174de8d1adabd32be063c1"
       }
     }
   },

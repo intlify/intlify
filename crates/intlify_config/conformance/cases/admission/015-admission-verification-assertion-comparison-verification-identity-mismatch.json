@@ -4,7 +4,7 @@
   "id": "015-admission-verification-assertion-comparison-verification-identity-mismatch",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "boundaryKind": "resource-limit-policy-verification-input",
   "inputFixture": {

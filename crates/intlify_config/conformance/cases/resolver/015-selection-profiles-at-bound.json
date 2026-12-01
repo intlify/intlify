@@ -4,7 +4,7 @@
   "id": "015-selection-profiles-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-selection-profiles-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-selection-profiles-at-bound.file-expected.json",
-        "digest": "sha256:b01376a23ab18218bb3cd1e3c6b7ba348379a171cd590352ca96b1b92d7ad3f0"
+        "digest": "sha256:443a9c8c38b2c748b7c37a23c3b8515844c619454ae1f0910c4d795227905cb7"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-selection-profiles-at-bound.programmatic-expected.json",
-        "digest": "sha256:abda06d1641698e79f9fefbb75e585a58dc6f63d99e39ff47f7274e1c689c15e"
+        "digest": "sha256:2d821432fe0549e42558158036383b0783914071c571c82d06dcfc2ae6afbabe"
       }
     }
   },

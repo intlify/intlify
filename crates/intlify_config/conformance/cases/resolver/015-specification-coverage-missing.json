@@ -4,7 +4,7 @@
   "id": "015-specification-coverage-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-specification-coverage-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-coverage-missing.file-expected.json",
-        "digest": "sha256:8b28425c96ac0789d38e1998817e19771cbfd170117cba71aff26459776d44c1"
+        "digest": "sha256:6c35cc0cf496627c42cc237ddd618b731b1c8869f9dbe2e1ed96e6666524ddd5"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-coverage-missing.programmatic-expected.json",
-        "digest": "sha256:061e49ee24fea63806e7f98176f8537f2abe706e8908d90cf6b1e9879baee338"
+        "digest": "sha256:af4aa3e4c7a6c088ab27c61ba369469b9ab48c879b825f247d81f30048119344"
       }
     }
   },

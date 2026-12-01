@@ -63,12 +63,12 @@
       "json": {
         "identity": "intlify-project-profile-resolver-registry-package",
         "revision": "0",
-        "digest": "sha256:0f5b0c9a11c045dd87b3c16012c12bf7b7335f09669feb3fe6abcfb5cbb182dd"
+        "digest": "sha256:85f756ee112faa0261d10774fd8a5fc55dec16a4692158ae00e000ec6caf8072"
       }
     },
     "bytes": {
       "path": "fixtures/construction/015-construction-implemented-authority/registry-package.json",
-      "digest": "sha256:0f5b0c9a11c045dd87b3c16012c12bf7b7335f09669feb3fe6abcfb5cbb182dd"
+      "digest": "sha256:85f756ee112faa0261d10774fd8a5fc55dec16a4692158ae00e000ec6caf8072"
     },
     "members": {
       "safe-origin-kind-registry-schema": {
@@ -89,7 +89,7 @@
       },
       "check-registry": {
         "path": "registries/check-v0.json",
-        "digest": "sha256:c4c9ce4ed0d2e05aae2e900bd2a2c3c939c600cb130619586975d98cb07ec6a6"
+        "digest": "sha256:c8f95e257d0ab02f97a97bfe28c923fb6890f001c0a0efde9f35de11d3f2e3f2"
       },
       "finding-registry": {
         "path": "registries/finding-v0.json",

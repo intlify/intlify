@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-authority-set-file-digest",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-authority-set-file-digest.json",
-    "digest": "sha256:e2a03afb003600e56a7b33e6d29a070733bbed277002cc524f222e4b94e38462"
+    "digest": "sha256:5ed830da1b03b51c08135b1dbe8c08d11a76a36519336448f7b63c48efa2b71a"
   },
   "expected": {
     "constructed": false,

@@ -4,7 +4,7 @@
   "id": "015-artifact-target-profile-reference-specification-revision-unsupported",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-artifact-target-profile-reference-specification-revision-unsupported.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-artifact-target-profile-reference-specification-revision-unsupported.file-expected.json",
-        "digest": "sha256:2dcd800953a02c105d51e9c5efe29227f9f1d99e7b6e85e754879592beaf905f"
+        "digest": "sha256:0d6c372823188dc9ef8bcb71a78b3f5e0dd048ff2de91ee3f1f763f04dd51581"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-artifact-target-profile-reference-specification-revision-unsupported.programmatic-expected.json",
-        "digest": "sha256:71861c6bd7e3e9612b1314167e5bc0025caa4cab55e980b27c6cbd7f357519e9"
+        "digest": "sha256:ac6a4409cee16f2c31eaa78dc141ff1bd9815619105ca5aa0bc3536775ce9a47"
       }
     }
   },

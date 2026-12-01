@@ -4,12 +4,12 @@
   "id": "015-admission-construction-identity-value-rules",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_VvxD1FtsupupkcCK-xmGDIf15oEAa4n-ivAFI-Jvids"
+    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
   },
   "boundaryKind": "resolver-construction-identity-reference",
   "inputFixture": {
     "path": "fixtures/admission/015-admission-construction-identity-value-rules.json",
-    "digest": "sha256:8ff26f89b5026ec328c2200fa0b7e4aed8dc2c1b13f7b070d079513b675179a5"
+    "digest": "sha256:d918fadd92d4036afd469580fbc0d5ae77317a7ecfc8a985a4915a6b01984697"
   },
   "expected": {
     "admitted": false,

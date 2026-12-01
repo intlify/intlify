@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-authority-set-envelope",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-authority-set-envelope.json",
-    "digest": "sha256:d7938de53621f383d8c75414ea835080d12fae37622c360da06b7e6856c5b955"
+    "digest": "sha256:f02204561108ef04f327725cc2da1701b4ff74274bf44dc90321df189d37bf47"
   },
   "expected": {
     "constructed": false,

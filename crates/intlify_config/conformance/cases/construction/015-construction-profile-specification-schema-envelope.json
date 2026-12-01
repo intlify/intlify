@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-schema-envelope",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-schema-envelope.json",
-    "digest": "sha256:402249eaa9b0f994271635c1e503dfcdfed72b4ad9f9f5742e0da6fedd270c93"
+    "digest": "sha256:6b15a2454ddbcdf30443276e2021af02774d14608e596137a92543c4ca2217d5"
   },
   "expected": {
     "constructed": false,
