@@ -3,23 +3,23 @@
 
 //! The traceability report: one record for each subject the suite traces,
 //! generated from the suite this crate writes, the registries, and the ID
-//! inventories of design 015 (D15:3395-3444).
+//! inventories of design 015 (D15:3400-3449).
 //!
 //! A record follows 015's form: the subject's kind and ID, its classes, its
 //! verification status, the reason, the verification owner, and the
 //! evidence, and a decision's record also names the decision's class
-//! (D15:3417-3442). `mapped` records name at least one case, vector,
+//! (D15:3422-3447). `mapped` records name at least one case, vector,
 //! obligation, or check as evidence; `not-applicable` records are inactive
 //! conditional obligations and the Coverage inventory items their rows
 //! name, with the obligation's reason; `owned-elsewhere` records are the
-//! Handoff Vectors, which their owners verify (D15:3309).
+//! Handoff Vectors, which their owners verify (D15:3312).
 //!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
-//! module writes (D15:3415). Until every subject is mapped, a subject
+//! module writes (D15:3420). Until every subject is mapped, a subject
 //! without a record that follows those rules is listed among the report's
 //! gaps instead, and the summary counts both for each kind; the suite is
-//! sufficient only when no gap is left (D15:3413, 3444). The Workload
+//! sufficient only when no gap is left (D15:3418, 3449). The Workload
 //! Profile's benchmark cases and phase/cost pairs are not inventoried yet:
 //! the summary says so rather than counting them.
 //!
@@ -44,7 +44,7 @@ use super::index::SuiteFile;
 /// Where the report is written below the suite root.
 pub const PATH: &str = "traceability-v0.json";
 
-/// The kinds of subject, in the order 015 lists them (D15:3431), with the
+/// The kinds of subject, in the order 015 lists them (D15:3436), with the
 /// two benchmark kinds, which are not inventoried yet, last.
 const KINDS: [&str; 17] = [
     "decision",
@@ -993,7 +993,7 @@ mod tests {
     #[test]
     fn the_inventories_hold_every_decision_and_coverage_item_of_015() {
         let inventory = Inventory::read(&design());
-        assert_eq!(inventory.decisions.len(), 219);
+        assert_eq!(inventory.decisions.len(), 220);
         let classes = inventory.decisions.iter().fold(
             BTreeMap::<&str, usize>::new(),
             |mut counts, (_, class)| {
@@ -1005,7 +1005,7 @@ mod tests {
             classes,
             BTreeMap::from([
                 ("implementation-measurement", 6),
-                ("non-resolver", 19),
+                ("non-resolver", 20),
                 ("resolver-semantic", 194),
             ])
         );
