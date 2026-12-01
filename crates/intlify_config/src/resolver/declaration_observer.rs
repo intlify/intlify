@@ -640,7 +640,7 @@ mod tests {
     /// A key of `localeNegotiation.aliases` or `messageFallback`, at its rank
     /// among the map's keys, is non-secret in a record constructed once
     /// `specification-admission` bound a canonicalizer that returns a canonical
-    /// identifier for it, and redacted otherwise, and before (D15:777, 3516).
+    /// identifier for it, and redacted otherwise, and before (D15:777, 3521).
     #[test]
     fn a_locale_key_is_classified_by_the_bound_canonicalizer() {
         let mut config = complete_config();

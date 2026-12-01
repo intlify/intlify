@@ -26,7 +26,7 @@
 //! and each member's applicable reference occurrences, and its relationship
 //! is each admitted graph's targets and roots, the units without an incoming
 //! edge in their canonical order, or the one rule the graphs break. 020 owns
-//! the form of both (D15:3330), which these spell in 015's words until it
+//! the form of both (D15:3334), which these spell in 015's words until it
 //! defines it.
 
 use std::collections::{BTreeMap, BTreeSet};

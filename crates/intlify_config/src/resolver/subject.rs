@@ -1475,7 +1475,7 @@ mod tests {
                 ),
                 (SubjectKind::CapabilityStructuralAnalysis, capability),
                 // The scope levels and the identity maps' keys, parents first
-                // (D15:2174, 3490).
+                // (D15:2174, 3495).
                 (SubjectKind::RootField, fields),
                 (SubjectKind::ProfileKey, key),
                 (SubjectKind::ProfileField, fields),

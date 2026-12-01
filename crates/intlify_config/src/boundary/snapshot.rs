@@ -4,7 +4,7 @@
 //! 015's `programmatic-entry-snapshot` boundary: the formal Snapshot a
 //! binding built from a host value, its tree and the digest it supplied,
 //! admitted as the canonical tree or refused with one of the five reasons of
-//! its row (D15:870, 872, 892, 3153; 015-199, 015-200).
+//! its row (D15:870, 872, 892, 3155; 015-199, 015-200).
 //!
 //! The binding reports the Snapshot, or that it could not build one without
 //! running host behavior, which includes not being able to construct the
@@ -19,7 +19,7 @@
 //! report, so an interval that admits a Snapshot built before it releases no
 //! storage acquired before it (D15:2810).
 //!
-//! The checks follow 015's failure positions (D15:3160), and the first that
+//! The checks follow 015's failure positions (D15:3162), and the first that
 //! fails decides:
 //!
 //! 1. a Snapshot is present, then built safely;
@@ -792,7 +792,7 @@ mod tests {
     }
 
     /// Ordinary markers and the terminal marker together are a valid Snapshot
-    /// (D15:3170).
+    /// (D15:3172).
     #[test]
     fn ordinary_markers_and_the_terminal_marker_are_admitted() {
         let tree = Node::Array(vec![
@@ -858,7 +858,7 @@ mod tests {
 
     /// Under each bound at its largest value, `limit + 1` is `u64::MAX`: the
     /// marker's witness is representable, framed as its `U64`, and admitted,
-    /// and the value below it is not the witness (D15:870, 890, 3459).
+    /// and the value below it is not the witness (D15:870, 890, 3464).
     #[test]
     fn the_largest_bound_admits_the_witness_u64_max() {
         for bound in SnapshotBound::ALL {
@@ -999,7 +999,7 @@ mod tests {
     }
 
     /// The first failing position decides: the bounds, the closed model, the
-    /// remaining value rules, and then the digest (D15:3160; 015-200).
+    /// remaining value rules, and then the digest (D15:3162; 015-200).
     #[test]
     fn the_first_failing_position_decides() {
         let unknown = || marker("unknown", None, None);

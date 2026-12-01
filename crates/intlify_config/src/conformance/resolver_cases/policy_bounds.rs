@@ -8,7 +8,7 @@
 //! `policyComparable`, and every `artifactAdmission` bound (D15:1677, 1912;
 //! Decision 015-054). Each recheck has a case whose policy alone sets the
 //! bound one below what the storefront counts, the capability keeping the
-//! scenario's room (D15:3406); the cases that set a bound in the policy and
+//! scenario's room (D15:3411); the cases that set a bound in the policy and
 //! the capability alike at the count are its exact-bound cases.
 //!
 //! A declared Profile ID and a string selector are rechecked independently,
@@ -310,7 +310,7 @@ mod tests {
     /// Each recheck's case is refused by the admitted policy alone, for its
     /// bound one past the policy's limit; the capability's room lets every
     /// check under `policyComparable` hold, so no Finding of theirs appears
-    /// (D15:1677, 1912, 3406).
+    /// (D15:1677, 1912, 3411).
     #[test]
     fn each_recheck_case_is_refused_under_the_policy_alone() {
         let measured = measures(committed());

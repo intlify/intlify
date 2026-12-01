@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! 015's admission of a file or programmatic Entry Admission Input Set, each
-//! in a step of its own (015-172, 015-201, D15:3164).
+//! in a step of its own (015-172, 015-201, D15:3166).
 //!
 //! A file entry has two typed input slots. The `configuration-file` slot's
 //! value is the raw configuration bytes with their exact logical source
@@ -161,7 +161,7 @@ pub(crate) struct SubmittedProgrammaticEntry<'a> {
     pub(crate) selector: Component<'a, SelectorReport<'a>>,
 }
 
-/// An admitted programmatic Entry Admission Input Set (D15:3168). Each origin
+/// An admitted programmatic Entry Admission Input Set (D15:3170). Each origin
 /// is the Safe Origin Kind its slot fixes, so the set does not repeat it. No
 /// `Debug`: the Snapshot carries configuration.
 pub(crate) struct ProgrammaticEntryInputs {
@@ -515,7 +515,7 @@ pub(crate) mod tests {
     /// A stable configuration-root identity plus a logical source slot
     /// establishes the file's identity with no locator, and the same pair
     /// under any locator: the locator takes no part in it (D15:742, 789,
-    /// 3524).
+    /// 3529).
     #[test]
     fn a_root_identity_and_slot_establish_the_file_identity_without_a_locator() {
         const ROOTED: &str = "intlify-file-source.v0:root-7f3a#intlify.config";
@@ -666,7 +666,7 @@ pub(crate) mod tests {
             .expect("the entry is refused")
     }
 
-    /// The admitted set holds what D15:3168 lists for a programmatic entry.
+    /// The admitted set holds what D15:3170 lists for a programmatic entry.
     #[test]
     fn a_complete_programmatic_entry_is_admitted_slot_by_slot() {
         let programmatic = Programmatic::new();
@@ -934,7 +934,7 @@ pub(crate) mod tests {
 
     /// A Programmatic Entry locator candidate that is not admitted is absence,
     /// and each locator stays with its own source: neither fills the other's
-    /// absence (D15:748, 3539).
+    /// absence (D15:748, 3544).
     #[test]
     fn a_programmatic_locator_that_is_not_admitted_is_absence() {
         let programmatic = Programmatic::new();

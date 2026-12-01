@@ -15,10 +15,10 @@
 //! one (`malformed-container`), or one the adapter could not inspect without
 //! running its behavior (`unsafe-host-inspection`). Tests and conformance
 //! supply every report without a live host; inspecting one is the adapter's
-//! work (D15:3147, 3810). The report is checked in 015's order, an absent one
-//! first, then those two, before any bound of a member (D15:3160). A refused
+//! work (D15:3149, 3815). The report is checked in 015's order, an absent one
+//! first, then those two, before any bound of a member (D15:3162). A refused
 //! container yields nothing, while a formal one keeps its invalid members for
-//! the resolver's Findings (D15:3170, 3458). The boundary never counts the
+//! the resolver's Findings (D15:3172, 3463). The boundary never counts the
 //! submitted occurrences: their number is the resolver's, under the Resource
 //! Limit Policy's `artifactAdmission` (D15:1850).
 
@@ -126,7 +126,7 @@ impl FormalCollection {
 }
 
 /// Read an adapter's report at the pre-invocation boundary. A report that holds
-/// no formal container is refused first (D15:3160). Each member's bytes, the
+/// no formal container is refused first (D15:3162). Each member's bytes, the
 /// total, and each member's depth are checked before any member is decoded;
 /// then every member is decoded and framed once, and a capacity failure
 /// anywhere comes before an unrepresentable member anywhere. However many
@@ -237,7 +237,7 @@ mod tests {
         }
     }
 
-    /// D15:3147, 3160: a report without a formal container is refused with
+    /// D15:3149, 3162: a report without a formal container is refused with
     /// its own reason, at a position before every bound of a member, so that
     /// limits no member could fit change nothing, while the same limits
     /// refuse a formal container.

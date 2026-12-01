@@ -282,7 +282,7 @@ mod tests {
         raw
     }
 
-    /// D15:2660, 3233 (Decision 015-205): replaying the set of a file, of a
+    /// D15:2660, 3236 (Decision 015-205): replaying the set of a file, of a
     /// Snapshot of its value, or of one beside a mirroring sidecar gives the
     /// invocation's identity and Shared projection, every Finding Key in
     /// order, status, cause, Coverage Decision Basis, dependency, and
@@ -402,7 +402,7 @@ mod tests {
         raw
     }
 
-    /// D15:1147, 2586, 2590, 2660, 3559: each Specification Input member's
+    /// D15:1147, 2586, 2590, 2660, 3564: each Specification Input member's
     /// identity and revision is retained in the Materialized Resolution Input
     /// Set, reproduced, and compared. Another value of any one of the sixteen
     /// gives another set, an `invocation-stale` invocation, and a replay that

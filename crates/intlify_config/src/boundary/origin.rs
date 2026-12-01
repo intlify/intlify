@@ -4,14 +4,14 @@
 //! 015's `safe-origin-kind` boundary: the Safe Origin Kind candidate a binding
 //! supplies beside the value of one typed input slot, admitted as the kind
 //! that slot fixes or refused with one of the four reasons of its row
-//! (D15:719, 3149, 3162; 015-166).
+//! (D15:719, 3151, 3164; 015-166).
 //!
 //! Each typed input slot fixes one Safe Origin Kind, so the slot is named by
 //! that kind. Only that kind's exact ID is admitted. A candidate that differs
 //! from a registered ID only in ASCII case or surrounding ASCII whitespace is
 //! non-canonical, whichever ID it varies; another registered ID is
 //! incompatible with the slot; anything else is unknown, a candidate that is
-//! not text included (D15:3162). The candidate is admitted on its own: the
+//! not text included (D15:3164). The candidate is admitted on its own: the
 //! value beside it neither skips it nor is skipped by it, and it reads no
 //! capability bound.
 
@@ -180,7 +180,7 @@ mod tests {
     }
 
     /// A candidate that is no text is unknown, beside whichever slot it is
-    /// (D15:3162).
+    /// (D15:3164).
     #[test]
     fn a_candidate_that_is_no_text_is_unknown() {
         for slot in SafeOriginKind::ALL {

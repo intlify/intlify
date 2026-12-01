@@ -27,7 +27,7 @@
 //! Each counting bound of `targetGrouping` these phases apply is set in the
 //! policy and the capability alike, one below and at what the storefront
 //! counts, after a second group or a second relation, to the worker in the
-//! web group, where it has only one (D15:1933-1937, 3406, Decision 015-162).
+//! web group, where it has only one (D15:1933-1937, 3411, Decision 015-162).
 //!
 //! Each case changes the configuration both entries spell, or the
 //! collection or a bound, common inputs, so each is paired.
@@ -516,7 +516,7 @@ mod tests {
 
     /// Each counting bound's first-over case is refused for its bound one
     /// past the limit, counted exactly, and its exact-bound case is checked
-    /// (D15:1933-1937, 3406, Decision 015-162).
+    /// (D15:1933-1937, 3411, Decision 015-162).
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, widen) in &COUNTED {

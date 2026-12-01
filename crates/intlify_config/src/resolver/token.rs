@@ -1567,7 +1567,7 @@ mod tests {
     /// Every strategy and projection, and every compound identity view, is
     /// a frozen preimage and token that a Python script wrote from D15:2455
     /// and 2468 apart from this crate (`.plans/drafts/025-pr7/t2-vectors.py`;
-    /// D15:3455, 3494). Equal projected subjects in different owning scopes
+    /// D15:3460, 3499). Equal projected subjects in different owning scopes
     /// keep different tokens.
     #[test]
     fn every_strategy_and_compound_view_is_its_frozen_preimage_and_token() {
@@ -1609,7 +1609,7 @@ mod tests {
 
     /// Every identity key orders before every content key, and content keys
     /// order by their JSON type in the type order of Canonical content
-    /// identity, not by the bytes of the type's name (D15:2182, 2187, 3494).
+    /// identity, not by the bytes of the type's name (D15:2182, 2187, 3499).
     #[test]
     fn content_keys_follow_the_type_order_after_every_identity() {
         let member = |key| logical(&Subject::ArtifactCollection(CollectionSubject::Member(key)));

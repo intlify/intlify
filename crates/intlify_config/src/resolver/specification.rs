@@ -357,7 +357,7 @@ pub(crate) struct AdmittedSpecifications<Id, P: Provider> {
 /// the vocabulary must be intact and the one its slot asserts, and the rest of
 /// the data is read under the capability's `localeData` bounds, `data_limits`,
 /// each its own check, and must carry the dataset the admitted specification
-/// admits (D15:2357, 3170).
+/// admits (D15:2357, 3172).
 /// The data is read in place, and stays its caller's.
 pub(crate) fn admit_specifications<Id, D>(
     evaluation: &mut Evaluation,
@@ -1122,7 +1122,7 @@ mod tests {
 
     /// The boundary admitted only the envelope, so the rest is read in the
     /// data's checks, under the capability's `localeData` bounds, and data
-    /// whose rest does not read is not admitted there (D15:3170).
+    /// whose rest does not read is not admitted there (D15:3172).
     #[test]
     fn the_rest_of_the_data_is_read_under_the_locale_data_bounds() {
         let read = Admission::run_with(

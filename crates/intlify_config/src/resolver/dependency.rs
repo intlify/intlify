@@ -26,7 +26,7 @@
 //! established then and its owner names all eight; an entry's `entry-source`,
 //! `profile-selector`, and `origins` are established whenever
 //! `entry-admission` runs, and so is a programmatic entry's `call-site-source`
-//! once a sidecar was admitted beside it (D15:1175, 2517, 3164; plan 025
+//! once a sidecar was admitted beside it (D15:1175, 2517, 3166; plan 025
 //! interpretation #246). A file entry's dependencies name its source's
 //! identity as Evidence projects it, the Source-content revision its bytes
 //! derive, and its locator when present; a programmatic entry's name the
@@ -503,7 +503,7 @@ impl EntryDependency {
     /// `{ slot, source, revision, locator? }`, `{ slot, selector }`, or
     /// `{ slot, origins }`, where `origins` maps each common input's slot ID
     /// to the Safe Origin Kind its slot fixes and each entry input's to the
-    /// one the entry fixes (D15:205, 2513-2514, 2517, 3162).
+    /// one the entry fixes (D15:205, 2513-2514, 2517, 3164).
     pub(crate) fn view(&self) -> Value {
         let mut view = Map::new();
         view.insert("slot".to_owned(), json!(self.slot().id()));
@@ -953,7 +953,7 @@ mod tests {
     /// A file entry's dependencies name its marked source's identity, the
     /// Source-content revision of its bytes, the selector that names a
     /// declared Profile ID, and the origin each common and entry input's slot
-    /// fixes (D15:702-713, 744, 808, 2517, 3162).
+    /// fixes (D15:702-713, 744, 808, 2517, 3164).
     #[test]
     fn the_dependencies_of_a_file_entry_name_its_source_selector_and_origins() {
         let fixture = FileFixture::new(&fixture_limits(100));
@@ -1064,7 +1064,7 @@ mod tests {
     /// The owner's mark classifies a source identity and nothing else: with
     /// or without it, a declared selector stays `safe-profile-id` and any
     /// other stays what it was, so no caller overrides the selector's
-    /// classification (D15:808, 3499).
+    /// classification (D15:808, 3504).
     #[test]
     fn a_callers_mark_leaves_the_selector_evidence_unchanged() {
         let fixture = FileFixture::new(&fixture_limits(100));

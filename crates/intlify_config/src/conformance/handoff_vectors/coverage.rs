@@ -27,7 +27,7 @@
 //! direct localization, whatever fulfills it (D15:1625). Each vector hands
 //! over `coverage`, `messageFallback`, `projectLocales`, and `targets`, so its
 //! bindings are the Target Profiles. 020 owns the form of the inputs and the
-//! relationship (D15:3330), which these spell in 015's words until it
+//! relationship (D15:3334), which these spell in 015's words until it
 //! defines it; the Release and the Provider work themselves are 025's and
 //! 022's.
 

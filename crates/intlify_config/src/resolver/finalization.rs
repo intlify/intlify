@@ -10,7 +10,7 @@
 //! assign or change an ordinal, key, owner, or byte size, repair a mapping, or
 //! move a record between domains (D15:2144). It verifies what the slices
 //! committed instead. Each record is of its projection's domain, and the Check
-//! Registry row of its owner's check lists its kind (D15:2519, 3229); a
+//! Registry row of its owner's check lists its kind (D15:2519, 3232); a
 //! Finding, its occurrences, and the Shared-unavailability cause naming it are
 //! owned by the Finding's unit, and an evidence-index record by the first unit
 //! that refers to its Evidence (D15:1973, 2206). Every Finding candidate but
@@ -420,7 +420,7 @@ mod tests {
 
     /// A record of the other domain's kind, or owned by a unit whose Check
     /// Registry row does not list its kind, is a resolver bug (D15:2144,
-    /// 2519, 3229).
+    /// 2519, 3232).
     #[test]
     fn a_record_outside_its_domain_or_its_owners_row_is_a_resolver_bug() {
         blocked().outcome(None, identity(), |_, _, outcome| {
@@ -765,7 +765,7 @@ mod tests {
     /// other only when the domain that omits it ends at the decision table,
     /// which owns both: past the Entry domain alone the Basis stays, past the
     /// Shared domain alone the Evidence stays, and past both neither does
-    /// (D15:1186, 1610, 1612, 2144, 3594).
+    /// (D15:1186, 1610, 1612, 2144, 3599).
     #[test]
     fn decision_evidence_covers_each_basis_exactly_once_both_domains_are_complete() {
         let inputs = reporting(&Inputs::complete(), &[], &[]);
@@ -827,7 +827,7 @@ mod tests {
     /// A Coverage Decision Evidence record whose source its Basis does not
     /// admit, beside or in place of the cell's own, and one for a cell with
     /// no Basis are resolver bugs: each mapping references one retained Basis
-    /// and one decision source that Basis admits (D15:1612, 2144, 3546).
+    /// and one decision source that Basis admits (D15:1612, 2144, 3551).
     #[test]
     fn decision_evidence_with_an_extra_source_or_no_basis_is_a_resolver_bug() {
         let mut inputs = reporting(&Inputs::complete(), &[], &[]);

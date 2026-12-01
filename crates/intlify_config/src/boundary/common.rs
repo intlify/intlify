@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! 015's admission of the Common Invocation Input Set in one step (015-168,
-//! D15:3164).
+//! D15:3166).
 //!
 //! The set has six components: the Profile Resolution Specification Input,
 //! the Intent Surface-Class Vocabulary Artifact, the Locale Canonicalization
@@ -10,7 +10,7 @@
 //! Resource Limit Policy Verification Input, and the Admitted Implementation
 //! Capability. A binding submits each in its typed input slot, which fixes one
 //! Safe Origin Kind, with its candidate for that kind beside the value
-//! (D15:201, 3162).
+//! (D15:201, 3164).
 //!
 //! The capability is admitted first, because every other value's boundary
 //! reads its `inputBoundary` bounds (D15:1107). When it is refused, those
@@ -22,7 +22,7 @@
 //! and within one slot an origin failure before a value failure. A refused
 //! set still yields the capability when its own boundary admitted it, since
 //! the entry step's bound-reading boundaries go unevaluated only when the
-//! capability is refused (D15:3164, plan 025 decision #304). The
+//! capability is refused (D15:3166, plan 025 decision #304). The
 //! construction-identity reference and the Entry Admission Input Set are
 //! admitted outside this step, and the Verification Input assertion is the
 //! trusted setup path's parameter beside the set, not one of its components.
@@ -537,7 +537,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// D15:3147, 3162, 3164: a collection adapter's report without a formal
+    /// D15:3149, 3164, 3166: a collection adapter's report without a formal
     /// container is that slot's one failure under its boundary and reason,
     /// after the slot's origin failure, and a refused capability leaves it
     /// without a result, as every value that reads its bounds.

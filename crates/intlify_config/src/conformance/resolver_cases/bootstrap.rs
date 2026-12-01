@@ -8,7 +8,7 @@
 //! the comparison with the capability (D15:1694-1711).
 //!
 //! Each `bootstrapOnly.artifactBootstrap` bound has a case one below what
-//! the bootstrap counts and one at it, set in the capability alone (D15:3406,
+//! the bootstrap counts and one at it, set in the capability alone (D15:3411,
 //! Decision 015-164). Candidate selection has a case for each reason it
 //! rejects the reference with: the reference's own kind and specification
 //! revision, a conflicting or duplicate member in its group, and each
@@ -344,7 +344,7 @@ mod tests {
 
     /// Each work bound's first-over case is refused for its bound one past
     /// the limit, counted exactly before the work it protects, and its
-    /// exact-bound case is checked (D15:1852, 3406).
+    /// exact-bound case is checked (D15:1852, 3411).
     #[test]
     fn each_work_case_reports_its_bound_one_past_the_limit() {
         for &(bound, exceeded, at_bound, checks) in &WORK {
