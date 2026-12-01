@@ -23,7 +23,7 @@
 //! carry Evidence, is exhausted instead (plan 025 decisions #232 and #236). So
 //! it is when only a count of the complete invocation exceeds its bound, while
 //! the Shared domain reports as it would within every bound, so that paired
-//! entries keep equal Shared projections (D15:2660, 3236; plan 025 decision
+//! entries keep equal Shared projections (D15:2660, 3238; plan 025 decision
 //! #247). A count of the Shared scope past its bound exhausts every domain
 //! (#229). Each domain's terminal Finding names the first bound in the table's
 //! order that its scope exceeds, which is also the order the work is checked

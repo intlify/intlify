@@ -4,12 +4,12 @@
 //! The Resolver Cases of entry admission: for each bound of the file
 //! entry's raw input, of the root value both entries materialize, and of a
 //! Snapshot, a case one below what the storefront counts, which the entry
-//! refuses, and one at it, which the entry admits (D15:3411); a file that
+//! refuses, and one at it, which the entry admits (D15:3413); a file that
 //! repeats a member; and values JSON cannot hold, which the file spells and
 //! a Snapshot holds as the marker of their reason (D15:2290). A raw-input
 //! bound stops only the file and a Snapshot bound only the programmatic
 //! entry; a case whose programmatic entry submits what no file spells is
-//! programmatic-only (D15:3238). No marker frame reaches the Snapshot's
+//! programmatic-only (D15:3240). No marker frame reaches the Snapshot's
 //! single-marker bound, so it has only a first-over case, whose terminal
 //! marker names it (Decision 015-219).
 
@@ -216,11 +216,11 @@ static HOST_MARKERS: [(MarkerReason, &str); 7] = [
 /// The entry's bounded and incompatible inputs on the resolver `constructed`.
 /// For each raw-input bound and each pre-policy root-value bound, a case
 /// whose bound is one below what the storefront's file counts, which the
-/// entry refuses, and one at it, which the entry admits (D15:3411): a
+/// entry refuses, and one at it, which the entry admits (D15:3413): a
 /// raw-input bound holds only for the file, whose programmatic pair stays
 /// checked, and a root-value bound for both, set in the selected policy and
 /// the capability's `policyComparable` mirror alike. Then a file that repeats
-/// a member, a file-only case (D15:3238), and a file and a Snapshot whose
+/// a member, a file-only case (D15:3240), and a file and a Snapshot whose
 /// default locale is a number past binary64 or a lone surrogate, which the
 /// Snapshot holds as the ordinary marker of that reason (D15:2290).
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
@@ -317,7 +317,7 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
 /// overrun at a configuration's last node, `schemaVersion`'s value, does;
 /// a lower limit then moves the overrun to an earlier node. A bound inspected
 /// as it streams has an at-least witness, so the limit need not be one below
-/// the count (D15:3490).
+/// the count (D15:3498).
 fn first_over(tree: &Node, bound: SnapshotBound, count: u64) -> (u64, Node) {
     (1..count)
         .rev()
@@ -358,7 +358,7 @@ const SINGLE_MARKER: &str = "015-entry-snapshot-single-marker-exceeded";
 
 /// The cases of the `bootstrapOnly.snapshot` bounds and the host-only marker
 /// reasons, each programmatic-only where its Snapshot holds a marker no file
-/// spells (D15:3238). For each bound the storefront's tree reaches, a case
+/// spells (D15:3240). For each bound the storefront's tree reaches, a case
 /// one below its count, whose Snapshot holds the terminal marker at the first
 /// overrun (D15:868, Decision 015-199), and one at it, paired; for
 /// `maxSingleMarkerCanonicalBytes`, which no marker frame reaches, only a
@@ -491,7 +491,7 @@ mod tests {
     /// `maxSingleMarkerCanonicalBytes`: neither an ordinary marker of any
     /// reason nor a terminal marker of any bound with the widest witness, so
     /// no Snapshot has a marker frame exactly at that bound, and the bound has
-    /// no exact-bound case (D15:890, 3411, Decision 015-219).
+    /// no exact-bound case (D15:890, 3413, Decision 015-219).
     #[test]
     fn no_marker_frame_reaches_the_single_marker_minimum() {
         let frame =
@@ -520,7 +520,7 @@ mod tests {
     /// only the file stops for a raw-input bound; an exact-bound case's
     /// entries are checked; the repeated member is refused for the file; and
     /// each spoiled value is refused for the same reason on both sides
-    /// (D15:2290, 3411).
+    /// (D15:2290, 3413).
     #[test]
     fn each_entry_case_bounds_or_spoils_what_its_id_says() {
         let counted = counts(&Storefront::new().bytes());
@@ -674,7 +674,7 @@ mod tests {
     /// A programmatic-only case names the reason its programmatic entry is
     /// programmatic-only: its Snapshot holds a marker no file spells, an
     /// ordinary one or the terminal one of a `bootstrapOnly.snapshot` bound
-    /// (D15:3238).
+    /// (D15:3240).
     #[test]
     fn a_programmatic_only_case_names_why_its_programmatic_entry_is_programmatic_only() {
         fn holds_marker(node: &Value) -> bool {

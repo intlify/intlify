@@ -1047,7 +1047,7 @@ pub(crate) mod tests {
     /// index, entry dependencies, and the cause references of an entry that
     /// materialized no value, and the complete invocation's decision records
     /// and semantic and materialized dependencies (D15:2206, 2210, 2212,
-    /// 2409, 3595).
+    /// 2409, 3603).
     #[test]
     fn a_record_of_each_kind_past_a_domain_wide_bound_ends_its_domain_at_its_owner() {
         let (evaluation, causes) = entered();
@@ -1171,7 +1171,7 @@ pub(crate) mod tests {
     /// only the Entry domain is exhausted, at its first unit and naming the
     /// bound, while the Shared domain commits exactly what it would within
     /// every bound, so that paired entries keep equal Shared projections
-    /// (D15:1852, 2660, 3236; plan 025 decision #247). Under this digest no
+    /// (D15:1852, 2660, 3238; plan 025 decision #247). Under this digest no
     /// record collides, so the comparisons are not counted here.
     #[test]
     fn past_only_an_invocation_bound_only_the_entry_domain_is_exhausted() {

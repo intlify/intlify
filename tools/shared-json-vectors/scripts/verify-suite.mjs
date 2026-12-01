@@ -1394,16 +1394,16 @@ for (const form of Object.keys(STEP_FORMS)) {
 // records in order; only an exhausted domain's terminal Finding and, when
 // Entry exhausts without Shared evidence, the reserve's cause have no owner,
 // each last in its array and naming the terminal state's cause
-// (D15:3274-3306); and its bindings are in ascending unsigned byte order of
+// (D15:3276-3308); and its bindings are in ascending unsigned byte order of
 // their keys' framing. A case names each check whose Finding its expected
 // outcomes report and, besides those, only checks that list no possible
 // Finding code and own a row of its outcomes, in byte order, each under its
 // rule (D15:3232); a file-only or programmatic-only case expects no Shared
-// evidence for its one entry (D15:3238); paired entries that spell one value
+// evidence for its one entry (D15:3240); paired entries that spell one value
 // both reach materialization unless an entry reports an entry admission
 // Finding; and paired entries carry one identity and, when both carry Shared
 // evidence, one Shared projection and Shared terminal state, and when both
-// bundles are also complete, one outcome, profile, and bindings (D15:3236).
+// bundles are also complete, one outcome, profile, and bindings (D15:3238).
 const checkRegistry = named(registryMembers['check-registry'])
 const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId, row.ruleId]))
 const codelessChecks = new Set(
@@ -1714,7 +1714,7 @@ for (const entry of index.value.resolverCases ?? []) {
   // common input, reach one Materialized Resolution Input Set, unless an
   // entry admission check stops one before it, as a raw-input bound stops
   // only the file entry; that entry then reports the check's Finding
-  // (D15:3236).
+  // (D15:3238).
   const oneSpelling =
     values.file?.value !== undefined &&
     isDeepStrictEqual(values.file.value, values.programmatic?.value) &&
@@ -1760,7 +1760,7 @@ function materialized(outcome) {
 }
 
 // Each relation names a listed case under the same construction case that
-// pairs one of the declaring case's sides (D15:3308). On each such side, a
+// pairs one of the declaring case's sides (D15:3310). On each such side, a
 // profile relation holds between two checked expected outcomes whose
 // profile views are equal or not, and a materialized-input relation between
 // two that reached materialization. Staleness and the sets' equality are
@@ -2464,7 +2464,7 @@ function inputsHaveTheirForm(id, inputs, facts) {
 // Each Handoff Vector names a listed Resolver Case whose every expected
 // outcome is checked, holds whole semantic groups of each such outcome's
 // profile as its facts, and as its bindings exactly the outcome's rows whose
-// key a fact holds, in the outcome's order (D15:3334, 3352). A Group ID
+// key a fact holds, in the outcome's order (D15:3336, 3354). A Group ID
 // selection vector hands over the groups and the targets, and expects what
 // 015's selection rules conclude from its selectors (D15:2085). A
 // negotiation vector hands over the canonicalization specification, the
@@ -2623,7 +2623,7 @@ for (const entry of index.value.handoffVectors ?? []) {
 // revision-"0" manifest names; and nothing activates an evaluated row: the
 // Configuration Schema Authority Set maps one configuration schema revision,
 // and the Profile Specification names canonicalization specification
-// revision "0", which admits no extension but u and t (D15:1288, 3376).
+// revision "0", which admits no extension but u and t (D15:1288, 3378).
 const obligationRows = [
   ...new Set(
     (caseSchemaBody?.definitions?.conditionalObligation?.oneOf ?? []).map(

@@ -56,7 +56,7 @@
 //! first unit requires no check (D15:2370, 2517). Profile selection selects a
 //! declaration once structural admission admitted its boundary and its
 //! `resourceLimits` reference, and the later phases read its other fields one
-//! by one (D15:2132, 2368, 3481; plan 025 interpretation #218): a row of a
+//! by one (D15:2132, 2368, 3489; plan 025 interpretation #218): a row of a
 //! later phase lists the structural checks of the fields its units read
 //! unless a check it lists already waits on them. The checks of the
 //! declaration's reference counts list those of `policies` and of the Target
@@ -1246,7 +1246,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         // selection: its Profile ID, the selector naming it, and the structural
         // checks of its boundary and `resourceLimits` reference, which no check
         // of profile selection reports (D15:2132). No one reference's failure
-        // holds the count or the total back (D15:1919, 1923, 1925, 3495).
+        // holds the count or the total back (D15:1919, 1923, 1925, 3503).
         K::CapabilityTargetProfileReference => &[&[
             "structural.profile.required-field",
             "structural.profile.field-value",
@@ -1628,7 +1628,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
             "target.requested-locales.directed",
         ]],
         // A Group ID's checks need its admitted key, and its member count an
-        // array to count (D15:2185, 3495).
+        // array to count (D15:2185, 3503).
         K::Group => &[&[
             "structural.group-key.field-value",
             "group.groups.within-bound",

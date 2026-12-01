@@ -282,7 +282,7 @@ mod tests {
         }
     }
 
-    /// D15:206, 3236: a document of either entry gives back the canonical
+    /// D15:206, 3238: a document of either entry gives back the canonical
     /// tree of its value, with every element in its place and every member.
     #[test]
     fn a_document_of_either_entry_gives_back_the_canonical_tree_of_its_value() {
@@ -308,7 +308,7 @@ mod tests {
             .unwrap()
     }
 
-    /// D15:1890, 3236: the same value through either entry has the same
+    /// D15:1890, 3238: the same value through either entry has the same
     /// structural analysis: its units, its version and admission issues, and
     /// its schema issues.
     #[test]

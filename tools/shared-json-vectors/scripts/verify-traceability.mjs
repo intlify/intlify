@@ -9,7 +9,7 @@
  * table, and the implementation evidence list, whose tests and scripts it
  * finds in the repository. It builds its own list of every subject of each
  * kind, and checks that each has exactly one record or one gap, that each
- * record follows 015's rules for its status (D15:3436-3449), that a record
+ * record follows 015's rules for its status (D15:3438-3457), that a record
  * is mapped exactly where its own reading of the suite and the list finds
  * evidence, and that the summary counts each kind's records and gaps.
  */
@@ -225,7 +225,7 @@ for (const manifest of manifests) {
     }
   }
 }
-// The implementation evidence list (D15:3449): each record's subject and
+// The implementation evidence list (D15:3457): each record's subject and
 // the tests and commands that verify it, each one the repository defines.
 const LIST = 'implementation-evidence-v0.json'
 const LISTED_KINDS = ['decision', 'coverage-item']
@@ -660,7 +660,7 @@ for (const [row, named] of rows) {
   }
 }
 // The list names a decision that is not resolver-semantic, which its cases
-// verify instead (D15:3407, 3449), and a Coverage inventory subject that no
+// verify instead (D15:3409, 3457), and a Coverage inventory subject that no
 // inactive obligation's row names.
 for (const id of listed.get('decision').keys()) {
   if (!decisions.includes(id)) {

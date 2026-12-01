@@ -765,7 +765,7 @@ mod tests {
     /// other only when the domain that omits it ends at the decision table,
     /// which owns both: past the Entry domain alone the Basis stays, past the
     /// Shared domain alone the Evidence stays, and past both neither does
-    /// (D15:1186, 1610, 1612, 2144, 3599).
+    /// (D15:1186, 1610, 1612, 2144, 3607).
     #[test]
     fn decision_evidence_covers_each_basis_exactly_once_both_domains_are_complete() {
         let inputs = reporting(&Inputs::complete(), &[], &[]);
@@ -827,7 +827,7 @@ mod tests {
     /// A Coverage Decision Evidence record whose source its Basis does not
     /// admit, beside or in place of the cell's own, and one for a cell with
     /// no Basis are resolver bugs: each mapping references one retained Basis
-    /// and one decision source that Basis admits (D15:1612, 2144, 3551).
+    /// and one decision source that Basis admits (D15:1612, 2144, 3559).
     #[test]
     fn decision_evidence_with_an_extra_source_or_no_basis_is_a_resolver_bug() {
         let mut inputs = reporting(&Inputs::complete(), &[], &[]);

@@ -1064,7 +1064,7 @@ mod tests {
     /// The owner's mark classifies a source identity and nothing else: with
     /// or without it, a declared selector stays `safe-profile-id` and any
     /// other stays what it was, so no caller overrides the selector's
-    /// classification (D15:808, 3504).
+    /// classification (D15:808, 3512).
     #[test]
     fn a_callers_mark_leaves_the_selector_evidence_unchanged() {
         let fixture = FileFixture::new(&fixture_limits(100));

@@ -30,23 +30,23 @@
 //!    an input admission case names has the digest the case declares for it,
 //!    is strict UTF-8 JSON of the form the Case Schema gives it, the latter
 //!    its boundary kind's, and every body it references has the digest the
-//!    fixture declares (D15:3250). A body two references name is read once,
+//!    fixture declares (D15:3252). A body two references name is read once,
 //!    and both must declare its digest;
 //! 6. that each input admission case can run: the construction case it
 //!    names is listed, constructs, and has the identity the case states, and
 //!    the harness admits the capability value of a boundary that reads
 //!    capability bounds and, under it, the programmatic pair's canonical
-//!    Snapshot (D15:3160, 3164, 3255). An admission step's case has no such
+//!    Snapshot (D15:3160, 3164, 3257). An admission step's case has no such
 //!    part: its capability is one of its slots, or bounds its entry, and a
 //!    refusal is the step's own result (D15:3168, 3170).
 //! 7. that each Handoff Vector reproduces its producer: the Resolver Case its
 //!    `producerCaseId` names is listed, and each of its expected outcomes is
 //!    checked and gives the vector's facts and bindings, the semantic groups
-//!    the facts name and the binding rows their values reference (D15:3334,
-//!    3352); and that each conditional obligation is inactive, as an
+//!    the facts name and the binding rows their values reference (D15:3336,
+//!    3354); and that each conditional obligation is inactive, as an
 //!    evaluated activation must compute from the Suite Index and the Profile
 //!    Specification, since an active one would need cases its row names,
-//!    which no revision-`"0"` manifest can name (D15:3376).
+//!    which no revision-`"0"` manifest can name (D15:3378).
 //!
 //! Steps 5 to 7 go entry by entry: an entry's body, its manifest and
 //! fixture, and an input admission case's construction are checked before
@@ -124,16 +124,16 @@ pub enum HarnessFailure {
     /// canonical Snapshot the harness admits before the boundary is refused;
     /// for a Resolver Case, an expected outcome names another identity, or an
     /// entry's inputs are not admitted as its fixtures give them (D15:3160,
-    /// 3164, 3222, 3255).
+    /// 3164, 3222, 3257).
     InvalidCase(String),
     /// The Handoff Vector with this ID does not reproduce its producer: its
     /// `producerCaseId` names no listed Resolver Case, or an expected outcome
     /// of that case is not checked or gives other facts or bindings than the
-    /// vector holds (D15:3334, 3352).
+    /// vector holds (D15:3336, 3354).
     UnreproducedVector(String),
     /// The conditional obligation with this ID is not in the state the
     /// harness finds: it is active, or its evaluated activation holds
-    /// (D15:3376).
+    /// (D15:3378).
     UnmetObligation(String),
 }
 
@@ -220,7 +220,7 @@ struct ResolverCase {
 }
 
 /// A relation a Resolver Case declares to another: its kind and the other
-/// case's ID (D15:3308). Its role and class say why the case holds it, and
+/// case's ID (D15:3310). Its role and class say why the case holds it, and
 /// the harness checks only the kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Relation {
@@ -276,7 +276,7 @@ impl Opened {
             ),
         });
         // Every entry of every Resolver Case resolves first, since a relation
-        // reads another case's entries (D15:3308).
+        // reads another case's entries (D15:3310).
         let mut resolvers = BTreeMap::new();
         for case in &self.resolver {
             resolvers
@@ -316,7 +316,7 @@ impl Opened {
 
     /// Whether each relation of `case` holds for each side both cases pair,
     /// `case`'s entry the later and the other case's the earlier, once both
-    /// entries resolve (D15:3308): `<id>/relation/<n>/<side>`, with the
+    /// entries resolve (D15:3310): `<id>/relation/<n>/<side>`, with the
     /// relation's other case and kind.
     fn relation_outcomes(
         &self,
@@ -357,7 +357,7 @@ impl Opened {
 /// What each paired entry of `case`, resolved as `done`, does beside what it
 /// expects, the duties its outcome breaks beside none, and, when both
 /// entries are paired and resolve, whether they agree where 015 makes them
-/// agree (D15:3230, 3232, 3236): `<id>/<side>`, `<id>/<side>/duties`, then
+/// agree (D15:3230, 3232, 3238): `<id>/<side>`, `<id>/<side>/duties`, then
 /// `<id>/pair`. An entry the resolver does not resolve, which only a defect
 /// of the resolver makes, fails its own outcomes and has no pair.
 fn resolver_outcomes(case: &ResolverCase, done: &[Result<Resolved, Unrunnable>]) -> Vec<Outcome> {
@@ -843,7 +843,7 @@ impl Closure<'_> {
 
     /// Check that a Handoff Vector reproduces its producer: the Resolver
     /// Case its `producerCaseId` names is listed, and each of its expected
-    /// outcomes gives the vector's facts and bindings (D15:3334, 3352). The
+    /// outcomes gives the vector's facts and bindings (D15:3336, 3354). The
     /// Resolver Cases precede the vectors in the index.
     fn handoff_vector(&self, manifest: &Value) -> Result<(), HarnessFailure> {
         let facts = manifest["producerProfileFacts"]
@@ -877,7 +877,7 @@ impl Closure<'_> {
     /// case states, and the boundaries admit each paired entry's inputs as its
     /// fixtures give them, which they refuse under an identity other than the
     /// constructed one; a case that does not meet them cannot run (D15:3222,
-    /// 3236, 3255).
+    /// 3238, 3257).
     fn resolver_case(&mut self, manifest: &Value) -> Result<(), HarnessFailure> {
         let id = text(&manifest["id"]).to_owned();
         let invalid = || HarnessFailure::InvalidCase(id.clone());
@@ -958,7 +958,7 @@ impl Closure<'_> {
     /// Check each relation once every case is listed: it names a listed
     /// Resolver Case under the same construction case that pairs one of the
     /// declaring case's sides; a case whose relation does not cannot run
-    /// (D15:3308).
+    /// (D15:3310).
     fn relations(&self) -> Result<(), HarnessFailure> {
         for case in &self.resolver {
             for relation in &case.relations {
@@ -2186,7 +2186,7 @@ mod tests {
 
     /// A pair whose entries reach two Materialized Resolution Input Sets
     /// agrees in its construction identity only: each entry passes against
-    /// its own expectation, and the pair passes (D15:3236).
+    /// its own expectation, and the pair passes (D15:3238).
     #[test]
     fn a_pair_that_reaches_two_sets_agrees_in_its_identity_only() {
         let default = "cases/resolver/015-locale-default-not-in-project.json";
@@ -2202,7 +2202,7 @@ mod tests {
     /// Each side of a Resolver Case submits through its own adapter: a file
     /// entry fixture on the programmatic side, or a programmatic one on the
     /// file side, cannot run, so no adapter stands in for the other
-    /// (D15:3236).
+    /// (D15:3238).
     #[test]
     fn each_side_submits_through_its_own_adapter() {
         let invalid = Err(HarnessFailure::InvalidCase(STOREFRONT.to_owned()));
@@ -2237,7 +2237,7 @@ mod tests {
 
     /// A relation names a listed Resolver Case under the same construction
     /// case, which pairs one of the declaring case's sides; otherwise the
-    /// declaring case cannot run (D15:3308).
+    /// declaring case cannot run (D15:3310).
     #[test]
     fn a_relation_names_a_listed_case_under_one_construction_on_a_shared_side() {
         const ADDED: &str = "015-locale-requested-added";
@@ -2286,7 +2286,7 @@ mod tests {
 
     /// A relation that does not hold fails its outcome on each side both
     /// cases pair, beside the relation's case and kind, while every other
-    /// outcome still passes (D15:3308).
+    /// outcome still passes (D15:3310).
     #[test]
     fn a_relation_that_does_not_hold_fails_on_each_side() {
         const ADDED: &str = "015-locale-requested-added";
@@ -2321,7 +2321,7 @@ mod tests {
     /// A Resolver Case's entry runs only on inputs its boundaries admit as
     /// its fixtures give them: each candidate the ID its slot fixes, each
     /// input admitted, and each locator canonical; otherwise the case cannot
-    /// run (D15:3255).
+    /// run (D15:3257).
     #[test]
     fn a_resolver_case_s_inputs_are_admitted_as_given() {
         let invalid = Err(HarnessFailure::InvalidCase(STOREFRONT.to_owned()));
@@ -2562,7 +2562,7 @@ mod tests {
 
     /// A case whose capability value, or whose programmatic pair's canonical
     /// Snapshot, the harness refuses before the boundary cannot run
-    /// (D15:3164, 3255).
+    /// (D15:3164, 3257).
     #[test]
     fn an_admission_case_whose_prepared_part_is_refused_cannot_run() {
         let invalid = Err(HarnessFailure::InvalidCase("015-b".to_owned()));
@@ -2688,7 +2688,7 @@ mod tests {
     /// A programmatic entry's call-site number past binary64's range, which
     /// the Case Schema admits as a number, reaches the entry step as the
     /// infinity a binding reads; under a refused capability the step
-    /// evaluates only the origins (D15:3170, 3255).
+    /// evaluates only the origins (D15:3170, 3257).
     #[test]
     fn a_step_case_reads_a_call_site_number_past_binary64_s_range() {
         let path =
@@ -2786,7 +2786,7 @@ mod tests {
     /// A Handoff Vector reproduces its producer: the facts are whole groups
     /// of each expected outcome of a listed checked Resolver Case, and the
     /// bindings exactly the rows they reference, in the outcome's order
-    /// (D15:3334, 3352). Each suite lists the producers and the storefront's
+    /// (D15:3336, 3354). Each suite lists the producers and the storefront's
     /// vectors alone, all the check reads.
     #[test]
     fn a_handoff_vector_reproduces_its_producer() {
@@ -2878,7 +2878,7 @@ mod tests {
 
     /// A conditional obligation is inactive: an active one, evaluated or
     /// declared, would need cases its row names, which no revision-"0"
-    /// manifest can name (D15:3376). The suite lists no case besides the
+    /// manifest can name (D15:3378). The suite lists no case besides the
     /// obligations, which need none.
     #[test]
     fn a_conditional_obligation_is_inactive_while_nothing_activates_it() {

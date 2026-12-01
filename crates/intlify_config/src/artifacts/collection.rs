@@ -15,10 +15,10 @@
 //! one (`malformed-container`), or one the adapter could not inspect without
 //! running its behavior (`unsafe-host-inspection`). Tests and conformance
 //! supply every report without a live host; inspecting one is the adapter's
-//! work (D15:3149, 3815). The report is checked in 015's order, an absent one
+//! work (D15:3149, 3823). The report is checked in 015's order, an absent one
 //! first, then those two, before any bound of a member (D15:3162). A refused
 //! container yields nothing, while a formal one keeps its invalid members for
-//! the resolver's Findings (D15:3172, 3463). The boundary never counts the
+//! the resolver's Findings (D15:3172, 3471). The boundary never counts the
 //! submitted occurrences: their number is the resolver's, under the Resource
 //! Limit Policy's `artifactAdmission` (D15:1850).
 

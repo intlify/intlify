@@ -4,7 +4,7 @@
 //! The suite's Resolver Input Admission Cases of the boundary kinds: for each
 //! kind of the boundary table, one case its boundary admits, and one for each
 //! row of the kind's failure precedence, refused with that row's reason
-//! (D15:3142-3172, 3242-3272).
+//! (D15:3142-3172, 3244-3274).
 //!
 //! Every case is evaluated under the constructing construction case, which
 //! its `resolverConstruction` names with the identity of the committed
@@ -15,7 +15,7 @@
 //! boundaries read raised past every input here, and a row over a bound
 //! lowers that bound alone. A raw input that is strict UTF-8 JSON is a file
 //! of its own beside the fixture, and any other raw input is its bytes in
-//! lowercase hexadecimal (D15:3246-3251).
+//! lowercase hexadecimal (D15:3248-3253).
 //!
 //! An admitted case expects the normalized input this generator derives from
 //! the fixture itself, and a refused case its row's reason, so no case's
@@ -239,7 +239,7 @@ fn reads(capability: &Value, input: Option<Value>) -> Value {
 }
 
 /// `value` with every object's members in ascending unsigned byte order of
-/// their names, as an admitted input states its decoded value (D15:3261).
+/// their names, as an admitted input states its decoded value (D15:3263).
 fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(members) => {
@@ -341,7 +341,7 @@ fn origin(_: &Context) -> KindCases {
 
 /// The selector's closed report: a string within the capability's
 /// `maxProfileIdBytes`, refused as an unsafe inspection, as unrepresentable,
-/// or as a string past the bound (D15:3255; Decision 015-167).
+/// or as a string past the bound (D15:3257; Decision 015-167).
 fn selector(context: &Context) -> KindCases {
     let capability = &context.capability;
     let report = json!({ "report": "string", "value": "app" });
@@ -1638,7 +1638,7 @@ mod tests {
                     .collect::<BTreeSet<_>>();
                 assert_eq!(case.rules.len(), reasons.len(), "{}", case.id);
                 // A decoded value states its members in byte order
-                // (D15:3261).
+                // (D15:3263).
                 if SORTED.contains(&case.kind) {
                     let normalized = &case.expected["normalizedInput"];
                     assert_eq!(
@@ -1655,7 +1655,7 @@ mod tests {
         }
     }
 
-    /// The two admission steps' 13 cases follow the kinds' (D15:3406): the
+    /// The two admission steps' 13 cases follow the kinds' (D15:3408): the
     /// common step, a file entry, and a programmatic entry each have an
     /// admitted case and a refused one. Each traces the shared decisions and
     /// its step's; a refused one traces the pair of each of its failures,

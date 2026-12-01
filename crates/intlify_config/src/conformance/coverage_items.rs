@@ -2,13 +2,13 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Coverage inventory items each manifest names in its
-//! `traceability.coverageItemIds` (D15:3449, 3455).
+//! `traceability.coverageItemIds` (D15:3457, 3463).
 //!
 //! An entry is an inventory item's ID, `015-COV-NNN`, or, for an item with
 //! several owners, the ID of the part the manifest verifies,
 //! `015-COV-NNN/<owner>` with the manifest's verification owner. A
 //! conditional obligation names exactly the items and parts its row of the
-//! obligation table names (D15:3376). The report traces each item through
+//! obligation table names (D15:3378). The report traces each item through
 //! the manifests that name it; a manifest this table leaves out names no
 //! item yet.
 

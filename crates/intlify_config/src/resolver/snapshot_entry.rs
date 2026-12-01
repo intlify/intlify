@@ -856,7 +856,7 @@ mod tests {
         assert_eq!(document.counts(), None);
     }
 
-    /// D15:2130, 3495: a Snapshot records no raw-byte, parser-token,
+    /// D15:2130, 3503: a Snapshot records no raw-byte, parser-token,
     /// strict-syntax, or duplicate-member unit, a file no Snapshot-bound
     /// unit, and both the owner, the JSON-compatible domain, and the five
     /// root-value bounds (Decision 015-202).
@@ -962,7 +962,7 @@ mod tests {
     }
 
     /// Under the largest bound the terminal marker's Finding reports the
-    /// witness `u64::MAX`, the bound's limit plus one (D15:890, 2357, 3464).
+    /// witness `u64::MAX`, the bound's limit plus one (D15:890, 2357, 3472).
     #[test]
     fn the_terminal_marker_reports_u64_max_under_the_largest_bound() {
         let mut limits = limits();
@@ -1153,7 +1153,7 @@ mod tests {
         }
     }
 
-    /// D15:1877, 1890, 3236: the root-value bounds give the same Findings
+    /// D15:1877, 1890, 3238: the root-value bounds give the same Findings
     /// through either entry, at their exact counts and first over them, and
     /// observe them at the same paths beside the same bounds; only the
     /// origin, the source, and the span differ.
@@ -1565,7 +1565,7 @@ mod tests {
         assert_eq!(deepest[0]["span"], span_view(deep));
     }
 
-    /// D15:1890, 3236: under a path bound either entry leaves the same
+    /// D15:1890, 3238: under a path bound either entry leaves the same
     /// Logical input paths: the root's and the long key's within it are
     /// projected, the long string's past it only measured, and each measures
     /// as the other entry's does (plan 025 decision #299).
@@ -1643,7 +1643,7 @@ mod tests {
         );
     }
 
-    /// D15:777, 793-799, 3557: programmatic Entry Source Evidence holds the
+    /// D15:777, 793-799, 3565: programmatic Entry Source Evidence holds the
     /// present empty path for a marker at the root, the complete path to a
     /// marker inside the value, the longest safely established prefix when a
     /// further edge would need dynamic behavior, an unsafe member of that
@@ -1700,7 +1700,7 @@ mod tests {
         );
     }
 
-    /// D15:797, 801, 3557: Materialized Value Evidence names one source with
+    /// D15:797, 801, 3565: Materialized Value Evidence names one source with
     /// that source's own admitted locator, `safe-label`, `safe-uri`, or none,
     /// and its required Portable Value Locator, exact or redacted, with the
     /// span where the sidecar maps one and without it where it does not.
@@ -1900,7 +1900,7 @@ mod tests {
         );
     }
 
-    /// D15:748, 769, 3236 (Decision 015-203): beside a sidecar that maps every
+    /// D15:748, 769, 3238 (Decision 015-203): beside a sidecar that maps every
     /// value and key of the file of the same text at its token, the root-value
     /// bounds are observed at the file's spans in the call-site source, a key
     /// past the single-string bound at its key's rather than its value's; a
@@ -2092,7 +2092,7 @@ mod tests {
     /// order, construct one `IntlifyConfig`, and exactly when the checks that
     /// gate profile projection admitted the whole root; a value with a
     /// structural failure constructs none through either entry (D15:396,
-    /// 2131, 2143, 3470, 3480).
+    /// 2131, 2143, 3478, 3488).
     #[test]
     fn both_entries_converge_on_one_intlify_config_only_after_structural_admission() {
         for value in [minimal_config(), complete_config()] {
@@ -2122,7 +2122,7 @@ mod tests {
     /// root of another type, a missing member of the root and of a
     /// declaration, a member's value, an array element, an undeclared
     /// member's key at the root and nested in a declaration, a target, and a
-    /// group (D15:3555), a malformed Profile ID's key, and a selector no
+    /// group (D15:3563), a malformed Profile ID's key, and a selector no
     /// declaration has, beside the declarations.
     fn locations() -> Vec<(Value, &'static str)> {
         let mut unversioned = minimal_config();
@@ -2213,7 +2213,7 @@ mod tests {
         free
     }
 
-    /// D15:748, 791, 801, 805, 3236 (Decision 015-203): beside a sidecar that
+    /// D15:748, 791, 801, 805, 3238 (Decision 015-203): beside a sidecar that
     /// maps every value and key of the file of the same text at its token,
     /// Phases 2 and 3 observe the programmatic entry at the file's spans, a
     /// missing member at its owning object's, in the call-site source and
