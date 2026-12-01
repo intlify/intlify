@@ -20,6 +20,7 @@
     "ruleIds": [
       "015.construction.resolverCapabilitySpecification.presence"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

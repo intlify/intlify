@@ -45,6 +45,7 @@
     "checkIds": [
       "resource-policy.references.within-bound",
       "resource-policy.references.within-capability"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "hydration.relation.same-effective-default"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

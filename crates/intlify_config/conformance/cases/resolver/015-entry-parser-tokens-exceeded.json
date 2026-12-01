@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "entry.input.within-parser-tokens"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

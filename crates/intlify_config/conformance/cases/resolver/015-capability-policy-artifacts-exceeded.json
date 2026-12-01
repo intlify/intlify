@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "resource-policy.policy-artifacts.within-capability"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

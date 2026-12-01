@@ -732,7 +732,10 @@ const component = name => fixtureForm?.properties?.[name]
 const roles = Object.keys(read('registries/package-v0.json').value.members ?? {})
 const bytesForm = definitions.bytesInput?.oneOf ?? []
 const closures = [
-  ['traceability', closedOf(definitions.traceability, ['decisionIds', 'ruleIds', 'checkIds'])],
+  [
+    'traceability',
+    closedOf(definitions.traceability, ['decisionIds', 'ruleIds', 'checkIds', 'coverageItemIds'])
+  ],
   [
     'constructionInputFixture',
     closedOf(

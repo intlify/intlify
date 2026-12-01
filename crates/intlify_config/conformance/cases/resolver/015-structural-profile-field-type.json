@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "structural.profile.field-type"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

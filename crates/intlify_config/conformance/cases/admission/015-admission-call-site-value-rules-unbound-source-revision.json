@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "structural.profile-key.field-value"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

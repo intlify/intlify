@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "locale.fallback-key.canonical"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

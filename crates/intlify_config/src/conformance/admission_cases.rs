@@ -43,6 +43,7 @@ use super::case::{
     ManifestKind, BOUNDARY_PRECEDENCE, COMMON_SET, COMMON_SLOTS, ENTRY_SET, REVISION,
 };
 use super::construction_cases::{self, Cases, CONSTRUCTED};
+use super::coverage_items;
 use super::fixture::written;
 use super::index::SuiteFile;
 
@@ -1521,6 +1522,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
                 "decisionIds": case.decisions,
                 "ruleIds": case.rules,
                 "checkIds": [],
+                "coverageItemIds": coverage_items::of(&case.id),
             },
         }))?;
         let path = format!("{CASES}/{}.json", case.id);

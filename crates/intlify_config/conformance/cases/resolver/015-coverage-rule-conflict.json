@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "coverage.cell.effective-mode"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -37,6 +37,7 @@
       "015-162"
     ],
     "ruleIds": [],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

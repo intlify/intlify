@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "negotiation.aliases.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

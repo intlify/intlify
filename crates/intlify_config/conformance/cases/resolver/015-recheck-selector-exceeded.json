@@ -45,6 +45,7 @@
     "checkIds": [
       "resource-policy.profile-id.within-bound",
       "resource-policy.selector.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

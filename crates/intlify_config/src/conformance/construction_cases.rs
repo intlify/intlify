@@ -32,6 +32,7 @@ use crate::model::CONFIGURATION_SCHEMA_VERSION;
 use crate::resolver::evidence_source::hex;
 
 use super::case::{ManifestKind, REVISION};
+use super::coverage_items;
 use super::index::SuiteFile;
 
 /// The case that constructs from the committed input.
@@ -567,6 +568,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
                 "decisionIds": case.decisions,
                 "ruleIds": case.rules,
                 "checkIds": [],
+                "coverageItemIds": coverage_items::of(&case.id),
             },
         }))?;
         let path = format!("{CASES}/{}.json", case.id);

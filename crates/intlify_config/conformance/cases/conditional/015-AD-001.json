@@ -11,6 +11,9 @@
       "015-206"
     ],
     "ruleIds": [],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": [
+      "015-COV-083"
+    ]
   }
 }

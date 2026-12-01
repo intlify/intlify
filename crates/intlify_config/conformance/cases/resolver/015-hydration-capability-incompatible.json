@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "hydration.relation.static-compatibility"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

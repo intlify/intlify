@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "selection.selector.declared"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

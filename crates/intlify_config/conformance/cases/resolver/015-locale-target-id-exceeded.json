@@ -45,6 +45,7 @@
       "group.member.within-bound",
       "hydration.endpoint.within-bound",
       "locale.target-id.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

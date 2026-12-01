@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.file-source-identity-revision.unbound-source-revision"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

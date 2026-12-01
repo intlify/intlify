@@ -51,6 +51,7 @@
       "015.input-admission.programmatic-entry-snapshot.malformed-snapshot",
       "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

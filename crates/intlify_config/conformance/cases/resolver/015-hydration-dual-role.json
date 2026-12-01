@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "hydration.target.single-role"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

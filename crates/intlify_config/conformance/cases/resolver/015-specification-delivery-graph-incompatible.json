@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "specification.delivery-graph.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

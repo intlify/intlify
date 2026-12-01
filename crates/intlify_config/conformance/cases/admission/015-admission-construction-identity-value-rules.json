@@ -29,6 +29,7 @@
     "ruleIds": [
       "015.input-admission.resolver-construction-identity-reference.malformed-construction-identity"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

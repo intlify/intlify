@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "resource-policy.artifact.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

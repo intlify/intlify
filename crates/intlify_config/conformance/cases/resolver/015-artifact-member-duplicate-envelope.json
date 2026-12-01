@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "artifact.member.single-occurrence"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

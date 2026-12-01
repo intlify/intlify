@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.programmatic-entry-identity-revision.unstable-entry-identity"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

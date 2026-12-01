@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.implementation-capability.capability-specification-identity-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

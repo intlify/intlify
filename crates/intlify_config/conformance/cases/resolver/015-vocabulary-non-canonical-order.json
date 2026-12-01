@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "specification.vocabulary.intact"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

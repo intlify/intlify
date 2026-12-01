@@ -34,6 +34,7 @@
       "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
       "015.input-admission.safe-origin-kind.evidence-kind-incompatible"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

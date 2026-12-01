@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.implementation-capability.non-positive-bound"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -48,6 +48,7 @@ use crate::snapshot::Node;
 use super::admission::node_view;
 use super::case::{ManifestKind, RelationKind, REVISION};
 use super::construction_cases::{Cases, CONSTRUCTED};
+use super::coverage_items;
 use super::fixture::{written, Bodies};
 use super::index::SuiteFile;
 use super::resolution::resolved;
@@ -1108,6 +1109,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
                 "decisionIds": case.decisions,
                 "ruleIds": rules,
                 "checkIds": checks,
+                "coverageItemIds": coverage_items::of(case.id),
             },
         });
         if !case.relations.is_empty() {

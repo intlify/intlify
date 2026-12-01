@@ -42,6 +42,7 @@
       "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
       "015.input-admission.resource-limit-policy-verification-input.malformed-input"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

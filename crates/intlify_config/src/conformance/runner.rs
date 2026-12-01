@@ -1488,7 +1488,12 @@ mod tests {
             "activationState": "inactive",
             "notApplicableReason": reason,
             "verificationOwner": owner,
-            "traceability": { "decisionIds": ["015-051"], "ruleIds": [], "checkIds": [] }
+            "traceability": {
+                "decisionIds": ["015-051"],
+                "ruleIds": [],
+                "checkIds": [],
+                "coverageItemIds": []
+            }
         })
     }
 
@@ -1524,7 +1529,12 @@ mod tests {
                 "failureReason": "registry-member-digest-mismatch",
                 "resolverInvoked": false
             },
-            "traceability": { "decisionIds": ["015-086"], "ruleIds": [], "checkIds": [] }
+            "traceability": {
+                "decisionIds": ["015-086"],
+                "ruleIds": [],
+                "checkIds": [],
+                "coverageItemIds": []
+            }
         })
     }
 
@@ -1556,7 +1566,12 @@ mod tests {
                 "resolverInvoked": false
             },
             "verificationOwner": "intlify_config",
-            "traceability": { "decisionIds": ["015-086"], "ruleIds": [], "checkIds": [] }
+            "traceability": {
+                "decisionIds": ["015-086"],
+                "ruleIds": [],
+                "checkIds": [],
+                "coverageItemIds": []
+            }
         })
     }
 

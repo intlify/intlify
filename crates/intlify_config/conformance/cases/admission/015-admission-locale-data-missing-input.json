@@ -29,6 +29,7 @@
     "ruleIds": [
       "015.input-admission.locale-canonicalization-data-artifact.missing-input"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

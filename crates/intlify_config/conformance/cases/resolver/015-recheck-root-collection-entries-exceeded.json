@@ -42,6 +42,7 @@
     ],
     "checkIds": [
       "resource-policy.root-collection-entries.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.programmatic-call-site-evidence-input.over-bound-input"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

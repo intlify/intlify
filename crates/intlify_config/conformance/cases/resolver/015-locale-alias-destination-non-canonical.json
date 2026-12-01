@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "locale.alias-destination.canonical"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

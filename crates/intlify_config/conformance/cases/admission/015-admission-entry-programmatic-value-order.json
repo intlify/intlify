@@ -48,6 +48,7 @@
       "015.input-admission.programmatic-call-site-evidence-input.invalid-utf8-source",
       "015.input-admission.external-profile-selector-binding.unsafe-host-inspection"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -79,6 +79,7 @@
       "dependency.required-policies.established",
       "dependency.targets.established",
       "identity.declaration-field.opaque"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

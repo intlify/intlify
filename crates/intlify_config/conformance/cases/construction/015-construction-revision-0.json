@@ -62,6 +62,7 @@
       "015.construction.all.cross-authority-rules",
       "015.construction.all.implemented-authority"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

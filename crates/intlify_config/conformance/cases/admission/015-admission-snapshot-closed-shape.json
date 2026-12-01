@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.programmatic-entry-snapshot.malformed-snapshot"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

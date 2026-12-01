@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "structural.schema-selection.object-root"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

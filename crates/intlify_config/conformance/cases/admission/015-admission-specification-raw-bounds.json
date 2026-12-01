@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.profile-resolution-specification-input.over-bound-member"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

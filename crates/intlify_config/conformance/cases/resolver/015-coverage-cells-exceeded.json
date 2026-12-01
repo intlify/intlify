@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "coverage.cells.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

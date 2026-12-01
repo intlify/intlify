@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.programmatic-entry-identity-revision.over-bound-entry-identity"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

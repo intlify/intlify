@@ -45,7 +45,8 @@
     "checkIds": [
       "locale.default-requested.member",
       "target.effective-default.supported"
-    ]
+    ],
+    "coverageItemIds": []
   },
   "relations": [
     {

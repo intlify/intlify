@@ -30,6 +30,7 @@
     "ruleIds": [
       "015.input-admission.resource-limit-policy-verification-input.verification-digest-mismatch"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

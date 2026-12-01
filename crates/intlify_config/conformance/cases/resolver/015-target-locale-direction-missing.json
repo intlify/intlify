@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "target.requested-locales.directed"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

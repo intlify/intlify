@@ -1026,6 +1026,15 @@ mod tests {
     }
 
     #[test]
+    fn each_obligation_names_the_items_its_row_names() {
+        let inventory = Inventory::read(&design());
+        for (row, named) in &inventory.named {
+            let named = named.iter().map(String::as_str).collect::<Vec<_>>();
+            assert_eq!(crate::conformance::coverage_items::of(row), named, "{row}");
+        }
+    }
+
+    #[test]
     fn every_subject_has_one_record_or_one_gap_and_each_record_follows_015() {
         let report = &written();
         let records = report["records"].as_array().unwrap();

@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "coverage.locale-selectors.within-bound"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

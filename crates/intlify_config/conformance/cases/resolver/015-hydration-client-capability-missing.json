@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "hydration.endpoint.role"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

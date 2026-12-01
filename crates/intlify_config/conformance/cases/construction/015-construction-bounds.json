@@ -23,6 +23,7 @@
     "ruleIds": [
       "015.construction.all.construction-bounds"
     ],
-    "checkIds": []
+    "checkIds": [],
+    "coverageItemIds": []
   }
 }

@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "specification.locale-negotiation.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

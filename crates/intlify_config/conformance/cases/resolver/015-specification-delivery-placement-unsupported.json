@@ -43,6 +43,7 @@
     ],
     "checkIds": [
       "specification.delivery-placement.supported"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }

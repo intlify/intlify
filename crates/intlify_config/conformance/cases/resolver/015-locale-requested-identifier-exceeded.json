@@ -41,6 +41,7 @@
     ],
     "checkIds": [
       "locale.requested.canonical"
-    ]
+    ],
+    "coverageItemIds": []
   }
 }
