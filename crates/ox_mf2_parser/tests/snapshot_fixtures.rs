@@ -7,7 +7,7 @@
 //!
 //! Run with `UPDATE_SNAPSHOTS=1` after an intentional snapshot format
 //! or parser-output change. Don't forget to also update
-//! `design/003-ox-mf2-binary-ast-format-changelog.md` for any wire
+//! design 003 for any wire
 //! format change.
 
 use std::fs;

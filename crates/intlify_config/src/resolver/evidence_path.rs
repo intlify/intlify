@@ -4,8 +4,7 @@
 //! Design 015's Evidence paths: the Logical input path that locates Entry
 //! Source Evidence before a complete value exists, and the Portable Value
 //! Locator that locates Materialized Value Evidence inside the materialized
-//! value, with the order and view of each (D15:756-759, 771-777, 843,
-//! 2498-2500).
+//! value, with the order and view of each.
 //!
 //! The resolver walks an internal path, the exact member names and array
 //! indices from the root, which never leaves it. Classification decides each
@@ -58,7 +57,7 @@ use super::origin::SafeOriginKind;
 use super::token::{RedactedToken, Specification};
 
 /// What `specification-admission` bound tells of a locale key: whether the
-/// Intlify conformance layer returns a canonical identifier for it (D15:777).
+/// Intlify conformance layer returns a canonical identifier for it.
 pub(crate) trait LocaleKeys {
     fn canonicalizes(&self, key: &str) -> bool;
 }
@@ -80,7 +79,7 @@ pub(crate) struct KeyFacts<'a> {
 
 impl KeyFacts<'_> {
     /// The steps of `edges`, an internal path from the configuration root,
-    /// each member classified at its place in `schema` (D15:777).
+    /// each member classified at its place in `schema`.
     pub(crate) fn steps<'e, Policy, Target>(
         &self,
         schema: &AuthoringSchema<Policy, Target>,
@@ -148,7 +147,7 @@ pub(crate) enum PathSegment {
 
 impl PathSegment {
     /// `{ "safe-member": name }`, `{ "array-index": decimal }`, or
-    /// `{ "redacted-member": Token }` (D15:2500).
+    /// `{ "redacted-member": Token }`.
     pub(crate) fn view(&self) -> Value {
         match self {
             Self::SafeMember(name) => json!({ "safe-member": name.as_ref() }),
@@ -216,8 +215,7 @@ fn measured(segments: &[Segment]) -> Vec<PathSegment> {
 
 /// What 015's path bounds count of a projected path: its segments, and the
 /// length of `C` of the view Evidence retains it as, each token written
-/// without a collision ordinal (D15:1835, 1836; plan 025 interpretations
-/// #234 and #238).
+/// without a collision ordinal (plan 025 interpretations #234 and #238).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PathSize {
     pub(crate) segments: u64,
@@ -247,7 +245,7 @@ pub(crate) struct InputPath(Vec<Segment>);
 
 impl InputPath {
     /// Project `steps`, the internal path from the root that an input of
-    /// `origin` supplied (D15:771-777).
+    /// `origin` supplied.
     ///
     /// # Errors
     ///
@@ -267,7 +265,7 @@ impl InputPath {
     }
 
     /// What the path bounds count of the path: its segments and its view,
-    /// the array of their views (D15:2498).
+    /// the array of their views.
     pub(crate) fn size(&self) -> PathSize {
         PathSize::of(self.0.len(), &view(&measured(&self.0)))
     }
@@ -275,8 +273,7 @@ impl InputPath {
     /// What the path bounds count of the path `steps` project to, the
     /// [`Self::size`] of their projection under any origin, without
     /// projecting it: a redacted member is measured as a token without a
-    /// collision ordinal whatever its origin (D15:1852; plan 025 decision
-    /// #299).
+    /// collision ordinal whatever its origin (plan 025 decision #299).
     pub(crate) fn measure(steps: &[Step<'_>]) -> PathSize {
         let segments: Vec<PathSegment> = steps
             .iter()
@@ -305,8 +302,7 @@ impl InputPath {
 pub(crate) struct LogicalInputPath(Vec<PathSegment>);
 
 impl LogicalInputPath {
-    /// The array of its segments' views; the empty array is the input root
-    /// (D15:2498).
+    /// The array of its segments' views; the empty array is the input root.
     pub(crate) fn view(&self) -> Value {
         view(&self.0)
     }
@@ -323,7 +319,7 @@ pub(crate) enum ValueLocation {
 impl ValueLocation {
     /// Project `steps`, the internal path from the root of the value that an
     /// input of `origin` supplied: the exact pointer when every member is
-    /// non-secret, and otherwise the redacted logical path (D15:756-759).
+    /// non-secret, and otherwise the redacted logical path.
     ///
     /// # Errors
     ///
@@ -342,7 +338,7 @@ impl ValueLocation {
 
     /// What the path bounds count of the locator: an exact pointer's
     /// segments are its reference tokens, each led by `/`, and the view is
-    /// the variant's object (D15:2499).
+    /// the variant's object.
     pub(crate) fn size(&self) -> PathSize {
         let (segments, locator) = match self {
             Self::ExactJsonPointer(pointer) => (
@@ -392,7 +388,7 @@ pub(crate) enum PortableValueLocator {
 
 impl PortableValueLocator {
     /// `{ "exact-json-pointer": text }` or `{ "redacted-logical-path":
-    /// segment[] }` (D15:2499).
+    /// segment[] }`.
     pub(crate) fn view(&self) -> Value {
         match self {
             Self::ExactJsonPointer(pointer) => json!({ "exact-json-pointer": pointer.as_ref() }),
@@ -703,7 +699,7 @@ mod tests {
     /// Redacted members compare by every digest byte and then by the ordinal,
     /// whichever path holds them: the digests differ only in their last byte,
     /// and the second ordinal of the lower digest precedes the first of the
-    /// higher (D15:773, 775, 3528, 3531).
+    /// higher (015-COV-064, 015-COV-067).
     #[test]
     fn redacted_members_order_by_every_digest_byte_then_the_ordinal() {
         let digest = LastByte(&[("configuration-file", 1), ("configuration-programmatic", 2)]);
@@ -748,7 +744,7 @@ mod tests {
     /// A name that classification finds unsafe reaches a token only as the
     /// `logical-input-path-member` projection: unequal names are one segment,
     /// and neither a name nor its direct digest is in the record or the view
-    /// (D15:773, 775, 3531).
+    /// (015-COV-067).
     #[test]
     fn an_unsafe_name_and_its_digest_stay_out_of_its_token() {
         let comparable = comparable();
@@ -900,7 +896,7 @@ mod tests {
     /// Each ID key is kept when it matches the identifier syntax and is within
     /// the capability's bound for its own identifier; the schema goes on below
     /// a key over the bound, and below one outside the syntax, whose entry
-    /// structural admission evaluates (D15:2185, 3529).
+    /// structural admission evaluates (015-COV-065).
     #[test]
     fn an_id_key_is_kept_within_its_identifiers_bound() {
         let comparable = comparable();
@@ -1009,7 +1005,7 @@ mod tests {
     /// Safe members order by their exact UTF-8 bytes in either path kind: a
     /// decomposed spelling before its composed one, and a supplementary
     /// character after U+FF5E, which UTF-16 code units would put first
-    /// (D15:771, 3530).
+    /// (015-COV-066).
     #[test]
     fn safe_members_compare_by_their_exact_utf8_bytes() {
         let names = ["Z", "a", "e\u{301}", "\u{e9}", "\u{ff5e}", "\u{1f600}"];
@@ -1033,7 +1029,7 @@ mod tests {
     /// The empty name and canonically equivalent spellings are never
     /// classified non-secret, at any place that holds dynamic keys, before
     /// or after the data is admitted. No name reaches the segment, so such
-    /// spellings of one name project alike (D15:771, 775, 3530).
+    /// spellings of one name project alike (015-COV-066).
     #[test]
     fn an_empty_name_and_equivalent_spellings_are_never_non_secret() {
         let comparable = comparable();
@@ -1080,7 +1076,7 @@ mod tests {
 
     /// Indices ascend numerically over the whole unsigned 64-bit range in
     /// either path kind, where their decimal text would not, and each keeps
-    /// only its decimal digits (D15:772, 3530).
+    /// only its decimal digits (015-COV-066).
     #[test]
     fn array_indices_ascend_over_the_unsigned_64_bit_range() {
         let indices = [0, 1, 9, 10, u64::from(u32::MAX) + 1, u64::MAX - 1, u64::MAX];

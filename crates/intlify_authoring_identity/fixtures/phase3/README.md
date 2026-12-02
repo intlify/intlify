@@ -103,7 +103,7 @@ A vector is regenerated only when the representation or the inventories it is bu
 
 ## The matrix
 
-The first eleven families are the ones Phase 3 takes from 016's [Conformance and Fixtures](../../../../design/016-intlify-source-authoring-and-intent-identity-design.md#conformance-and-fixtures) table, in its order. The last four are what plan 021 adopts from designs 017, 018, 029 and 026: ID domains, local authority, the in-memory host, and measurement.
+The first eleven families are the ones Phase 3 takes from 016's Conformance and Fixtures table, in its order. The last four are what plan 021 adopts from designs 017, 018, 029 and 026: ID domains, local authority, the in-memory host, and measurement.
 
 ### Identity equivalence
 

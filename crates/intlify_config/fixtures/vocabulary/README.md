@@ -2,7 +2,7 @@
 
 # Intent Surface-Class Vocabulary fixtures
 
-Design 017's [Profile resolution input admission and fixtures](../../../../design/017-intlify-shared-artifact-and-version-admission-design.md#profile-resolution-input-admission-and-fixtures) asks for a closed Draft 7 schema of the vocabulary artifact and for independent expectations in its Vocabulary row. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
+Design 017's Profile resolution input admission and fixtures asks for a closed Draft 7 schema of the vocabulary artifact and for independent expectations in its Vocabulary row. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
 
 The vocabularies here are test values. Their members are the surface classes the coverage tests use, and none of them is a vocabulary any project admits.
 

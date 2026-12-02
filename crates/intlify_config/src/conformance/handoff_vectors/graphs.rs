@@ -3,30 +3,29 @@
 
 //! The graph-admission Handoff Vectors for 020: whether the Delivery Unit
 //! Graph artifacts a compiler transaction submits for its selected group
-//! are admitted, and each admitted graph's roots, under the rules 015 fixes
-//! (D15:2046-2063).
+//! are admitted, and each admitted graph's roots, under the rules 015 fixes.
 //!
 //! Graph admission happens after one Deployment Compatibility Group is
 //! selected. The finite non-empty graph set must partition the group's
 //! members exactly: each graph applies to a non-empty subset of the group,
 //! the subsets are pairwise disjoint, and their union is every member, so
 //! one graph may serve several targets and the targets of a hydration
-//! relation may use different graphs (D15:2055-2057). In each graph, units
+//! relation may use different graphs. In each graph, units
 //! and edges are duplicate-free, every endpoint names a unit, and self-edges
 //! and cycles are invalid, while several roots and disconnected acyclic
-//! components are valid (D15:2061). Every message-reference occurrence that
+//! components are valid. Every message-reference occurrence that
 //! applies to a graph's targets binds to exactly one existing unit, never to
-//! an implicit, nearest, or root unit (D15:2063).
+//! an implicit, nearest, or root unit.
 //!
 //! Each vector hands over `delivery`, whose Delivery Graph Specification
 //! fixes what unit identity and an edge mean, and `deploymentGroups`, which
 //! give the selected group's members; neither references a binding. Its
 //! consumer inputs are the selected Group ID, the graphs, each with the
-//! members of 017's Delivery Unit Graph body that these rules read (D17:740),
+//! members of 017's Delivery Unit Graph body that these rules read,
 //! and each member's applicable reference occurrences, and its relationship
 //! is each admitted graph's targets and roots, the units without an incoming
 //! edge in their canonical order, or the one rule the graphs break. 020 owns
-//! the form of both (D15:3336), which these spell in 015's words until it
+//! the form of both, which these spell in 015's words until it
 //! defines it.
 
 use std::collections::{BTreeMap, BTreeSet};

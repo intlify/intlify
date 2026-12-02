@@ -33,8 +33,7 @@ use super::{Declaration, LimitEdge, LimitKind, Recipe};
 pub(in crate::benchmark) enum ConstructionRecipe {
     /// The committed input.
     Committed,
-    /// The Profile Specification written with other bytes: one construction
-    /// (D15:2590).
+    /// The Profile Specification written with other bytes: one construction.
     ProfileSpecificationLayout,
     /// One more schema, which the set does not map and no row reads.
     UnmappedSchema,

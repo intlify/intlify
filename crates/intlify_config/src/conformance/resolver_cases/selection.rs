@@ -5,8 +5,8 @@
 //! selector, a selector that is no Profile ID, and one that names no
 //! declaration, each refused for its check; and for `maxProfiles` and
 //! `maxProfileIdBytes`, which the capability's `policyComparable` sets before
-//! any Policy, a case one past what the storefront counts and one at it
-//! (D15:1886-1887, 2296-2298, 3413). Both entries submit the same selector,
+//! any Policy, a case one past what the storefront counts and one at it.
+//! Both entries submit the same selector,
 //! the CLI's and the programmatic one, so each case is paired.
 //!
 //! `maxProfileIdBytes` bounds every declared Profile ID and a string
@@ -177,7 +177,7 @@ mod tests {
     /// Each profile-selection case is refused for the checks its ID names on
     /// both sides, or checked at a bound; a first-over case reports its bound
     /// one past the limit, exactly for a count and at least for the selector
-    /// the binding could only report as over the bound (D15:1886-1887).
+    /// the binding could only report as over the bound.
     #[test]
     fn each_selection_case_is_refused_for_its_check() {
         for selection in selections() {

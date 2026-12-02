@@ -4,9 +4,9 @@
 //! The Resolver Cases of the `artifactAdmission` bounds under the
 //! capability. Before any policy is admitted, the capability's
 //! `policyComparable` values are the sole authority over the submitted
-//! collection and the selected declaration's references (D15:1912). Each
+//! collection and the selected declaration's references. Each
 //! bound has a case one below what the storefront counts and one at it, set
-//! in the selected policy and the capability alike (D15:3413);
+//! in the selected policy and the capability alike;
 //! `maxSingleReferenceCanonicalBytes`, which bounds each policy reference and
 //! each Target Profile reference, has a first-over case for each kind.
 //!
@@ -15,7 +15,7 @@
 //! The bootstrap waits only on the `resourceLimits` reference's own bytes:
 //! past a reference bound for any other reference, the policy is admitted at
 //! the same value and rechecks every reference, so the case reports the
-//! bound's check under the capability and its recheck (D15:1912).
+//! bound's check under the capability and its recheck.
 
 use crate::artifacts::envelope::{envelope_of, ArtifactKind, Declaration, FormalMember};
 use crate::construction::resolver::ConstructedResolver;
@@ -353,10 +353,10 @@ mod tests {
 
     /// Each first-over case is refused for its bound one past the limit,
     /// under the capability and, for a reference bound, under the admitted
-    /// policy too; each exact-bound case is checked (D15:1912, 3413). Every
+    /// policy too; each exact-bound case is checked. Every
     /// count is exact but one artifact's bytes: its key stands for every
     /// body that shares it, so past the bound it reports the first-over
-    /// witness, at least one past the limit (D15:2204).
+    /// witness, at least one past the limit.
     #[test]
     fn each_capability_case_reports_its_bound_one_past_the_limit() {
         for &(id, name, limit, checks, long) in &BOUNDED {

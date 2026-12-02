@@ -12,7 +12,7 @@
 //! separately by [`crate::validate_semantics`], and locale or runtime fallback
 //! behavior remains outside this module.
 //!
-//! See `design/002-ox-mf2-phase-1-rust-parser-design.md` §"`SemanticModel`
+//! See design 002 §"`SemanticModel`
 //! Design" for the longer-form rationale.
 
 use crate::source::SourceStore;

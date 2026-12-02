@@ -1,10 +1,10 @@
 # intlify_local_host
 
-The local host for [Intlify](../../design/000-intlify-overview-design.md)'s persistent Intent identity.
+The local host for Intlify's persistent Intent identity.
 
 > [!IMPORTANT]
 >
-> This crate is part of the pure core of Phase 3 of [design 016](../../design/016-intlify-source-authoring-and-intent-identity-design.md). It holds [design 018](../../design/018-intlify-security-trust-and-provenance-design.md)'s authority evaluator and [design 029](../../design/029-intlify-product-workflow-and-packaging-design.md)'s registry operations against an in-memory host. The only authority it establishes is explicitly test-owned, and nothing it publishes is written anywhere. See [Current status](#current-status).
+> This crate is part of the pure core of Phase 3 of design 016. It holds design 018's authority evaluator and design 029's registry operations against an in-memory host. The only authority it establishes is explicitly test-owned, and nothing it publishes is written anywhere. See [Current status](#current-status).
 
 [`intlify_authoring_identity`](../intlify_authoring_identity/README.md) decides whether an identity change holds: whether an update applies to its base, whether its continuations, newness and absence are shown, whether an inventory compiles against a registry. This crate decides who may make the change: which established caller may analyze, read, confirm an explicit choice, initialize or update one application's registry, for which exact inputs, under which authority.
 

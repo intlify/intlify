@@ -3,7 +3,7 @@
 
 //! What a binding read where a boundary expects text: a typed input slot's
 //! Safe Origin Kind candidate, or the Resolver Construction Identity
-//! reference (D15:3158, 3164).
+//! reference.
 //!
 //! A binding reads a host value and reports its text, or that it is not a
 //! string, so the boundary, not the binding, refuses a value that is no text:

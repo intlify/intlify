@@ -206,7 +206,7 @@ impl Method {
             // overflow; the provider's unchecked counters are a limitation.
             overflow_behavior: "largest-peak-needs-no-arithmetic-provider-counters-unchecked"
                 .into(),
-            // 026 fixes this class for memory too (D26:1459).
+            // 026 fixes this class for memory too.
             numeric_decision_eligibility: "qualified-runner".into(),
             limitations: strings(observer.limitations),
             included_instrumentation: strings(&[
@@ -739,7 +739,7 @@ fn outcome_finalization(prepared: &Prepared) -> Option<super::evidence::InputFac
 /// and none builds an authoring model. A replay's interval includes those
 /// from structural analysis through the Shared projection stage: it admits
 /// no entry, and builds neither the Entry projection nor an outcome
-/// (D15:2660, 2766, 2776, 2780, 2829; plan 025 decision #316).
+/// (plan 025 decision #316).
 fn children(operation: Operation) -> Vec<String> {
     const INVOKED: [Operation; 12] = [
         Operation::StructuralAnalysis,

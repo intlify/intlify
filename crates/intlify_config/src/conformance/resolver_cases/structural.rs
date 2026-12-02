@@ -4,17 +4,17 @@
 //! The Resolver Cases of structural admission: for each check of Phase 2
 //! that can report a Finding, the storefront with one spoiled value the
 //! check refuses, and for the analysis's one bound, a case one below what
-//! the storefront counts and one at it (D15:3413). Structural admission
+//! the storefront counts and one at it. Structural admission
 //! reads the materialized value, so both entries spell each case and reach
-//! one Materialized Resolution Input Set (D15:3238).
+//! one Materialized Resolution Input Set.
 //!
 //! Configuration Schema Selection refuses a root that is not an object, a
 //! missing, non-string, or unsupported `schemaVersion` before anything else
-//! is analyzed (D15:2131). Each scope level, the root, the selected profile,
+//! is analyzed. Each scope level, the root, the selected profile,
 //! the `browser` target, and the `web` group, then has a required member
 //! removed, `requestedLocales` or `members` of another type or empty, and a
 //! member no schema declares; and each identity map gains an entry whose
-//! key lacks the identifier syntax (D15:2174, 2185).
+//! key lacks the identifier syntax.
 
 use serde_json::{json, Value};
 
@@ -25,7 +25,7 @@ use super::super::resolution::resolved;
 use super::{bound_at, data_bodies, identity, Case, Side, Storefront, SELECTED};
 
 /// The bound of the schema-guided analysis the capability's
-/// `policyComparable` sets before any Policy (D15:1888).
+/// `policyComparable` sets before any Policy.
 const UNITS: &str = "maxStructuralAnalysisUnits";
 
 /// The check that measures the analysis against that bound.
@@ -188,7 +188,7 @@ fn remove(object: &mut Value, name: &str) {
 /// The map with a copy of its entry `key` under a key that lacks the
 /// identifier syntax. Structural admission still evaluates the fields of an
 /// entry whose key fails, and the copy's are admitted, so only the key
-/// fails (D15:2185).
+/// fails.
 fn duplicate(map: &mut Value, key: &str) {
     let entry = map[key].clone();
     assert!(entry.is_object(), "the map has the entry {key}");
@@ -212,7 +212,7 @@ fn group(config: &mut Value) -> &mut Value {
 
 /// The units the storefront's schema-guided analysis counts: what the check
 /// reports past a limit of one, since the analysis counts every applicable
-/// evaluation before it compares the count with the bound (D15:1888).
+/// evaluation before it compares the count with the bound.
 pub(super) fn analysis_units(constructed: &ConstructedResolver) -> u64 {
     let probe = Storefront::at(bound_at(Group::ConfigurationInput, UNITS, 1));
     let outcome = resolved(
@@ -286,7 +286,7 @@ mod tests {
     /// Each spoiled configuration is refused for the one check its ID names,
     /// on both sides, with Shared evidence; the analysis's first-over case
     /// reports its bound one below the count it measures exactly, and its
-    /// exact-bound case is checked (D15:1888, 3413).
+    /// exact-bound case is checked.
     #[test]
     fn each_structural_case_is_refused_for_its_check() {
         for (id, check, _, _) in &SPOILED {

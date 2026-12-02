@@ -64,7 +64,7 @@ The decoder's output is also compared with the parser's own cooked value on ever
 
 ## The matrix
 
-The first nineteen families follow 016's [Conformance and Fixtures](../../../../design/016-intlify-source-authoring-and-intent-identity-design.md#conformance-and-fixtures) table in its order. The last four are what Phase 2 adopts from designs 017 and 026: the inventory, its artifact and admission, determinism and storage, and measurement.
+The first nineteen families follow 016's Conformance and Fixtures table in its order. The last four are what Phase 2 adopts from designs 017 and 026: the inventory, its artifact and admission, determinism and storage, and measurement.
 
 ### Binding identity
 

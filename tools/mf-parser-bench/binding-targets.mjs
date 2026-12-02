@@ -15,7 +15,7 @@ export const BINDING_RUNTIMES = [
 /**
  * Binding benchmark operations aligned with design/004 phase names.
  *
- * @see design/004-ox-mf2-phase-2-language-bindings-design.md
+ * @see design 004
  */
 export const BINDING_OPERATIONS = [
   {

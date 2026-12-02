@@ -1,17 +1,17 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The closed form of a Resolver Case's expected outcome (D15:3276-3308):
+//! The closed form of a Resolver Case's expected outcome:
 //! its outcome, Resolver Construction Identity, profile view, exact Resolved
 //! Profile Artifact Binding keys, and Resolution Evidence, whose two
 //! projections list each record with its Evidence record owner's Unit view.
 //!
 //! Each record has its view of 015's Finding, Evidence, and accounting
-//! encoding (D15:2451-2519). A Finding's code fixes its severity, whether it
-//! blocks, its suggestion, its `details` members, and the reasons it states
-//! (D15:2230, 2232, 2309), so the Finding and Finding Key views hold one
+//! encoding. A Finding's code fixes its severity, whether it
+//! blocks, its suggestion, its `details` members, and the reasons it states,
+//! so the Finding and Finding Key views hold one
 //! branch per code, generated from the Check and Finding Registries. The
-//! profile view holds its twelve groups (D15:1214-1237), its policy section
+//! profile view holds its twelve groups, its policy section
 //! generated from the section the resolver writes.
 
 use serde_json::{json, Map, Value};
@@ -33,11 +33,11 @@ use crate::resolver::subject::SubjectKind;
 
 use super::{closed_with, constant, definition, of, pattern, strings, HEX_PATTERN};
 
-/// The JSON type tags a redacted value names (D15:2469).
+/// The JSON type tags a redacted value names.
 const JSON_TYPES: [&str; 6] = ["null", "boolean", "number", "string", "array", "object"];
 
 /// A bound a Finding's `details` names: a section bound, or a capability
-/// bound by its namespace and path (D15:2232).
+/// bound by its namespace and path.
 const BOUND_PATTERN: &str = "^[a-z][A-Za-z0-9]*(?:\\.[a-z][A-Za-z0-9]*)*$";
 
 /// The definitions of the expected-outcome fixture: its record views, the
@@ -77,7 +77,7 @@ fn map(members: Value) -> Value {
 }
 
 /// The views every record kind shares: the token, the Unit, the Finding Key
-/// and Finding of each code, and the records that name them (D15:2471-2519).
+/// and Finding of each code, and the records that name them.
 fn views(definitions: &mut Map<String, Value>) {
     definitions.insert("phaseId".into(), strings(Phase::ALL.map(Phase::id)));
     definitions.insert(
@@ -191,7 +191,7 @@ fn key_definition(code: Code) -> String {
 }
 
 /// The Finding Key of `code`, which the checks `checks` may report: its
-/// stable reason when the code states one (D15:2232, 2380).
+/// stable reason when the code states one.
 fn finding_key(code: Code, checks: &[String]) -> Value {
     let mut members = vec![
         ("specification", definition("versionedIdentity")),
@@ -212,7 +212,7 @@ fn reasons(code: Code) -> Value {
 
 /// The Finding of `code`: its key, the severity and blocking flag the code
 /// fixes, its `details` when the code has members, and its suggestion when
-/// it suggests one (D15:2230, 2309).
+/// it suggests one.
 fn finding(code: Code) -> Value {
     let mut members = vec![
         ("key", definition(&key_definition(code))),
@@ -245,7 +245,7 @@ fn member_name(member: DetailsMember) -> String {
     }
 }
 
-/// The value of one `details` member of `code` (D15:2232).
+/// The value of one `details` member of `code`.
 fn detail(code: Code, member: DetailsMember) -> Value {
     use DetailsMember as M;
     match member {
@@ -264,8 +264,7 @@ fn detail(code: Code, member: DetailsMember) -> Value {
 }
 
 /// The three dependency records: a semantic group with the slots it reads,
-/// a materialized slot, and an entry slot with what it depends on
-/// (D15:2511-2514).
+/// a materialized slot, and an entry slot with what it depends on.
 fn dependencies(definitions: &mut Map<String, Value>) {
     let groups = SemanticGroup::ALL.map(|group| {
         closed(&[
@@ -289,7 +288,7 @@ fn dependencies(definitions: &mut Map<String, Value>) {
     );
     // Each common slot's origin, which every entry fixes alike, then the
     // entry's own: its source, a programmatic entry's call-site source when
-    // it submits a sidecar, and its selector (D15:2514).
+    // it submits a sidecar, and its selector.
     let common: Vec<(&str, Value)> = MaterializedSlot::ALL
         .into_iter()
         .filter_map(|slot| Some((slot.id(), constant(slot.common_origin()?.id()))))
@@ -340,7 +339,7 @@ fn dependencies(definitions: &mut Map<String, Value>) {
 }
 
 /// The Evidence view of each evidence kind with the origins that permit it,
-/// and the views its members hold (D15:2482-2506).
+/// and the views its members hold.
 fn evidence(definitions: &mut Map<String, Value>) {
     definitions.insert(
         "sourceView".into(),
@@ -411,7 +410,7 @@ fn evidence(definitions: &mut Map<String, Value>) {
 }
 
 /// The Evidence view of `kind`: its kind and an origin that permits it, then
-/// the members the kind has (D15:2493).
+/// the members the kind has.
 fn evidence_kind(kind: EvidenceKind) -> Value {
     let origins = SafeOriginKind::ALL
         .iter()
@@ -450,7 +449,7 @@ fn span() -> Value {
     closed(&[("start", count()), ("end", count())])
 }
 
-/// The profile view's twelve groups in their order (D15:1214-1237), each an
+/// The profile view's twelve groups in their order, each an
 /// exact reference where it names an artifact.
 fn profile(definitions: &mut Map<String, Value>) {
     let specification = || definition("versionedIdentity");
@@ -580,13 +579,13 @@ fn decimals(section: &Value) -> Value {
     }
 }
 
-/// The expected-outcome fixture (D15:3276-3308): a checked outcome with its
+/// The expected-outcome fixture: a checked outcome with its
 /// profile and bindings, or a blocked one with neither, and the Resolution
 /// Evidence of both projections, whose Shared projection is absent after an
 /// entry failure before materialization. Only a reserved record, the
 /// terminal Finding or the Entry reserve's cause, has no owner: a row
 /// without one holds the terminal reporting-limit Finding, or a cause that
-/// names its key (D15:3308).
+/// names its key.
 fn fixture(definitions: &mut Map<String, Value>) {
     let row = |record: &str| {
         closed(&[
@@ -721,7 +720,7 @@ mod tests {
         }
     }
 
-    /// The view definition of each record kind (D15:2519).
+    /// The view definition of each record kind.
     fn definition_of(kind: &str) -> &'static str {
         match kind {
             "entry-finding" | "shared-finding" => "findingView",
@@ -764,7 +763,7 @@ mod tests {
     /// own slots to the Safe Origin Kind each fixes, a programmatic entry's
     /// with its call-site source when it has a sidecar; one keyed by Safe
     /// Origin Kinds, a file entry with a call-site source, or another
-    /// entry's selector is not in the form (D15:2508, 2514, 2517).
+    /// entry's selector is not in the form.
     #[test]
     fn an_origins_dependency_maps_each_slot_to_the_kind_it_fixes() {
         let form = Validators::of("entryDependencyView");

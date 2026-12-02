@@ -3,23 +3,22 @@
 
 //! The traceability report: one record for each subject the suite traces,
 //! generated from the suite this crate writes, the registries, the ID
-//! inventories of design 015, and the implementation evidence list
-//! (D15:3402-3457).
+//! inventories of design 015, and the implementation evidence list.
 //!
 //! A record follows 015's form: the subject's kind and ID, its classes, its
 //! verification status, the reason, the verification owner, and the
-//! evidence, and a decision's record also names the decision's class
-//! (D15:3424-3449). `mapped` records name at least one case, vector,
+//! evidence, and a decision's record also names the decision's class.
+//! `mapped` records name at least one case, vector,
 //! obligation, check, or implementation test or command as evidence;
 //! `not-applicable` records are inactive conditional obligations and the
 //! Coverage inventory items their rows name, with the obligation's reason;
 //! `owned-elsewhere` records are the Handoff Vectors, which their owners
-//! verify (D15:3314), and the decisions and Coverage inventory items that
+//! verify, and the decisions and Coverage inventory items that
 //! only one other owner's manifests name. A Coverage inventory subject is
 //! an item, or the part of an item with several owners that the obligation
 //! table or a manifest's `traceability.coverageItemIds` names; the
-//! generator refuses an entry 015 does not let a manifest name (D15:3378,
-//! 3457). The implementation evidence list gives a decision or a Coverage
+//! generator refuses an entry 015 does not let a manifest name.
+//! The implementation evidence list gives a decision or a Coverage
 //! inventory subject the tests and commands that verify it, evidence of
 //! the `implementation-validation` class; the generator refuses a list
 //! that names a test or script the repository does not define, or a
@@ -32,14 +31,14 @@
 //! lists it, a negative case names it too: a Resolver Case with a `blocked`
 //! entry, a rejected admission case, or a failed construction case. Any
 //! case that names a decision the table lists is a positive case of it, and
-//! a Handoff Vector or an obligation is no case (D15:3409, 3457).
+//! a Handoff Vector or an obligation is no case.
 //!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
-//! module writes (D15:3422). Until every subject is mapped, a subject
+//! module writes. Until every subject is mapped, a subject
 //! without a record that follows those rules is listed among the report's
 //! gaps instead, and the summary counts both for each kind; the suite is
-//! sufficient only when no gap is left (D15:3420, 3457). The Workload
+//! sufficient only when no gap is left. The Workload
 //! Profile's benchmark cases and phase/cost pairs are not inventoried yet:
 //! the summary says so rather than counting them.
 //!
@@ -67,7 +66,7 @@ use super::index::SuiteFile;
 /// Where the report is written below the suite root.
 pub const PATH: &str = "traceability-v0.json";
 
-/// The kinds of subject, in the order 015 lists them (D15:3438), with the
+/// The kinds of subject, in the order 015 lists them, with the
 /// two benchmark kinds, which are not inventoried yet, last.
 const KINDS: [&str; 17] = [
     "decision",
@@ -264,7 +263,7 @@ fn owner_of(manifest: &Value) -> &str {
 }
 
 /// What the manifests of `suite` name in `traceability.coverageItemIds`
-/// that 015 does not let them name (D15:3378, 3457): an entry that is no
+/// that 015 does not let them name: an entry that is no
 /// inventory item's ID, a part of an owner other than the manifest's, an
 /// item whose parts the obligation table or a manifest names, and an
 /// obligation's entries other than exactly its row's. Empty when there is
@@ -312,10 +311,10 @@ fn coverage_refused(suite: &Suite, inventory: &Inventory) -> Vec<String> {
 
 /// What the implementation evidence list `records` names that 015 does
 /// not let it name: no Accepted Decision; a resolver-semantic decision,
-/// which its positive and negative cases verify, never a test (D15:3409,
-/// 3457); no Coverage inventory subject, such as an item traced by its
+/// which its positive and negative cases verify, never a test;
+/// no Coverage inventory subject, such as an item traced by its
 /// parts; and a subject an inactive obligation's row names, which is not
-/// applicable (D15:3441). Empty when there is none.
+/// applicable. Empty when there is none.
 fn evidence_refused(records: &[Record], suite: &Suite, inventory: &Inventory) -> Vec<String> {
     let subjects = inventory.subjects(suite);
     let mut refused = Vec::new();
@@ -385,7 +384,7 @@ fn mapped(kind: &'static str, id: String, classes: &[&str], evidence: BTreeSet<S
     Traced { kind, id, record }
 }
 
-/// What a case is to the decisions it names (D15:3457).
+/// What a case is to the decisions it names.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Polarity {
     /// A Resolver Case with an entry whose expected outcome is `checked`,
@@ -406,7 +405,7 @@ struct Expected {
     findings: BTreeSet<(String, Option<String>)>,
 }
 
-/// What `manifest` of `array` is to the decisions it names (D15:3457): a
+/// What `manifest` of `array` is to the decisions it names: a
 /// Resolver Case by what `expected` holds of its outcomes, an admission
 /// case by whether it is accepted, and a construction case by whether it
 /// succeeds. A Handoff Vector or an obligation is no case.
@@ -617,7 +616,7 @@ impl From<serde_json::Error> for ReportError {
 /// # Panics
 ///
 /// Panics when a manifest's `traceability.coverageItemIds` names what 015
-/// does not let it name (D15:3378, 3457), so the generator writes no such
+/// does not let it name, so the generator writes no such
 /// suite.
 pub fn report(
     files: &[SuiteFile],
@@ -725,7 +724,7 @@ fn written(mut traced: Vec<Traced>) -> Result<SuiteFile, serde_json::Error> {
 /// is a gap, too, until a positive case names it and, unless 015's table of
 /// decisions without a meaningful rejection or suppression lists it, a
 /// negative case names it as well; any case naming a listed decision is a
-/// positive case of it (D15:3409, 3457). `expected` holds what each
+/// positive case of it. `expected` holds what each
 /// Resolver Case's outcomes are.
 fn decisions(
     suite: &Suite,
@@ -1082,7 +1081,7 @@ fn relations(suite: &Suite, inventory: &Inventory, records: &[Record], traced: &
 }
 
 /// The record of the Coverage inventory `subject` that no inactive
-/// obligation names (D15:3457): mapped when this crate verifies a manifest
+/// obligation names: mapped when this crate verifies a manifest
 /// that names it or a relation whose class it is, one of the cases
 /// `related`, or when the implementation evidence list gives it the tests
 /// and commands `listed`; owned elsewhere when the manifests naming it are

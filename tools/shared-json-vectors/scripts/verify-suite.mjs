@@ -861,7 +861,7 @@ function contentRevision(domain, bytes) {
 }
 const domains = named(index.value.profileSpecification)?.revisionDomains ?? {}
 // The construction cases that construct, which every input admission case
-// and Resolver Case must name (D15:3160, 3222).
+// and Resolver Case must name.
 const constructionIds = new Set(
   (index.value.resolverConstructionCases ?? [])
     .filter(entry => named(entry)?.expected?.constructed === true)
@@ -1048,7 +1048,7 @@ const NORMALIZED = {
       ? { resolverConstructionIdentity: vectorIdentity }
       : undefined
 }
-// An admission step's case (D15:3166-3170). An admitted one expects each
+// An admission step's case. An admitted one expects each
 // slot's normalized input, which this script derives from the fixture as the
 // slot's boundary kind would: the common step's through the kinds' own
 // derivations; an entry's from its raw bytes as hexadecimal, its pair, its
@@ -1383,27 +1383,27 @@ for (const form of Object.keys(STEP_FORMS)) {
 
 // Each Resolver Case names the constructing case with the committed vector's
 // identity, and its fixtures and every body they reference have their
-// digests (D15:3176-3219); the locale data its common input submits is the
+// digests; the locale data its common input submits is the
 // committed ICU4X artifact, unless it names a check whose Finding refuses
-// the data (D15:2307). Each expected outcome names that identity; it is
+// the data. Each expected outcome names that identity; it is
 // checked only with a complete bundle, Shared evidence, and no blocking
-// Finding, and is otherwise blocked, without a profile or bindings
-// (D15:1153-1158, 1186); it lists one terminal state for each exhausted
+// Finding, and is otherwise blocked, without a profile or bindings;
+// it lists one terminal state for each exhausted
 // domain, Entry first, exactly when its bundle is incomplete; its Shared
 // evidence is absent exactly when it has causes, which are its Entry cause
 // records in order; only an exhausted domain's terminal Finding and, when
 // Entry exhausts without Shared evidence, the reserve's cause have no owner,
-// each last in its array and naming the terminal state's cause
-// (D15:3276-3308); and its bindings are in ascending unsigned byte order of
+// each last in its array and naming the terminal state's cause;
+// and its bindings are in ascending unsigned byte order of
 // their keys' framing. A case names each check whose Finding its expected
 // outcomes report and, besides those, only checks that list no possible
 // Finding code and own a row of its outcomes, in byte order, each under its
-// rule (D15:3232); a file-only or programmatic-only case expects no Shared
-// evidence for its one entry (D15:3240); paired entries that spell one value
+// rule; a file-only or programmatic-only case expects no Shared
+// evidence for its one entry; paired entries that spell one value
 // both reach materialization unless an entry reports an entry admission
 // Finding; and paired entries carry one identity and, when both carry Shared
 // evidence, one Shared projection and Shared terminal state, and when both
-// bundles are also complete, one outcome, profile, and bindings (D15:3238).
+// bundles are also complete, one outcome, profile, and bindings.
 const checkRegistry = named(registryMembers['check-registry'])
 const ruleOfCheck = new Map((checkRegistry?.rows ?? []).map(row => [row.checkId, row.ruleId]))
 const codelessChecks = new Set(
@@ -1713,8 +1713,7 @@ for (const entry of index.value.resolverCases ?? []) {
   // Two entries that spell one value under one selector, beside the one
   // common input, reach one Materialized Resolution Input Set, unless an
   // entry admission check stops one before it, as a raw-input bound stops
-  // only the file entry; that entry then reports the check's Finding
-  // (D15:3238).
+  // only the file entry; that entry then reports the check's Finding.
   const oneSpelling =
     values.file?.value !== undefined &&
     isDeepStrictEqual(values.file.value, values.programmatic?.value) &&
@@ -1760,7 +1759,7 @@ function materialized(outcome) {
 }
 
 // Each relation names a listed case under the same construction case that
-// pairs one of the declaring case's sides (D15:3310). On each such side, a
+// pairs one of the declaring case's sides. On each such side, a
 // profile relation holds between two checked expected outcomes whose
 // profile views are equal or not, and a materialized-input relation between
 // two that reached materialization. Staleness and the sets' equality are
@@ -2056,7 +2055,7 @@ function coverageOutcome(facts, inputs) {
  * Each consumer of 015's table with its owner, the Policy kinds it receives
  * where the profile references them, and the Target Profiles it receives:
  * none, every target's, the selected group's members', or the one exported
- * target's (D15:2718-2726).
+ * target's.
  */
 const CONSUMERS = new Map([
   [
@@ -2180,7 +2179,7 @@ function compareUnitIds(left, right) {
 /**
  * What 015's graph admission concludes for a selected group's graphs: the
  * one rule they break, or each graph's targets and roots, the units no edge
- * enters, in canonical order (D15:2055-2063).
+ * enters, in canonical order.
  *
  * @param facts - The vector's facts.
  * @param inputs - Its consumer inputs, of their family's form.
@@ -2464,25 +2463,25 @@ function inputsHaveTheirForm(id, inputs, facts) {
 // Each Handoff Vector names a listed Resolver Case whose every expected
 // outcome is checked, holds whole semantic groups of each such outcome's
 // profile as its facts, and as its bindings exactly the outcome's rows whose
-// key a fact holds, in the outcome's order (D15:3336, 3354). A Group ID
+// key a fact holds, in the outcome's order. A Group ID
 // selection vector hands over the groups and the targets, and expects what
-// 015's selection rules conclude from its selectors (D15:2085). A
+// 015's selection rules conclude from its selectors. A
 // negotiation vector hands over the canonicalization specification, the
 // negotiation profile, and the targets, and expects what 015's portable
-// lookup or direct selection concludes from its inputs (D15:1416-1484). A
+// lookup or direct selection concludes from its inputs. A
 // source-locale vector hands over the project's locales and expects the
-// source locale 016 resolves the Intent to, or the block (D15:1369-1375); a
+// source locale 016 resolves the Intent to, or the block; a
 // fallback vector hands over the fallback policy and the project's locales
-// and expects the complete, non-recursive candidate order (D15:1503-1522). A
+// and expects the complete, non-recursive candidate order. A
 // coverage vector hands over the decision table, the fallback policy, the
 // project's locales, and the targets, and expects what 015's coverage rules
-// conclude for its requirement (D15:1552-1629). A binding-subset vector
+// conclude for its requirement. A binding-subset vector
 // hands over the policy references, the targets, and the groups, so its
 // bindings are the complete set, and expects the subset 015's consumer table
-// gives its consumer, owned by that consumer's design (D15:2718-2726). A
+// gives its consumer, owned by that consumer's design. A
 // graph-admission vector hands over the delivery specifications and the
 // groups, and expects the one rule a selected group's graphs break or each
-// graph's roots (D15:2055-2063).
+// graph's roots.
 let vectors = 0
 const SELECTION = '015-handoff-group-selection-'
 const NEGOTIATION = '015-handoff-negotiation-'
@@ -2623,7 +2622,7 @@ for (const entry of index.value.handoffVectors ?? []) {
 // revision-"0" manifest names; and nothing activates an evaluated row: the
 // Configuration Schema Authority Set maps one configuration schema revision,
 // and the Profile Specification names canonicalization specification
-// revision "0", which admits no extension but u and t (D15:1288, 3378).
+// revision "0", which admits no extension but u and t.
 const obligationRows = [
   ...new Set(
     (caseSchemaBody?.definitions?.conditionalObligation?.oneOf ?? []).map(

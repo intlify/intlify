@@ -158,7 +158,7 @@ pub(crate) fn formal_of(members: &[&str]) -> crate::artifacts::vocabulary::Forma
 }
 
 /// The vocabulary `identity` at `revision` with `members`, past the boundary.
-/// Its name is no part of its semantic digest (D17:1110).
+/// Its name is no part of its semantic digest.
 #[cfg(test)]
 pub(crate) fn formal_named(
     identity: &'static str,

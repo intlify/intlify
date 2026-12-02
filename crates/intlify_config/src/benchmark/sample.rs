@@ -94,7 +94,7 @@ impl CaptureBinding {
 }
 
 /// Neither a duration nor a peak needs a determinism proof: both methods are
-/// `qualified-runner` (D26:1459).
+/// `qualified-runner`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(super) enum DeterminismProof {

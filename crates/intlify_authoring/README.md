@@ -1,10 +1,10 @@
 # intlify_authoring
 
-Language-neutral authoring semantics for [Intlify](../../design/000-intlify-overview-design.md), a toolchain for compiling localization from application source.
+Language-neutral authoring semantics for Intlify, a toolchain for compiling localization from application source.
 
 > [!IMPORTANT]
 >
-> This crate implements Phase 1 of [design 016](../../design/016-intlify-source-authoring-and-intent-identity-design.md). It assigns no persistent identity and reads no host language. A checked result is authoring evidence, not an identity-resolved authoring result. See [Current status](#current-status).
+> This crate implements Phase 1 of design 016. It assigns no persistent identity and reads no host language. A checked result is authoring evidence, not an identity-resolved authoring result. See [Current status](#current-status).
 
 `intlify_authoring` holds the meaning that every host Producer shares: what a message _is_, what it requires of its use site, and when two messages are the same. A Producer for JavaScript, for Vue, or for any other host recognises its own syntax and then hands the decoded result here, so that the same source text does not acquire different semantics depending on which host found it.
 

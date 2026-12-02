@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! 015's admission of a file or programmatic Entry Admission Input Set, each
-//! in a step of its own (015-172, 015-201, D15:3166).
+//! in a step of its own (015-172, 015-201).
 //!
 //! A file entry has two typed input slots. The `configuration-file` slot's
 //! value is the raw configuration bytes with their exact logical source
@@ -16,8 +16,8 @@
 //! `profile-selector-programmatic` slot's value is the selector report. A
 //! binding submits each value beside its candidate for the Safe Origin Kind
 //! the slot fixes. The step borrows the Snapshot and selector reports, which
-//! stay the binding's, so an interval that admits them frees neither
-//! (D15:141, 2810). A mark is carried as supplied and never decides
+//! stay the binding's, so an interval that admits them frees neither.
+//! A mark is carried as supplied and never decides
 //! admission; an adapter that supplies none leaves the identity unmarked
 //! (Decision 015-185).
 //!
@@ -78,8 +78,8 @@ pub(crate) struct FileEntryInputs {
     pub(crate) selector: SelectorInput,
 }
 
-/// Two sets are equal by value, as invocation staleness compares them
-/// (D15:2584): the raw bytes, the pair, the mark, the locator, and the
+/// Two sets are equal by value, as invocation staleness compares them:
+/// the raw bytes, the pair, the mark, the locator, and the
 /// selector. The pattern names every field, so a part added to the set fails
 /// to compile here.
 impl PartialEq for FileEntryInputs {
@@ -161,7 +161,7 @@ pub(crate) struct SubmittedProgrammaticEntry<'a> {
     pub(crate) selector: Component<'a, SelectorReport<'a>>,
 }
 
-/// An admitted programmatic Entry Admission Input Set (D15:3170). Each origin
+/// An admitted programmatic Entry Admission Input Set. Each origin
 /// is the Safe Origin Kind its slot fixes, so the set does not repeat it. No
 /// `Debug`: the Snapshot carries configuration.
 pub(crate) struct ProgrammaticEntryInputs {
@@ -171,14 +171,14 @@ pub(crate) struct ProgrammaticEntryInputs {
     pub(crate) source: SourcePair,
     /// Whether the frontend marked the Programmatic Entry identity non-secret.
     pub(crate) marked: bool,
-    /// The Programmatic Entry locator, never the sidecar's (D15:748).
+    /// The Programmatic Entry locator, never the sidecar's.
     pub(crate) locator: Option<Locator>,
     pub(crate) call_site: Option<AdmittedCallSite>,
     pub(crate) selector: SelectorInput,
 }
 
-/// Two sets are equal by value, as invocation staleness compares them
-/// (D15:2584): the Snapshot and its verified digest, the pair, the mark, the
+/// Two sets are equal by value, as invocation staleness compares them:
+/// the Snapshot and its verified digest, the pair, the mark, the
 /// locator, the call-site sidecar or its absence, and the selector. The
 /// pattern names every field, so a part added to the set fails to compile
 /// here.
@@ -514,8 +514,7 @@ pub(crate) mod tests {
 
     /// A stable configuration-root identity plus a logical source slot
     /// establishes the file's identity with no locator, and the same pair
-    /// under any locator: the locator takes no part in it (D15:742, 789,
-    /// 3537).
+    /// under any locator: the locator takes no part in it (015-COV-073).
     #[test]
     fn a_root_identity_and_slot_establish_the_file_identity_without_a_locator() {
         const ROOTED: &str = "intlify-file-source.v0:root-7f3a#intlify.config";
@@ -666,7 +665,7 @@ pub(crate) mod tests {
             .expect("the entry is refused")
     }
 
-    /// The admitted set holds what D15:3170 lists for a programmatic entry.
+    /// The admitted set holds what 015 lists for a programmatic entry.
     #[test]
     fn a_complete_programmatic_entry_is_admitted_slot_by_slot() {
         let programmatic = Programmatic::new();
@@ -719,7 +718,7 @@ pub(crate) mod tests {
     }
 
     /// The step borrows the binding's Snapshot and selector reports, so the
-    /// same submission is admitted alike again (D15:141, 2810).
+    /// same submission is admitted alike again.
     #[test]
     fn the_reports_stay_the_bindings_and_admit_alike_again() {
         let programmatic = Programmatic::new();
@@ -934,7 +933,7 @@ pub(crate) mod tests {
 
     /// A Programmatic Entry locator candidate that is not admitted is absence,
     /// and each locator stays with its own source: neither fills the other's
-    /// absence (D15:748, 3552).
+    /// absence (015-COV-088).
     #[test]
     fn a_programmatic_locator_that_is_not_admitted_is_absence() {
         let programmatic = Programmatic::new();

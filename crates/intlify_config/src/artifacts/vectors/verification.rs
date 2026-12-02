@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Resource Limit Policy Verification Input vectors an independent
-//! implementation checks (D17:1181-1192).
+//! implementation checks.
 //!
 //! They hold sealed inputs with their integrity and semantic preimages and
 //! semantic digests, edits that must keep or change the semantic digest, and

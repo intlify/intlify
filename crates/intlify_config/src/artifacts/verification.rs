@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Design 017's Resource Limit Policy Verification Input (D17:1124-1142).
+//! Design 017's Resource Limit Policy Verification Input.
 //!
 //! The input names itself, declares 018's `exact-pin` mode, and lists the
 //! exact Resource Limit Policy references that trusted setup pins, sorted by

@@ -57,7 +57,7 @@ Design 015 completes Phase 2 when the specification, the provider boundary, the 
 
 ## The matrix
 
-The rows come from design 015's [Coverage inventory](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#coverage-inventory), grouped by topic, from what makes an identifier valid to the CLDR corpus. The canonicalization data envelope comes from the inventory's item on pre-invocation boundaries, and the measurement row from design 026's Phase 2 adoption.
+The rows come from design 015's Coverage inventory, grouped by topic, from what makes an identifier valid to the CLDR corpus. The canonicalization data envelope comes from the inventory's item on pre-invocation boundaries, and the measurement row from design 026's Phase 2 adoption.
 
 ### The identifier domain
 

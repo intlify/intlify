@@ -6,7 +6,7 @@
 //!
 //! The suite root is the directory that holds the Suite Index, and the runner
 //! is handed the index's path: it never searches for an index or assumes
-//! where one is (D15:2858). Its trust root is the revision-`"0"` Suite Index
+//! where one is. Its trust root is the revision-`"0"` Suite Index
 //! Schema, whose identity and file digest it pins ([`index`]). It checks that
 //! schema, validates the index against it, compares what the index pins with
 //! the artifacts this crate is compiled from, and verifies every body the

@@ -3,27 +3,25 @@
 
 //! The Resolver Cases of artifact reference resolution, Phase 9, which
 //! admits the complete artifact collection into a duplicate-free set and
-//! only then resolves each Policy and Target Profile reference exactly
-//! (D15:2138).
+//! only then resolves each Policy and Target Profile reference exactly.
 //!
 //! Each check has a case of each reason it reports. The collection gains a
 //! Trust Policy no one references whose body 017 does not admit, a Glossary
 //! Set under a schema revision 017 does not register, the trust policy
 //! again, or a Glossary Set with the storefront's tuple but other content
-//! (D15:1733, Decisions 015-040, 015-159, 015-177). The trust policy's
+//! (Decisions 015-040, 015-159, 015-177). The trust policy's
 //! reference finds no candidate once the collection drops the trust policy,
 //! finds a Glossary Set where the trust policy was, names another identity,
 //! revision, or digest, asks for specification revision `"1"`, or names the
-//! Glossary Set, a kind the trust role does not take (D15:1646, Decision
-//! 015-136). The browser's Target Profile reference does likewise but for
+//! Glossary Set, a kind the trust role does not take (Decision 015-136).
+//! The browser's Target Profile reference does likewise but for
 //! its role's kind, which the configuration schema closes to
 //! `target-profile`, so structural admission refuses any other and the
-//! reference never reaches `role-kind-mismatch` (D15:2364); with the
+//! reference never reaches `role-kind-mismatch`; with the
 //! server's Target Profile in the collection, a candidate of the same kind,
 //! the reference finds no candidate only once both are gone, and both
 //! targets' references report it. No reference reports
-//! `specification-revision-mismatch`, which only the bootstrap reports
-//! (D15:1735).
+//! `specification-revision-mismatch`, which only the bootstrap reports.
 //!
 //! Each case changes the collection or the selected declaration's
 //! references, which both entries share or spell, so each is paired.
@@ -370,7 +368,7 @@ mod tests {
     ];
 
     /// Each case is blocked on both sides by its check alone, with the code
-    /// and reason of its change (D15:1646, 1733, 2337, Decision 015-136).
+    /// and reason of its change (Decision 015-136).
     #[test]
     fn each_case_is_refused_with_its_reason() {
         for ((id, check, _, _), (refused, code, reason, count)) in CHANGED.iter().zip(&REFUSALS) {

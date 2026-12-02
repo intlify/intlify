@@ -4,23 +4,22 @@
 //! The Resolver Cases of target, group, and hydration resolution, Phases 11
 //! to 13, which check each target's requested locales against the project's
 //! set and its Target Profile's directions, prove the groups an exact
-//! partition of the targets, and validate each group's hydration relations
-//! (D15:2140-2142).
+//! partition of the targets, and validate each group's hydration relations.
 //!
 //! Each check that refuses a target, a group, or a relation has a case of
 //! each code and reason it reports. A target is `worker`, the second
 //! group's, requesting a locale outside the project's set, overriding its
 //! default with one outside its own, or requesting one its Target Profile
-//! gives no direction (D15:1395, 1404, 1406, Decisions 015-028, 015-139).
+//! gives no direction (Decisions 015-028, 015-139).
 //! The web group names a target no one declares or one twice, and the second
-//! group leaves `worker` out of every group or adds the browser to it
-//! (D15:2083). A relation names an undeclared endpoint, which is also no
+//! group leaves `worker` out of every group or adds the browser to it.
+//! A relation names an undeclared endpoint, which is also no
 //! member of its group, or `worker` in the second group; an endpoint's Target
 //! Profile lacks its field's role; a relation's endpoints are one target; a
 //! relation is written twice; the server requests other locales or another
 //! default; the browser's Target Profile has another MF2 specification, the
-//! one statically known incompatibility (D15:2099-2104, Decisions 015-034,
-//! 015-055); and the server and the browser each take both roles, with a
+//! one statically known incompatibility (Decisions 015-034, 015-055);
+//! and the server and the browser each take both roles, with a
 //! relation each way. A Target Profile with both roles lists them in byte
 //! order, as its closed body requires. Each refusal of a group or a
 //! relation is one of the partition and the hydration validation that 015
@@ -29,7 +28,7 @@
 //! Each counting bound of `targetGrouping` these phases apply is set in the
 //! policy and the capability alike, one below and at what the storefront
 //! counts, after a second group or a second relation, to the worker in the
-//! web group, where it has only one (D15:1933-1937, 3413, Decision 015-162).
+//! web group, where it has only one (Decision 015-162).
 //!
 //! Each case changes the configuration both entries spell, or the
 //! collection or a bound, common inputs, so each is paired.
@@ -47,7 +46,7 @@ use super::{
 };
 
 /// The roles a Target Profile declares, in byte order: the browser
-/// hydration client's and the SSR renderer's (D15:2099).
+/// hydration client's and the SSR renderer's.
 const CLIENT: &str = "browser-hydration-client";
 const SERVER: &str = "ssr-renderer";
 
@@ -480,8 +479,7 @@ mod tests {
 
     /// Each changed case is blocked on both sides by its Findings alone,
     /// each with its code and reason: an undeclared endpoint also outside
-    /// its group, and both targets that take both roles (D15:1395, 1404,
-    /// 1406, 2083, 2099-2104).
+    /// its group, and both targets that take both roles.
     #[test]
     fn each_changed_case_is_refused_with_its_reasons() {
         for ((id, checks, _, _), (refused, expected)) in CHANGED.iter().zip(&REFUSALS) {
@@ -518,7 +516,7 @@ mod tests {
 
     /// Each counting bound's first-over case is refused for its bound one
     /// past the limit, counted exactly, and its exact-bound case is checked
-    /// (D15:1933-1937, 3413, Decision 015-162).
+    /// (Decision 015-162).
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, widen) in &COUNTED {

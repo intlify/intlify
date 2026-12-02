@@ -1,10 +1,10 @@
 # intlify_authoring_js
 
-JavaScript and TypeScript host Producer for [Intlify](../../design/000-intlify-overview-design.md)'s source authoring.
+JavaScript and TypeScript host Producer for Intlify's source authoring.
 
 > [!IMPORTANT]
 >
-> This crate implements Phase 2 of [design 016](../../design/016-intlify-source-authoring-and-intent-identity-design.md). It admits and reads source units, recognizes the explicit authoring forms `intent`, `mf2` and `noIntent`, recognizes ordinary UI text assigned to a proven DOM receiver, reads `@intlify` metadata, and assembles the units into a sealed `authoring-inventory`. See [Current status](#current-status).
+> This crate implements Phase 2 of design 016. It admits and reads source units, recognizes the explicit authoring forms `intent`, `mf2` and `noIntent`, recognizes ordinary UI text assigned to a proven DOM receiver, reads `@intlify` metadata, and assembles the units into a sealed `authoring-inventory`. See [Current status](#current-status).
 
 A Producer reads host source and hands [`intlify_authoring`](../intlify_authoring/README.md) what it found, already decoded. What a message means, what its use site must supply, its locale, class and revision are all decided there, so the same text never means different things depending on which host found it. This crate owns the part specific to JavaScript: which bytes a unit is, which grammar reads them, and what a literal decodes to and from where.
 

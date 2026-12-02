@@ -1,10 +1,10 @@
 # intlify_authoring_identity
 
-Persistent Intent identity for [Intlify](../../design/000-intlify-overview-design.md)'s source authoring.
+Persistent Intent identity for Intlify's source authoring.
 
 > [!IMPORTANT]
 >
-> This crate is the pure core of Phase 3 of [design 016](../../design/016-intlify-source-authoring-and-intent-identity-design.md): the registry identity, the representation of registry history, its transitions and replay, the checks of continuity, newness and absence, reconciliation, and read-only compilation into Intent and reference artifacts. Nothing here persists or publishes a registry. See [Current status](#current-status).
+> This crate is the pure core of Phase 3 of design 016: the registry identity, the representation of registry history, its transitions and replay, the checks of continuity, newness and absence, reconciliation, and read-only compilation into Intent and reference artifacts. Nothing here persists or publishes a registry. See [Current status](#current-status).
 
 [`intlify_authoring`](../intlify_authoring/README.md) decides what a message is and records what one analysis found as an `authoring-inventory`. It assigns no identity, and a Producer such as [`intlify_authoring_js`](../intlify_authoring_js/README.md) never learns one. This crate adds persistent identity on top of that record:
 

@@ -1,14 +1,14 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! What 015 hands 020 for Group ID selection (D15:2085, D15:2720): every
+//! What 015 hands 020 for Group ID selection: every
 //! Deployment Compatibility Group with each member's checked supported
 //! requested-locale subset and effective default, and the Resolved Profile
 //! Artifact Bindings that planning one group consumes, its members' Target
 //! Profiles and the Resource Limit Policy. Neither selects a group. 020 admits
 //! the selector, permitting omission only when the profile has one group, and
 //! the selector and the group it selects never enter the profile's state
-//! (D15:3560). The conformance suite's Group ID selection Handoff Vectors
+//! (015-COV-096). The conformance suite's Group ID selection Handoff Vectors
 //! (`conformance/cases/handoff/`) hand 020 the same facts as the checked
 //! profile view's `deploymentGroups` and `targets`, with the Target Profiles
 //! `targets` references; 020 verifies what each selector selects.
@@ -31,7 +31,7 @@ use super::profile_resolution::SemanticState;
 use super::resource_policy::{PolicySlot, ReferenceField};
 use super::targets::ResolvedTargets;
 
-/// One member as planning reads it (D20:112).
+/// One member as planning reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MemberFacts<'a> {
     pub(crate) id: &'a TargetId,
@@ -89,8 +89,8 @@ pub(crate) fn group_facts<'a, Id>(
         .collect()
 }
 
-/// The bindings planning `group` consumes (015's Requirement planner row,
-/// D15:2720): each member's Target Profile and the selected Resource Limit
+/// The bindings planning `group` consumes (015's Requirement planner row):
+/// each member's Target Profile and the selected Resource Limit
 /// Policy, in the tuples' order, a tuple several references share once.
 /// `None` when the profile has no such group.
 pub(crate) fn planning_bindings<'s, Id>(

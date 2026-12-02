@@ -2,7 +2,7 @@
 
 # Framing fixtures
 
-Design 015 frames its typed records in one way: its [Resolver Construction Identity](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#active-project-profile-specification-and-profile-resolution-specification-input), the Root Package's canonical digest, both [Redacted tokens](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#finding-evidence-and-accounting-encoding), the content-derived source revisions, and the Programmatic Entry Snapshot's marker records. It presents a Resolver Construction Identity as `rci0_` and the unpadded base64url of its digest. This file maps each of those rules to where it is checked, so a reader can go from a requirement to the code that pins it.
+Design 015 frames its typed records in one way: its Resolver Construction Identity, the Root Package's canonical digest, both Redacted tokens, the content-derived source revisions, and the Programmatic Entry Snapshot's marker records. It presents a Resolver Construction Identity as `rci0_` and the unpadded base64url of its digest. This file maps each of those rules to where it is checked, so a reader can go from a requirement to the code that pins it.
 
 The records, collections, and texts here are test values. None of them is a construction identity, token, or revision that a resolver produces.
 

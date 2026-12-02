@@ -2,7 +2,7 @@
 
 # Pattern fixtures
 
-Draft 7 takes the regular expressions of `pattern` and `patternProperties` from ECMA-262, and design 015's [revision `"0"`](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#active-project-profile-specification-and-profile-resolution-specification-input) admits Draft 7 alone. Its validator reads a pattern by ECMA-262's grammar with the `u` flag and no other flag, and leaves out the constructs that a finite automaton cannot run in linear time or that this crate does not implement. This file states that subset and maps each of its rules to where it is checked.
+Draft 7 takes the regular expressions of `pattern` and `patternProperties` from ECMA-262, and design 015's revision `"0"` admits Draft 7 alone. Its validator reads a pattern by ECMA-262's grammar with the `u` flag and no other flag, and leaves out the constructs that a finite automaton cannot run in linear time or that this crate does not implement. This file states that subset and maps each of its rules to where it is checked.
 
 ## Running them
 

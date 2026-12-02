@@ -2,7 +2,7 @@
 
 # Resource Limit Policy Verification Input fixtures
 
-Design 017's [Resource Limit Policy Verification Input](../../../../design/017-intlify-shared-artifact-and-version-admission-design.md#resource-limit-policy-verification-input) is the exact-pin input that design 018's [trusted setup supplies](../../../../design/018-intlify-security-trust-and-provenance-design.md#resource-limit-policy-verification-input). Design 015 admits it at its `resource-limit-policy-verification-input` boundary, whose ten reasons and their order its [Resolver Input Admission Case manifest](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#resolver-input-admission-case-manifest) closes. Design 017's [Profile resolution input admission and fixtures](../../../../design/017-intlify-shared-artifact-and-version-admission-design.md#profile-resolution-input-admission-and-fixtures) asks for independent expectations in its Verification input row. This file maps each one to where it is checked.
+Design 017's Resource Limit Policy Verification Input is the exact-pin input that design 018's trusted setup supplies. Design 015 admits it at its `resource-limit-policy-verification-input` boundary, whose ten reasons and their order its Resolver Input Admission Case manifest closes. Design 017's Profile resolution input admission and fixtures asks for independent expectations in its Verification input row. This file maps each one to where it is checked.
 
 The inputs here are test values. Their pins name test Resource Limit Policies, and none of them is an input trusted setup supplies.
 

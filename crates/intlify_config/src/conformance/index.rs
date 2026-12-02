@@ -5,8 +5,8 @@
 //!
 //! The Suite Index pins every artifact of the suite: each entry names the
 //! artifact's identity and revision, a suite-root-relative path, and its file
-//! digest (D15:2858, 3031). Its schema is the runner's trust root
-//! (D15:3029). Like the authority-envelope schemas, it constrains only the
+//! digest. Its schema is the runner's trust root.
+//! Like the authority-envelope schemas, it constrains only the
 //! form of each value: an identity or a revision is a token, a digest is a
 //! `sha256:` presentation, a path is suite-root-relative, and each object
 //! holds exactly its members. Which identity, revision, and digests an entry
@@ -16,7 +16,7 @@
 //! A suite-root-relative path is one or more segments joined by `/`, each
 //! starting with an ASCII letter or digit and holding only ASCII letters,
 //! digits, `.`, `_`, and `-`. No such path is absolute or empty, or holds a
-//! `.` or `..` segment, a backslash, a URL's scheme, or a drive (D15:2858).
+//! `.` or `..` segment, a backslash, a URL's scheme, or a drive.
 //!
 //! This crate writes the schema and the index from its own values, as it
 //! writes the construction artifacts: the index names each construction root

@@ -2,7 +2,7 @@
 
 # Artifact envelope fixtures
 
-Design 017's [Profile resolution input admission and fixtures](../../../../design/017-intlify-shared-artifact-and-version-admission-design.md#profile-resolution-input-admission-and-fixtures) asks for independent expectations about the members of 015's Submitted Profile Resolution Artifact Collection: their Policy envelopes, tuple establishment, canonical submitted bodies, and keys and bytes. Its [Web localization admission and fixtures](../../../../design/017-intlify-shared-artifact-and-version-admission-design.md#web-localization-admission-and-fixtures) adds the Policy and Target bodies, which a member's body admission reads. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
+Design 017's Profile resolution input admission and fixtures asks for independent expectations about the members of 015's Submitted Profile Resolution Artifact Collection: their Policy envelopes, tuple establishment, canonical submitted bodies, and keys and bytes. Its Web localization admission and fixtures adds the Policy and Target bodies, which a member's body admission reads. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
 
 The members here are test values. Their contents follow 017's shapes, and none of them is an artifact any project admits.
 
