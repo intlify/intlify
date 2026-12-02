@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The closed form of a Resolver Case's expected outcome (D15:3274-3306):
+//! The closed form of a Resolver Case's expected outcome (D15:3276-3308):
 //! its outcome, Resolver Construction Identity, profile view, exact Resolved
 //! Profile Artifact Binding keys, and Resolution Evidence, whose two
 //! projections list each record with its Evidence record owner's Unit view.
@@ -580,13 +580,13 @@ fn decimals(section: &Value) -> Value {
     }
 }
 
-/// The expected-outcome fixture (D15:3274-3306): a checked outcome with its
+/// The expected-outcome fixture (D15:3276-3308): a checked outcome with its
 /// profile and bindings, or a blocked one with neither, and the Resolution
 /// Evidence of both projections, whose Shared projection is absent after an
 /// entry failure before materialization. Only a reserved record, the
 /// terminal Finding or the Entry reserve's cause, has no owner: a row
 /// without one holds the terminal reporting-limit Finding, or a cause that
-/// names its key (D15:3306).
+/// names its key (D15:3308).
 fn fixture(definitions: &mut Map<String, Value>) {
     let row = |record: &str| {
         closed(&[

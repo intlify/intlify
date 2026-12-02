@@ -9,7 +9,7 @@
 //! reference the invocation was admitted under, the value as the canonical
 //! tree of a marker-free Snapshot of it, whichever entry materialized it, the
 //! normalized External Profile Selector Input, and the six values of the
-//! Common Invocation Input Set (D15:206, 3577). It holds no entry source,
+//! Common Invocation Input Set (D15:206, 3585). It holds no entry source,
 //! locator, Snapshot digest, or call-site sidecar, which only Entry
 //! reproduction needs (D15:2660), and no Derived Admission State:
 //! Configuration Schema Selection, the confirmed selector, the admitted
@@ -122,7 +122,7 @@ mod tests {
         materialized(&resolver, &raw.file(&resolver, true)).unwrap()
     }
 
-    /// D15:2660, 3236: a file, the same value written otherwise, and a
+    /// D15:2660, 3238: a file, the same value written otherwise, and a
     /// Snapshot of it beside a sidecar or not, each marked or not, give equal
     /// sets, which hold the value's canonical tree.
     #[test]
@@ -212,7 +212,7 @@ mod tests {
         assert!(other != set);
     }
 
-    /// D15:206, 3577: by type, a set holds exactly the replay inventory, the
+    /// D15:206, 3585: by type, a set holds exactly the replay inventory, the
     /// reference, the value, the selector, and the six common values, and so
     /// no Derived Admission State. Each pattern names every field, so a field
     /// added to either type fails to compile here.

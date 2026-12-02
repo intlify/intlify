@@ -6,7 +6,7 @@
 //! declaration, each refused for its check; and for `maxProfiles` and
 //! `maxProfileIdBytes`, which the capability's `policyComparable` sets before
 //! any Policy, a case one past what the storefront counts and one at it
-//! (D15:1886-1887, 2296-2298, 3411). Both entries submit the same selector,
+//! (D15:1886-1887, 2296-2298, 3413). Both entries submit the same selector,
 //! the CLI's and the programmatic one, so each case is paired.
 //!
 //! `maxProfileIdBytes` bounds every declared Profile ID and a string

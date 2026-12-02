@@ -6,7 +6,7 @@
 //! against the `locale-canonicalization` slot (D15:1141, 1821-1829).
 //!
 //! For each bound, the capability alone sets it one below what the
-//! storefront's data counts and at it (D15:3411, Decision 015-145). The
+//! storefront's data counts and at it (D15:3413, Decision 015-145). The
 //! reader counts the manifest's payload entries, the marker payloads'
 //! compact bytes, and the conformance payload's validity groups, codes,
 //! extension keys, types, corrections, and the work over them, each exactly;
@@ -420,7 +420,7 @@ mod tests {
     /// Each `localeData` first-over case is refused for its bound one past
     /// the limit, counted exactly but for a payload's declared length, which
     /// reports the first-over witness; each exact-bound case is checked
-    /// (D15:1821-1829, 3411, Decision 015-157).
+    /// (D15:1821-1829, 3413, Decision 015-157).
     #[test]
     fn each_locale_data_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, how) in &BOUNDED {

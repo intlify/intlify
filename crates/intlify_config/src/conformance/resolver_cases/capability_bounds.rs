@@ -6,7 +6,7 @@
 //! `policyComparable` values are the sole authority over the submitted
 //! collection and the selected declaration's references (D15:1912). Each
 //! bound has a case one below what the storefront counts and one at it, set
-//! in the selected policy and the capability alike (D15:3411);
+//! in the selected policy and the capability alike (D15:3413);
 //! `maxSingleReferenceCanonicalBytes`, which bounds each policy reference and
 //! each Target Profile reference, has a first-over case for each kind.
 //!
@@ -353,7 +353,7 @@ mod tests {
 
     /// Each first-over case is refused for its bound one past the limit,
     /// under the capability and, for a reference bound, under the admitted
-    /// policy too; each exact-bound case is checked (D15:1912, 3411). Every
+    /// policy too; each exact-bound case is checked (D15:1912, 3413). Every
     /// count is exact but one artifact's bytes: its key stands for every
     /// body that shares it, so past the bound it reports the first-over
     /// witness, at least one past the limit (D15:2204).

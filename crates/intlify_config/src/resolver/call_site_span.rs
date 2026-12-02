@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(at(&[], Located::Key), None);
     }
 
-    /// D15:772, 3522: an array edge is a checked integer that keeps no
+    /// D15:772, 3530: an array edge is a checked integer that keeps no
     /// spelling: a number read from `1.0` or `1e0` is the index 1, and a key
     /// spelled like an index names no element of an array.
     #[test]

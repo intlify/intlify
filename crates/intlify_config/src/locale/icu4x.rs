@@ -46,7 +46,7 @@ pub(crate) struct Icu4xData {
 
 impl Icu4xData {
     /// The manifest the boundary admitted, which the conformance harness
-    /// writes as part of the admitted value (D15:3270).
+    /// writes as part of the admitted value (D15:3272).
     #[cfg(any(test, feature = "conformance"))]
     pub(crate) const fn manifest(&self) -> &DecodedManifest {
         &self.manifest
@@ -858,7 +858,7 @@ mod tests {
         (found, bound.is_ok())
     }
 
-    /// D15:3411 over the committed artifact: each `localeData` bound admits
+    /// D15:3413 over the committed artifact: each `localeData` bound admits
     /// the artifact's exact value, and one below it is that bound's Finding
     /// alone, with its path, its value, and the exact total, except the
     /// payload length's first-over witness (Decision 015-157).

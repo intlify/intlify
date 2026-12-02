@@ -25,7 +25,7 @@
 //! duplicate (Decision 015-023). Each counting bound, `maxLocaleOccurrences`,
 //! `maxRequestedLocales`, `maxTargetProfiles`, and `maxTargetIdBytes`, is
 //! set in the policy and the capability alike, one below and at what the
-//! storefront counts (D15:1897-1898, 1931-1932, 3411, Decision 015-162);
+//! storefront counts (D15:1897-1898, 1931-1932, 3413, Decision 015-162);
 //! the generator reads each count from the Findings a limit of one reports.
 //! The longest Target ID, `browser`, is also a group member and a
 //! hydration endpoint, which the same bound protects, so its first-over case
@@ -434,7 +434,7 @@ mod tests {
     /// Each canonical case reports its place's spelling at its check, past
     /// the bound with a single field's exact length or the first-over witness
     /// of a spelling in a set or a map, and the storefront under the bound is
-    /// checked (D15:2204, 3411).
+    /// checked (D15:2204, 3413).
     #[test]
     fn each_canonical_case_reports_its_place_s_spelling() {
         for (place, check, ids) in &PLACES {
@@ -473,7 +473,7 @@ mod tests {
     /// past the limit, counted exactly but at a hydration endpoint, whose key
     /// can stand for several values and so reports the first-over witness,
     /// and its exact-bound case is checked
-    /// (D15:1897-1898, 1931-1932, 2204, 3411).
+    /// (D15:1897-1898, 1931-1932, 2204, 3413).
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(group, name, exceeded, at_bound, checks) in &COUNTED {

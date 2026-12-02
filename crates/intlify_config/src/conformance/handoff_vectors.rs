@@ -2,17 +2,17 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Handoff Vectors this crate writes, and what a vector's producer
-//! members are (D15:3310-3352).
+//! members are (D15:3312-3354).
 //!
 //! A Handoff Vector fixes what a checked profile hands a downstream owner,
 //! the consumer input the owner receives beside it, and the relationship the
-//! owner verifies; `intlify_config` never runs one (D15:3312). Its
+//! owner verifies; `intlify_config` never runs one (D15:3314). Its
 //! `producerProfileFacts` are semantic groups of the expected profile view of
 //! the Resolver Case its `producerCaseId` names, each with its complete
 //! value, and its `producerArtifactBindings` are that outcome's binding rows
-//! those values reference, in the outcome's order (D15:3334). The harness
+//! those values reference, in the outcome's order (D15:3336). The harness
 //! reproduces both from each expected outcome of that case, which must be
-//! checked (D15:3352).
+//! checked (D15:3354).
 //!
 //! Revision `"0"` writes the twelve Group ID selection vectors for 020
 //! (D15:2085): each of six selector forms over the storefront, whose one
@@ -24,7 +24,7 @@
 //! and its `expectedRelationship` the selected group with every member
 //! planned, or a rejection by the rule 015 states: `selector-required`,
 //! `unknown-group-id`, `multiple-selectors`, `target-id-selector`, or
-//! `group-subset`. 020 owns the form of both (D15:3334), which these spell in
+//! `group-subset`. 020 owns the form of both (D15:3336), which these spell in
 //! 015's words until 020 defines it.
 //!
 //! It also writes the twenty negotiation vectors for 027, which hand over a
@@ -232,7 +232,7 @@ const VECTORS: [Vector; 12] = {
 /// The members `groups` of the expected outcome `outcome`'s profile view, and
 /// the outcome's binding rows whose key one of their values holds, in the
 /// outcome's order: a vector's facts and bindings as its producer gives them
-/// (D15:3334). `None` unless the outcome is checked and its view holds each
+/// (D15:3336). `None` unless the outcome is checked and its view holds each
 /// group.
 pub(crate) fn produced<'a>(
     outcome: &Value,

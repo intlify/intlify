@@ -339,7 +339,7 @@ impl IntactVocabulary {
 
 impl FormalVocabulary {
     /// The artifact the boundary admitted, which the conformance harness
-    /// writes as the admitted value (D15:3261).
+    /// writes as the admitted value (D15:3263).
     #[cfg(any(test, feature = "conformance"))]
     pub(crate) const fn artifact(&self) -> &IntentSurfaceClassVocabularyArtifact {
         &self.0

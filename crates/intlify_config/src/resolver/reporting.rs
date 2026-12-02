@@ -169,7 +169,7 @@ pub(crate) enum Record<'e> {
 /// A retained record, of its record kind, with its view, its Evidence record
 /// owner's Unit view, and the length of `C` of its accounting view,
 /// `{ owner, record: { <record kind>: view } }` (D15:2519). An expected
-/// outcome lists each record with its owner (D15:3306).
+/// outcome lists each record with its owner (D15:3308).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Retained<'e> {
     pub(crate) kind: RecordKind,
@@ -981,7 +981,7 @@ mod tests {
             let slices = reporting.slices().unwrap();
             let views = RecordViews::assign(PROFILE, &evaluation, &Sha256);
             // Each record keeps its Evidence record owner's Unit view, which
-            // an expected outcome lists beside it (D15:3306).
+            // an expected outcome lists beside it (D15:3308).
             for slice in &slices {
                 let owner = views.unit(slice.unit).unwrap();
                 assert!(
