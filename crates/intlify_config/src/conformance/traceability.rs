@@ -1305,7 +1305,7 @@ mod tests {
     #[test]
     fn the_inventories_hold_every_decision_and_coverage_item_of_015() {
         let inventory = Inventory::read(&design());
-        assert_eq!(inventory.decisions.len(), 221);
+        assert_eq!(inventory.decisions.len(), 222);
         let classes = inventory.decisions.iter().fold(
             BTreeMap::<&str, usize>::new(),
             |mut counts, (_, class)| {
@@ -1317,7 +1317,7 @@ mod tests {
             classes,
             BTreeMap::from([
                 ("implementation-measurement", 6),
-                ("non-resolver", 22),
+                ("non-resolver", 23),
                 ("resolver-semantic", 193),
             ])
         );
