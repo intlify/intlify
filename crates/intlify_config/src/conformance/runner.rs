@@ -44,8 +44,8 @@
 //!    checked and gives the vector's facts and bindings, the semantic groups
 //!    the facts name and the binding rows their values reference (D15:3336,
 //!    3354); and that each conditional obligation is inactive, as an
-//!    evaluated activation must compute from the Suite Index and the Profile
-//!    Specification, since an active one would need cases its row names,
+//!    evaluated activation must compute from the Suite Index and the
+//!    construction root, since an active one would need cases its row names,
 //!    which no revision-`"0"` manifest can name (D15:3378).
 //!
 //! Steps 5 to 7 go entry by entry: an entry's body, its manifest and
