@@ -83,7 +83,7 @@ fn selections() -> Vec<Selection> {
             second: true,
             report: absent.clone(),
             checks: &["selection.selector.required"],
-            decisions: &["015-038", "015-196"],
+            decisions: &["015-006", "015-038", "015-196"],
         },
         Selection {
             id: "015-selection-selector-invalid",
@@ -99,7 +99,7 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: string("web"),
             checks: &["selection.selector.declared"],
-            decisions: &["015-085", "015-090", "015-196"],
+            decisions: &["015-006", "015-085", "015-090", "015-196"],
         },
         Selection {
             id: "015-selection-profiles-exceeded",
@@ -115,7 +115,7 @@ fn selections() -> Vec<Selection> {
             second: true,
             report: string(SELECTED),
             checks: &[],
-            decisions: &["015-054", "015-119"],
+            decisions: &["015-006", "015-054", "015-119"],
         },
         Selection {
             id: "015-selection-profile-id-exceeded",

@@ -122,7 +122,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "locale-canonicalization-data-artifact",
         short: "locale-data",
-        decisions: &["015-121"],
+        decisions: &["015-014", "015-121"],
         cases: locale_data,
     },
     Kind {
@@ -146,7 +146,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "external-profile-selector-binding",
         short: "selector",
-        decisions: &["015-167"],
+        decisions: &["015-089", "015-167"],
         cases: selector,
     },
     Kind {
@@ -164,7 +164,7 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "programmatic-entry-snapshot",
         short: "snapshot",
-        decisions: &["015-146", "015-200"],
+        decisions: &["015-098", "015-146", "015-200"],
         cases: snapshot,
     },
     Kind {
@@ -176,13 +176,13 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "implementation-capability",
         short: "capability",
-        decisions: &["015-101", "015-110"],
+        decisions: &["015-101", "015-110", "015-128"],
         cases: implementation_capability,
     },
     Kind {
         name: "resolver-construction-identity-reference",
         short: "construction-identity",
-        decisions: &["015-117"],
+        decisions: &["015-095", "015-117", "015-125", "015-143"],
         cases: construction_identity,
     },
 ];

@@ -369,16 +369,17 @@ fn submitting(
 }
 
 /// The read cases on the resolver `constructed`. Each traces Decision
-/// 015-133, which adopts 017's representation of the data, and a match's
-/// also 015-135, which makes data that disagrees with the admitted member a
-/// data failure.
+/// 015-133, which adopts 017's representation of the data, and Decision
+/// 015-016, which defines the dataset and its semantic digest, and a
+/// match's also 015-135, which makes data that disagrees with the admitted
+/// member a data failure.
 fn reads(constructed: &ConstructedResolver) -> impl Iterator<Item = Case> + '_ {
     let storefront = Storefront::new();
     READS.iter().map(move |(id, check, altered)| {
         let decisions: &[&str] = if *check == MATCHING {
-            &["015-133", "015-135"]
+            &["015-016", "015-133", "015-135"]
         } else {
-            &["015-133"]
+            &["015-016", "015-133"]
         };
         Case {
             id,

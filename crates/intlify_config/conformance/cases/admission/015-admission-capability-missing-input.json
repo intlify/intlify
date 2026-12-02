@@ -25,7 +25,8 @@
       "015-122",
       "015-144",
       "015-101",
-      "015-110"
+      "015-110",
+      "015-128"
     ],
     "ruleIds": [
       "015.input-admission.implementation-capability.missing-capability"

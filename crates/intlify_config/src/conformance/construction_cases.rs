@@ -18,7 +18,8 @@
 //!
 //! Each case traces the decisions that state its rule and, as its rule ID,
 //! the row's `015.construction.<component>.<check>` (D15:2174); the
-//! constructing case traces every row's.
+//! constructing case traces every row's, the positive case of each rule
+//! (Decision 015-222), and the decisions of the input set it constructs.
 
 use serde_json::{json, Map, Value};
 
@@ -370,21 +371,44 @@ const fn decisions(row: PrecedenceRow) -> &'static [&'static str] {
     use crate::construction::failure::{Check, Component};
     match (row.component, row.check) {
         (Component::All, Check::ConstructionBounds) => &["015-141", "015-142"],
-        (Component::All, Check::CrossAuthorityRules) => &["015-124", "015-142"],
+        (Component::All, Check::CrossAuthorityRules) => &["015-124", "015-126", "015-142"],
+        (Component::All, Check::ImplementedAuthority) => &["015-116", "015-142", "015-143"],
         (Component::All, _) => &["015-142"],
         (Component::ProfileSpecificationSchema, _) => &["015-107", "015-142"],
+        (Component::ProfileSpecification, Check::SemanticDigest) => {
+            &["015-100", "015-140", "015-142"]
+        }
         (Component::ProfileSpecification, _) => &["015-140", "015-142"],
         (Component::ConfigurationSchemaAuthoritySet | Component::ConfigurationSchemaMember, _) => {
             &["015-108", "015-142"]
         }
         (Component::ResolverCapabilitySpecification, _) => &["015-110", "015-142"],
-        (Component::RegistryPackage | Component::RegistryMember, _) => &["015-086", "015-142"],
+        (Component::RegistryPackage | Component::RegistryMember, _) => {
+            &["015-059", "015-086", "015-142"]
+        }
     }
 }
 
-/// The decisions the constructing case traces: the construction input set
-/// and its identity, the identity's derivation, and the declared tuples.
+/// The decisions the constructing case traces beyond every row's: the
+/// construction input set and its identity, the identity's derivation, and
+/// the declared tuples.
 const CONSTRUCTED_DECISIONS: [&str; 3] = ["015-095", "015-125", "015-140"];
+
+/// The decisions the constructing case traces: its own and every row's, in
+/// ascending order.
+fn constructed_decisions() -> Vec<&'static str> {
+    let mut traced = CONSTRUCTED_DECISIONS
+        .into_iter()
+        .chain(
+            PRECEDENCE
+                .into_iter()
+                .flat_map(|row| decisions(row).iter().copied()),
+        )
+        .collect::<Vec<_>>();
+    traced.sort_unstable();
+    traced.dedup();
+    traced
+}
 
 /// A row's component and check, as the construction-admission body spells
 /// them.
@@ -523,7 +547,7 @@ fn all() -> Result<Vec<Case>, serde_json::Error> {
         id: CONSTRUCTED.to_owned(),
         input: committed.clone(),
         expected: constructed()?,
-        decisions: CONSTRUCTED_DECISIONS.to_vec(),
+        decisions: constructed_decisions(),
         rules: PRECEDENCE.into_iter().map(rule).collect::<Result<_, _>>()?,
     }];
     for (row, change) in PRECEDENCE.into_iter().zip(changes()) {

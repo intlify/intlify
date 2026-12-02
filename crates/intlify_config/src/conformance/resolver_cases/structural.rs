@@ -46,19 +46,19 @@ static SPOILED: [(&str, &str, &[&str], Spoil); 23] = [
     (
         "015-structural-schema-version-missing",
         "structural.schema-selection.present-schema-version",
-        &["015-004", "015-039", "015-108"],
+        &["015-004", "015-008", "015-039", "015-108"],
         |config| remove(config, "schemaVersion"),
     ),
     (
         "015-structural-schema-version-not-string",
         "structural.schema-selection.string-schema-version",
-        &["015-004", "015-039", "015-108"],
+        &["015-004", "015-008", "015-039", "015-108"],
         |config| config["schemaVersion"] = json!(0),
     ),
     (
         "015-structural-schema-version-unsupported",
         "structural.schema-selection.supported-schema-version",
-        &["015-004", "015-039", "015-108"],
+        &["015-004", "015-008", "015-039", "015-108"],
         |config| config["schemaVersion"] = json!("1"),
     ),
     (

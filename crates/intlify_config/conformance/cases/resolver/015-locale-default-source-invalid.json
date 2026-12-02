@@ -34,7 +34,12 @@
   },
   "traceability": {
     "decisionIds": [
-      "015-012"
+      "015-011",
+      "015-012",
+      "015-017",
+      "015-018",
+      "015-026",
+      "015-134"
     ],
     "ruleIds": [
       "015.locale.default-source.canonical"

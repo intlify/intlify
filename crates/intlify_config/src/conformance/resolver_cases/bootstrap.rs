@@ -9,7 +9,8 @@
 //!
 //! Each `bootstrapOnly.artifactBootstrap` bound has a case one below what
 //! the bootstrap counts and one at it, set in the capability alone (D15:3413,
-//! Decision 015-164). Candidate selection has a case for each reason it
+//! Decision 015-164), past the bound with its root-scoped at-least witness
+//! (Decision 015-061). Candidate selection has a case for each reason it
 //! rejects the reference with: the reference's own kind and specification
 //! revision, a conflicting or duplicate member in its group, and each
 //! mismatch tier down to no related candidate (Decisions 015-103, 015-111).
@@ -302,7 +303,7 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 constructed,
                 id,
                 &storefront,
-                &["015-145", "015-164"],
+                &["015-061", "015-145", "015-164"],
                 checks,
             ));
         }

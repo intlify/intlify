@@ -25,6 +25,15 @@
 //! that names a test or script the repository does not define, or a
 //! subject 015 does not let it name.
 //!
+//! A resolver-semantic decision that this suite verifies is mapped only when
+//! a positive case names it, a Resolver Case with a `checked` entry, an
+//! accepted admission case, or a successful construction case, and, unless
+//! 015's table of decisions without a meaningful rejection or suppression
+//! lists it, a negative case names it too: a Resolver Case with a `blocked`
+//! entry, a rejected admission case, or a failed construction case. Any
+//! case that names a decision the table lists is a positive case of it, and
+//! a Handoff Vector or an obligation is no case (D15:3409, 3457).
+//!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
 //! module writes (D15:3422). Until every subject is mapped, a subject
@@ -86,14 +95,20 @@ const NOT_INVENTORIED: [&str; 2] = ["benchmark-pair", "benchmark-case"];
 /// The verifier this crate is.
 const SELF: &str = "intlify_config";
 
+/// The heading of 015's table of the resolver-semantic decisions without a
+/// meaningful rejection or suppression.
+const WITHOUT_REJECTION: &str = "### Decisions without a meaningful rejection or suppression";
+
 /// The ID inventories of design 015 the report traces: every Accepted
-/// Decision with its class, every Coverage inventory item, and each
-/// obligation row's Coverage inventory subjects, items or parts.
+/// Decision with its class, every Coverage inventory item, each obligation
+/// row's Coverage inventory subjects, items or parts, and the decisions the
+/// table of decisions without a meaningful rejection or suppression lists.
 #[derive(Debug)]
 pub(crate) struct Inventory {
     decisions: Vec<(String, &'static str)>,
     items: Vec<String>,
     named: BTreeMap<String, Vec<String>>,
+    without_rejection: BTreeSet<String>,
 }
 
 /// The ID that starts `text` when it is `015-` and three digits.
@@ -129,14 +144,26 @@ fn coverage_references(text: &str) -> Vec<String> {
 
 impl Inventory {
     /// Read the inventories from the text of design 015: the Decision Log's
-    /// rows, the decision-class table, the Coverage inventory's items, and
-    /// the conditional obligation table's rows.
+    /// rows, the decision-class table, the Coverage inventory's items, the
+    /// conditional obligation table's rows, and the rows of the table of
+    /// decisions without a meaningful rejection or suppression, whose IDs
+    /// are in backticks so that no row reads as the Decision Log's.
     pub(crate) fn read(design: &str) -> Self {
         let mut classes = BTreeMap::new();
         let mut decisions = Vec::new();
         let mut items = Vec::new();
         let mut named = BTreeMap::new();
+        let mut without_rejection = BTreeSet::new();
+        let mut in_table = false;
         for line in design.lines() {
+            if line.starts_with('#') {
+                in_table = line == WITHOUT_REJECTION;
+            }
+            if let Some(id) = line.strip_prefix("| `").and_then(decision_at) {
+                if in_table && line[3 + id.len()..].starts_with("` |") {
+                    without_rejection.insert(id.to_owned());
+                }
+            }
             for class in ["implementation-measurement", "non-resolver"] {
                 if let Some(rest) = line.strip_prefix(&format!("| {class} | ")) {
                     for id in rest.trim_end_matches(" |").split(", ") {
@@ -175,6 +202,7 @@ impl Inventory {
             decisions,
             items,
             named,
+            without_rejection,
         }
     }
 
@@ -357,6 +385,63 @@ fn mapped(kind: &'static str, id: String, classes: &[&str], evidence: BTreeSet<S
     Traced { kind, id, record }
 }
 
+/// What a case is to the decisions it names (D15:3457).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Polarity {
+    /// A Resolver Case with an entry whose expected outcome is `checked`,
+    /// an accepted admission case, or a successful construction case.
+    positive: bool,
+    /// A Resolver Case with a `blocked` entry, a rejected admission case, or
+    /// a failed construction case.
+    negative: bool,
+}
+
+/// What the expected outcome fixtures of one Resolver Case hold.
+#[derive(Debug, Default)]
+struct Expected {
+    /// Whether an entry's expected outcome is `checked`, and whether one's
+    /// is `blocked`.
+    polarity: Polarity,
+    /// The Finding codes they expect, each with its reason when it has one.
+    findings: BTreeSet<(String, Option<String>)>,
+}
+
+/// What `manifest` of `array` is to the decisions it names (D15:3457): a
+/// Resolver Case by what `expected` holds of its outcomes, an admission
+/// case by whether it is accepted, and a construction case by whether it
+/// succeeds. A Handoff Vector or an obligation is no case.
+fn polarity(
+    array: &str,
+    manifest: &Value,
+    expected: &BTreeMap<String, Expected>,
+) -> Option<Polarity> {
+    let succeeding = |flag: &Value| Polarity {
+        positive: *flag == true,
+        negative: *flag == false,
+    };
+    match array {
+        "resolverCases" => Some(
+            expected
+                .get(manifest["id"].as_str().unwrap_or_default())
+                .map(|of| of.polarity)
+                .unwrap_or_default(),
+        ),
+        "resolverInputAdmissionCases" => Some(succeeding(&manifest["expected"]["admitted"])),
+        "resolverConstructionCases" => Some(succeeding(&manifest["expected"]["constructed"])),
+        _ => None,
+    }
+}
+
+/// The paths of `manifest`'s expected outcome fixtures, one for each entry
+/// that has one.
+fn outcome_paths(manifest: &Value) -> impl Iterator<Item = &str> {
+    manifest["entries"]
+        .as_object()
+        .into_iter()
+        .flat_map(|entries| entries.values())
+        .filter_map(|entry| entry["expectedOutcomeFixture"]["path"].as_str())
+}
+
 /// The suite's manifests as this crate writes them, each with its kind's
 /// array and its parsed body, and every other file's bytes by path.
 struct Suite {
@@ -410,6 +495,24 @@ impl Suite {
             })
             .map(|(_, manifest)| manifest["id"].as_str().unwrap_or_default().to_owned())
             .collect()
+    }
+
+    /// What each Resolver Case's expected outcome fixtures hold, by the
+    /// case's ID. Each fixture is parsed once here, for the decisions and
+    /// for the Findings.
+    fn expected(&self) -> Result<BTreeMap<String, Expected>, serde_json::Error> {
+        let mut expected = BTreeMap::new();
+        for manifest in self.of("resolverCases") {
+            let mut of = Expected::default();
+            for path in outcome_paths(manifest) {
+                let outcome: Value = serde_json::from_slice(&self.files[path])?;
+                of.polarity.positive |= outcome["outcome"] == "checked";
+                of.polarity.negative |= outcome["outcome"] == "blocked";
+                findings_in(&outcome, &mut of.findings);
+            }
+            expected.insert(manifest["id"].as_str().unwrap_or_default().to_owned(), of);
+        }
+        Ok(expected)
     }
 
     /// The bytes of every fixture a Resolver Case or admission case
@@ -532,13 +635,14 @@ pub fn report(
     if !wrong.is_empty() {
         return Err(ReportError::Evidence(wrong));
     }
+    let expected = suite.expected()?;
     let mut traced = Vec::new();
-    decisions(&suite, &inventory, &records, &mut traced);
+    decisions(&suite, &inventory, &records, &expected, &mut traced);
     checks(&suite, &mut traced);
     construction(&suite, &mut traced)?;
     admission(&suite, &mut traced);
     origins(&suite, &mut traced);
-    findings(&suite, &mut traced)?;
+    findings(&expected, &mut traced);
     registry(&suite, &mut traced);
     manifests(&suite, &mut traced);
     relations(&suite, &inventory, &records, &mut traced);
@@ -617,8 +721,19 @@ fn written(mut traced: Vec<Traced>) -> Result<SuiteFile, serde_json::Error> {
 /// gives evidence, owned elsewhere when the manifests all belong to one
 /// other owner, such as a decision only that owner's Handoff Vectors name,
 /// and a gap when several other owners share them, until the decision's
-/// owner is settled.
-fn decisions(suite: &Suite, inventory: &Inventory, records: &[Record], traced: &mut Vec<Traced>) {
+/// owner is settled. A resolver-semantic decision that this suite verifies
+/// is a gap, too, until a positive case names it and, unless 015's table of
+/// decisions without a meaningful rejection or suppression lists it, a
+/// negative case names it as well; any case naming a listed decision is a
+/// positive case of it (D15:3409, 3457). `expected` holds what each
+/// Resolver Case's outcomes are.
+fn decisions(
+    suite: &Suite,
+    inventory: &Inventory,
+    records: &[Record],
+    expected: &BTreeMap<String, Expected>,
+    traced: &mut Vec<Traced>,
+) {
     for (id, class) in &inventory.decisions {
         let naming = suite
             .manifests
@@ -649,6 +764,17 @@ fn decisions(suite: &Suite, inventory: &Inventory, records: &[Record], traced: &
         } else {
             None
         };
+        let cases = naming
+            .iter()
+            .filter_map(|(array, manifest)| polarity(array, manifest, expected))
+            .collect::<Vec<_>>();
+        let verified = if inventory.without_rejection.contains(id) {
+            !cases.is_empty()
+        } else {
+            cases.iter().any(|case| case.positive) && cases.iter().any(|case| case.negative)
+        };
+        let owner =
+            owner.filter(|owner| verified || *owner != SELF || *class != "resolver-semantic");
         let record = owner.map(|owner| {
             let elsewhere = owner != SELF;
             json!({
@@ -783,27 +909,17 @@ fn origins(suite: &Suite, traced: &mut Vec<Traced>) {
     }
 }
 
-/// Finding codes and reasons, by the Resolver Cases that expect them.
-fn findings(suite: &Suite, traced: &mut Vec<Traced>) -> Result<(), serde_json::Error> {
-    let mut expected = BTreeMap::<(String, Option<String>), BTreeSet<String>>::new();
-    for manifest in suite.of("resolverCases") {
-        let id = manifest["id"].as_str().unwrap_or_default();
-        let paths = manifest["entries"]
-            .as_object()
-            .into_iter()
-            .flat_map(|entries| entries.values())
-            .filter_map(|entry| entry["expectedOutcomeFixture"]["path"].as_str())
-            .collect::<Vec<_>>();
-        for path in paths {
-            let mut found = BTreeSet::new();
-            findings_in(&serde_json::from_slice(&suite.files[path])?, &mut found);
-            for finding in found {
-                expected.entry(finding).or_default().insert(id.to_owned());
-            }
+/// Finding codes and reasons, by the Resolver Cases whose outcomes,
+/// `expected`, expect them.
+fn findings(expected: &BTreeMap<String, Expected>, traced: &mut Vec<Traced>) {
+    let mut cases = BTreeMap::<(String, Option<String>), BTreeSet<String>>::new();
+    for (id, of) in expected {
+        for finding in &of.findings {
+            cases.entry(finding.clone()).or_default().insert(id.clone());
         }
     }
     for code in Code::ALL {
-        let evidence = expected
+        let evidence = cases
             .iter()
             .filter(|((found, _), _)| found == code.as_str())
             .flat_map(|(_, cases)| cases.iter().cloned())
@@ -820,11 +936,10 @@ fn findings(suite: &Suite, traced: &mut Vec<Traced>) -> Result<(), serde_json::E
                 "finding-reason",
                 format!("{}/{}", code.as_str(), reason.as_str()),
                 &["resolver"],
-                expected.get(&key).cloned().unwrap_or_default(),
+                cases.get(&key).cloned().unwrap_or_default(),
             ));
         }
     }
-    Ok(())
 }
 
 /// Registry members, by the construction cases that construct with them.
@@ -1194,10 +1309,18 @@ mod tests {
                 json!({ "id": id, "verificationOwner": owner, "traceability": { "decisionIds": ["015-001"] } }),
             )
         };
-        let inventory = Inventory::read("| 015-001 | A decision |");
+        // A decision of another class, which no positive or negative case
+        // has to name.
+        let inventory = Inventory::read("| 015-001 | A decision |\n| non-resolver | 015-001 |");
         let record = |manifests| {
             let mut traced = Vec::new();
-            decisions(&suite_of(manifests, &[]), &inventory, &[], &mut traced);
+            decisions(
+                &suite_of(manifests, &[]),
+                &inventory,
+                &[],
+                &BTreeMap::new(),
+                &mut traced,
+            );
             traced.pop().unwrap().record
         };
         let one = record(vec![manifest("a", "020"), manifest("b", "020")]).unwrap();
@@ -1210,6 +1333,190 @@ mod tests {
         assert_eq!(local["verificationStatus"], "mapped");
         assert_eq!(local["verificationOwner"], SELF);
         assert!(record(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn the_inventory_reads_the_rows_of_the_table_of_decisions_without_a_rejection() {
+        let inventory = Inventory::read(concat!(
+            "| `015-001` | Before the table |\n",
+            "### Decisions without a meaningful rejection or suppression\n\n",
+            "| Decision | What it fixes |\n| --- | --- |\n",
+            "| `015-002` | A form |\n| `015-0031` | No ID |\n",
+            "#### A table below it\n\n| `015-004` | After the table |",
+        ));
+        assert_eq!(
+            inventory.without_rejection,
+            BTreeSet::from(["015-002".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_case_is_positive_or_negative_by_its_outcome() {
+        let entry = |path: &str| json!({ "expectedOutcomeFixture": { "path": path } });
+        let suite = suite_of(
+            vec![
+                (
+                    "resolverCases",
+                    json!({
+                        "id": "both",
+                        "entries": {
+                            "a": entry("checked.json"),
+                            "b": entry("blocked.json"),
+                            "c": { "unpaired": "raw-json-syntax" },
+                        },
+                    }),
+                ),
+                (
+                    "resolverCases",
+                    json!({ "id": "checked", "entries": { "a": entry("checked.json") } }),
+                ),
+                (
+                    "resolverCases",
+                    json!({ "id": "unpaired", "entries": { "a": { "unpaired": "raw-json-syntax" } } }),
+                ),
+            ],
+            &[
+                ("checked.json", "{\"outcome\": \"checked\"}"),
+                (
+                    "blocked.json",
+                    "{\"outcome\": \"blocked\", \"findings\": [{\"code\": \"c\", \"reason\": \"r\"}]}",
+                ),
+            ],
+        );
+        let expected = suite.expected().unwrap();
+        let of = |array: &str, manifest: Value| polarity(array, &manifest, &expected);
+        let is = |positive: bool, negative: bool| Some(Polarity { positive, negative });
+        assert_eq!(of("resolverCases", json!({ "id": "both" })), is(true, true));
+        assert_eq!(
+            of("resolverCases", json!({ "id": "checked" })),
+            is(true, false)
+        );
+        assert_eq!(
+            of("resolverCases", json!({ "id": "unpaired" })),
+            is(false, false)
+        );
+        assert_eq!(
+            expected["both"].findings,
+            BTreeSet::from([("c".to_owned(), Some("r".to_owned()))])
+        );
+        for (array, member) in [
+            ("resolverInputAdmissionCases", "admitted"),
+            ("resolverConstructionCases", "constructed"),
+        ] {
+            let case = |flag: bool| json!({ "expected": { member: flag } });
+            assert_eq!(of(array, case(true)), is(true, false), "{array}");
+            assert_eq!(of(array, case(false)), is(false, true), "{array}");
+        }
+        assert_eq!(of("handoffVectors", json!({})), None);
+        assert_eq!(of("conditionalObligations", json!({})), None);
+    }
+
+    #[test]
+    fn a_resolver_semantic_decision_needs_a_positive_and_a_negative_case() {
+        let inventory = Inventory::read(concat!(
+            "| 015-001 | Not listed |\n| 015-002 | Listed |\n| 015-003 | Another class |\n",
+            "| non-resolver | 015-003 |\n",
+            "### Decisions without a meaningful rejection or suppression\n\n",
+            "| `015-002` | A form |",
+        ));
+        let files = [
+            ("checked.json", "{\"outcome\": \"checked\"}"),
+            ("blocked.json", "{\"outcome\": \"blocked\"}"),
+        ];
+        let named = |array: &'static str, id: &str, member: Value, decision: &str| {
+            let mut manifest = json!({ "id": id, "traceability": { "decisionIds": [decision] } });
+            for (name, value) in member.as_object().unwrap() {
+                manifest[name.as_str()] = value.clone();
+            }
+            (array, manifest)
+        };
+        let resolver = |id: &str, path: &str, decision: &str| {
+            let entries =
+                json!({ "entries": { "a": { "expectedOutcomeFixture": { "path": path } } } });
+            named("resolverCases", id, entries, decision)
+        };
+        let admission = |id: &str, admitted: bool, decision: &str| {
+            let expected = json!({ "expected": { "admitted": admitted } });
+            named("resolverInputAdmissionCases", id, expected, decision)
+        };
+        let construction = |id: &str, constructed: bool, decision: &str| {
+            let expected = json!({ "expected": { "constructed": constructed } });
+            named("resolverConstructionCases", id, expected, decision)
+        };
+        let vector = |id: &str, owner: &str, decision: &str| {
+            named(
+                "handoffVectors",
+                id,
+                json!({ "verificationOwner": owner }),
+                decision,
+            )
+        };
+        let status = |manifests: Vec<(&'static str, Value)>, decision: &str| {
+            let suite = suite_of(manifests, &files);
+            let mut traced = Vec::new();
+            decisions(
+                &suite,
+                &inventory,
+                &[],
+                &suite.expected().unwrap(),
+                &mut traced,
+            );
+            traced
+                .into_iter()
+                .find(|subject| subject.id == decision)
+                .unwrap()
+                .record
+                .map(|record| record["verificationStatus"].clone())
+        };
+        let mapped = Some(json!("mapped"));
+        // A decision the table does not list needs a positive and a
+        // negative case, of any kinds.
+        for one in [
+            resolver("c", "checked.json", "015-001"),
+            resolver("b", "blocked.json", "015-001"),
+            admission("a", true, "015-001"),
+            construction("f", false, "015-001"),
+        ] {
+            assert_eq!(status(vec![one.clone()], "015-001"), None, "{one:?}");
+        }
+        for pair in [
+            [
+                resolver("c", "checked.json", "015-001"),
+                resolver("b", "blocked.json", "015-001"),
+            ],
+            [
+                admission("a", true, "015-001"),
+                construction("f", false, "015-001"),
+            ],
+            [
+                construction("s", true, "015-001"),
+                admission("r", false, "015-001"),
+            ],
+        ] {
+            assert_eq!(status(pair.to_vec(), "015-001"), mapped, "{pair:?}");
+        }
+        // A vector is no case.
+        let negative = resolver("b", "blocked.json", "015-001");
+        assert_eq!(
+            status(vec![vector("v", SELF, "015-001"), negative], "015-001"),
+            None
+        );
+        // Any case names a listed decision positively; a vector does not.
+        assert_eq!(
+            status(vec![resolver("b", "blocked.json", "015-002")], "015-002"),
+            mapped
+        );
+        assert_eq!(status(vec![vector("v", SELF, "015-002")], "015-002"), None);
+        // A decision of another class, and one another owner verifies, are
+        // not asked for cases.
+        assert_eq!(
+            status(vec![vector("v", SELF, "015-003")], "015-003"),
+            mapped
+        );
+        assert_eq!(
+            status(vec![vector("v", "020", "015-001")], "015-001"),
+            Some(json!("owned-elsewhere"))
+        );
     }
 
     #[test]
@@ -1321,6 +1628,16 @@ mod tests {
                 ("resolver-semantic", 193),
             ])
         );
+        assert_eq!(inventory.without_rejection.len(), 45);
+        for id in &inventory.without_rejection {
+            assert!(
+                inventory
+                    .decisions
+                    .iter()
+                    .any(|(of, class)| of == id && *class == "resolver-semantic"),
+                "{id}"
+            );
+        }
         // 347 items, 18 of them split into the 43 parts the obligation
         // table names, when no manifest names a part.
         let coverage = inventory.subjects(&suite_of(Vec::new(), &[]));
@@ -1502,7 +1819,7 @@ mod tests {
         assert!(evidence_refused(&records, &suite, &inventory).is_empty());
         let decision = |records: &[Record]| {
             let mut traced = Vec::new();
-            decisions(&suite, &inventory, records, &mut traced);
+            decisions(&suite, &inventory, records, &BTreeMap::new(), &mut traced);
             traced.pop().unwrap().record.unwrap()
         };
         let item = |records: &[Record]| {
@@ -1690,6 +2007,35 @@ mod tests {
     }
 
     #[test]
+    fn every_decision_a_case_names_has_the_cases_015_asks_for() {
+        let report = &written();
+        let suite = Suite::read(super::super::index::written::suite()).unwrap();
+        let mapped = report["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| {
+                record["subject"]["kind"] == "decision" && record["verificationStatus"] == "mapped"
+            })
+            .map(|record| record["subject"]["id"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        for (array, manifest) in &suite.manifests {
+            // A vector or an obligation is no case.
+            if ["handoffVectors", "conditionalObligations"].contains(array) {
+                continue;
+            }
+            for id in manifest["traceability"]["decisionIds"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                let id = id.as_str().unwrap();
+                assert!(mapped.contains(id), "{} names {id}", manifest["id"]);
+            }
+        }
+    }
+
+    #[test]
     fn the_suite_s_own_subjects_are_traced_by_its_manifests() {
         let report = &written();
         let summary = |kind: &str| {
@@ -1718,6 +2064,9 @@ mod tests {
         ] {
             assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
+        // Every decision a case names has the cases 015 asks for.
+        assert_eq!(summary("decision")["mapped"], 150);
+        assert_eq!(summary("decision")["gaps"], 69);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
         assert_eq!(summary("boundary-kind")["subjects"], 13);
