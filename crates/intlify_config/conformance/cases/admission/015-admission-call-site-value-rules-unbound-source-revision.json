@@ -4,7 +4,7 @@
   "id": "015-admission-call-site-value-rules-unbound-source-revision",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "programmatic-call-site-evidence-input",
   "inputFixture": {

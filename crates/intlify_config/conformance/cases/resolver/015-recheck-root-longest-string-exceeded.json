@@ -4,7 +4,7 @@
   "id": "015-recheck-root-longest-string-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-recheck-root-longest-string-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-longest-string-exceeded.file-expected.json",
-        "digest": "sha256:3bbbb5d9c1c41239fcd460f89f0c936c401e1651c3fc4592468fed0dd67fc03f"
+        "digest": "sha256:95af5962536365fa0e5f6a73aa612a2eff3ac8c9b4995ab7e05081a1fabca222"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-longest-string-exceeded.programmatic-expected.json",
-        "digest": "sha256:838db0a4b2eb99dedbbbaed32850eddfbe0b7e0aaa1cef0e51a83a5cc5e3c0ce"
+        "digest": "sha256:f7bdc7082731872bcd62349030a3bb24cecfd4039e780734b8f498af17e19ad5"
       }
     }
   },

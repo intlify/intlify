@@ -4,7 +4,7 @@
   "id": "015-specification-message-locale-fallback-unsupported",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-specification-message-locale-fallback-unsupported.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-message-locale-fallback-unsupported.file-expected.json",
-        "digest": "sha256:104ef5ba10a450245a0985886bccca0690eacfaa7b457b645db409ea39f63e5d"
+        "digest": "sha256:d045db7f9160f1a1b23a5a2cfe024c19eb6281b57ffc4bcfe03ef57e37221ebe"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-message-locale-fallback-unsupported.programmatic-expected.json",
-        "digest": "sha256:c9a5cd4e3339abeea17ca71538cf5d70bb94dd2fac1ab9c1db41b94474fc38e9"
+        "digest": "sha256:ce04ff76bb58ed7118bf6494523a1033870eb5bebd37ce939d373a3e3843c1f8"
       }
     }
   },

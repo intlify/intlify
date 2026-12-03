@@ -4,7 +4,7 @@
   "id": "015-bootstrap-decoded-allocation-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-bootstrap-decoded-allocation-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-decoded-allocation-exceeded.file-expected.json",
-        "digest": "sha256:55ffbc59c000686bb249be182afeba0345bf9baaae434a16e21392d4dfd975ac"
+        "digest": "sha256:f7c45e79ddfe87bbfed31ed65b85b722a58363d7ff66a7c5c15fb071d40b1ebb"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-decoded-allocation-exceeded.programmatic-expected.json",
-        "digest": "sha256:3ae2f0cfc46aebf4e262beb0927956a5558ccd46c53b173b684e70d83130c83b"
+        "digest": "sha256:1ec137c961804d534f74f2fc9c7d77ab28681423540905ed523b2da10a29e95f"
       }
     }
   },

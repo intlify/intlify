@@ -4,7 +4,7 @@
   "id": "015-capability-artifact-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-capability-artifact-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-artifact-exceeded.file-expected.json",
-        "digest": "sha256:2ebef5e52eac1f37a189dfcec8822a8d006295aa9355a5918aed095c7f2581e2"
+        "digest": "sha256:a68d4b747ba30dab930b7f09ee430c4fd2a4d2ab458617e9b6a965138e59afbf"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-artifact-exceeded.programmatic-expected.json",
-        "digest": "sha256:d145a9de033798ba79079fde7b5654d290b9e9307ca9abcaebc1dfc868b883bc"
+        "digest": "sha256:d6aecde6a0749f53cbb3158633dd2ff196b1947be08561b603d2c6b196c06df6"
       }
     }
   },

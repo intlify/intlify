@@ -4,7 +4,7 @@
   "id": "015-vocabulary-non-canonical-order",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-vocabulary-non-canonical-order.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-non-canonical-order.file-expected.json",
-        "digest": "sha256:4b396f017a42526906a5a7c44cdc8b699b509b9ce0482d05600fed2491287616"
+        "digest": "sha256:a33ff424983bfdc783fdf923e3a5db5df07464fd00600f5ee9745b65b3aa8510"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-non-canonical-order.programmatic-expected.json",
-        "digest": "sha256:2668eaeb8bf7d5c60b564f9784995ae26f605b049a1f6e15985176f4ec95e123"
+        "digest": "sha256:4501eae4904ce7353a4010ce9780d67ab4b700811d9ef5faf4517a57af240b2f"
       }
     }
   },

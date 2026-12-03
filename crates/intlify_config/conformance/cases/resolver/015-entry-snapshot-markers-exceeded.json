@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-markers-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-markers-exceeded.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-markers-exceeded.programmatic-expected.json",
-        "digest": "sha256:d19a4e6b6a9a946dcd76286b8b00a65e91b478e2dd54b688980360adb5922d2b"
+        "digest": "sha256:c8b55c0e35952de869297832fa882f81c1b6bff30f00bbeeeca986dc7d192cbe"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-construction-resolver-capability-specification-body-schema",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-resolver-capability-specification-body-schema.json",
-    "digest": "sha256:de8d96f6c8867beece810178d0dadf1abad7e59047f424a238372b8e252cb7f9"
+    "digest": "sha256:3f3053a9ae4250c299658da3833dd10b50bea71bc6cc81be97b130f0d6ddd9de"
   },
   "expected": {
     "constructed": false,

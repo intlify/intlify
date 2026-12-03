@@ -4,7 +4,7 @@
   "id": "015-construction-resolver-capability-specification-identity",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-resolver-capability-specification-identity.json",
-    "digest": "sha256:83857a2f83edbc1121e8e6cfe093716b261100ded5990bf281fa1deb89fa3f88"
+    "digest": "sha256:a52d038e48f74ef67316488ca4b6b4907df337e7a4b1c46a8a2d3d6808dcc54e"
   },
   "expected": {
     "constructed": false,

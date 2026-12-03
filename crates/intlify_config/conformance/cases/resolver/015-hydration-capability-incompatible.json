@@ -4,7 +4,7 @@
   "id": "015-hydration-capability-incompatible",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-capability-incompatible.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-capability-incompatible.file-expected.json",
-        "digest": "sha256:91a7b64aa83b1bcaf3d0c1b1ef9005bfc5c905fcff80fb4332bb5cc8131baae9"
+        "digest": "sha256:1e0430b2068022fca714c63ae5e204018be26fceb8690ab26fe28e040806b2dc"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-capability-incompatible.programmatic-expected.json",
-        "digest": "sha256:78e62b180b038031405fb4566b149a2af37813d4e0f2adf26e91164b7bcceeef"
+        "digest": "sha256:b426e8ecef5dc1cf7570473ba1a43e88eff68091dbc37eecf7cc54cc11ea1784"
       }
     }
   },

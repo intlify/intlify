@@ -4,7 +4,7 @@
   "id": "015-structural-schema-version-not-string",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-schema-version-not-string.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-schema-version-not-string.file-expected.json",
-        "digest": "sha256:c7e89a6ffc0b89ef9b559973d21a08f76168b05797dd306c52d41cd52d640b36"
+        "digest": "sha256:53953f5226fa553566967e0541d91cc991185e125bc298affc52898314a17bd0"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-schema-version-not-string.programmatic-expected.json",
-        "digest": "sha256:acc1ebb72f2b83de6d3d602b89182d5e51da19b75981dbef807f545647f8b23a"
+        "digest": "sha256:19f64be32bac42f9dad8cef260e0636e7ed7b7e510245da1bfd6f5f6b95c9486"
       }
     }
   },

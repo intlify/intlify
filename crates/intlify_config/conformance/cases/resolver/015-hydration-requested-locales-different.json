@@ -4,7 +4,7 @@
   "id": "015-hydration-requested-locales-different",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-requested-locales-different.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-requested-locales-different.file-expected.json",
-        "digest": "sha256:d77989de44a05deb96690ae6c877ce801e4b4fb00fb3207b9a18e5620433a875"
+        "digest": "sha256:f12c6de1302036ed962c13ab32c11d09d60b931f6f9af101edfff57786fd835e"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-requested-locales-different.programmatic-expected.json",
-        "digest": "sha256:24173696304852cc4e3156a1c7f36f6a65fe7c0dbac2c0fc3dd9fb8168128047"
+        "digest": "sha256:e3ac6b58315555b4632650467fe4303b58a23467e7e45299ba6ccd61579751a2"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-structural-analysis-units-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-analysis-units-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-exceeded.file-expected.json",
-        "digest": "sha256:23eedd581f5db08c307a9b1c9f25c575c40ffed3fff5fc2e4479708f41e4bc25"
+        "digest": "sha256:5e7550c17c8de57a13ccc6c602cfb84076200f1b29a1eb54d00c1a13b1c7aee3"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-exceeded.programmatic-expected.json",
-        "digest": "sha256:e0bd67991cbbdab553c915de431a6cf8326040a79db99d5bae978cd3c4156a15"
+        "digest": "sha256:4926439f0da4ced792e83bc620f32cd2f4aa12e2df4446ea14903c43f6127b63"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-entry-string-bytes-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-string-bytes-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-string-bytes-exceeded.file-expected.json",
-        "digest": "sha256:73e9d43f3947d173c313c3006e2fb282996362ee97d074f889b2a78a2418dbde"
+        "digest": "sha256:bedbe5cd071d983d727ad9b228b3e53de8489b149915eb9d85ebee795e7b5b45"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-string-bytes-exceeded.programmatic-expected.json",
-        "digest": "sha256:80888164bcf1f2e2d80cfb1b312a8310d81e1e7ad5e1d16d356e393bc00535b3"
+        "digest": "sha256:f7b54a5467cd28176aa45a8d3f5f78ad4cdd24a96b97e415652a9f4211aa0e0d"
       }
     }
   },

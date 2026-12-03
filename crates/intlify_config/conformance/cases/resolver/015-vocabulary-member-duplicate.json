@@ -4,7 +4,7 @@
   "id": "015-vocabulary-member-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-vocabulary-member-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-member-duplicate.file-expected.json",
-        "digest": "sha256:a3cc08ff55dec89e5c4f1799f3ae63bd5f4dc62f34aa225de06411c71fe429a9"
+        "digest": "sha256:3b0b834945ee2dd264430a6f204acd5c31b6573c7989348bcc9ffa793dcc447a"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-member-duplicate.programmatic-expected.json",
-        "digest": "sha256:cd06b588225b1537f0091ed9b73e27ccb523ef810efad371f1f1bf6aa129eef1"
+        "digest": "sha256:6b6df9a5eb2d3768399bc855a6e5b2786f6ca8e1d13113f5e0d43340edca93a6"
       }
     }
   },

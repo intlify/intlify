@@ -4,7 +4,7 @@
   "id": "015-specification-intent-surface-class-vocabulary-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.file-expected.json",
-        "digest": "sha256:56197ce2755016992f87e0cdcacb64cd0916cccd5f4aab3cb8b6febc338d6173"
+        "digest": "sha256:68797565833ae3fb14861eccc0831e6aec53e4eb07eb08476509505922a2b8c0"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-intent-surface-class-vocabulary-missing.programmatic-expected.json",
-        "digest": "sha256:7221234aa6d67a04a12f58035953996c78be8b95ac3d054db20e65344e95afb0"
+        "digest": "sha256:ca9b828ad6317c7496bccd8ac29fdd12272033403c4ac5a589987629dd35e13a"
       }
     }
   },

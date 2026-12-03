@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-non-finite-number",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-non-finite-number.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-non-finite-number.programmatic-expected.json",
-        "digest": "sha256:76ac0ca6ad1687ca49039526fd5379dfbcbde995cdb0dc0d562bc71b1d37491d"
+        "digest": "sha256:7f6edba99ebe0492c46e7ea217b9bffb4c820344574634fcd7a4bd0fe624cc57"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-recheck-root-nodes-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-recheck-root-nodes-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-nodes-exceeded.file-expected.json",
-        "digest": "sha256:7c5cd4a9ba65b9c482ec57e9e631d1494c0546a135dfe4b1b32b4facf898979c"
+        "digest": "sha256:3bccf896a138cd4a356866f651c5b132f7422fd7dd7e456182c6d3a1d0d5ec60"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-nodes-exceeded.programmatic-expected.json",
-        "digest": "sha256:4eaf7ee7f160c67759a620c13bfba3b568c11025a4cf107e417e5c9ad31c8cc6"
+        "digest": "sha256:bf4678a12e57acb342248f240c884f8ac0459e630a128d1f07be0ff555203e11"
       }
     }
   },

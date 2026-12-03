@@ -186,7 +186,7 @@ pub(crate) enum Disclosure {
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum NonSecretClass {
     /// The adapter or frontend that owns the identity's domain marks it
-    /// non-secret (Decision 015-185).
+    /// non-secret.
     OwnerMarkedIdentity,
     /// The supplying adapter classifies the canonical locator non-secret.
     AdapterClassifiedLocator,

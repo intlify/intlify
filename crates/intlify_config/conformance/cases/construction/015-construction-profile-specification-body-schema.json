@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-body-schema",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-body-schema.json",
-    "digest": "sha256:8027598e58f72df7220a0fcefbe554e083afb2a43ccd0eea83f788dbc9310bb3"
+    "digest": "sha256:d0543c75974f28e53cbbe62a424c32a7f836224c72d7584c396a8346dd62095d"
   },
   "expected": {
     "constructed": false,

@@ -4,7 +4,7 @@
   "id": "015-reporting-entry-limit-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-reporting-entry-limit-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-reporting-entry-limit-exceeded.file-expected.json",
-        "digest": "sha256:ec243b410ca5ac47969a42d943732ad918c82e8b5825eb1073922c50e9fca38c"
+        "digest": "sha256:2dcaae864ac7152b351a5e49f883fb397d5448c0f2a2a0df94054d5093b23b6b"
       }
     },
     "programmatic": {

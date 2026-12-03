@@ -4,7 +4,7 @@
   "id": "015-hydration-endpoint-unknown",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-endpoint-unknown.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-endpoint-unknown.file-expected.json",
-        "digest": "sha256:98dee3cd4ccfddbac0f808545524e7a2cf5f4a2a5daf9a2bf714686cb69f4328"
+        "digest": "sha256:4b394c2303e94bf2657458ce1ffc1d0b2542654ddb597930c4392b2cb17073fd"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-endpoint-unknown.programmatic-expected.json",
-        "digest": "sha256:382a9430283c63308dc04123e81afc035c0e415a74d92f0c781a1e2fc7b67fef"
+        "digest": "sha256:237a491fcd701d0fba799995717790944fa6c68f08d373a5ce45329bacca7fbc"
       }
     }
   },

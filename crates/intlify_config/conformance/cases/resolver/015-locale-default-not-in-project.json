@@ -4,7 +4,7 @@
   "id": "015-locale-default-not-in-project",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-default-not-in-project.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-default-not-in-project.file-expected.json",
-        "digest": "sha256:03874cd05d3cb3a7bfe484ed2784d90b4fe4691151091d74f139ec7d2d879646"
+        "digest": "sha256:9e53a6fc71e487f02b48c910fda3e04612896f4aba9d7fe2f32633dc4995cb8f"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-default-not-in-project.programmatic-expected.json",
-        "digest": "sha256:e0767468cd988f65451215a32d2c38f94c7d0afa011e6362bb2741b5e5379eb6"
+        "digest": "sha256:760bd25dae1584e3b8ffcf98b2403fc8b0f814af7d1d667344dd5cd2f9dbd082"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-hydration-relation-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-relation-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relation-duplicate.file-expected.json",
-        "digest": "sha256:7c8a16329afb234000f9628d80b79f489b79a2b80d207d198997b414d4367696"
+        "digest": "sha256:8126ea270b2c0bbaa7a6033f1018b87d8d2f12663f55711d1c73faca08be41d6"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relation-duplicate.programmatic-expected.json",
-        "digest": "sha256:2297d2ab65aa656cd0495560a2f3f8050627b2f9951a729c403a3e7da9bad540"
+        "digest": "sha256:ce45d0ab020bd7f8a17fffa58694906603174e420cc0ad51fe44c4bb06047640"
       }
     }
   },

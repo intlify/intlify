@@ -288,7 +288,7 @@ pub(in crate::benchmark) enum EvidenceRecipe {
     Storefront,
     /// The example without its project default and with an invalid target
     /// locale: blocking Findings after materialization, neither of which
-    /// holds the other back (015-COV-131; plan 025 interpretation #252).
+    /// holds the other back (plan 025 interpretation #252).
     Blocked,
     /// The example with [`DENSE`] more targets, each requesting a locale
     /// outside the project's that its Target Profile has no direction for:
@@ -305,7 +305,7 @@ pub(in crate::benchmark) enum EvidenceRecipe {
     /// string a lone surrogate: two Entry Findings, one of the duplicate
     /// members, whose two occurrences each relate the other two, and one of
     /// the string that is no JSON-compatible value, and the statuses that
-    /// wait on both name both as causes; no value (015-COV-125; plan 025 decision #264).
+    /// wait on both name both as causes; no value (plan 025 decision #264).
     Inadmissible,
 }
 

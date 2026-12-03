@@ -4,7 +4,7 @@
   "id": "015-construction-registry-package-cross-references",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-package-cross-references.json",
-    "digest": "sha256:0dc27cd184a4efa8d7f6d1cfb7791486bf0a85e42e98b522e5ba7a7bb6ee93ca"
+    "digest": "sha256:64b2ba00cfabb56410ce3b91d43316191ac53cf583057aca7760d39d0a5049ab"
   },
   "expected": {
     "constructed": false,

@@ -4,7 +4,7 @@
   "id": "015-reporting-shared-limit-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-reporting-shared-limit-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-reporting-shared-limit-exceeded.file-expected.json",
-        "digest": "sha256:9694435f088e42d644227ee4421c0af3c8f39122618e3a840855a57268c88b76"
+        "digest": "sha256:5630657b41cc1256985acef8dbe3917ab2fefad101dffc6dc5e750c25c00d96e"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-reporting-shared-limit-exceeded.programmatic-expected.json",
-        "digest": "sha256:c5958a5aae428fdd6f8cf6fa6895f6e11cd08423bd75b6331526c58c68f52076"
+        "digest": "sha256:cd9c5881c798c13282a24c821d00e0cc8f23c0372050d18d4a8e5cbfc1295f51"
       }
     }
   },

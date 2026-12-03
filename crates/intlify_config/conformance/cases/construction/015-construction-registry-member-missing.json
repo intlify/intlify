@@ -4,7 +4,7 @@
   "id": "015-construction-registry-member-missing",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-member-missing.json",
-    "digest": "sha256:20a482833f20e7c74cc3e7e453f6a644b9426ff0d4cbc922c098df016ddfb467"
+    "digest": "sha256:a2596880cf32f3bb612dd1e108d269a81fa0e5a759199a4c917a118c4559194d"
   },
   "expected": {
     "constructed": false,

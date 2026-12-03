@@ -4,7 +4,7 @@
   "id": "015-bootstrap-role-kind-mismatch",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.file-expected.json",
-        "digest": "sha256:70015f8917732e43ccc3ddf3718ff515a302dfc56413f6ce7a91dd5f5964d154"
+        "digest": "sha256:878334eda06798d89858a0b5b0dd1982f68c8de20c5dbb331a7625618a61ba57"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-role-kind-mismatch.programmatic-expected.json",
-        "digest": "sha256:f31b709c13e51f244b442fac1b65720705dcda7bac093535bffddba48912af91"
+        "digest": "sha256:8d206f38a9d4f4b355f63f5c9f692f01ef8c1570288e259a270a766f6d2e6390"
       }
     }
   },

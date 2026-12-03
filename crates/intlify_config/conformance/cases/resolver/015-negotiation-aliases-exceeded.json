@@ -4,7 +4,7 @@
   "id": "015-negotiation-aliases-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-negotiation-aliases-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-aliases-exceeded.file-expected.json",
-        "digest": "sha256:0bb713ba8126ee5d6e6191d1b4ea26f522023cfa87b791ec3929405281336500"
+        "digest": "sha256:fa5a675ff51abcbdc35f42d3d5230597f1b00d5117b0e71a0654744558aca38e"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-aliases-exceeded.programmatic-expected.json",
-        "digest": "sha256:a5565827facf33c7d31b43a7c8cb85f05722ae903b492a1cd5a1801af0e6763a"
+        "digest": "sha256:99ca5860819c215334c2090fbbf71aa2380933a3011122e1eed4c5387fde5494"
       }
     }
   },

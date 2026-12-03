@@ -4,17 +4,17 @@
   "id": "015-admission-construction-identity-admitted",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "resolver-construction-identity-reference",
   "inputFixture": {
     "path": "fixtures/admission/015-admission-construction-identity-admitted.json",
-    "digest": "sha256:57166e46e889f06385900608286ac9644d3f02d5754d719c8faf7c000ca0f705"
+    "digest": "sha256:fceeabe607cea7b0b0b373698103fc5fc43b8a628a2a4055e9c3692303f2ec58"
   },
   "expected": {
     "admitted": true,
     "normalizedInput": {
-      "resolverConstructionIdentity": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+      "resolverConstructionIdentity": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
     },
     "resolverInvoked": false
   },

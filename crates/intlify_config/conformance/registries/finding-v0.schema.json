@@ -162,7 +162,7 @@
       "description": "Why a literal component's content counts as non-secret.",
       "oneOf": [
         {
-          "description": "The adapter or frontend that owns the identity's domain marks it\nnon-secret (Decision 015-185).",
+          "description": "The adapter or frontend that owns the identity's domain marks it\nnon-secret.",
           "type": "string",
           "const": "owner-marked-identity"
         },

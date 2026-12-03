@@ -67,7 +67,7 @@ pub(crate) const DIGEST: &str =
 
 /// The registry schema's file digest, which the resolver is compiled from.
 pub(crate) const SCHEMA_DIGEST: &str =
-    "sha256:612d5cd39ad8a3cbef34be7c3a448ef8a666ea797658250950453cbe65bfabcc";
+    "sha256:7edb88457dc5f54b9654d4c855ca1d4acdeac05b402832a8b7f2a3c98340e176";
 
 /// A Finding's severity: `error` for every blocking code, and `warning` for
 /// the one code that blocks nothing.

@@ -4,7 +4,7 @@
   "id": "015-construction-cross-authority-rules",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-cross-authority-rules.json",
-    "digest": "sha256:7714bc4d89255cd9385d749ec74069e9644ce369ad7bba65751df734467597e9"
+    "digest": "sha256:60401050cd9841a6fd40aa74edee8d18761f23dbf8e4051301a6efe5134773d7"
   },
   "expected": {
     "constructed": false,
