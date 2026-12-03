@@ -3446,13 +3446,16 @@ Every Accepted Decision is resolver-semantic except those in this table. A decis
 | Class | Decisions |
 | --- | --- |
 | implementation-measurement | 015-131, 015-132, 015-152, 015-214, 015-215, 015-216 |
-| non-resolver | 015-007, 015-015, 015-022, 015-045, 015-051, 015-063, 015-127, 015-130, 015-153, 015-206, 015-207, 015-208, 015-209, 015-210, 015-211, 015-212, 015-213, 015-217, 015-218, 015-219, 015-220, 015-221, 015-222 |
+| non-resolver | 015-007, 015-015, 015-022, 015-045, 015-051, 015-063, 015-106, 015-109, 015-127, 015-130, 015-153, 015-206, 015-207, 015-208, 015-209, 015-210, 015-211, 015-212, 015-213, 015-217, 015-218, 015-219, 015-220, 015-221, 015-222, 015-223 |
 
 A resolver-semantic decision that no Case Schema input can reach is listed in this table with the reason. The implementation evidence list gives it the implementation tests that verify it, and its record is `mapped` with `implementation-validation` as its only class; those tests stand in for the positive and negative cases of a testable decision and never count as a resolver pass:
 
 | Decision | Why no case input reaches it |
 | --- | --- |
 | `015-176` | No input produces two token records whose complete SHA-256 digests are equal, so the numbering of a colliding set is verified with injected digest collisions (`015-COV-043`) |
+| `015-187` | Entry Source Evidence exists only when entry admission fails before a JSON-compatible value exists, and Materialized Value Evidence only after materialization, so no list of occurrences or related Evidence holds both kinds; their order is verified by comparing the records directly (`015-COV-058`) |
+| `015-188` | No Finding Registry row pins a `resource-limit-policy-verification` path with the `mode` role, so Evidence holds only the `pins` role and no outcome holds both; their ranks are verified by comparing the two paths directly (`015-COV-050`) |
+| `015-193` | Every location that a revision-`"0"` check relates differs from the occurrence's primary Evidence in its kind, its origin, its path length, an array index, or a non-secret member name, none of which redaction removes, so no related record equals its primary one; the omission is verified with occurrence candidates built directly |
 
 A later decision states its class here when it is not resolver-semantic. An `implementation-validation` subject is verified by a test or command of the implementation, such as an independent vector checker, a build check, or a benchmark smoke command; that evidence never counts as a resolver pass. The report is zero-gap when every subject of every kind has exactly one record that follows these rules. The evidence of a `check` record is the Resolver Cases whose `traceability.checkIds` name the check. Each `coverageItemIds` entry is the ID of an inventory item, or, for an item with several owners, the ID `015-COV-NNN/<owner>` of the part that the manifest verifies, whose `<owner>` is the manifest's `verificationOwner`, or `intlify_config` for a manifest without one; an item whose parts the obligation table or a manifest names is traced by its parts alone. The evidence of a `coverage-item` record, an item or a part, is the manifests whose `traceability.coverageItemIds` name it, the Resolver Cases whose equivalence relations name it as their `class`, and the tests and commands that the implementation evidence list gives it; its classes are those manifests' classes, with `implementation-validation` for that list's evidence, and a subject that only one other owner's Handoff Vectors name is `owned-elsewhere` with that owner. The implementation evidence list is a JSON artifact committed beside the suite and outside the Suite Index closure. It holds one record for each subject that a test or command of the implementation verifies, such as an `implementation-validation` item, an implementation-measurement decision, a non-resolver decision whose check is the suite's schema and closure validation, or a resolver-semantic decision that the table of decisions no case input reaches lists, with the subject's `kind` and `id` and its evidence: each test named by its crate and test path, and each command by the repository script that runs it. The generator fails when a record names a subject outside the inventories of this document, a resolver-semantic decision that the table of decisions no case input reaches does not list, or a test or script that the implementation does not define. A positive case is a Resolver Case with an entry whose expected outcome is `checked`, an accepted Resolver Input Admission Case, or a successful Resolver Construction Case; a negative case is a Resolver Case with a `blocked` entry, a rejected Resolver Input Admission Case, or a failed Resolver Construction Case. A resolver-semantic decision that a case names is `mapped` only when a positive case names it and, unless the table of decisions without a meaningful rejection or suppression lists it, a negative case names it too; any case that names a decision that table lists is a positive case of it.
 
@@ -4071,6 +4074,7 @@ This table records the accepted decisions fixed by this design.
 | 015-220 | Let a manifest's `traceability.coverageItemIds` name the Coverage inventory items it covers, or, for an item with several owners, the part that the manifest verifies, and map each `coverage-item` subject through the manifests that name it; record the tests and commands of the implementation that verify a subject in an implementation evidence list committed beside the suite, which the report generator reads and checks | Accepted | Every Coverage inventory item needs a traceability record, but apart from an equivalence relation's `class` and the obligation table's rows nothing said which manifest covers an item, and the implementation tests and commands that a `mapped` record may cite had no place from which the generator could read them | Resolver Construction Case manifest; Resolver Input Admission Case manifest; Resolver Case manifest and expected outcome; Project Profile Handoff Vector Set; Conditional obligations; Sufficiency and traceability; Coverage inventory |
 | 015-221 | Map a resolver-semantic decision that no Case Schema input can reach, listed with the reason, to the implementation tests that verify it without counting them as a resolver pass; classify Decision 015-022's generated corpus inventory as a non-resolver static-generation decision; and have the runner replay each Resolver Case entry that reaches materialization and refuse the replay under another Resolver Construction Identity | Accepted | Revision `"0"` asked a positive and, where meaningful, a negative case of every testable resolver-semantic decision but gave no record to a decision that no case input reaches: no input produces a SHA-256 digest collision, the corpus inventory is adapter conformance evidence, and the suite never replayed a Materialized Resolution Input Set | Resolver Case manifest and expected outcome; Sufficiency and traceability |
 | 015-222 | Map a resolver-semantic decision through a positive case and, unless a table lists it as having no meaningful rejection or suppression, a negative case, and have the report generator check both from the outcomes of the cases that name it | Accepted | Revision `"0"` asked a negative case where rejection or suppression is meaningful but did not say where that is, so the report could not check the condition and mapped a decision that any case named | Sufficiency and traceability; Decision Log |
+| 015-223 | List Decisions 015-187, 015-188, and 015-193 among the decisions that no case input reaches and Decisions 015-081 and 015-171 among the decisions without a meaningful rejection or suppression, and classify Decisions 015-106 and 015-109, which fix the Conformance Suite's lifecycle and manifests and the Suite Index's registry package, as non-resolver | Accepted | No revision-`"0"` outcome orders Entry Source Evidence against Materialized Value Evidence, relates a record equal to its primary one, or holds the verification `mode` role, so implementation tests verify those three; an invalid locator candidate is absence that no Finding reports, so no input reaches a rejection through the locator rules; the suite's own packaging is non-resolver, but the class table did not list these two decisions | Sufficiency and traceability; Decision Log |
 
 ### Decisions without a meaningful rejection or suppression
 
@@ -4096,6 +4100,7 @@ Each of these resolver-semantic decisions fixes a form, an order, a projection, 
 | `015-072` | The exact cover from each Coverage Decision Basis to its Coverage Decision Evidence |
 | `015-076` | The transient content identity and the exposed token; collision numbering is Decision 015-176's |
 | `015-078` | The choice between an exact pointer and a tokenized logical path |
+| `015-081` | The locator variants, their order, and their canonical forms, which make an invalid candidate absent and refuse none |
 | `015-093` | Where Evidence goes and how occurrences are grouped |
 | `015-094` | The separation of construction, invocation, and replay inputs |
 | `015-104` | The equal payloads that a Finding payload strategy gives the candidates of one Finding Key |
@@ -4104,6 +4109,7 @@ Each of these resolver-semantic decisions fixes a form, an order, a projection, 
 | `015-147` | The canonical views and bytes of the reported records |
 | `015-148` | The profile view and its semantic digest |
 | `015-156` | How a parent-scoped subject is keyed and evaluated |
+| `015-171` | The drive prefix and the bytes the locator bound counts, which make a candidate absent and refuse none |
 | `015-174` | The one Subject content projection |
 | `015-175` | How a compound identity is written in a projected subject |
 | `015-178` | How a singleton subject is keyed |
@@ -4114,13 +4120,10 @@ Each of these resolver-semantic decisions fixes a form, an order, a projection, 
 | `015-183` | The projected identity of a Redacted evidence token |
 | `015-185` | How a marked and an unmarked identity are retained |
 | `015-186` | Two identities that are non-secret component path keys |
-| `015-187` | The order of the two kinds of configuration evidence |
-| `015-188` | The ranks of two component path roles |
 | `015-189` | The evidence kinds of each allowed check |
 | `015-190` | Which roles and path shapes the registry pins |
 | `015-191` | Which locations are primary and which related Evidence |
 | `015-192` | The one disclosure policy of each evidence kind |
-| `015-193` | The related Evidence equal to the primary that a group omits |
 | `015-198` | The dependency inputs of each semantic group |
 | `015-203` | The call-site span that a location selects |
 

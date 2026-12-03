@@ -1611,7 +1611,7 @@ mod tests {
     #[test]
     fn the_inventories_hold_every_decision_and_coverage_item_of_015() {
         let inventory = Inventory::read(&design());
-        assert_eq!(inventory.decisions.len(), 222);
+        assert_eq!(inventory.decisions.len(), 223);
         let classes = inventory.decisions.iter().fold(
             BTreeMap::<&str, usize>::new(),
             |mut counts, (_, class)| {
@@ -1623,11 +1623,11 @@ mod tests {
             classes,
             BTreeMap::from([
                 ("implementation-measurement", 6),
-                ("non-resolver", 23),
-                ("resolver-semantic", 193),
+                ("non-resolver", 26),
+                ("resolver-semantic", 191),
             ])
         );
-        assert_eq!(inventory.without_rejection.len(), 45);
+        assert_eq!(inventory.without_rejection.len(), 44);
         for id in &inventory.without_rejection {
             assert!(
                 inventory
@@ -2065,7 +2065,7 @@ mod tests {
         }
         // Every decision a case names has the cases 015 asks for.
         assert_eq!(summary("decision")["mapped"], 150);
-        assert_eq!(summary("decision")["gaps"], 69);
+        assert_eq!(summary("decision")["gaps"], 70);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
         assert_eq!(summary("boundary-kind")["subjects"], 13);
