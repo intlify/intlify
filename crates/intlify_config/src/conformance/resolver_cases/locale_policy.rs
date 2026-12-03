@@ -62,13 +62,8 @@ fn rules(app: &mut Value) -> &mut Vec<Value> {
 }
 
 /// One case that changes the selected declaration: its ID, the checks its
-/// outcomes report, the decisions it shows, and the change.
-type Changed = (
-    &'static str,
-    &'static [&'static str],
-    &'static [&'static str],
-    Change,
-);
+/// outcomes report, and the change.
+type Changed = (&'static str, &'static [&'static str], Change);
 
 /// The cases of each Phase 8 check that refuses a policy, one of each
 /// reason, in the order of their checks.
@@ -76,55 +71,46 @@ static CHANGED: [Changed; 14] = [
     (
         "015-negotiation-alias-same-destination",
         &["locale.alias-key.canonical", "negotiation.alias-key.unique"],
-        &["015-023", "015-029"],
         |app| app["localeNegotiation"]["aliases"]["DE"] = json!("en"),
     ),
     (
         "015-negotiation-alias-conflicting-destination",
         &["locale.alias-key.canonical", "negotiation.alias-key.unique"],
-        &["015-023", "015-029"],
         |app| app["localeNegotiation"]["aliases"]["DE"] = json!("ja"),
     ),
     (
         "015-negotiation-destination-not-requested",
         &["negotiation.destination.member"],
-        &["015-029"],
         |app| app["localeNegotiation"]["aliases"]["de"] = json!("fr"),
     ),
     (
         "015-fallback-source-duplicate",
         &["fallback.source.unique", "locale.fallback-key.canonical"],
-        &["015-023", "015-030"],
         |app| app["messageFallback"]["JA"] = json!(["en"]),
     ),
     (
         "015-fallback-source-not-requested",
         &["fallback.source.member"],
-        &["015-030"],
         |app| app["messageFallback"]["fr"] = json!(["en"]),
     ),
     (
         "015-fallback-literal-self-reference",
         &["fallback.candidate.distinct-from-source"],
-        &["015-030", "015-158"],
         |app| app["messageFallback"]["ja"] = json!(["ja", intent()]),
     ),
     (
         "015-fallback-literal-duplicate",
         &["fallback.literal.unique"],
-        &["015-030", "015-158"],
         |app| app["messageFallback"]["ja"] = json!(["en", "en", intent()]),
     ),
     (
         "015-fallback-intent-source-duplicate",
         &["fallback.intent-source.unique"],
-        &["015-030", "015-158"],
         |app| app["messageFallback"]["ja"] = json!(["en", intent(), intent()]),
     ),
     (
         "015-coverage-rule-conflict",
         &["coverage.cell.effective-mode"],
-        &["015-031"],
         |app| {
             rules(app).pop();
         },
@@ -132,7 +118,6 @@ static CHANGED: [Changed; 14] = [
     (
         "015-coverage-domain-duplicate",
         &["coverage.domain.unique"],
-        &["015-031", "015-073"],
         |app| {
             let copy = rule(app, 0).clone();
             rules(app).push(copy);
@@ -141,25 +126,21 @@ static CHANGED: [Changed; 14] = [
     (
         "015-coverage-locale-not-requested",
         &["coverage.locale.member"],
-        &["015-031"],
         |app| rule(app, 0)["requestedLocales"] = json!(["fr"]),
     ),
     (
         "015-coverage-locale-duplicate",
         &["coverage.locale.unique"],
-        &["015-074"],
         |app| rule(app, 0)["requestedLocales"] = json!(["ja", "ja"]),
     ),
     (
         "015-coverage-surface-class-unknown",
         &["coverage.surface-class.vocabulary-member"],
-        &["015-099"],
         |app| rule(app, 1)["intentSurfaceClasses"] = json!(["search"]),
     ),
     (
         "015-coverage-surface-class-duplicate",
         &["coverage.surface-class.unique"],
-        &["015-074"],
         |app| rule(app, 1)["intentSurfaceClasses"] = json!(["checkout", "checkout"]),
     ),
 ];
@@ -279,10 +260,10 @@ fn widened(name: &str, widen: Change, limit: u64) -> Storefront {
 /// first-over and exact-bound cases.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let mut cases = Vec::new();
-    for (id, checks, decisions, change) in &CHANGED {
+    for (id, checks, change) in &CHANGED {
         let mut storefront = Storefront::new();
         change(&mut storefront.config["profiles"][SELECTED]);
-        cases.push(paired(constructed, id, &storefront, decisions, checks));
+        cases.push(paired(constructed, id, &storefront, checks));
     }
     for (kept, check, ids, put) in &PLACES {
         for (spelling, &id) in Spelling::ALL.into_iter().zip(ids) {
@@ -295,7 +276,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 constructed,
                 id,
                 &storefront,
-                spelling.decisions(),
                 std::slice::from_ref(check),
             ));
         }
@@ -304,23 +284,10 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         let at = |limit| widened(name, widen, limit);
         let count = count(constructed, &at(1), Group::LocaleResolution, name);
         let over = at(count - 1);
-        let decisions = counted_decisions(name);
-        cases.push(paired(constructed, exceeded, &over, decisions, checks));
-        cases.push(paired(constructed, at_bound, &at(count), decisions, &[]));
+        cases.push(paired(constructed, exceeded, &over, checks));
+        cases.push(paired(constructed, at_bound, &at(count), &[]));
     }
     cases
-}
-
-/// The decisions a counting bound's cases show: the bound's (Decision
-/// 015-162), and for the coverage table's cells, the one that makes the
-/// table the one owner of its Basis and Evidence, so an incomplete table
-/// retains neither (Decision 015-161).
-fn counted_decisions(name: &str) -> &'static [&'static str] {
-    if name == "maxCoverageDecisionCells" {
-        &["015-161", "015-162"]
-    } else {
-        &["015-162"]
-    }
 }
 
 #[cfg(test)]
@@ -425,7 +392,7 @@ mod tests {
     /// key.
     #[test]
     fn each_changed_case_is_refused_with_its_reason() {
-        for ((id, checks, _, _), (refused, code, reason, warned)) in CHANGED.iter().zip(&REFUSALS) {
+        for ((id, checks, _), (refused, code, reason, warned)) in CHANGED.iter().zip(&REFUSALS) {
             assert_eq!(id, refused);
             let (_, done) = run_of(id);
             assert_eq!(done.len(), 2, "{id}");

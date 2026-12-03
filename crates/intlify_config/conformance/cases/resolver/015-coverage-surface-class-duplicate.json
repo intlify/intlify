@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-074"
-    ],
     "ruleIds": [
       "015.coverage.surface-class.unique"
     ],
     "checkIds": [
       "coverage.surface-class.unique"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

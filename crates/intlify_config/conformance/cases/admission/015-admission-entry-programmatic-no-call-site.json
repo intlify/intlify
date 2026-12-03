@@ -38,14 +38,6 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-173",
-      "015-201"
-    ],
     "ruleIds": [
       "015.input-admission.safe-origin-kind.missing-safe-origin-kind",
       "015.input-admission.safe-origin-kind.unknown-safe-origin-kind",
@@ -77,7 +69,6 @@
       "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
       "015.input-admission.external-profile-selector-binding.malformed-normalized-selector"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

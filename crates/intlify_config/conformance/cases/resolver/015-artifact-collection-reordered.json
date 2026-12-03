@@ -33,35 +33,24 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-036",
-      "015-088",
-      "015-129",
-      "015-159",
-      "015-177"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   },
   "relations": [
     {
       "role": "equivalence",
       "kind": "profile-equal",
-      "case": "015-storefront-checked",
-      "class": "015-COV-028"
+      "case": "015-storefront-checked"
     },
     {
       "role": "equivalence",
       "kind": "invocation-not-stale",
-      "case": "015-storefront-checked",
-      "class": "015-COV-028"
+      "case": "015-storefront-checked"
     },
     {
       "role": "equivalence",
       "kind": "materialized-input-equal",
-      "case": "015-storefront-checked",
-      "class": "015-COV-028"
+      "case": "015-storefront-checked"
     }
   ]
 }

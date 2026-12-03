@@ -32,11 +32,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-/// The decisions every graph-admission vector rests on: the realized graph
-/// as a transaction input beside the profile's delivery specifications, and
-/// graph applicability partitioning the selected group.
-pub(super) const DECISIONS: [&str; 2] = ["015-033", "015-034"];
-
 /// One submitted graph: its identity, the targets it applies to, its units
 /// in canonical order, its edges between unit ordinals, and its reference
 /// bindings.

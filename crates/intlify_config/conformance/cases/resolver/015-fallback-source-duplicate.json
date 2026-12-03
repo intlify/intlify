@@ -33,10 +33,6 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-023",
-      "015-030"
-    ],
     "ruleIds": [
       "015.fallback.source.unique",
       "015.locale.fallback-key.canonical"
@@ -44,7 +40,6 @@
     "checkIds": [
       "fallback.source.unique",
       "locale.fallback-key.canonical"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

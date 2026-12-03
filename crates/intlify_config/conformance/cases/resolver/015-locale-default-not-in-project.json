@@ -33,12 +33,6 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-005",
-      "015-028",
-      "015-036",
-      "015-129"
-    ],
     "ruleIds": [
       "015.locale.default-requested.member",
       "015.target.effective-default.supported"
@@ -46,9 +40,6 @@
     "checkIds": [
       "locale.default-requested.member",
       "target.effective-default.supported"
-    ],
-    "coverageItemIds": [
-      "015-COV-245"
     ]
   },
   "relations": [

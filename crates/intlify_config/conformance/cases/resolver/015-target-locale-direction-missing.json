@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-139"
-    ],
     "ruleIds": [
       "015.target.requested-locales.directed"
     ],
     "checkIds": [
       "target.requested-locales.directed"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

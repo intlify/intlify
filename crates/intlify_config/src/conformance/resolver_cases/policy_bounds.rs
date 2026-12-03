@@ -252,17 +252,11 @@ fn paired(
         Some(report) => selecting(entry, report),
         None => entry,
     };
-    let decisions: &[&str] = if checks.iter().any(|check| check.contains("selector")) {
-        &["015-050", "015-054", "015-091"]
-    } else {
-        &["015-050", "015-054"]
-    };
     Case {
         id,
         common: storefront.common(constructed),
         file: Side::Paired(entry(storefront.file())),
         programmatic: Side::Paired(entry(storefront.programmatic())),
-        decisions,
         checks,
         relations: Vec::new(),
     }

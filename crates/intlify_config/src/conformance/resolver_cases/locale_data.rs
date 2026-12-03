@@ -368,28 +368,16 @@ fn submitting(
     common
 }
 
-/// The read cases on the resolver `constructed`. Each traces Decision
-/// 015-133, which adopts 017's representation of the data, and Decision
-/// 015-016, which defines the dataset and its semantic digest, and a
-/// match's also 015-135, which makes data that disagrees with the admitted
-/// member a data failure.
+/// The read cases on the resolver `constructed`.
 fn reads(constructed: &ConstructedResolver) -> impl Iterator<Item = Case> + '_ {
     let storefront = Storefront::new();
-    READS.iter().map(move |(id, check, altered)| {
-        let decisions: &[&str] = if *check == MATCHING {
-            &["015-016", "015-133", "015-135"]
-        } else {
-            &["015-016", "015-133"]
-        };
-        Case {
-            id,
-            common: submitting(constructed, &storefront, id, &altered.files()),
-            file: Side::Paired(storefront.file()),
-            programmatic: Side::Paired(storefront.programmatic()),
-            decisions,
-            checks: std::slice::from_ref(check),
-            relations: Vec::new(),
-        }
+    READS.iter().map(move |(id, check, altered)| Case {
+        id,
+        common: submitting(constructed, &storefront, id, &altered.files()),
+        file: Side::Paired(storefront.file()),
+        programmatic: Side::Paired(storefront.programmatic()),
+        checks: std::slice::from_ref(check),
+        relations: Vec::new(),
     })
 }
 
@@ -399,14 +387,10 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let mut cases = Vec::new();
     for &(name, exceeded, at_bound, checks, how) in &BOUNDED {
         let count = count(constructed, name, checks[0], how);
-        let decisions: &[&str] = match how {
-            Count::LongestPayload => &["015-145", "015-157"],
-            Count::Probed => &["015-145"],
-        };
         let over = bounded(name, count - 1);
-        cases.push(paired(constructed, exceeded, &over, decisions, checks));
+        cases.push(paired(constructed, exceeded, &over, checks));
         let at = bounded(name, count);
-        cases.push(paired(constructed, at_bound, &at, decisions, &[]));
+        cases.push(paired(constructed, at_bound, &at, &[]));
     }
     cases.extend(reads(constructed));
     cases

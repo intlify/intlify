@@ -57,11 +57,7 @@
   },
   "verificationOwner": "020",
   "traceability": {
-    "decisionIds": [
-      "015-030"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

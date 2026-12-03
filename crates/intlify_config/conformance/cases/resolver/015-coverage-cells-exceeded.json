@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-161",
-      "015-162"
-    ],
     "ruleIds": [
       "015.coverage.cells.within-bound"
     ],
     "checkIds": [
       "coverage.cells.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

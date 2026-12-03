@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-120",
-      "015-121"
-    ],
     "ruleIds": [
       "015.input-admission.resource-limit-policy-verification-input.verification-identity-mismatch"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

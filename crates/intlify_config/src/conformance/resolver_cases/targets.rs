@@ -128,14 +128,8 @@ fn relations(storefront: &mut Storefront) -> &mut Value {
     &mut app(storefront)["deploymentGroups"]["web"]["hydrationRelations"]
 }
 
-/// One case: its ID, the checks its outcomes report, the decisions it
-/// shows, and the change.
-type Changed = (
-    &'static str,
-    &'static [&'static str],
-    &'static [&'static str],
-    Change,
-);
+/// One case: its ID, the checks its outcomes report, and the change.
+type Changed = (&'static str, &'static [&'static str], Change);
 
 /// The cases of each check of Phases 11 to 13 that refuses a target, a
 /// group, or a relation, in the order of their checks.
@@ -143,13 +137,11 @@ static CHANGED: [Changed; 17] = [
     (
         "015-target-locales-not-subset",
         &["target.requested-locales.project-subset"],
-        &["015-005", "015-028"],
         |storefront| storefront.add_worker(&["ja", "de"]),
     ),
     (
         "015-target-default-locale-not-supported",
         &["target.effective-default.supported"],
-        &["015-028"],
         |storefront| {
             storefront.add_worker(&["ja"]);
             app(storefront)["targetProfiles"][JOBS.1]["defaultRequestedLocale"] = json!("en");
@@ -158,7 +150,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-target-locale-direction-missing",
         &["target.requested-locales.directed"],
-        &["015-139"],
         |storefront| {
             app(storefront)["requestedLocales"] = json!(["ja", "en", "zh"]);
             storefront.add_worker(&["ja", "zh"]);
@@ -167,19 +158,16 @@ static CHANGED: [Changed; 17] = [
     (
         "015-group-member-unknown",
         &["group.member.known"],
-        &["015-034", "015-044"],
         |storefront| *members(storefront) = json!(["browser", "server", "mobile"]),
     ),
     (
         "015-group-member-duplicate",
         &["group.member.unique"],
-        &["015-034", "015-044"],
         |storefront| *members(storefront) = json!(["browser", "server", "browser"]),
     ),
     (
         "015-group-target-unassigned",
         &["group.target.single-group"],
-        &["015-034", "015-044"],
         |storefront| {
             storefront.add_worker(&["ja"]);
             app(storefront)["deploymentGroups"]
@@ -191,7 +179,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-group-target-assigned-to-multiple-groups",
         &["group.target.single-group"],
-        &["015-034", "015-044"],
         |storefront| {
             storefront.add_worker(&["ja"]);
             app(storefront)["deploymentGroups"][JOBS.0]["members"] = json!(["worker", "browser"]);
@@ -200,13 +187,11 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-endpoint-unknown",
         &["hydration.endpoint.known", "hydration.endpoint.same-group"],
-        &["015-034", "015-044"],
         |storefront| *relations(storefront) = json!([{ "server": "edge", "client": "browser" }]),
     ),
     (
         "015-hydration-endpoint-cross-group",
         &["hydration.endpoint.same-group"],
-        &["015-034", "015-044"],
         |storefront| {
             worker_in(storefront, JOBS.0, &[CLIENT]);
             *relations(storefront) = json!([
@@ -218,19 +203,16 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-server-capability-missing",
         &["hydration.endpoint.role"],
-        &["015-034", "015-044"],
         |storefront| reprofile(storefront, "server", &[], |_| {}),
     ),
     (
         "015-hydration-client-capability-missing",
         &["hydration.endpoint.role"],
-        &["015-034", "015-044"],
         |storefront| reprofile(storefront, "browser", &[], |_| {}),
     ),
     (
         "015-hydration-endpoint-equal",
         &["hydration.relation.distinct-endpoints"],
-        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT, SERVER], |_| {});
             *relations(storefront) = json!([{ "server": "browser", "client": "browser" }]);
@@ -239,7 +221,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-relation-duplicate",
         &["hydration.relation.unique"],
-        &["015-034", "015-044"],
         |storefront| {
             *relations(storefront) = json!([
                 { "server": "server", "client": "browser" },
@@ -250,7 +231,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-requested-locales-different",
         &["hydration.relation.same-requested-locales"],
-        &["015-034", "015-044", "015-055"],
         |storefront| {
             app(storefront)["targetProfiles"]["server"]["requestedLocales"] = json!(["en"]);
         },
@@ -258,7 +238,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-effective-default-different",
         &["hydration.relation.same-effective-default"],
-        &["015-034", "015-044", "015-055"],
         |storefront| {
             app(storefront)["targetProfiles"]["server"]["defaultRequestedLocale"] = json!("ja");
         },
@@ -266,7 +245,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-capability-incompatible",
         &["hydration.relation.static-compatibility"],
-        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT], |content| {
                 content["mf2Specification"]["revision"] = json!("47");
@@ -276,7 +254,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-hydration-dual-role",
         &["hydration.target.single-role"],
-        &["015-034", "015-044"],
         |storefront| {
             reprofile(storefront, "browser", &[CLIENT, SERVER], |_| {});
             reprofile(storefront, "server", &[CLIENT, SERVER], |_| {});
@@ -358,17 +335,17 @@ fn widened(name: &str, widen: Change, limit: u64) -> Storefront {
 /// exact-bound cases.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let mut cases = Vec::new();
-    for (id, checks, decisions, change) in &CHANGED {
+    for (id, checks, change) in &CHANGED {
         let mut storefront = Storefront::new();
         change(&mut storefront);
-        cases.push(paired(constructed, id, &storefront, decisions, checks));
+        cases.push(paired(constructed, id, &storefront, checks));
     }
     for &(name, exceeded, at_bound, checks, widen) in &COUNTED {
         let at = |limit| widened(name, widen, limit);
         let count = count(constructed, &at(1), Group::TargetGrouping, name);
         let over = at(count - 1);
-        cases.push(paired(constructed, exceeded, &over, &["015-162"], checks));
-        cases.push(paired(constructed, at_bound, &at(count), &["015-162"], &[]));
+        cases.push(paired(constructed, exceeded, &over, checks));
+        cases.push(paired(constructed, at_bound, &at(count), &[]));
     }
     cases
 }
@@ -482,7 +459,7 @@ mod tests {
     /// its group, and both targets that take both roles.
     #[test]
     fn each_changed_case_is_refused_with_its_reasons() {
-        for ((id, checks, _, _), (refused, expected)) in CHANGED.iter().zip(&REFUSALS) {
+        for ((id, checks, _), (refused, expected)) in CHANGED.iter().zip(&REFUSALS) {
             assert_eq!(id, refused);
             let (_, done) = run_of(id);
             assert_eq!(done.len(), 2, "{id}");

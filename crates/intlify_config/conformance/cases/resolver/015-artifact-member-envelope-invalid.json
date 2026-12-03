@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-040"
-    ],
     "ruleIds": [
       "015.artifact.member.admissible"
     ],
     "checkIds": [
       "artifact.member.admissible"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

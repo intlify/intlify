@@ -33,18 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-089",
-      "015-091",
-      "015-160",
-      "015-167"
-    ],
     "ruleIds": [
       "015.selection.selector.within-capability"
     ],
     "checkIds": [
       "selection.selector.within-capability"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

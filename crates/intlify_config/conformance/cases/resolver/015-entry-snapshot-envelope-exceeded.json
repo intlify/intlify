@@ -29,17 +29,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-114",
-      "015-199",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.within-snapshot-envelope-canonical-bytes"
     ],
     "checkIds": [
       "entry.input.within-snapshot-envelope-canonical-bytes"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

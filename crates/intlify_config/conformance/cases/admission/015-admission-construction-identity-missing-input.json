@@ -19,20 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-095",
-      "015-117",
-      "015-125",
-      "015-143"
-    ],
     "ruleIds": [
       "015.input-admission.resolver-construction-identity-reference.missing-construction-identity"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

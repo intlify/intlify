@@ -13,15 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-059",
-      "015-086",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.registryPackage.envelope"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

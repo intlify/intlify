@@ -29,18 +29,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-060",
-      "015-065",
-      "015-067",
-      "015-069"
-    ],
     "ruleIds": [
       "015.reporting.diagnostic-domain.complete"
     ],
     "checkIds": [
       "reporting.diagnostic-domain.complete"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

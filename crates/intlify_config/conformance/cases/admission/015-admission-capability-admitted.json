@@ -163,15 +163,6 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-101",
-      "015-110",
-      "015-128"
-    ],
     "ruleIds": [
       "015.input-admission.implementation-capability.missing-capability",
       "015.input-admission.implementation-capability.malformed-capability",
@@ -183,7 +174,6 @@
       "015.input-admission.implementation-capability.unrepresentable-bound",
       "015.input-admission.implementation-capability.below-bootstrap-minimum"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

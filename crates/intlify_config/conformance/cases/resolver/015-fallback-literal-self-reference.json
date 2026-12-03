@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-030",
-      "015-158"
-    ],
     "ruleIds": [
       "015.fallback.candidate.distinct-from-source"
     ],
     "checkIds": [
       "fallback.candidate.distinct-from-source"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

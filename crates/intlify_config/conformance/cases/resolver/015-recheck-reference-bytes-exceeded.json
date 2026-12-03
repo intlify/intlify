@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-050",
-      "015-054"
-    ],
     "ruleIds": [
       "015.resource-policy.reference-bytes.within-bound"
     ],
     "checkIds": [
       "resource-policy.reference-bytes.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

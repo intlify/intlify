@@ -16,14 +16,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-141",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.all.construction-bounds"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -54,14 +54,6 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-087",
-      "015-165"
-    ],
     "ruleIds": [
       "015.input-admission.profile-resolution-specification-input.missing-input",
       "015.input-admission.profile-resolution-specification-input.over-bound-member",
@@ -69,7 +61,6 @@
       "015.input-admission.profile-resolution-specification-input.duplicate-member",
       "015.input-admission.profile-resolution-specification-input.unknown-member"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

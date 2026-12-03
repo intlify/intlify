@@ -35,7 +35,6 @@ pub(crate) mod admission_cases;
 pub(crate) mod case;
 pub(crate) mod construction;
 pub(crate) mod construction_cases;
-pub(crate) mod coverage_items;
 pub(crate) mod fixture;
 pub(crate) mod handoff_vectors;
 pub(crate) mod index;

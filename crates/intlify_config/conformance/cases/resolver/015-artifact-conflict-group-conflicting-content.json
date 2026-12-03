@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-040",
-      "015-159"
-    ],
     "ruleIds": [
       "015.artifact.conflict-group.consistent-content"
     ],
     "checkIds": [
       "artifact.conflict-group.consistent-content"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

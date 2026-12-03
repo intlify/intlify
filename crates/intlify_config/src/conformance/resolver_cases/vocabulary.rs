@@ -107,7 +107,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             common: storefront.common_with(constructed, change),
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: &["015-099", "015-138"],
             checks: std::slice::from_ref(check),
             relations: Vec::new(),
         })

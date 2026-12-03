@@ -40,10 +40,6 @@
 
 use serde_json::{json, Value};
 
-/// The decisions every binding-subset vector rests on: the consumer
-/// boundaries, and the sidecar projected to each consumer's minimum subset.
-pub(super) const DECISIONS: [&str; 2] = ["015-045", "015-058"];
-
 /// A consumer 015's table names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Consumer {

@@ -33,17 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-057",
-      "015-087",
-      "015-135"
-    ],
     "ruleIds": [
       "015.specification.delivery-graph.supported"
     ],
     "checkIds": [
       "specification.delivery-graph.supported"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

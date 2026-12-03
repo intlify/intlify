@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-040",
-      "015-121"
-    ],
     "ruleIds": [
       "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

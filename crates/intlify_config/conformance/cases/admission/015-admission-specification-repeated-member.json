@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-087",
-      "015-165"
-    ],
     "ruleIds": [
       "015.input-admission.profile-resolution-specification-input.duplicate-member"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

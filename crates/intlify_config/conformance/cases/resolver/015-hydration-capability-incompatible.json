@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-034",
-      "015-044"
-    ],
     "ruleIds": [
       "015.hydration.relation.static-compatibility"
     ],
     "checkIds": [
       "hydration.relation.static-compatibility"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

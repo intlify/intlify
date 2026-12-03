@@ -33,17 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-034",
-      "015-044",
-      "015-055"
-    ],
     "ruleIds": [
       "015.hydration.relation.same-requested-locales"
     ],
     "checkIds": [
       "hydration.relation.same-requested-locales"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

@@ -46,7 +46,6 @@ use crate::resolver::dependency::SemanticGroup;
 
 use super::case::{ManifestKind, REVISION};
 use super::construction_cases::Cases;
-use super::coverage_items;
 use super::index::SuiteFile;
 use super::resolver_cases::{expected_path, FALLBACK, NEGOTIATION, STOREFRONT, TWO_GROUPS};
 
@@ -107,11 +106,6 @@ const BINDING_GROUPS: [SemanticGroup; 4] = [
 /// Graph Specification and placement policy, and the groups whose selected
 /// members the graphs partition.
 const GRAPH_GROUPS: [SemanticGroup; 2] = [SemanticGroup::Delivery, SemanticGroup::DeploymentGroups];
-
-/// The decisions every Group ID selection vector rests on: one complete
-/// group per transaction, 015's selection vectors beside 020's selector
-/// admission, and the canonical order of groups and members.
-const DECISIONS: [&str; 3] = ["015-034", "015-044", "015-049"];
 
 /// What 020 concludes from a vector's selectors.
 #[derive(Debug, Clone, Copy)]
@@ -279,7 +273,7 @@ fn expected(resolver: &Cases, id: &str) -> Value {
 
 /// One vector before it is written: its ID, its producer, the facts and
 /// bindings the producer gives, the consumer inputs and the relationship,
-/// its owner, and the decisions it rests on.
+/// and its owner.
 struct Written {
     id: String,
     producer: &'static str,
@@ -287,7 +281,6 @@ struct Written {
     inputs: Value,
     relationship: Value,
     owner: &'static str,
-    decisions: &'static [&'static str],
 }
 
 /// The suite's Handoff Vectors, in ascending unsigned byte order of their
@@ -333,7 +326,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             }),
             relationship,
             owner: "020",
-            decisions: &DECISIONS,
         });
     }
     let groups = NEGOTIATION_GROUPS.map(SemanticGroup::id);
@@ -349,7 +341,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: "027",
-            decisions: &negotiation::DECISIONS,
         });
     }
     let storefront = expected(resolver, STOREFRONT);
@@ -371,7 +362,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: "016",
-            decisions: &sources::SOURCE_DECISIONS,
         });
     }
     let groups = FALLBACK_GROUPS.map(SemanticGroup::id);
@@ -387,7 +377,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: "020",
-            decisions: &sources::FALLBACK_DECISIONS,
         });
     }
     let groups = COVERAGE_GROUPS.map(SemanticGroup::id);
@@ -409,7 +398,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: "020",
-            decisions: &coverage::DECISIONS,
         });
     }
     let groups = BINDING_GROUPS.map(SemanticGroup::id);
@@ -431,7 +419,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: vector.consumer.owner(),
-            decisions: &bindings::DECISIONS,
         });
     }
     let groups = GRAPH_GROUPS.map(SemanticGroup::id);
@@ -453,7 +440,6 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             inputs,
             relationship,
             owner: "020",
-            decisions: &graphs::DECISIONS,
         });
     }
     let mut files = Vec::new();
@@ -471,10 +457,8 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
             "expectedRelationship": { "json": vector.relationship },
             "verificationOwner": vector.owner,
             "traceability": {
-                "decisionIds": vector.decisions,
                 "ruleIds": [],
                 "checkIds": [],
-                "coverageItemIds": coverage_items::of(&vector.id),
             },
         }))?;
         let path = format!("{CASES}/{}.json", vector.id);

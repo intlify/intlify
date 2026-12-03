@@ -32,11 +32,6 @@
 
 use serde_json::{json, Map, Value};
 
-/// The decisions every coverage vector rests on: the coverage decision
-/// table and its modes, and the fallback policy whose order a
-/// `fallback-allowed` requirement selects from.
-pub(super) const DECISIONS: [&str; 2] = ["015-030", "015-031"];
-
 /// A definition's state as a Store offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum State {

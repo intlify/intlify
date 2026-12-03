@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-136"
-    ],
     "ruleIds": [
       "015.artifact.target-profile-reference.resolved"
     ],
     "checkIds": [
       "artifact.target-profile-reference.resolved"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

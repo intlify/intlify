@@ -13,15 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-116",
-      "015-142",
-      "015-143"
-    ],
     "ruleIds": [
       "015.construction.all.implemented-authority"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

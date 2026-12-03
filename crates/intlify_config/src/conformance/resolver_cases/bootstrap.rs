@@ -119,14 +119,13 @@ fn holding(storefront: &mut Storefront, content: Value) {
 type Change = fn(&mut Storefront);
 
 /// One case of candidate selection or body admission: its ID, the check it
-/// is refused for, the Finding code and reason it shows, the decisions it
-/// shows, and how it changes the storefront.
+/// is refused for, the Finding code and reason it shows, and how it changes
+/// the storefront.
 type Refused = (
     &'static str,
     &'static str,
     &'static str,
     &'static str,
-    &'static [&'static str],
     Change,
 );
 
@@ -144,7 +143,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "role-kind-mismatch",
-        &["015-054", "015-103", "015-111", "015-136"],
         |storefront| reference(storefront)["kind"] = json!("trust-policy"),
     ),
     (
@@ -152,7 +150,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "specification-revision-unsupported",
-        &["015-054", "015-103", "015-111"],
         |storefront| reference(storefront)["specificationRevision"] = json!("1"),
     ),
     (
@@ -160,7 +157,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         COLLECTION,
         "conflicting-content",
-        &["015-054", "015-088", "015-103", "015-111"],
         |storefront| storefront.members.push(other_policy()),
     ),
     (
@@ -168,7 +164,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         COLLECTION,
         "duplicate-envelope",
-        &["015-054", "015-088", "015-103", "015-111"],
         |storefront| {
             let duplicate = storefront.members[0].clone();
             storefront.members.push(duplicate);
@@ -179,7 +174,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "digest-mismatch",
-        &["015-054", "015-103", "015-111"],
         |storefront| {
             let digest = tuple_of(&other_policy()).semantic_digest;
             reference(storefront)["semanticDigest"] = json!(digest.as_str());
@@ -190,7 +184,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "specification-revision-mismatch",
-        &["015-054", "015-103", "015-111", "015-163"],
         |storefront| {
             let mut member = storefront.members[0].clone();
             member["specification"]["revision"] = json!("1");
@@ -202,7 +195,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "revision-mismatch",
-        &["015-054", "015-103", "015-111"],
         |storefront| reference(storefront)["revision"] = json!("2"),
     ),
     (
@@ -210,7 +202,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "kind-mismatch",
-        &["015-054", "015-103", "015-111"],
         |storefront| reference(storefront)["identity"] = json!("storefront-trust"),
     ),
     (
@@ -218,7 +209,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "identity-mismatch",
-        &["015-054", "015-103", "015-111"],
         |storefront| reference(storefront)["identity"] = json!("storefront-other"),
     ),
     (
@@ -226,7 +216,6 @@ static REFUSED: [Refused; 14] = [
         CANDIDATE,
         REFERENCE,
         "not-found",
-        &["015-054", "015-103", "015-111"],
         |storefront| {
             storefront.members.remove(0);
         },
@@ -236,7 +225,6 @@ static REFUSED: [Refused; 14] = [
         BODY,
         POLICY,
         "body-integrity-invalid",
-        &["015-103", "015-111", "015-118", "015-120"],
         |storefront| {
             let pinned = tuple_of(&other_policy());
             storefront.pin(&pinned);
@@ -247,7 +235,6 @@ static REFUSED: [Refused; 14] = [
         BODY,
         POLICY,
         "body-schema-invalid",
-        &["015-103", "015-111", "015-118"],
         |storefront| holding(storefront, json!({ "extra": true })),
     ),
     (
@@ -255,7 +242,6 @@ static REFUSED: [Refused; 14] = [
         BODY,
         POLICY,
         "project-profile-resolution-missing",
-        &["015-041", "015-103", "015-111"],
         |storefront| holding(storefront, json!({})),
     ),
     (
@@ -263,7 +249,6 @@ static REFUSED: [Refused; 14] = [
         BODY,
         POLICY,
         "project-profile-resolution-invalid",
-        &["015-041", "015-103", "015-111"],
         |storefront| holding(storefront, json!({ SECTION: {} })),
     ),
 ];
@@ -277,7 +262,6 @@ fn paired(
     constructed: &ConstructedResolver,
     id: &'static str,
     storefront: &Storefront,
-    decisions: &'static [&'static str],
     checks: &'static [&'static str],
 ) -> Case {
     Case {
@@ -285,7 +269,6 @@ fn paired(
         common: storefront.common(constructed),
         file: Side::Paired(storefront.file()),
         programmatic: Side::Paired(storefront.programmatic()),
-        decisions,
         checks,
         relations: Vec::new(),
     }
@@ -299,23 +282,16 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         let name = bound.id().name;
         for (id, limit, checks) in [(exceeded, count - 1, checks), (at_bound, count, &[][..])] {
             let storefront = Storefront::new().with_bootstrap("artifactBootstrap", name, limit);
-            cases.push(paired(
-                constructed,
-                id,
-                &storefront,
-                &["015-061", "015-145", "015-164"],
-                checks,
-            ));
+            cases.push(paired(constructed, id, &storefront, checks));
         }
     }
-    for (id, check, _, _, decisions, change) in &REFUSED {
+    for (id, check, _, _, change) in &REFUSED {
         let mut storefront = Storefront::new();
         change(&mut storefront);
         cases.push(paired(
             constructed,
             id,
             &storefront,
-            decisions,
             std::slice::from_ref(check),
         ));
     }
@@ -324,7 +300,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         constructed,
         INCOMPATIBLE,
         &Storefront::split(&needs_more, limits()),
-        &["015-101", "015-110"],
         &["resource-policy.resource-limits.compatible"],
     ));
     cases
@@ -377,7 +352,7 @@ mod tests {
     /// decision, on both sides (Decision 015-111).
     #[test]
     fn each_refused_case_shows_its_code_and_reason() {
-        for &(id, check, code, reason, _, _) in &REFUSED {
+        for &(id, check, code, reason, _) in &REFUSED {
             let (_, done) = run_of(id);
             assert_eq!(done.len(), 2, "{id}");
             for (side, done) in done {

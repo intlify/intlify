@@ -33,9 +33,6 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [
       "015.group.member.within-bound",
       "015.hydration.endpoint.within-bound",
@@ -45,7 +42,6 @@
       "group.member.within-bound",
       "hydration.endpoint.within-bound",
       "locale.target-id.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

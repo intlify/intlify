@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-040",
-      "015-177"
-    ],
     "ruleIds": [
       "015.artifact.member.single-occurrence"
     ],
     "checkIds": [
       "artifact.member.single-occurrence"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

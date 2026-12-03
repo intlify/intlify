@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-050",
-      "015-119"
-    ],
     "ruleIds": [
       "015.resource-policy.artifact-bytes.within-capability"
     ],
     "checkIds": [
       "resource-policy.artifact-bytes.within-capability"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

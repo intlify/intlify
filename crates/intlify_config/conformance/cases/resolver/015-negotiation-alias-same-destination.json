@@ -33,10 +33,6 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-023",
-      "015-029"
-    ],
     "ruleIds": [
       "015.locale.alias-key.canonical",
       "015.negotiation.alias-key.unique"
@@ -44,7 +40,6 @@
     "checkIds": [
       "locale.alias-key.canonical",
       "negotiation.alias-key.unique"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

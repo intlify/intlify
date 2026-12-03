@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-016",
-      "015-133"
-    ],
     "ruleIds": [
       "015.specification.locale-data.manifest-intact"
     ],
     "checkIds": [
       "specification.locale-data.manifest-intact"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

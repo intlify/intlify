@@ -33,18 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-054",
-      "015-103",
-      "015-111",
-      "015-163"
-    ],
     "ruleIds": [
       "015.resource-policy.resource-limits.bootstrap-candidate"
     ],
     "checkIds": [
       "resource-policy.resource-limits.bootstrap-candidate"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

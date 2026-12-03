@@ -32,15 +32,6 @@
 
 use serde_json::{json, Value};
 
-/// The decisions every source-locale vector rests on: the optional project
-/// source default, inherited only by application Intents that omit their
-/// source locale.
-pub(super) const SOURCE_DECISIONS: [&str; 1] = ["015-026"];
-
-/// The decisions every fallback vector rests on: the complete,
-/// non-recursive fallback sequences with the Intent source-locale candidate.
-pub(super) const FALLBACK_DECISIONS: [&str; 1] = ["015-030"];
-
 /// One Intent as 016 receives it: its owner and the source locale its
 /// authoring states, explicitly for an application Intent or as published
 /// for a library Intent.

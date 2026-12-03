@@ -35,20 +35,11 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-168",
-      "015-169"
-    ],
     "ruleIds": [
       "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
       "015.input-admission.intent-surface-class-vocabulary-artifact.malformed-envelope",
       "015.input-admission.safe-origin-kind.missing-safe-origin-kind"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -77,14 +77,6 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-123",
-      "015-204"
-    ],
     "ruleIds": [
       "015.input-admission.programmatic-call-site-evidence-input.unsafe-host-inspection",
       "015.input-admission.programmatic-call-site-evidence-input.over-bound-input",
@@ -97,7 +89,6 @@
       "015.input-admission.programmatic-call-site-evidence-input.unbound-source-revision",
       "015.input-admission.programmatic-call-site-evidence-input.source-snapshot-mismatch"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

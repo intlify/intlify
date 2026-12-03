@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-099",
-      "015-138"
-    ],
     "ruleIds": [
       "015.specification.vocabulary.asserted"
     ],
     "checkIds": [
       "specification.vocabulary.asserted"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

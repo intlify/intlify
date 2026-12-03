@@ -20,10 +20,9 @@
 //! the fixture itself, and a refused case its row's reason, so no case's
 //! expectation is what the boundary it checks computes. A refusal shows only
 //! its first reason, so two rows of a kind that share a reason are
-//! told apart only by the inputs made for them, which differ. Each case traces the
-//! decisions of its boundary and, as its rule IDs, its row's
-//! `015.input-admission.<kind>.<reason>` pair, the admitted case each pair of
-//! its kind.
+//! told apart only by the inputs made for them, which differ. Each case traces,
+//! as its rule IDs, its row's `015.input-admission.<kind>.<reason>` pair, the
+//! admitted case each pair of its kind.
 
 use std::collections::BTreeMap;
 
@@ -42,7 +41,6 @@ use super::case::{
     ManifestKind, BOUNDARY_PRECEDENCE, COMMON_SET, COMMON_SLOTS, ENTRY_SET, REVISION,
 };
 use super::construction_cases::{self, Cases, CONSTRUCTED};
-use super::coverage_items;
 use super::fixture::written;
 use super::index::SuiteFile;
 
@@ -72,11 +70,6 @@ const MANIFEST: &[u8] = include_bytes!("../../../intlify_locale_icu4x/data/manif
 /// root.
 const PAYLOADS: &str = "fixtures/admission/locale-data";
 
-/// The decisions every case traces: the dedicated case types and closed
-/// reasons, the singular reason and pinned precedence, the construction the
-/// case names, and the boundaries' order.
-const SHARED_DECISIONS: [&str; 4] = ["015-096", "015-112", "015-122", "015-144"];
-
 /// A kind's cases before they are written: the fixture its boundary admits
 /// and the normalized input that case expects, and for each row of the
 /// kind's failure precedence, in order, the fixture that row refuses.
@@ -89,11 +82,10 @@ struct KindCases {
 }
 
 /// One boundary kind of the table: its name, the short name its case IDs
-/// use, the decisions its cases trace beyond the shared ones, and its cases.
+/// use, and its cases.
 struct Kind {
     name: &'static str,
     short: &'static str,
-    decisions: &'static [&'static str],
     cases: fn(&Context) -> KindCases,
 }
 
@@ -109,79 +101,66 @@ const KINDS: [Kind; 13] = [
     Kind {
         name: "profile-resolution-specification-input",
         short: "specification",
-        decisions: &["015-087", "015-165"],
         cases: specification,
     },
     Kind {
         name: "intent-surface-class-vocabulary-artifact",
         short: "vocabulary",
-        decisions: &["015-099", "015-138"],
         cases: vocabulary,
     },
     Kind {
         name: "locale-canonicalization-data-artifact",
         short: "locale-data",
-        decisions: &["015-014", "015-121"],
         cases: locale_data,
     },
     Kind {
         name: "submitted-profile-resolution-artifact-collection",
         short: "collection",
-        decisions: &["015-040", "015-121"],
         cases: collection,
     },
     Kind {
         name: "resource-limit-policy-verification-input",
         short: "verification",
-        decisions: &["015-120", "015-121"],
         cases: verification,
     },
     Kind {
         name: "safe-origin-kind",
         short: "origin",
-        decisions: &["015-084", "015-166"],
         cases: origin,
     },
     Kind {
         name: "external-profile-selector-binding",
         short: "selector",
-        decisions: &["015-089", "015-167"],
         cases: selector,
     },
     Kind {
         name: "file-source-identity-revision",
         short: "file-source",
-        decisions: &["015-080", "015-149"],
         cases: file_source,
     },
     Kind {
         name: "programmatic-entry-identity-revision",
         short: "entry-source",
-        decisions: &["015-123", "015-149"],
         cases: entry_source,
     },
     Kind {
         name: "programmatic-entry-snapshot",
         short: "snapshot",
-        decisions: &["015-098", "015-146", "015-200"],
         cases: snapshot,
     },
     Kind {
         name: "programmatic-call-site-evidence-input",
         short: "call-site",
-        decisions: &["015-123", "015-204"],
         cases: call_site,
     },
     Kind {
         name: "implementation-capability",
         short: "capability",
-        decisions: &["015-101", "015-110", "015-128"],
         cases: implementation_capability,
     },
     Kind {
         name: "resolver-construction-identity-reference",
         short: "construction-identity",
-        decisions: &["015-095", "015-117", "015-125", "015-143"],
         cases: construction_identity,
     },
 ];
@@ -973,7 +952,6 @@ struct Case {
     kind: &'static str,
     fixture: Value,
     expected: Value,
-    decisions: Vec<&'static str>,
     rules: Vec<String>,
 }
 
@@ -1001,11 +979,6 @@ fn all() -> Result<(Vec<Case>, Vec<SuiteFile>), serde_json::Error> {
                 refused: rows.iter().copied().zip(built.refused.clone()).collect(),
             },
         );
-        let decisions = SHARED_DECISIONS
-            .iter()
-            .chain(kind.decisions)
-            .copied()
-            .collect::<Vec<_>>();
         let mut pairs = Vec::new();
         for (_, reason) in rows {
             let pair = rule(kind.name, reason);
@@ -1022,7 +995,6 @@ fn all() -> Result<(Vec<Case>, Vec<SuiteFile>), serde_json::Error> {
                 "normalizedInput": built.normalized,
                 "resolverInvoked": false,
             }),
-            decisions: decisions.clone(),
             rules: pairs,
         });
         for (row, fixture) in rows.iter().zip(built.refused) {
@@ -1031,7 +1003,6 @@ fn all() -> Result<(Vec<Case>, Vec<SuiteFile>), serde_json::Error> {
                 kind: kind.name,
                 fixture,
                 expected: refused(row.1),
-                decisions: decisions.clone(),
                 rules: vec![rule(kind.name, row.1)],
             });
         }
@@ -1063,30 +1034,18 @@ impl Built {
     }
 }
 
-/// The decisions the common step's cases trace beyond the shared ones: the
-/// step, and its case kind.
-const COMMON_DECISIONS: [&str; 2] = ["015-168", "015-169"];
-
-/// The decisions a file entry's step cases trace beyond the shared ones.
-const FILE_DECISIONS: [&str; 2] = ["015-172", "015-173"];
-
-/// The decisions a programmatic entry's step cases trace beyond the shared
-/// ones.
-const PROGRAMMATIC_DECISIONS: [&str; 2] = ["015-173", "015-201"];
-
 /// A step case's failure: its slot, its boundary kind, and its reason.
 type Failure = (SafeOriginKind, &'static str, &'static str);
 
 /// The origin boundary's kind.
 const ORIGIN: &str = "safe-origin-kind";
 
-/// A step case: its ID's tail, its kind, its decisions, its fixture, and the
-/// admitted set it expects, or its failures. An admitted case traces every
+/// A step case: its ID's tail, its kind, its fixture, and the admitted set
+/// it expects, or its failures. An admitted case traces every
 /// pair of its step's boundaries, and a refused one each pair it fails with.
 fn step_case(
     tail: &str,
     kind: &'static str,
-    decisions: &[&'static str],
     fixture: Value,
     expected: Result<Value, &[Failure]>,
     boundaries: &[&str],
@@ -1130,7 +1089,6 @@ fn step_case(
         kind,
         fixture,
         expected,
-        decisions: SHARED_DECISIONS.iter().chain(decisions).copied().collect(),
         rules,
     }
 }
@@ -1165,7 +1123,6 @@ fn common_steps(kinds: &BTreeMap<&str, Built>) -> Vec<Case> {
         step_case(
             tail,
             COMMON_SET,
-            &COMMON_DECISIONS,
             fixture,
             expected,
             &[&[ORIGIN][..], &boundaries[..]].concat(),
@@ -1305,7 +1262,6 @@ fn file_steps(context: &Context, kinds: &BTreeMap<&str, Built>) -> Vec<Case> {
         step_case(
             tail,
             ENTRY_SET,
-            &FILE_DECISIONS,
             fixture,
             expected,
             &[ORIGIN, source, selector],
@@ -1412,7 +1368,6 @@ fn programmatic_steps(context: &Context, kinds: &BTreeMap<&str, Built>) -> Vec<C
         step_case(
             tail,
             ENTRY_SET,
-            &PROGRAMMATIC_DECISIONS,
             fixture,
             expected,
             &[ORIGIN, source, snapshot, call_site, selector],
@@ -1518,10 +1473,8 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             "expected": case.expected,
             "verificationOwner": "intlify_config",
             "traceability": {
-                "decisionIds": case.decisions,
                 "ruleIds": case.rules,
                 "checkIds": [],
-                "coverageItemIds": coverage_items::of(&case.id),
             },
         }))?;
         let path = format!("{CASES}/{}.json", case.id);
@@ -1600,8 +1553,7 @@ mod tests {
 
     /// Each kind of the boundary table, in the order of the precedence, has
     /// its admitted case, which traces each of its pairs, and one case for
-    /// each row, which traces its row's pair; every case traces the shared
-    /// decisions and its kind's.
+    /// each row, which traces its row's pair.
     #[test]
     fn each_kind_has_its_admitted_case_and_one_for_each_row() {
         assert_eq!(
@@ -1627,8 +1579,6 @@ mod tests {
         assert!(cases.windows(2).all(|pair| pair[0].id < pair[1].id));
         for case in cases {
             let kind = KINDS.iter().find(|kind| kind.name == case.kind).unwrap();
-            assert_eq!(case.decisions[..4], SHARED_DECISIONS, "{}", case.id);
-            assert_eq!(case.decisions[4..], *kind.decisions, "{}", case.id);
             if case.expected["admitted"] == true {
                 assert_eq!(case.id, format!("015-admission-{}-admitted", kind.short));
                 let reasons = rows(kind.name)
@@ -1655,8 +1605,8 @@ mod tests {
 
     /// The two admission steps' 13 cases follow the kinds': the
     /// common step, a file entry, and a programmatic entry each have an
-    /// admitted case and a refused one. Each traces the shared decisions and
-    /// its step's; a refused one traces the pair of each of its failures,
+    /// admitted case and a refused one. A refused one traces the pair of each
+    /// of its failures,
     /// which run in slot rank with an origin's first, and an admitted one
     /// every pair of its step's boundaries, those of its refused cases among
     /// them.
@@ -1674,14 +1624,10 @@ mod tests {
                 .rank()
         };
         let mut seen = 0;
-        for (prefix, kind, decisions) in [
-            ("015-admission-common-", COMMON_SET, &COMMON_DECISIONS),
-            ("015-admission-entry-file-", ENTRY_SET, &FILE_DECISIONS),
-            (
-                "015-admission-entry-programmatic-",
-                ENTRY_SET,
-                &PROGRAMMATIC_DECISIONS,
-            ),
+        for (prefix, kind) in [
+            ("015-admission-common-", COMMON_SET),
+            ("015-admission-entry-file-", ENTRY_SET),
+            ("015-admission-entry-programmatic-", ENTRY_SET),
         ] {
             let own = steps
                 .iter()
@@ -1696,8 +1642,6 @@ mod tests {
             assert!(admitted.len() < own.len(), "{prefix}");
             for case in &own {
                 assert_eq!(case.kind, kind, "{}", case.id);
-                assert_eq!(case.decisions[..4], SHARED_DECISIONS, "{}", case.id);
-                assert_eq!(case.decisions[4..], *decisions, "{}", case.id);
                 if case.expected["admitted"] == true {
                     assert_eq!(case.rules, admitted[0].rules, "{}", case.id);
                     continue;

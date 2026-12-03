@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-119",
-      "015-160"
-    ],
     "ruleIds": [
       "015.entry.input.within-total-string-bytes"
     ],
     "checkIds": [
       "entry.input.within-total-string-bytes"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

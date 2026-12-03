@@ -33,16 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-027",
-      "015-162"
-    ],
     "ruleIds": [
       "015.locale.requested-set.within-bound"
     ],
     "checkIds": [
       "locale.requested-set.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

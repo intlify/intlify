@@ -62,15 +62,14 @@ fn storefront(limits: ResolutionLimits, second: bool) -> Storefront {
 }
 
 /// One profile-selection case: its ID, the bound it sets and to what, a
-/// second declaration or not, the selector both entries report, the checks
-/// its outcomes report, and the decisions it shows.
+/// second declaration or not, the selector both entries report, and the
+/// checks its outcomes report.
 struct Selection {
     id: &'static str,
     bound: Option<(&'static str, u64)>,
     second: bool,
     report: Value,
     checks: &'static [&'static str],
-    decisions: &'static [&'static str],
 }
 
 /// The profile-selection cases.
@@ -83,7 +82,6 @@ fn selections() -> Vec<Selection> {
             second: true,
             report: absent.clone(),
             checks: &["selection.selector.required"],
-            decisions: &["015-006", "015-038", "015-196"],
         },
         Selection {
             id: "015-selection-selector-invalid",
@@ -91,7 +89,6 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: string("Bad Key"),
             checks: &["selection.selector.valid"],
-            decisions: &["015-085", "015-090", "015-196"],
         },
         Selection {
             id: "015-selection-selector-unknown",
@@ -99,7 +96,6 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: string("web"),
             checks: &["selection.selector.declared"],
-            decisions: &["015-006", "015-085", "015-090", "015-196"],
         },
         Selection {
             id: "015-selection-profiles-exceeded",
@@ -107,7 +103,6 @@ fn selections() -> Vec<Selection> {
             second: true,
             report: string(SELECTED),
             checks: &["selection.profiles.within-capability"],
-            decisions: &["015-054", "015-119"],
         },
         Selection {
             id: "015-selection-profiles-at-bound",
@@ -115,7 +110,6 @@ fn selections() -> Vec<Selection> {
             second: true,
             report: string(SELECTED),
             checks: &[],
-            decisions: &["015-006", "015-054", "015-119"],
         },
         Selection {
             id: "015-selection-profile-id-exceeded",
@@ -123,7 +117,6 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: absent,
             checks: &["selection.profile-id.within-capability"],
-            decisions: &["015-054", "015-119"],
         },
         Selection {
             id: "015-selection-profile-id-at-bound",
@@ -131,7 +124,6 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: string(SELECTED),
             checks: &[],
-            decisions: &["015-054", "015-119"],
         },
         Selection {
             id: "015-selection-selector-exceeded",
@@ -139,7 +131,6 @@ fn selections() -> Vec<Selection> {
             second: false,
             report: json!({ "report": "over-limit-string" }),
             checks: &["selection.selector.within-capability"],
-            decisions: &["015-089", "015-091", "015-160", "015-167"],
         },
     ]
 }
@@ -161,7 +152,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 common: storefront.common(constructed),
                 file: Side::Paired(selecting(storefront.file(), &selection.report)),
                 programmatic: Side::Paired(selecting(storefront.programmatic(), &selection.report)),
-                decisions: selection.decisions,
                 checks: selection.checks,
                 relations: Vec::new(),
             }

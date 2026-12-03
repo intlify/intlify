@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-028"
-    ],
     "ruleIds": [
       "015.target.effective-default.supported"
     ],
     "checkIds": [
       "target.effective-default.supported"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

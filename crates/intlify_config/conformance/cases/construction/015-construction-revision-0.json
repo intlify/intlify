@@ -12,23 +12,6 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-059",
-      "015-086",
-      "015-095",
-      "015-100",
-      "015-107",
-      "015-108",
-      "015-110",
-      "015-116",
-      "015-124",
-      "015-125",
-      "015-126",
-      "015-140",
-      "015-141",
-      "015-142",
-      "015-143"
-    ],
     "ruleIds": [
       "015.construction.all.construction-bounds",
       "015.construction.profileSpecificationSchema.presence",
@@ -74,7 +57,6 @@
       "015.construction.all.cross-authority-rules",
       "015.construction.all.implemented-authority"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

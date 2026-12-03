@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-029"
-    ],
     "ruleIds": [
       "015.negotiation.destination.member"
     ],
     "checkIds": [
       "negotiation.destination.member"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

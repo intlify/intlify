@@ -29,17 +29,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-098",
-      "015-114",
-      "015-199"
-    ],
     "ruleIds": [
       "015.entry.input.json-compatible"
     ],
     "checkIds": [
       "entry.input.json-compatible"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

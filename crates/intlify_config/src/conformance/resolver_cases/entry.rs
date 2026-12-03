@@ -242,7 +242,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 common: bounded.common(constructed),
                 file: Side::Paired(bounded.file()),
                 programmatic: Side::Paired(bounded.programmatic()),
-                decisions: &["015-110", "015-202"],
                 checks,
                 relations: Vec::new(),
             });
@@ -265,7 +264,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 common: bounded.common(constructed),
                 file: Side::Paired(bounded.file()),
                 programmatic: Side::Paired(bounded.programmatic()),
-                decisions: &["015-119", "015-160"],
                 checks,
                 relations: Vec::new(),
             });
@@ -278,7 +276,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         common: common.clone(),
         file: Side::Paired(file(&storefront.spelled(&format!("{default},{default}")))),
         programmatic: Side::Unpaired("duplicate-object-member"),
-        decisions: &["015-150", "015-194", "015-202"],
         checks: &["entry.input.unique-members"],
         relations: Vec::new(),
     });
@@ -299,7 +296,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             common: common.clone(),
             file: Side::Paired(file(&storefront.spelled(spelling))),
             programmatic: Side::Paired(storefront.marked(reason)),
-            decisions: &["015-098", "015-202"],
             checks: &["entry.input.json-compatible"],
             relations: Vec::new(),
         });
@@ -371,7 +367,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
     let tree = node(&storefront.config);
     let counted = SnapshotCounts::of(&tree).by_bound();
     let only = || Side::Unpaired("programmatic-entry-snapshot");
-    let decisions: &[&str] = &["015-114", "015-199", "015-202"];
     let mut cases = Vec::new();
     for (bound, exceeded, at_bound, check) in &SNAPSHOT_BOUNDS {
         let count = counted
@@ -387,7 +382,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
             common: over.common(constructed),
             file: only(),
             programmatic: Side::Paired(snapshot_entry(&first)),
-            decisions,
             checks: std::slice::from_ref(check),
             relations: Vec::new(),
         });
@@ -397,7 +391,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
             common: at.common(constructed),
             file: Side::Paired(at.file()),
             programmatic: Side::Paired(at.programmatic()),
-            decisions,
             checks: &[],
             relations: Vec::new(),
         });
@@ -426,7 +419,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
         common: at_minimum.common(constructed),
         file: only(),
         programmatic: Side::Paired(snapshot_entry(&named)),
-        decisions: &["015-114", "015-199", "015-202", "015-219"],
         checks: &["entry.input.within-snapshot-single-marker-canonical-bytes"],
         relations: Vec::new(),
     });
@@ -459,7 +451,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
             common: bounded.common(constructed),
             file: only(),
             programmatic: Side::Paired(snapshot_entry(&submitted)),
-            decisions: &["015-098", "015-114", "015-199"],
             checks,
             relations: Vec::new(),
         });
@@ -471,7 +462,6 @@ fn snapshot_cases(constructed: &ConstructedResolver, storefront: &Storefront) ->
             common: common.clone(),
             file: only(),
             programmatic: Side::Paired(storefront.marked(*reason)),
-            decisions: &["015-098", "015-202"],
             checks: &["entry.input.json-compatible"],
             relations: Vec::new(),
         });

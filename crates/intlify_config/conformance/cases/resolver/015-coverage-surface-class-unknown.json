@@ -33,15 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-099"
-    ],
     "ruleIds": [
       "015.coverage.surface-class.vocabulary-member"
     ],
     "checkIds": [
       "coverage.surface-class.vocabulary-member"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

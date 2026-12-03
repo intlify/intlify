@@ -33,21 +33,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-011",
-      "015-012",
-      "015-017",
-      "015-018",
-      "015-023",
-      "015-134",
-      "015-180"
-    ],
     "ruleIds": [
       "015.locale.target-requested.canonical"
     ],
     "checkIds": [
       "locale.target-requested.canonical"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }
