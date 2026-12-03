@@ -4,7 +4,7 @@
   "id": "015-coverage-rules-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-rules-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rules-exceeded.file-expected.json",
-        "digest": "sha256:c8ae314cd20c6ff8499f748a5339bc2b106960b3b87fe94b8f29a48812b66585"
+        "digest": "sha256:d355b240773a5c88a04d56503ef7065a4f437132a283a94cf31ca068c869a9a4"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-rules-exceeded.programmatic-expected.json",
-        "digest": "sha256:73e4341a8e6a71b1611d4c54c047685fadfce85074354eb1caa398b0b83fbe2a"
+        "digest": "sha256:06ebb3d5e13dee2f5e9f681e898cb063fa68245f0f069efd43df30fb2eed1be5"
       }
     }
   },

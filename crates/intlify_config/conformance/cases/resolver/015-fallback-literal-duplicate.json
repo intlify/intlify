@@ -4,7 +4,7 @@
   "id": "015-fallback-literal-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-literal-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-literal-duplicate.file-expected.json",
-        "digest": "sha256:7b638a355a615818a213bd4ce73f477ae74440a19ed22803175a977247de26e1"
+        "digest": "sha256:36b80bda7f3f2ef602f7755475ff94587890639a5760a009da3d3ccc812c6625"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-literal-duplicate.programmatic-expected.json",
-        "digest": "sha256:082ea55f931efb3432c417e1c248129fccc97989d16fce23d5549c0e12f526eb"
+        "digest": "sha256:9d46e3f71fd5e5a60d62c25d67bc11c1fe589e4108606b27987051dc37db372c"
       }
     }
   },

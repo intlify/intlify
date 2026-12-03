@@ -4,7 +4,7 @@
   "id": "015-structural-profile-field-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-profile-field-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-profile-field-missing.file-expected.json",
-        "digest": "sha256:396e5a78dc4952a57c6362664cc8434d500ae09b24d0d2af2a91da318d9dc73c"
+        "digest": "sha256:4f844a1406ead970c7130bee0aaf391bafb50d4695b7cee4ce6bf266a6a68049"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-profile-field-missing.programmatic-expected.json",
-        "digest": "sha256:f95032f8893f55841424fd90cd687185d6e8706ec45672bc7604f669d5a1b313"
+        "digest": "sha256:9ec39a424bae33861de639774bfe83378aa66c2dc62a357883ac1e89dd6921ee"
       }
     }
   },

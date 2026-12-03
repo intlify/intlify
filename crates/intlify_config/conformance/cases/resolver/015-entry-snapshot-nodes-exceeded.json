@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-nodes-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-nodes-exceeded.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-nodes-exceeded.programmatic-expected.json",
-        "digest": "sha256:defe501599e70bb9bc167098b9303e62934de0cdb62d660649df7ce79e2d68e1"
+        "digest": "sha256:948cb495bc1cc3dc0cedd009ee4c3de5fd03cc8968ad40ad9bc316536e23cf6e"
       }
     }
   },

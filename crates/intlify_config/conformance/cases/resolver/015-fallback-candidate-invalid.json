@@ -4,7 +4,7 @@
   "id": "015-fallback-candidate-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-candidate-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-candidate-invalid.file-expected.json",
-        "digest": "sha256:9f09d128c0e4922eae7445df864b497f95bd288e7dc1c415a0bbb59b77b5622e"
+        "digest": "sha256:06a6b0c2d45b35db2c847b62d852855ff493a5198af20e7d122c0d88cd5ac89a"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-candidate-invalid.programmatic-expected.json",
-        "digest": "sha256:c2227d2549d4fe5bd6075fc121a0c85a9692f76319296eddf912e45429afbd09"
+        "digest": "sha256:89e8189911a80b23c18fa48bca09e13c270678124c80e3552ac7cfe673f9a25b"
       }
     }
   },

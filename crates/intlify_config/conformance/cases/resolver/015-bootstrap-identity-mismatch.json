@@ -4,7 +4,7 @@
   "id": "015-bootstrap-identity-mismatch",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-bootstrap-identity-mismatch.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-identity-mismatch.file-expected.json",
-        "digest": "sha256:27dceb26f03a179dcc70ed777453e582ef63ebdaccc6ae5a814ac1e836b55916"
+        "digest": "sha256:5cf8b819ec651848c10b02a4c432dd5e15dfe918fff03440645c7b4dbfd89059"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-identity-mismatch.programmatic-expected.json",
-        "digest": "sha256:42ab2d9350e41691b809232e3c9b3f0e159c86cc508ebecb2189d6fe99fec920"
+        "digest": "sha256:d659948f93f1175575eb3b3bbb2b1b19eb13f48a4ea94e528d6ec34c412eaf1b"
       }
     }
   },

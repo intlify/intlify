@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-authority-set-missing",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-authority-set-missing.json",
-    "digest": "sha256:02e92775af2aae866fd0c4860056e3175d62cb1d8bfa1156d233cc79ef74feae"
+    "digest": "sha256:fb382507a57be9c9d04e1345409fe1ac91d37c0c14e18b3e9288b9620bc21ca5"
   },
   "expected": {
     "constructed": false,

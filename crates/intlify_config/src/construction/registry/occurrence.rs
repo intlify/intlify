@@ -69,7 +69,7 @@ use super::policy::{self, DisclosurePolicy, KeyKind, PathShape};
 use super::safe_origin::SafeOriginKindRegistry;
 
 /// A check's primary evidence kind, or `none` for the terminal reporting
-/// Finding (D15:2250).
+/// Finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum PrimaryKind {

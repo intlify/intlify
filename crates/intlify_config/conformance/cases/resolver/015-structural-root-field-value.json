@@ -4,7 +4,7 @@
   "id": "015-structural-root-field-value",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-root-field-value.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-root-field-value.file-expected.json",
-        "digest": "sha256:84994dfabd8134eb7a9e580ae23707a427239ac8ac9648103f261a2ab30daf2c"
+        "digest": "sha256:cef6b94be9528a3a64b3e10042d54c0874d766bafffae63c6b6e447684cfde81"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-root-field-value.programmatic-expected.json",
-        "digest": "sha256:76dd69f5c0ad33c5559e7810570ebfffb1d0476aa9873881c5d45e2437f21514"
+        "digest": "sha256:6e49afcd492c840289a80f5d7242d2ef684df412a007aace3491862a7181c398"
       }
     }
   },

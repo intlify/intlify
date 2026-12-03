@@ -4,7 +4,7 @@
   "id": "015-structural-profile-field-type",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-profile-field-type.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-profile-field-type.file-expected.json",
-        "digest": "sha256:330880d488f92452149a59199bf90dd17c9df7da52196fd8bfd43d5dd0eaa87e"
+        "digest": "sha256:14ba7cfceca64707ca239d9674412828eb0e2cc9a201b0418e782a81c505cb4f"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-profile-field-type.programmatic-expected.json",
-        "digest": "sha256:601df3a9ceb6414749fcb0d141fa225f8af788847b4ab29c9c3c7f4b5ffe580c"
+        "digest": "sha256:510172afdd27fa1b9bb0ee6f29a5b8ad6127e0dd2299a30853f792ac89f82575"
       }
     }
   },

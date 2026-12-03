@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-member-meta-schema",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-member-meta-schema.json",
-    "digest": "sha256:88ab824ae36d4238574078a529040127930ae4e20834809247aa006df4322994"
+    "digest": "sha256:003c907820077ad3743052f5399db087e20fa3f942385474af90fa5a6ee01a33"
   },
   "expected": {
     "constructed": false,

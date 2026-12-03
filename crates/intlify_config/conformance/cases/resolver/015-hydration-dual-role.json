@@ -4,7 +4,7 @@
   "id": "015-hydration-dual-role",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-dual-role.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-dual-role.file-expected.json",
-        "digest": "sha256:45dc5f5d90c8de6eb588b9143bc26e076154aeb64e7de127472ffe74f37f9165"
+        "digest": "sha256:e62dc7d073a5cd5a35399da1c13f646691cb991584651fe82ab552193d9e88ab"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-dual-role.programmatic-expected.json",
-        "digest": "sha256:ec9c066951b9964a0fa0c2f43d9857eeedfbf687c7ddd3c518f08c2517d4191d"
+        "digest": "sha256:fe90d41e1f0400d5c70aa060b120425802c7e94d864a9683d9c84f4d8c919313"
       }
     }
   },

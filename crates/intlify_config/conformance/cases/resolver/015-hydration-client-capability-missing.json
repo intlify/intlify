@@ -4,7 +4,7 @@
   "id": "015-hydration-client-capability-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-client-capability-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-client-capability-missing.file-expected.json",
-        "digest": "sha256:1766dcf41368618cff03b746f0a51941b7bf159aea7e48ef498288b6d7954b51"
+        "digest": "sha256:15080479f77d2528b3c87c827bdcb00e3e03501b0a8b027a56f5cd7e967600d8"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-client-capability-missing.programmatic-expected.json",
-        "digest": "sha256:4ffc90b5f1e091c94c295eb230f0d7487ddd5a76135c54bc66596c97f844f271"
+        "digest": "sha256:e6a59bfc6a25ce61c7f0d69a7541c5fdd69adce16e23c1f93db7d65e8db903e6"
       }
     }
   },

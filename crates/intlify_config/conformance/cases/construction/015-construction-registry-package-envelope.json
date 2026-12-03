@@ -4,7 +4,7 @@
   "id": "015-construction-registry-package-envelope",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-package-envelope.json",
-    "digest": "sha256:cb6779ec396af4b7c4cd16da5b415557b2916985332fdf0a89fde0aa75bab5e5"
+    "digest": "sha256:dbae136150ed772026c538d0bbc1294777d1af7a8bef863979315cbdd189f235"
   },
   "expected": {
     "constructed": false,

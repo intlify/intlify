@@ -4,7 +4,7 @@
   "id": "015-admission-origin-value-rules-unknown-safe-origin-kind",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "boundaryKind": "safe-origin-kind",
   "inputFixture": {

@@ -4,7 +4,7 @@
   "id": "015-construction-bounds",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-bounds.json",
-    "digest": "sha256:661fbc55e32664c8e791ad7469bee3221d48f97520634cb145f76366acbae0b3"
+    "digest": "sha256:269ba9d64e25e123f01cfd3922220324de377af30e99a8214cd8e686c89b9760"
   },
   "expected": {
     "constructed": false,

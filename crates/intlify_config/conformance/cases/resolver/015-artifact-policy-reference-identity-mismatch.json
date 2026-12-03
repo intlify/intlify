@@ -4,7 +4,7 @@
   "id": "015-artifact-policy-reference-identity-mismatch",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-artifact-policy-reference-identity-mismatch.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-artifact-policy-reference-identity-mismatch.file-expected.json",
-        "digest": "sha256:ae0f723f1f2980c7b49d6d147799bcd06a9912e3f0500351303c8f2b7b75dac4"
+        "digest": "sha256:390b13688116894ba70b2c4a26fd20325a18330359f60e1672e6d4c28f49535e"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-artifact-policy-reference-identity-mismatch.programmatic-expected.json",
-        "digest": "sha256:7c468e76d4fe2eb20a897120e4439afbb5309c5ecb5b607cf23ea567a48712ab"
+        "digest": "sha256:f8c286313678f22e1e7eec8981c5ca523d8289e20d523d135542d4d49bd6b245"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-envelope-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-envelope-exceeded.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-envelope-exceeded.programmatic-expected.json",
-        "digest": "sha256:e8d19b2d8d36ff3ca045f9d443af1b6733dfd24273ccfe4bf53bcbf409b541a9"
+        "digest": "sha256:4f77959cfca456e2ae547e20c384487cc3f03dc7a1cc9277604da658c47f6150"
       }
     }
   },

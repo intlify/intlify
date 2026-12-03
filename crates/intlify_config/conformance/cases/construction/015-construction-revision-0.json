@@ -4,11 +4,11 @@
   "id": "015-construction-revision-0",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-revision-0.json",
-    "digest": "sha256:b2203cae9454e39e0b433335d13dea2e9e1fbc39cb2ec487f53d6269eb0244b2"
+    "digest": "sha256:d56aa2d602923a614b4ba389ff5a4d3a7ef0d3e8145c5982d46e5693272b7c6c"
   },
   "expected": {
     "constructed": true,
-    "resolverConstructionIdentity": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM",
+    "resolverConstructionIdentity": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM",
     "resolverInvoked": false
   },
   "traceability": {

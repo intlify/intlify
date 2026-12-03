@@ -4,7 +4,7 @@
   "id": "015-construction-registry-package-identity",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-package-identity.json",
-    "digest": "sha256:0c181950f94c9b24a80b40b629b5a2eed66e183e43db92d534b7edf981fee679"
+    "digest": "sha256:872b9e41c69bb74aa8df46596abe856ca16a34c833cb8717c5e342fe3f204ec2"
   },
   "expected": {
     "constructed": false,

@@ -4,7 +4,7 @@
   "id": "015-entry-string-bytes-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-string-bytes-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-string-bytes-at-bound.file-expected.json",
-        "digest": "sha256:b0f09a2bd9bc223110cbc3e23c3501cfbeccacf97f527013fa26a883cc0d0be7"
+        "digest": "sha256:cd67433c05954adc43b4937a031d6d006eaac0bb842650f1805d0158cdee013b"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-string-bytes-at-bound.programmatic-expected.json",
-        "digest": "sha256:bb74c6972b3eae77c5cb8690520066454e8c49e7ac47fabce89c710f583678ea"
+        "digest": "sha256:a462507b2db76d8e63fa44c1d6b939002dd437b54413638c916067d76b8baf84"
       }
     }
   },

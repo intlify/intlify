@@ -4,7 +4,7 @@
   "id": "015-selection-profile-id-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-selection-profile-id-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-selection-profile-id-exceeded.file-expected.json",
-        "digest": "sha256:45a121b4ed662bee7d455ff97d08b6121d973366cad69e680fc926f513099443"
+        "digest": "sha256:be0054500fcd52d82e7b2abdec5b4c66bef2dbefa13c8fb1fb9da8e7ce7bf1a1"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-selection-profile-id-exceeded.programmatic-expected.json",
-        "digest": "sha256:1e4c8b299b2ad0071b40b982b13ec5ddbaeabaa21563b2584877a2bd4e867d54"
+        "digest": "sha256:2873474962cce2ff645b230b4cf4930bdf6a641b51f3e940ff04f5fde6a492c9"
       }
     }
   },

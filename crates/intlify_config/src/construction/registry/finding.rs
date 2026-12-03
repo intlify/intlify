@@ -67,7 +67,7 @@ pub(crate) const DIGEST: &str =
 
 /// The registry schema's file digest, which the resolver is compiled from.
 pub(crate) const SCHEMA_DIGEST: &str =
-    "sha256:bc8c5e812b72c58df25d2b8cbe2593ae719dd1bdbe1b275f5d83685b6b1a8ce8";
+    "sha256:612d5cd39ad8a3cbef34be7c3a448ef8a666ea797658250950453cbe65bfabcc";
 
 /// A Finding's severity: `error` for every blocking code, and `warning` for
 /// the one code that blocks nothing.
@@ -126,7 +126,7 @@ pub(crate) struct FindingRow {
 }
 
 /// The registry's body: the disclosure policies, one for each evidence kind,
-/// and the rows (D15:2234).
+/// and the rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FindingRegistry {

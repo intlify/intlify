@@ -4,7 +4,7 @@
   "id": "015-negotiation-destination-not-requested",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-negotiation-destination-not-requested.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-destination-not-requested.file-expected.json",
-        "digest": "sha256:fd33084c7fef1eb1c22d08f76b2e73fc9a250f4036aafed87b49e6295f13defb"
+        "digest": "sha256:c587863e25376fb315286cc099ea072a236a6ce18d0e98c77206897427bba746"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-negotiation-destination-not-requested.programmatic-expected.json",
-        "digest": "sha256:8570807d628c1d6a671e6e4c6c7b761bec4a50a15ba3a825b013907e985c5a6e"
+        "digest": "sha256:47c01f69b51483a05582d3f6ca51af8dec2538f03a9276dd07131e6cf382aa69"
       }
     }
   },
