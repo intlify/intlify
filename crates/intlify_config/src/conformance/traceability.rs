@@ -726,6 +726,41 @@ mod tests {
     }
 
     #[test]
+    fn each_case_takes_the_class_of_its_manifest_kind() {
+        let case = |array: &'static str, id: &str| {
+            (
+                array,
+                json!({ "id": id, "traceability": { "ruleIds": [], "checkIds": [] } }),
+            )
+        };
+        let mut traced = Vec::new();
+        manifests(
+            &suite_of(
+                vec![
+                    case("resolverConstructionCases", "constructing"),
+                    case("resolverInputAdmissionCases", "admitting"),
+                    case("resolverCases", "resolving"),
+                ],
+                &[],
+            ),
+            &mut traced,
+        );
+        let classes = |id: &str| {
+            traced
+                .iter()
+                .find(|subject| subject.kind == "case" && subject.id == id)
+                .unwrap()
+                .record
+                .clone()
+                .unwrap()["classes"]
+                .clone()
+        };
+        assert_eq!(classes("constructing"), json!(["resolver-construction"]));
+        assert_eq!(classes("admitting"), json!(["resolver-input-admission"]));
+        assert_eq!(classes("resolving"), json!(["resolver"]));
+    }
+
+    #[test]
     fn a_repeated_relation_row_is_one_subject() {
         let relation = json!({ "kind": "profile-equal", "case": "other" });
         let manifests = vec![(

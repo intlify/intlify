@@ -345,6 +345,12 @@ for (const record of report.records ?? []) {
   ) {
     fail(`record ${kind}/${id}: does not have classes of the report's vocabulary`)
   }
+  if (kind === 'case') {
+    const kindClass = manifests.find(manifest => manifest.value.id === id)?.kindClass
+    if (!isDeepStrictEqual(classes, [kindClass])) {
+      fail(`record ${kind}/${id}: does not have the class of its manifest's kind`)
+    }
+  }
   if (kind === 'handoff-vector') {
     const owner = manifests.find(manifest => manifest.value.id === id)?.value.verificationOwner
     if (
