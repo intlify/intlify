@@ -57,8 +57,12 @@
 //! ([`super::construction`]), and an input admission case evaluates its
 //! boundary on its fixture's input under the construction it names
 //! ([`super::admission`]); the case passes when what construction or the
-//! boundary does is what the case expects. A case that does not pass is a
-//! conformance failure of the implementation, not a harness failure.
+//! boundary does is what the case expects. A Resolver Case resolves each
+//! paired entry under the resolver its construction case builds, and
+//! replays each Materialized Resolution Input Set an entry materialized
+//! ([`super::resolution`]); the cases are spread over the machine's threads,
+//! and their outcomes keep the index's order. A case that does not pass is
+//! a conformance failure of the implementation, not a harness failure.
 //!
 //! An artifact whose file digest is the one this crate pins has fixed
 //! contents, so the Root Package's member list, the Configuration Schema
@@ -234,9 +238,9 @@ struct ResolverEntry {
     expected: Value,
 }
 
-/// One outcome of a run, a case or a Resolver Case's entry, its duties, or
-/// its pair: what it expects, and what the implementation did, in the same
-/// form.
+/// One outcome of a run, a case or a Resolver Case's entry, its duties, its
+/// replay, its pair, or a relation: what it expects, and what the
+/// implementation did, in the same form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub id: String,
@@ -273,40 +277,46 @@ impl Opened {
             ),
         });
         // Every entry of every Resolver Case resolves first, since a relation
-        // reads another case's entries.
+        // reads another case's entries. Each construction is built once,
+        // beside another construction's identity its sets' replays must
+        // refuse.
         let mut resolvers = BTreeMap::new();
         for case in &self.resolver {
             resolvers
                 .entry(case.construction.as_str())
-                .or_insert_with(|| built(&self.construction, &case.construction, &self.bodies));
+                .or_insert_with(|| {
+                    built(&self.construction, &case.construction, &self.bodies).map(|constructed| {
+                        let other = resolution::other_construction(&constructed);
+                        (constructed, other)
+                    })
+                });
         }
-        let constructed = |case: &ResolverCase| {
+        let established = |case: &ResolverCase| {
             resolvers[case.construction.as_str()]
                 .as_ref()
                 .expect("the runner established the case's construction")
         };
-        let resolved = self
-            .resolver
-            .iter()
-            .map(|case| {
-                case.entries
-                    .iter()
-                    .map(|entry| {
-                        resolution::resolved(
-                            &case.common,
-                            &entry.fixture,
-                            &self.bodies,
-                            constructed(case),
-                            &case.reference,
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
+        let resolve = |case: &ResolverCase| {
+            let (constructed, other) = established(case);
+            case.entries
+                .iter()
+                .map(|entry| {
+                    resolution::resolved_and_replayed(
+                        &case.common,
+                        &entry.fixture,
+                        &self.bodies,
+                        (constructed, &case.reference),
+                        *other,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let resolved = in_parallel(&self.resolver, resolve);
         let mut resolver = Vec::new();
         for (case, done) in self.resolver.iter().zip(&resolved) {
+            let (constructed, _) = established(case);
             resolver.extend(resolver_outcomes(case, done));
-            resolver.extend(self.relation_outcomes(case, done, &resolved, constructed(case)));
+            resolver.extend(self.relation_outcomes(case, done, &resolved, constructed));
         }
         construction.chain(admission).chain(resolver).collect()
     }
@@ -352,11 +362,13 @@ impl Opened {
 }
 
 /// What each paired entry of `case`, resolved as `done`, does beside what it
-/// expects, the duties its outcome breaks beside none, and, when both
-/// entries are paired and resolve, whether they agree where 015 makes them
-/// agree: `<id>/<side>`, `<id>/<side>/duties`, then
+/// expects, the duties its outcome breaks beside none, what replaying its
+/// Materialized Resolution Input Set gives beside what its expected outcome
+/// makes a replay give, once it materialized one, and, when both entries
+/// are paired and resolve, whether they agree where 015 makes them agree:
+/// `<id>/<side>`, `<id>/<side>/duties`, `<id>/<side>/replay`, then
 /// `<id>/pair`. An entry the resolver does not resolve, which only a defect
-/// of the resolver makes, fails its own outcomes and has no pair.
+/// of the resolver makes, fails its own outcomes and has no replay or pair.
 fn resolver_outcomes(case: &ResolverCase, done: &[Result<Resolved, Unrunnable>]) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
     for (entry, done) in case.entries.iter().zip(done) {
@@ -381,6 +393,18 @@ fn resolver_outcomes(case: &ResolverCase, done: &[Result<Resolved, Unrunnable>])
             expected: json!([]),
             actual: duties,
         });
+        if let Ok(Resolved {
+            replay: Some(replay),
+            ..
+        }) = done
+        {
+            let (expected, actual) = resolution::replay_outcome(&entry.expected, replay);
+            outcomes.push(Outcome {
+                id: format!("{id}/replay"),
+                expected,
+                actual,
+            });
+        }
     }
     if let [Ok(file), Ok(programmatic)] = done {
         let materialized =
@@ -396,6 +420,39 @@ fn resolver_outcomes(case: &ResolverCase, done: &[Result<Resolved, Unrunnable>])
         });
     }
     outcomes
+}
+
+/// `f` of each of `items`, in their order, spread over the threads the
+/// machine runs in parallel: each thread takes the next item not yet taken.
+fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut done = std::thread::scope(|scope| {
+        let workers = (0..threads.min(items.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut own = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(index) else {
+                            return own;
+                        };
+                        own.push((index, f(item)));
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .flat_map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect::<Vec<_>>()
+    });
+    done.sort_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// The resolver the construction case `id` of `construction` builds, `None`
@@ -1930,13 +1987,19 @@ mod tests {
             .chain(&written.admission.listing)
             .map(|entry| entry["id"].as_str().unwrap().to_owned())
             .collect::<Vec<_>>();
-        // A Resolver Case runs each paired entry and its duties, then the
-        // pair when both entries are paired, then each relation on each side
-        // both cases pair.
+        // A Resolver Case runs each paired entry and its duties, and its
+        // replay when its expected outcome has a Shared projection, which
+        // only an entry that materialized has; then the pair when both
+        // entries are paired, then each relation on each side both cases
+        // pair.
         let resolver = &written.resolver;
         let manifest = |path: &str| -> Value {
             let file = resolver.files.iter().find(|file| file.path == path);
             serde_json::from_slice(&file.unwrap().bytes).unwrap()
+        };
+        let materializes = |case: &Value, side: &str| {
+            let fixture = &case["entries"][side]["expectedOutcomeFixture"]["path"];
+            !manifest(fixture.as_str().unwrap())["resolutionEvidence"]["shared"].is_null()
         };
         let paired = |manifest: &Value| {
             ["file", "programmatic"]
@@ -1958,6 +2021,9 @@ mod tests {
             let sides = paired(manifest);
             for side in &sides {
                 listed.extend([format!("{id}/{side}"), format!("{id}/{side}/duties")]);
+                if materializes(manifest, side) {
+                    listed.push(format!("{id}/{side}/replay"));
+                }
             }
             if sides.len() == 2 {
                 listed.push(format!("{id}/pair"));
@@ -1971,6 +2037,9 @@ mod tests {
             }
         }
         assert!(listed.iter().any(|id| id.contains("/relation/")));
+        let replays = listed.iter().filter(|id| id.ends_with("/replay")).count();
+        let entries = listed.iter().filter(|id| id.ends_with("/duties")).count();
+        assert!(0 < replays && replays < entries, "{replays} of {entries}");
         let ids = outcomes
             .iter()
             .map(|outcome| outcome.id.clone())
@@ -2113,10 +2182,40 @@ mod tests {
             .collect()
     }
 
+    /// Work spread over threads keeps its items' order and runs each item
+    /// once, no items take no thread, and a panic in the work reaches the
+    /// caller with its own payload.
+    #[test]
+    fn work_spread_over_threads_keeps_its_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let items = (0..100).collect::<Vec<u32>>();
+        let calls = AtomicUsize::new(0);
+        let squares = in_parallel(&items, |item| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            item * item
+        });
+        assert_eq!(
+            squares,
+            items.iter().map(|item| item * item).collect::<Vec<_>>()
+        );
+        assert_eq!(calls.into_inner(), items.len());
+        assert!(in_parallel(&[] as &[u32], |item| *item).is_empty());
+        let panicked = std::panic::catch_unwind(|| {
+            in_parallel(&items, |item| {
+                assert_ne!(*item, 42, "the work stops at 42");
+                *item
+            })
+        });
+        let payload = panicked.unwrap_err();
+        let message = payload.downcast_ref::<String>().unwrap();
+        assert!(message.contains("the work stops at 42"), "{message}");
+    }
+
     const STOREFRONT: &str = "015-storefront-checked";
 
-    /// A Resolver Case runs each paired entry and its duties, then the pair
-    /// when both entries are paired; one that names no construction case
+    /// A Resolver Case runs each paired entry, its duties, and its replay,
+    /// then the pair when both entries are paired, and an entry that does
+    /// not materialize has no replay; one that names no construction case
     /// the suite lists, one that does not construct, or another identity,
     /// or whose expected outcome names another identity, cannot run.
     #[test]
@@ -2132,8 +2231,10 @@ mod tests {
             [
                 "/file",
                 "/file/duties",
+                "/file/replay",
                 "/programmatic",
                 "/programmatic/duties",
+                "/programmatic/replay",
                 "/pair"
             ]
         );
@@ -2173,8 +2274,8 @@ mod tests {
     }
 
     /// A pair whose entries reach two Materialized Resolution Input Sets
-    /// agrees in its construction identity only: each entry passes against
-    /// its own expectation, and the pair passes.
+    /// agrees in its construction identity only: each entry and its replay
+    /// pass against its own expectation, and the pair passes.
     #[test]
     fn a_pair_that_reaches_two_sets_agrees_in_its_identity_only() {
         let default = "cases/resolver/015-locale-default-not-in-project.json";
@@ -2183,7 +2284,7 @@ mod tests {
             manifest["entries"]["programmatic"] = other["entries"]["programmatic"].clone();
         });
         let outcomes = outcomes_of(&suite, STOREFRONT);
-        assert_eq!(outcomes.len(), 5);
+        assert_eq!(outcomes.len(), 7);
         assert!(outcomes.iter().all(Outcome::passed), "{outcomes:?}");
     }
 
@@ -2371,7 +2472,8 @@ mod tests {
     }
 
     /// An entry whose expected outcome the resolver does not meet opens and
-    /// runs, and only that entry's outcome does not pass.
+    /// runs, and only that entry's outcome and its replay, whose expectation
+    /// comes from that outcome's Shared result, do not pass.
     #[test]
     fn an_entry_whose_outcome_differs_does_not_pass() {
         let suite = resolver_suite(STOREFRONT, |suite, manifest| {
@@ -2392,7 +2494,13 @@ mod tests {
             .filter(|outcome| !outcome.passed())
             .map(|outcome| outcome.id)
             .collect::<Vec<_>>();
-        assert_eq!(failed, [format!("{STOREFRONT}/file")]);
+        assert_eq!(
+            failed,
+            [
+                format!("{STOREFRONT}/file"),
+                format!("{STOREFRONT}/file/replay")
+            ]
+        );
     }
 
     /// A case whose expectation construction does not meet opens and runs,

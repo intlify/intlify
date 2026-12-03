@@ -9,7 +9,8 @@
 //! names, and nothing else; there is no default index. It prints each body it
 //! verified with its file digest, or the Conformance harness failure that
 //! stopped it, and then each outcome, a case or a Resolver Case's entry, its
-//! duties, or its pair, with whether the implementation did what it expects.
+//! duties, its replay, its pair, or a relation, with whether the
+//! implementation did what it expects.
 //! It fails when the suite does not open or an outcome does not pass.
 
 use std::path::Path;
