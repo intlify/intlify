@@ -38,7 +38,6 @@ pub(crate) mod construction_cases;
 pub(crate) mod coverage_items;
 pub(crate) mod fixture;
 pub(crate) mod handoff_vectors;
-pub(crate) mod implementation_evidence;
 pub(crate) mod index;
 pub(crate) mod obligations;
 pub(crate) mod resolution;
@@ -51,8 +50,7 @@ pub(crate) mod traceability;
 #[cfg(feature = "conformance")]
 pub mod support {
     pub use super::case::schema_digest as case_schema_digest;
-    pub use super::implementation_evidence::PATH as IMPLEMENTATION_EVIDENCE_PATH;
     pub use super::index::{artifacts, schema_digest, Member, SuiteFile, WRITTEN_DIRECTORIES};
     pub use super::runner::{open, HarnessFailure, Opened, Outcome};
-    pub use super::traceability::{report as traceability, ReportError, PATH as TRACEABILITY_PATH};
+    pub use super::traceability::{report as traceability, PATH as TRACEABILITY_PATH};
 }
