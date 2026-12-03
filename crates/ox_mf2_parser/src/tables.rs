@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn record_sizes_stay_within_budget() {
-        // Targets from design/002 §"Record Layout / Size Budget".
+        // The size budget of the records.
         assert_eq!(size_of::<CstNodeRecord>(), 24);
         assert_eq!(size_of::<CstEdgeRecord>(), 8);
         assert_eq!(size_of::<TokenRecord>(), 28);

@@ -7,7 +7,7 @@
 //! classification enums such as [`crate::DiagnosticCode`] and
 //! [`crate::SyntaxKind`] are separate namespaces and are not managed here.
 //!
-//! Range policy: `design/appendix-ox-mf2-error-code.md`.
+//! Each domain owns the codes between its `*_MIN` and `*_MAX` constants.
 
 pub mod binding;
 pub mod parse;

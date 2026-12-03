@@ -424,7 +424,7 @@ impl<'a> SourceView<'a> {
     /// Slice the snapshot-embedded source text by `span`, returning
     /// an explicit `SourceTextUnavailable` rather than `None` so
     /// callers can distinguish "source text not encoded" from
-    /// "span out of bounds" — see `design/003` §"Source Section".
+    /// "span out of bounds".
     ///
     /// `span` is interpreted as a zero-based byte offset into the
     /// snapshot-embedded text, matching the spans returned by

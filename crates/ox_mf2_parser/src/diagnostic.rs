@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn record_sizes_stay_within_budget() {
-        // design/002 §"Record Layout / Size Budget":
+        // The size budget of the records:
         //   DiagnosticRecord <= 32 bytes
         //   DiagnosticLabelRecord <= 16 bytes
         assert!(size_of::<DiagnosticRecord>() <= 32);

@@ -21,7 +21,7 @@ use crate::tables::CstTables;
 use crate::view::CstView;
 use crate::workspace::ParseWorkspace;
 
-/// Parser knobs. See `design/002` for the rationale.
+/// Parser knobs.
 #[derive(Debug, Clone, Copy)]
 pub struct ParseOptions {
     /// Recover when input is malformed instead of bailing out at the first

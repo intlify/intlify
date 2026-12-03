@@ -379,11 +379,11 @@ fn source_slice_with_external_text_prefers_embedded_text_when_available() {
 
 #[test]
 fn source_slice_uses_relative_spans_even_with_nonzero_base_offset() {
-    // design/003 §"Source Section": stored spans are relative to
-    // the encoded source text; absolute byte positions are
-    // computed as `base_offset + span_*`. `source_slice` must
-    // therefore treat its `span` argument as zero-based into the
-    // embedded text, matching `TokenView::span()` and friends.
+    // Stored spans are relative to the encoded source text;
+    // absolute byte positions are computed as
+    // `base_offset + span_*`. `source_slice` must therefore treat
+    // its `span` argument as zero-based into the embedded text,
+    // matching `TokenView::span()` and friends.
     // This test pins that contract so a future "subtract
     // base_offset" change cannot quietly break callers that pass
     // accessor-returned spans.
@@ -451,8 +451,8 @@ fn source_slice_rejects_span_splitting_multibyte_scalar() {
 
 #[test]
 fn source_metadata_interns_before_diagnostic_messages() {
-    // design/003 §"String Table" requires the first-seen string
-    // order to be: 1) source metadata, 2) diagnostic messages.
+    // The string table's first-seen string order is: 1) source
+    // metadata, 2) diagnostic messages.
     // Use a malformed input with non-default metadata so both
     // categories land in the string table, then assert metadata
     // StringIds come before the diagnostic message StringId.
@@ -609,8 +609,7 @@ fn decode_snapshot_owned_shares_buffer() {
 
 #[test]
 fn diagnostic_source_is_collapsed_to_root_source_per_v01_policy() {
-    // design/003 §"Diagnostics Section" + format changelog: v0.1
-    // writer emits diagnostics and labels using the root's
+    // The v0.1 writer emits diagnostics and labels using the root's
     // snapshot-local `SourceRecord`. Even when a caller-supplied
     // `ParseResult` carries a `Diagnostic` (or its label) whose
     // `source` names a different parser `SourceId`, the encoded
@@ -712,9 +711,9 @@ fn batch_result_to_snapshot_rejects_item_source_result_source_mismatch() {
 fn batch_result_to_snapshot_emits_one_source_record_per_root_even_when_phase_one_id_repeats() {
     // `BatchParseResult` is a public struct, so a caller can craft
     // one where two items share the same parser `SourceId`. The
-    // v0.1 writer must still emit one `SourceRecord` per root (see
-    // design/003 §"Source Section"), so root count == source count
-    // and each root's snapshot-local `source_id` is distinct.
+    // v0.1 writer must still emit one `SourceRecord` per root, so
+    // root count == source count and each root's snapshot-local
+    // `source_id` is distinct.
     let mut sources = SourceStore::new();
     let id = sources.add(SourceFileInput {
         source: "Hello",
