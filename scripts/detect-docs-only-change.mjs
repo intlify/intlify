@@ -7,16 +7,14 @@ import { isDirectRun } from './lib/is-direct-run.mjs'
 const defaultRootDir = fileURLToPath(new URL('..', import.meta.url))
 
 /**
- * Design documents that tests read.
+ * Design documents that tests read: none, since the code follows the design
+ * documents without reading them.
  *
- * A change to one of them can fail a test, so it runs every CI job, as a change
- * to code does. `docs-only-change.test.mjs` checks this set against the design
- * documents that code names by path.
+ * A change to one of them could fail a test, so it would run every CI job, as a
+ * change to code does. `docs-only-change.test.mjs` checks this set against the
+ * design documents that code names by path.
  */
-export const testedDesignDocuments = new Set([
-  // `changelog_documents_v01` in crates/ox_mf2_parser/tests/snapshot_compat.rs
-  'design/003-ox-mf2-binary-ast-format-changelog.md'
-])
+export const testedDesignDocuments = new Set([])
 
 /**
  * Check whether a change touches design documents alone.
