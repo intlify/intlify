@@ -3,8 +3,8 @@
 
 //! Coarse-grained parser grammar tests.
 //!
-//! Each test exercises a vertical slice from `design/002` and the WG spec
-//! grammar in `refers/message-format-wg/spec/message.abnf`. Tests inspect
+//! Each test exercises a vertical slice of the WG spec grammar in
+//! `refers/message-format-wg/spec/message.abnf`. Tests inspect
 //! root kind, child counts, and a flat traversal of `SyntaxKind` so a
 //! regression in the parser shape shows up here independently of snapshot
 //! fixture coverage.

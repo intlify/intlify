@@ -40,7 +40,7 @@
 //! Target ID that takes both roles is observed at each of its occurrences in
 //! one role beside those in the other.
 //!
-//! Each relation and each endpoint is read on its own (015-COV-130).
+//! Each relation and each endpoint is read on its own.
 //! The bound counts what was submitted, a relation that failed and one under
 //! an entry whose key failed included. A relation with an endpoint that failed
 //! has no identity and is keyed by its Subject content projection, so such

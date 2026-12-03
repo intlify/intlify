@@ -34,11 +34,11 @@
 //! A rule or item structural admission did not admit holds back only what
 //! needs it. The rule count and each selector count take
 //! every occurrence they name, a selector count waiting only when every
-//! selector it would read failed (015-COV-039). An item that
+//! selector it would read failed. An item that
 //! failed has no subject, and its rule's other items are checked. Its rule
 //! has no domain, and a rule that is no object has no subject at all. The
 //! cells need every rule's domain and mode, the table every cell, and the
-//! policy all of `coverage`, and none of them is ever partial (015-COV-094).
+//! policy all of `coverage`, and none of them is ever partial.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -191,7 +191,7 @@ fn value_content(document: &MaterializedDocument, node: NodeId, set: bool) -> Ve
 impl RuleContent {
     /// The content that stands for every rule in a logical subject: a rule is
     /// an object, and `redacted-structure` keeps only that type, so every rule
-    /// shares one subject (Decision 015-174).
+    /// shares one subject.
     pub(crate) fn projected() -> Self {
         Self(Arc::from([]))
     }
@@ -646,7 +646,7 @@ pub(crate) fn resolve_coverage<Id: Clone, P: Provider>(
     let owner = unit(CoverageSubject::Table, Check::CompleteTable);
     // An unknown mode blocks the table whichever cells take it, a rule's even
     // where narrower rules decide all its cells, or where its selector failed
-    // and it holds no domain (015-COV-292).
+    // and it holds no domain.
     let modes = modes_of(
         rules
             .iter()
@@ -933,7 +933,7 @@ fn selected_locales<P: Provider>(
             if !spelled.contains_key(raw) {
                 // An item's key can stand for several spellings, under a rule
                 // keyed by its content: past the byte bound it reports only
-                // the first-over witness (Decision 015-157).
+                // the first-over witness.
                 let attempt = match selectors.spelling {
                     Ok(canonicalizer) => {
                         Ok(canonicalize(canonicalizer, raw)?.map_err(Blocking::first_over))
@@ -1745,8 +1745,8 @@ mod tests {
     }
 
     // A rule has no identity before normalization, so every rule shares one
-    // logical unit, and so do the items of one key under every rule (Decision
-    // 015-174). These helpers give the logical units the evaluation records,
+    // logical unit, and so do the items of one key under every rule.
+    // These helpers give the logical units the evaluation records,
     // whose rule and surface content no longer tell the raw values apart.
 
     fn locale_unit(owner: &RuleContent, key: LocaleKey, check: Check) -> Unit {
@@ -2264,7 +2264,7 @@ mod tests {
 
     /// Identical rules can spell their sets in different orders, so each
     /// rule's own items locate a subject's Findings, not the first rule's
-    /// positions (015-COV-038).
+    /// positions.
     #[test]
     fn identical_rules_in_different_orders_are_found_at_their_own_items() {
         let declaration = declared(json!({"rules": [
@@ -2443,7 +2443,7 @@ mod tests {
     /// `surface-class-duplicate`. Every raw item counts before either is
     /// rejected; the rule has no normalized domain, though the rule beside it
     /// has one; and every cell and the table wait on the Finding, so no cell,
-    /// Basis, or mapping is left (015-COV-094).
+    /// Basis, or mapping is left.
     #[test]
     fn a_selector_repeating_a_member_leaves_no_rule_domain_or_partial_table() {
         type Repeat = fn(&RuleContent) -> Unit;
@@ -2968,7 +2968,7 @@ mod tests {
     /// Basis, and a cell two rules decide keeps them in domain order. The
     /// Coverage Decision Evidence keeps every mapping in its order, and only
     /// a moved rule's mappings follow it to the new index; the rule that
-    /// stays in place, and the default, keep their Evidence (015-COV-091).
+    /// stays in place, and the default, keep their Evidence.
     #[test]
     fn reordering_rules_moves_only_the_mappings_of_the_rules_that_moved() {
         let stays = json!({

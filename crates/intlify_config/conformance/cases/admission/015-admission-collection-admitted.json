@@ -4,7 +4,7 @@
   "id": "015-admission-collection-admitted",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "submitted-profile-resolution-artifact-collection",
   "inputFixture": {
@@ -39,14 +39,6 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-040",
-      "015-121"
-    ],
     "ruleIds": [
       "015.input-admission.submitted-profile-resolution-artifact-collection.missing-input",
       "015.input-admission.submitted-profile-resolution-artifact-collection.unsafe-host-inspection",
@@ -54,7 +46,6 @@
       "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound",
       "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

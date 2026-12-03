@@ -4,7 +4,7 @@
   "id": "015-admission-file-source-value-rules-unbound-source-revision",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "file-source-identity-revision",
   "inputFixture": {
@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-080",
-      "015-149"
-    ],
     "ruleIds": [
       "015.input-admission.file-source-identity-revision.unbound-source-revision"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

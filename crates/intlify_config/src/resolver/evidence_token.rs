@@ -3,7 +3,7 @@
 
 //! Design 015's Redacted evidence token: the token record of an Evidence
 //! component that is not disclosed, and the token itself, with the collision
-//! ordinals that keep unequal records with one digest apart (Decisions 015-182 and 015-183).
+//! ordinals that keep unequal records with one digest apart.
 //!
 //! A token replaces one component: a Portable Source Identity that its owner
 //! does not mark non-secret, an unsafe member segment of a Logical input path
@@ -17,7 +17,7 @@
 //! String Length Fact, so raw values with equal records share one token.
 //!
 //! Every evidence record an invocation derives belongs to one colliding set,
-//! whatever its kind or origin (Decision 015-176): unequal records with one
+//! whatever its kind or origin: unequal records with one
 //! digest are numbered from 0 in ascending byte order, and each pair counts as
 //! one comparison under `maxCollisionComparisons`. Subject records never join
 //! that set. Nothing builds Evidence yet.
@@ -38,7 +38,7 @@ use super::origin::SafeOriginKind;
 use super::token::{number, Digest, RedactedToken, Specification};
 
 /// The disclosure policy every Redacted evidence token names: the only policy
-/// that produces a token (Decision 015-182).
+/// that produces a token.
 const DISCLOSURE_POLICY: &str = "redacted-structure";
 
 /// The evidence kind a token's record names: the projection of the component
@@ -133,7 +133,7 @@ impl JsonType {
     }
 }
 
-/// What a token keeps of the component it replaces (Decision 015-183).
+/// What a token keeps of the component it replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Projected {
     /// A source identity's identity-domain tag.
@@ -523,8 +523,7 @@ mod tests {
 
     /// Every pair of a token kind and a Safe Origin Kind that can carry it
     /// has a frozen preimage and token, written apart from this crate from
-    /// 015's token rules (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004,
-    /// 015-COV-047).
+    /// 015's token rules (`.plans/drafts/025-pr7/t2-vectors.py`).
     #[test]
     fn every_kind_and_origin_that_carries_a_token_is_frozen() {
         let vectors: serde_json::Value =
@@ -637,8 +636,8 @@ mod tests {
             tokens.token(PROFILE, &first),
             tokens.token(PROFILE, &second)
         );
-        // Equal projections under different origins are different tokens
-        // (015-COV-047), as are the two path-member kinds.
+        // Equal projections under different origins are different tokens,
+        // as are the two path-member kinds.
         assert_ne!(
             tokens.token(PROFILE, &first),
             tokens.token(PROFILE, &programmatic)
@@ -678,7 +677,7 @@ mod tests {
         assert_eq!(tokens.comparisons(), 21);
     }
 
-    /// 015-COV-047: a subject record and an evidence record with one digest form
+    /// A subject record and an evidence record with one digest form
     /// no colliding set.
     #[test]
     fn subject_and_evidence_records_never_share_a_set() {

@@ -4,7 +4,7 @@
   "id": "015-coverage-comparisons-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-comparisons-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-comparisons-exceeded.file-expected.json",
-        "digest": "sha256:8a955a28bb20db2f7eba4cee00a9a596acd2dadd1a10cd33384171a83eeb0ecd"
+        "digest": "sha256:a688087e8d2e673f9aff4c4b6de658dc9f2c3a00b651a0cc3b97bad55508ff4a"
       }
     },
     "programmatic": {
@@ -28,20 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-comparisons-exceeded.programmatic-expected.json",
-        "digest": "sha256:4fe6b9f1d6b5ab9b4c49eba9a5e9a02c2ee4885e20bda60815432bd18c2b8dfc"
+        "digest": "sha256:41fdbc8f5ab59e3b15bc600a42027d7dec0208860a218525c29cae7c2e37c2d0"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [
       "015.coverage.comparisons.within-bound"
     ],
     "checkIds": [
       "coverage.comparisons.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

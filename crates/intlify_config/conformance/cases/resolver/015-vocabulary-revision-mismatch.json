@@ -4,7 +4,7 @@
   "id": "015-vocabulary-revision-mismatch",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-vocabulary-revision-mismatch.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-revision-mismatch.file-expected.json",
-        "digest": "sha256:5efa14d466e4709bf47de9f4662cc215776388d6bc4005293a74f5c4fba95aa1"
+        "digest": "sha256:59887a85adc3c64aef98a30e41d4262e44fcd51b064b50fd2a1327f4e7ffaef8"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-revision-mismatch.programmatic-expected.json",
-        "digest": "sha256:07d3f28761a9014b982683fe61e610e70200331d84a36275ebdf29918ca84e0a"
+        "digest": "sha256:eef0b2cd8a21905479a0952f6a3f34e811ac016f50e5e2b2385c2af3978d01e5"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-099",
-      "015-138"
-    ],
     "ruleIds": [
       "015.specification.vocabulary.asserted"
     ],
     "checkIds": [
       "specification.vocabulary.asserted"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

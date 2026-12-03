@@ -11,9 +11,6 @@
 //! The model owns facts only. Parser-owned data-model diagnostics are produced
 //! separately by [`crate::validate_semantics`], and locale or runtime fallback
 //! behavior remains outside this module.
-//!
-//! See design 002 §"`SemanticModel`
-//! Design" for the longer-form rationale.
 
 use crate::source::SourceStore;
 use crate::span::{NodeId, SourceId, Span};

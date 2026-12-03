@@ -218,7 +218,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Conditional and logical selection is unsupported, and neither alternative is chosen | `a_conditional_selection_is_reported_and_neither_alternative_is_chosen` |
 | An alias and an imported binding are not declaration references | `only_a_const_bound_to_the_tag_itself_names_a_declaration` |
 | A dynamic or unbounded source, and the wrong arguments | `a_source_computed_at_run_time_is_dynamic`, `intent_takes_a_source_and_at_most_a_parameter_object` |
-| Incompatible alternatives | **Later**, with conditional selection (016-010), which this profile reports as unsupported. |
+| Incompatible alternatives | **Later**, with conditional selection, which this profile reports as unsupported. |
 
 ### Locale handoff
 
@@ -375,7 +375,7 @@ The owner run is shared, so the rejections below are pinned twice: on this owner
 These are named so that their absence is a decision rather than an oversight.
 
 - **Identity** — no `MessageIntentId` is allocated, read or reconciled, and no fixture ID stands in for one. The `message-intent`, `message-reference`, `intent-registry` and `intent-registry-update` codecs are Phase 3's.
-- **Conditional selection** — 016-010 is accepted but not implemented. It is reported as unsupported, and neither alternative is chosen.
+- **Conditional selection** — design 016 accepts it, but it is not implemented. It is reported as unsupported, and neither alternative is chosen.
 - **Production inputs** — the only context admitted is the test context. A production `LocalizationProjectProfile` and production locale canonicalization are design 015's Phase 2.
 - **Host behaviour** — nothing here rewrites or runs host code. Evaluation order is kept as reference evidence; whether generated code preserves it is proven against the real consumer in designs 024 and 028.
 - **Profile extensions** — an analyzed-callee list, other sinks such as `aria-label`, JSX and TSX, and console output each need an explicit profile revision and its own fixtures.

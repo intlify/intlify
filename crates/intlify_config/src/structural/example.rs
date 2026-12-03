@@ -229,7 +229,7 @@ fn canonical(key: &LocaleKey) -> Option<&str> {
 /// One blocking result as a display item, pointing at every spelling of its
 /// logical subject: every spelling whose subject has its projection, so a
 /// subject without an identity points at every spelling of its scope that has
-/// none (Decision 015-174). A rejected spelling is never echoed.
+/// none. A rejected spelling is never echoed.
 fn locale_issue(
     issue: &IssueKey,
     evaluation: &Evaluation,

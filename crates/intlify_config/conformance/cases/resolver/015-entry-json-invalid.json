@@ -4,7 +4,7 @@
   "id": "015-entry-json-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-json-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-json-invalid.file-expected.json",
-        "digest": "sha256:2a74072216cc348fbee9d4b77057de0bec0e75145fc9f7ff1487e7f21cac6872"
+        "digest": "sha256:2908a449bd8376d8b2d274cb5ab9914736c5d83750c1b2f6b655850ba21ff8c5"
       }
     },
     "programmatic": {
@@ -29,17 +29,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-037",
-      "015-065",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.well-formed-json"
     ],
     "checkIds": [
       "entry.input.well-formed-json"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

@@ -665,7 +665,7 @@ fn deep_object_indexes_also_cleanup_without_recursive_value_destruction() {
     ));
 }
 
-/// Decisions 015-150 and 015-194: parsing continues past each
+/// Parsing continues past each
 /// duplicate member and reports every one in the complete file, each later
 /// member of a name with every other member of the name, in source order.
 #[test]

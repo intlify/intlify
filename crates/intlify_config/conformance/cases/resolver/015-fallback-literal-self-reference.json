@@ -4,7 +4,7 @@
   "id": "015-fallback-literal-self-reference",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-literal-self-reference.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-literal-self-reference.file-expected.json",
-        "digest": "sha256:9f94522c870558337bea08c482c535f15ec9f70b152f4afde02f0ff103afda9b"
+        "digest": "sha256:c546f4714d5a37df95faa97acffbb1491823360599e613293e422380003d7d67"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-literal-self-reference.programmatic-expected.json",
-        "digest": "sha256:b32e1eb2be63ead42b5a6b0115acf4999fbf115ccf960fef20c74843171bbb0f"
+        "digest": "sha256:f122d4beb6744209e0883e18582106d86e620c262f710efd882c13ad4c9bd544"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-030",
-      "015-158"
-    ],
     "ruleIds": [
       "015.fallback.candidate.distinct-from-source"
     ],
     "checkIds": [
       "fallback.candidate.distinct-from-source"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

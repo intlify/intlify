@@ -71,7 +71,7 @@ use intlify_shared_json::token::Token;
 use super::construction::Constructed;
 use super::fixture::{bytes, Bodies};
 
-/// The selector's type tags, in 015's order (Decision 015-167).
+/// The selector's type tags, in 015's order.
 const TAGS: [(InvalidSelectorType, &str); 5] = [
     (InvalidSelectorType::Null, "null"),
     (InvalidSelectorType::Boolean, "boolean"),

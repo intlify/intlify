@@ -4,7 +4,7 @@
   "id": "015-entry-parser-tokens-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-parser-tokens-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-parser-tokens-exceeded.file-expected.json",
-        "digest": "sha256:13a14515005924feff47400265e89b8a6ef3e110c2bf8ed6de4969180047a134"
+        "digest": "sha256:391fc768f2fd5a45f584b8166cef4f0315bcebd7fdbc2d9750da2871155537b7"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-parser-tokens-exceeded.programmatic-expected.json",
-        "digest": "sha256:2932ae854b1b3cf15c1a245aaece430737556125f9af3610939cbe373be19c5c"
+        "digest": "sha256:c492be1837bcf381f44fff057a7582a7cb6140164b514dbda55de947bb3853a2"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-110",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.within-parser-tokens"
     ],
     "checkIds": [
       "entry.input.within-parser-tokens"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

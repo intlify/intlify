@@ -4,7 +4,7 @@
   "id": "015-group-id-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-group-id-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-id-at-bound.file-expected.json",
-        "digest": "sha256:754d94d04a69df308264ce0f0b2c5423ce4f9e070d1158ed0010dd7d8c607e53"
+        "digest": "sha256:a45f9ff5c870f6f251e891c7ebdc273e70dce6aa096a05498d53a063c21589b7"
       }
     },
     "programmatic": {
@@ -28,16 +28,12 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-group-id-at-bound.programmatic-expected.json",
-        "digest": "sha256:e2b2cf9b2d5b857616248fe2f1ab0120a687b735fb8e090ecea014e9c1c1d440"
+        "digest": "sha256:8f51a9c0d4c186193c08c97315635f6f804a0f4b459d4b1a43c1113cf8bb76cd"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

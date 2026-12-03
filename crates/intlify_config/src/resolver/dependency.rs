@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The owners of design 015's semantic dependency records (015-162).
+//! The owners of design 015's semantic dependency records.
 //! Each semantic group of the profile view has one singleton unit in
 //! the phase of the last check that establishes the group. The unit ranks
 //! after that check's kind and waits on the group's checks, so it is evaluated
@@ -1061,7 +1061,7 @@ mod tests {
     /// The owner's mark classifies a source identity and nothing else: with
     /// or without it, a declared selector stays `safe-profile-id` and any
     /// other stays what it was, so no caller overrides the selector's
-    /// classification (015-COV-048).
+    /// classification.
     #[test]
     fn a_callers_mark_leaves_the_selector_evidence_unchanged() {
         let fixture = FileFixture::new(&fixture_limits(100));

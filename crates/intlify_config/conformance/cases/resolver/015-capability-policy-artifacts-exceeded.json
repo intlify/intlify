@@ -4,7 +4,7 @@
   "id": "015-capability-policy-artifacts-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-capability-policy-artifacts-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-policy-artifacts-exceeded.file-expected.json",
-        "digest": "sha256:238212fd67711e5c41a33699a9fc61c03ca444e9f8b0cd89b9618a191b207436"
+        "digest": "sha256:4b1c4c1f79486d724cb4a207cf7e124a5b04372bba33d59871e9f33296870d84"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-capability-policy-artifacts-exceeded.programmatic-expected.json",
-        "digest": "sha256:32af9da0ba63105062d5399970704de4f962e0c80cda871d05433c5072aa2a38"
+        "digest": "sha256:488d34c57ed26b472637c08f34472398e5dac2f1e9a1976dc5d6c1f8e2275461"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-050",
-      "015-119"
-    ],
     "ruleIds": [
       "015.resource-policy.policy-artifacts.within-capability"
     ],
     "checkIds": [
       "resource-policy.policy-artifacts.within-capability"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

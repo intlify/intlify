@@ -21,7 +21,6 @@ use crate::construction::generate;
 
 use super::case::{ManifestKind, OBLIGATIONS, REVISION};
 use super::construction_cases::Cases;
-use super::coverage_items;
 use super::index::SuiteFile;
 
 /// Where the suite holds the obligations' manifests.
@@ -31,20 +30,6 @@ const CASES: &str = "cases/conditional";
 /// admit no extension but `u` and `t`: revision `"0"` refuses private use
 /// and every other singleton.
 const UNEXTENDED: [&str; 1] = ["0"];
-
-/// The decision that states the obligation `id`: 015-051 the first
-/// cross-version obligation, 015-206 the editor-navigation adapter, 015-212
-/// the rows it adds, and 015-217 each owner's handoff-consumer form.
-fn decision(id: &str) -> &'static str {
-    match id {
-        "015-XV-001" => "015-051",
-        "015-AD-001" => "015-206",
-        "015-XV-002" | "015-AD-002" | "015-AD-003" | "015-AD-004" | "015-HV-001" | "015-HV-002" => {
-            "015-212"
-        }
-        _ => "015-217",
-    }
-}
 
 /// Whether the evaluated activation of the obligation `id` holds, as the
 /// harness computes it from the Suite Index `index` and the Profile
@@ -97,10 +82,8 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             "notApplicableReason": reason,
             "verificationOwner": owner,
             "traceability": {
-                "decisionIds": [decision(id)],
                 "ruleIds": [],
                 "checkIds": [],
-                "coverageItemIds": coverage_items::of(id),
             },
         }))?;
         let path = format!("{CASES}/{id}.json");
@@ -175,7 +158,7 @@ mod tests {
     }
 
     #[test]
-    fn each_row_is_one_inactive_manifest_under_the_decision_that_states_it() {
+    fn each_row_is_one_inactive_manifest() {
         let written = &crate::conformance::index::written::cases().obligations;
         assert_eq!(written.files.len(), OBLIGATIONS.len());
         let ids = written
@@ -195,42 +178,18 @@ mod tests {
             assert_eq!(manifest["notApplicableReason"], reason);
             assert_eq!(manifest["verificationOwner"], owner);
             assert_eq!(
-                manifest["traceability"]["decisionIds"],
-                json!([decision(id)])
+                manifest["traceability"],
+                json!({ "ruleIds": [], "checkIds": [] })
             );
         }
-        // The decisions of the rows before the owners' forms, as the
-        // Decision Log states them.
-        let stated = [
-            ("015-XV-001", "015-051"),
-            ("015-XV-002", "015-212"),
-            ("015-AD-001", "015-206"),
-            ("015-AD-002", "015-212"),
-            ("015-AD-003", "015-212"),
-            ("015-AD-004", "015-212"),
-            ("015-HV-001", "015-212"),
-            ("015-HV-002", "015-212"),
-        ];
-        for (id, expected) in stated {
-            assert_eq!(decision(id), expected, "{id}");
-        }
-        // 015-217 states exactly the owners' handoff-consumer forms.
+        // Eleven rows are the handoff-consumer forms of eleven owners.
         let forms = OBLIGATIONS
             .iter()
-            .filter(|(id, ..)| decision(id) == "015-217")
-            .map(|(_, activation, _, owner)| {
-                assert_eq!(*activation, format!("{owner}-handoff-consumer-form"));
-                *owner
+            .filter(|(_, activation, _, owner)| {
+                *activation == format!("{owner}-handoff-consumer-form")
             })
+            .map(|(_, _, _, owner)| *owner)
             .collect::<BTreeSet<_>>();
         assert_eq!(forms.len(), 11);
-        let decisions = OBLIGATIONS
-            .iter()
-            .map(|(id, ..)| decision(id))
-            .collect::<BTreeSet<_>>();
-        assert_eq!(
-            decisions,
-            BTreeSet::from(["015-051", "015-206", "015-212", "015-217"])
-        );
     }
 }

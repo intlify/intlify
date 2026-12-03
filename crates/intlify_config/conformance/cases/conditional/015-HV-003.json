@@ -7,13 +7,7 @@
   "notApplicableReason": "no-016-handoff-consumer-form",
   "verificationOwner": "016",
   "traceability": {
-    "decisionIds": [
-      "015-217"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-326/016"
-    ]
+    "checkIds": []
   }
 }

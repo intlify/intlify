@@ -26,11 +26,6 @@
 
 use serde_json::{json, Map, Value};
 
-/// The decisions every negotiation vector rests on: the negotiation
-/// specification and profile, the shared hydration inputs, the portable
-/// lookup, and 027's ownership of the invocation.
-pub(super) const DECISIONS: [&str; 4] = ["015-029", "015-055", "015-063", "015-207"];
-
 /// What an application submits to one invocation.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Request {

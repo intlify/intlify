@@ -8,12 +8,12 @@
 //! Each check has a case of each reason it reports. The collection gains a
 //! Trust Policy no one references whose body 017 does not admit, a Glossary
 //! Set under a schema revision 017 does not register, the trust policy
-//! again, or a Glossary Set with the storefront's tuple but other content
-//! (Decisions 015-040, 015-159, 015-177). The trust policy's
+//! again, or a Glossary Set with the storefront's tuple but other content.
+//! The trust policy's
 //! reference finds no candidate once the collection drops the trust policy,
 //! finds a Glossary Set where the trust policy was, names another identity,
 //! revision, or digest, asks for specification revision `"1"`, or names the
-//! Glossary Set, a kind the trust role does not take (Decision 015-136).
+//! Glossary Set, a kind the trust role does not take.
 //! The browser's Target Profile reference does likewise but for
 //! its role's kind, which the configuration schema closes to
 //! `target-profile`, so structural admission refuses any other and the
@@ -92,9 +92,8 @@ fn other_digest() -> Value {
     json!(format!("sha256:{}", "0".repeat(64)))
 }
 
-/// One case: its ID, the check its outcomes report, the decisions it shows,
-/// and the change.
-type Changed = (&'static str, &'static str, &'static [&'static str], Change);
+/// One case: its ID, the check its outcomes report, and the change.
+type Changed = (&'static str, &'static str, Change);
 
 /// The cases of each Phase 9 check, one of each reason, in the order of
 /// their checks.
@@ -102,7 +101,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-member-envelope-invalid",
         "artifact.member.admissible",
-        &["015-040"],
         |storefront| {
             let member = envelope_of(
                 ArtifactKind::TrustPolicy,
@@ -116,7 +114,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-member-kind-unsupported",
         "artifact.member.admissible",
-        &["015-040"],
         |storefront| {
             let mut member = envelope_of(
                 ArtifactKind::GlossarySet,
@@ -131,7 +128,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-member-duplicate-envelope",
         "artifact.member.single-occurrence",
-        &["015-040", "015-177"],
         |storefront| {
             let trust = storefront.members[held(storefront, TRUST)].clone();
             storefront.members.push(trust);
@@ -140,7 +136,6 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-conflict-group-conflicting-content",
         "artifact.conflict-group.consistent-content",
-        &["015-040", "015-159"],
         |storefront| {
             let member = envelope_of(
                 ArtifactKind::GlossarySet,
@@ -154,49 +149,41 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-policy-reference-not-found",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| drop_member(storefront, TRUST),
     ),
     (
         "015-artifact-policy-reference-kind-mismatch",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| misfile(storefront, TRUST),
     ),
     (
         "015-artifact-policy-reference-identity-mismatch",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| trust(storefront)["identity"] = json!("storefront-other"),
     ),
     (
         "015-artifact-policy-reference-revision-mismatch",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| trust(storefront)["revision"] = json!("2"),
     ),
     (
         "015-artifact-policy-reference-specification-revision-unsupported",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| trust(storefront)["specificationRevision"] = json!("1"),
     ),
     (
         "015-artifact-policy-reference-role-kind-mismatch",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| *trust(storefront) = glossary(storefront),
     ),
     (
         "015-artifact-policy-reference-digest-mismatch",
         "artifact.policy-reference.resolved",
-        &["015-032", "015-136"],
         |storefront| trust(storefront)["semanticDigest"] = other_digest(),
     ),
     (
         "015-artifact-target-profile-reference-not-found",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| {
             drop_member(storefront, BROWSER);
             drop_member(storefront, SERVER);
@@ -205,31 +192,26 @@ static CHANGED: [Changed; 17] = [
     (
         "015-artifact-target-profile-reference-kind-mismatch",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| misfile(storefront, BROWSER),
     ),
     (
         "015-artifact-target-profile-reference-identity-mismatch",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| browser(storefront)["identity"] = json!("storefront-other"),
     ),
     (
         "015-artifact-target-profile-reference-revision-mismatch",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| browser(storefront)["revision"] = json!("2"),
     ),
     (
         "015-artifact-target-profile-reference-specification-revision-unsupported",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| browser(storefront)["specificationRevision"] = json!("1"),
     ),
     (
         "015-artifact-target-profile-reference-digest-mismatch",
         "artifact.target-profile-reference.resolved",
-        &["015-136"],
         |storefront| browser(storefront)["semanticDigest"] = other_digest(),
     ),
 ];
@@ -239,16 +221,10 @@ static CHANGED: [Changed; 17] = [
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     CHANGED
         .iter()
-        .map(|(id, check, decisions, change)| {
+        .map(|(id, check, change)| {
             let mut storefront = Storefront::new();
             change(&mut storefront);
-            paired(
-                constructed,
-                id,
-                &storefront,
-                decisions,
-                std::slice::from_ref(check),
-            )
+            paired(constructed, id, &storefront, std::slice::from_ref(check))
         })
         .collect()
 }
@@ -368,10 +344,10 @@ mod tests {
     ];
 
     /// Each case is blocked on both sides by its check alone, with the code
-    /// and reason of its change (Decision 015-136).
+    /// and reason of its change.
     #[test]
     fn each_case_is_refused_with_its_reason() {
-        for ((id, check, _, _), (refused, code, reason, count)) in CHANGED.iter().zip(&REFUSALS) {
+        for ((id, check, _), (refused, code, reason, count)) in CHANGED.iter().zip(&REFUSALS) {
             assert_eq!(id, refused);
             let (_, done) = run_of(id);
             assert_eq!(done.len(), 2, "{id}");

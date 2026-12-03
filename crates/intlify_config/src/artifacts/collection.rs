@@ -18,7 +18,7 @@
 //! work. The report is checked in 015's order, an absent one
 //! first, then those two, before any bound of a member. A refused
 //! container yields nothing, while a formal one keeps its invalid members for
-//! the resolver's Findings (015-COV-007). The boundary never counts the
+//! the resolver's Findings. The boundary never counts the
 //! submitted occurrences: their number is the resolver's, under the Resource
 //! Limit Policy's `artifactAdmission`.
 

@@ -7,22 +7,7 @@
   "notApplicableReason": "no-025-handoff-consumer-form",
   "verificationOwner": "025",
   "traceability": {
-    "decisionIds": [
-      "015-217"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-219/025",
-      "015-COV-231/025",
-      "015-COV-232",
-      "015-COV-233/025",
-      "015-COV-234/025",
-      "015-COV-295/025",
-      "015-COV-326/025",
-      "015-COV-341/025",
-      "015-COV-342/025",
-      "015-COV-344/025"
-    ]
+    "checkIds": []
   }
 }

@@ -9,7 +9,7 @@
 //! locates a key, and when it locates a value, `member-value` where the
 //! value's path ends at an object member and `node` at the root or an array
 //! element. A missing member is observed at its owning object and a marker at
-//! its position, so each takes the role of the value there (Decision 015-203).
+//! its position, so each takes the role of the value there.
 //! The sidecar's candidate for the path and that role is a span
 //! only when both coordinates are integers with `start <= end <= length` over
 //! the call-site source bytes, byte coordinates that need not fall on a
@@ -423,7 +423,7 @@ mod tests {
         }
     }
 
-    /// Decision 015-203: a key selects `member-key`, a value
+    /// A key selects `member-key`, a value
     /// `member-value` at an object member and `node` at the root or an
     /// element, where no key is.
     #[test]
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(Located::Key.role(false), None);
     }
 
-    /// Decision 015-203: a position takes the span mapped for
+    /// A position takes the span mapped for
     /// the role it selects, and none when that mapping is missing or no span,
     /// whatever another role maps there.
     #[test]
@@ -478,7 +478,7 @@ mod tests {
         assert_eq!(at(&[], Located::Key), None);
     }
 
-    /// 015-COV-066: an array edge is a checked integer that keeps no
+    /// An array edge is a checked integer that keeps no
     /// spelling: a number read from `1.0` or `1e0` is the index 1, and a key
     /// spelled like an index names no element of an array.
     #[test]
@@ -585,7 +585,7 @@ mod tests {
         found
     }
 
-    /// Decision 015-203: a document takes the span of each
+    /// A document takes the span of each
     /// mapping whose path names an established node and whose role the rule
     /// selects there, at the locus of the key or the value it locates, with
     /// the call-site source; a role the rule does not select there, a path

@@ -1012,7 +1012,7 @@ impl Blocking {
     /// The same result as a unit whose key can stand for several values
     /// reports it: past its bound only the first-over witness `limit + 1`,
     /// whichever value the unit measured, since every value the key stands
-    /// for reports the same (Decision 015-157).
+    /// for reports the same.
     pub(crate) const fn first_over(self) -> Self {
         match self.details {
             Some(Details::Limit(exceeded)) => Self {
@@ -1681,7 +1681,7 @@ impl Evaluation {
             let _ = observation;
             // A key that stands for several values derives its details from
             // itself alone, so every candidate that reports it gives the
-            // same (Decision 015-157).
+            // same.
             let key = key(blocking);
             let earlier = payloads.get(&key).or_else(|| self.issues.get(&key));
             if earlier.is_some_and(|details| *details != blocking.details) {

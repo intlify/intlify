@@ -7,13 +7,7 @@
   "notApplicableReason": "no-trusted-local-editor-navigation-adapter",
   "verificationOwner": "product-integration",
   "traceability": {
-    "decisionIds": [
-      "015-206"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-083"
-    ]
+    "checkIds": []
   }
 }

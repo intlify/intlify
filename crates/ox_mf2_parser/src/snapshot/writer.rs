@@ -273,7 +273,7 @@ pub fn parse_batch_result_to_snapshot(
     // Pre-intern every batch root's source metadata before any
     // `add_root` runs so the string table emits source metadata
     // strings ahead of diagnostic messages — the canonical writer
-    // order required by `design/003` §"String Table".
+    // order of the string table.
     writer.pre_intern_root_sources(&result.sources, result.items.iter().map(|item| item.source))?;
     for item in &result.items {
         writer.add_root(
@@ -368,7 +368,7 @@ struct SnapshotWriter {
     /// Parser `SourceId` per snapshot-local `SourceId` (the
     /// `Vec` index is the snapshot-local id). Parallel to
     /// `source_meta`. v0.1 writer does NOT deduplicate
-    /// `SourceRecord`s — see `design/003` §"Source Section".
+    /// `SourceRecord`s.
     /// Each `add_root` call appends one entry, even when the
     /// parser source matches an earlier root.
     source_phase_one: Vec<PhaseOneSourceId>,
@@ -433,11 +433,10 @@ impl SnapshotWriter {
 
     /// Allocate a fresh snapshot-local `SourceId` for `root_source`
     /// and cache its metadata `StringId` triple. v0.1 writer does
-    /// NOT deduplicate `SourceRecord`s by parser source id — see
-    /// `design/003` §"Source Section". Every `add_root` call gets
-    /// its own slot, even when the parser source matches an
-    /// earlier root, so root identity in the snapshot is 1:1 with
-    /// the input root order.
+    /// NOT deduplicate `SourceRecord`s by parser source id. Every
+    /// `add_root` call gets its own slot, even when the parser
+    /// source matches an earlier root, so root identity in the
+    /// snapshot is 1:1 with the input root order.
     fn allocate_root_source(
         &mut self,
         sources: &SourceStore,
@@ -466,8 +465,8 @@ impl SnapshotWriter {
     /// Pre-intern every root's source metadata strings into the
     /// `StringTable` ahead of any `add_root` call. The string
     /// table then emits source metadata strings strictly before
-    /// diagnostic messages — the canonical order called out in
-    /// `design/003` §"String Table" — even across batch items.
+    /// diagnostic messages, the canonical order of the string
+    /// table, even across batch items.
     ///
     /// Source slot allocation happens later inside `add_root` via
     /// `allocate_root_source`; this method only touches the string
@@ -522,10 +521,10 @@ impl SnapshotWriter {
         }
 
         // Allocate a fresh SourceRecord slot for THIS root (no
-        // dedup by parser SourceId — see `design/003` §"Source
-        // Section"). `emit_*` below all reference this slot
-        // directly so every token / trivia / diagnostic in this
-        // root points at this root's snapshot-local SourceId.
+        // dedup by parser SourceId). `emit_*` below all reference
+        // this slot directly so every token / trivia / diagnostic
+        // in this root points at this root's snapshot-local
+        // SourceId.
         let source_local = self.allocate_root_source(sources, source)?;
 
         // Trivia first so token records can reference snapshot-local
@@ -599,7 +598,7 @@ impl SnapshotWriter {
         // root's snapshot-local `SourceRecord` — v0.1 keeps the
         // writer to one SourceRecord per root and references each
         // trivia / token / diagnostic span against that slot,
-        // matching the design/003 "no source dedup" contract.
+        // matching the format's "no source dedup" contract.
         for trivia in &cst.trivia {
             let local = self.next_trivia_id()?;
             write_u16_le(&mut self.trivia_bytes, trivia.kind);
@@ -724,9 +723,8 @@ impl SnapshotWriter {
         root_source_local: u32,
     ) -> Result<(), SnapshotWriteError> {
         // v0.1 writer policy: diagnostics and diagnostic labels
-        // belong to the root's snapshot-local `SourceRecord` (see
-        // `design/003` §"Diagnostics Section"). The wire format
-        // keeps an explicit `source_id` field on every
+        // belong to the root's snapshot-local `SourceRecord`. The
+        // wire format keeps an explicit `source_id` field on every
         // `DiagnosticRecord` / `DiagnosticLabelRecord` so a future
         // writer can opt into multi-source diagnostics within a
         // single root, but v0.1 always emits the root's snapshot-

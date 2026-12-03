@@ -4,7 +4,7 @@
   "id": "015-construction-bounds",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-bounds.json",
-    "digest": "sha256:269ba9d64e25e123f01cfd3922220324de377af30e99a8214cd8e686c89b9760"
+    "digest": "sha256:f01753a9f4205a851a65755e75a9654498d7d6f5ebe99b51a2289751465055f9"
   },
   "expected": {
     "constructed": false,
@@ -16,14 +16,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-141",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.all.construction-bounds"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-schema-revision",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-schema-revision.json",
-    "digest": "sha256:1b6b6bc98579c6c9f0fe097ec291d1271413be2f59d947c421c3294ee0816e19"
+    "digest": "sha256:e755f708648dea66f4702572b7dd4e40553328602071d8cc61686935697f731a"
   },
   "expected": {
     "constructed": false,
@@ -13,14 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-107",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.profileSpecificationSchema.revision"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

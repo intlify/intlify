@@ -201,8 +201,7 @@ impl AdmissionKey {
 
     /// The key that stands for every member of this key's JSON type in a
     /// logical subject: the type's framing tag alone, with `true` folded into
-    /// `false`, so the keys of one type are one and keys order by type
-    /// (Decision 015-174).
+    /// `false`, so the keys of one type are one and keys order by type.
     ///
     /// # Panics
     ///

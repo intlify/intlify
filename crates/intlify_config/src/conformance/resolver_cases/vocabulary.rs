@@ -5,8 +5,8 @@
 //! 015 admits against the specification slot's assertion. Its
 //! body admission refuses an artifact, in this precedence, whose integrity
 //! does not hold, with a member that is no identity token, with a member
-//! named twice, or with its members out of canonical order (Decision
-//! 015-138); only an intact artifact is compared with the assertion, its
+//! named twice, or with its members out of canonical order;
+//! only an intact artifact is compared with the assertion, its
 //! identity, then its revision, then its semantic digest. A case
 //! of each reason spoils the artifact, resealed but for the integrity's
 //! case so that only its own failure stands, or the assertion. Both are
@@ -107,7 +107,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             common: storefront.common_with(constructed, change),
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: &["015-099", "015-138"],
             checks: std::slice::from_ref(check),
             relations: Vec::new(),
         })
@@ -120,7 +119,7 @@ mod tests {
     use super::*;
 
     /// Each vocabulary case is refused for its one check, on both sides,
-    /// with the reason of its change (Decision 015-138).
+    /// with the reason of its change.
     #[test]
     fn each_vocabulary_case_is_refused_for_its_reason() {
         for (id, check, reason, _) in &REFUSED {

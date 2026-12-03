@@ -4,7 +4,7 @@
   "id": "015-admission-specification-closed-shape",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "profile-resolution-specification-input",
   "inputFixture": {
@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-087",
-      "015-165"
-    ],
     "ruleIds": [
       "015.input-admission.profile-resolution-specification-input.malformed-input"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

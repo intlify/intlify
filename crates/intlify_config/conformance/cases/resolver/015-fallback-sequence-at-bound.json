@@ -4,7 +4,7 @@
   "id": "015-fallback-sequence-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-sequence-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-at-bound.file-expected.json",
-        "digest": "sha256:210c3a12241fd80d0ed42135fe3ed10312853321317350bf0a5dffb6f016f304"
+        "digest": "sha256:71574278b1ec7fb9b1467319de9d2e1b64d23e12f003d54ac25af4363ff7dc24"
       }
     },
     "programmatic": {
@@ -28,16 +28,12 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-at-bound.programmatic-expected.json",
-        "digest": "sha256:d4204e9e70e98060ae1b59e16cb3ac3863d0fd33261568a402910934ea28fca4"
+        "digest": "sha256:71671611aa7d52e4a5fcceec2b10862c58fb699495b6e59f14a2048c5faf05e6"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

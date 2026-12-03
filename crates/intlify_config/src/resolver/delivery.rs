@@ -5,8 +5,8 @@
 //! the admitted Delivery Graph Specification and Delivery Placement Policy.
 //! Revision "0" admits one effective mode, `duplicate`, which an omitted
 //! placement resolves to as well. Structural admission already rejects every
-//! other mode, a placement override, and a graph or physical output member
-//! (015-137), so this phase reports nothing of its own. Not the host's
+//! other mode, a placement override, and a graph or physical output member,
+//! so this phase reports nothing of its own. Not the host's
 //! Delivery Unit Graph, which 020 admits per compiler transaction.
 
 use crate::locale::VersionedIdentity;

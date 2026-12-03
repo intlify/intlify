@@ -4,31 +4,14 @@
   "id": "015-construction-revision-0",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-revision-0.json",
-    "digest": "sha256:d56aa2d602923a614b4ba389ff5a4d3a7ef0d3e8145c5982d46e5693272b7c6c"
+    "digest": "sha256:40e035c68514d8cfe4d571c13a3b9ea9bf284d67a8dc533e4a0612d35b8b8cfb"
   },
   "expected": {
     "constructed": true,
-    "resolverConstructionIdentity": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM",
+    "resolverConstructionIdentity": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk",
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-059",
-      "015-086",
-      "015-095",
-      "015-100",
-      "015-107",
-      "015-108",
-      "015-110",
-      "015-116",
-      "015-124",
-      "015-125",
-      "015-126",
-      "015-140",
-      "015-141",
-      "015-142",
-      "015-143"
-    ],
     "ruleIds": [
       "015.construction.all.construction-bounds",
       "015.construction.profileSpecificationSchema.presence",
@@ -74,7 +57,6 @@
       "015.construction.all.cross-authority-rules",
       "015.construction.all.implemented-authority"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

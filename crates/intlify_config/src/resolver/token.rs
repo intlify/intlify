@@ -7,17 +7,16 @@
 //! apart.
 //!
 //! The projected logical subject follows the key strategy the Check Registry
-//! gives the subject's kind. A singleton is its subject kind ID (Decision
-//! 015-178), and a logical field is its path of schema member names. A
+//! gives the subject's kind. A singleton is its subject kind ID,
+//! and a logical field is its path of schema member names. A
 //! subject with an admitted canonical identity is `{ "identity": value }`.
 //! A subject without one is `{ "content": { "type": t } }` under
-//! `redacted-structure`, the one projection of revision `"0"` (Decision
-//! 015-174). A semantic position is its zero-based ordinal as a decimal string
-//! (Decision 015-179). A subject the registry scopes by a parent is
+//! `redacted-structure`, the one projection of revision `"0"`.
+//! A semantic position is its zero-based ordinal as a decimal string.
+//! A subject the registry scopes by a parent is
 //! `{ "parent": p, "subject": s }`. A compound identity takes the view 015 or
 //! 017 gives it, and a collection member that establishes an exact tuple is
-//! written without its semantic digest, as its conflict group is (Decisions
-//! 015-175 and 015-177).
+//! written without its semantic digest, as its conflict group is.
 //!
 //! A token is SHA-256 over the domain separator followed by the token record.
 //! The record holds the Profile Specification identity and revision, the
@@ -26,7 +25,7 @@
 //! frame. Unequal records of one phase and subject kind with one digest form a
 //! colliding set. Each member gets an ordinal from 0 in ascending byte order
 //! of its record, and each pair counts as one comparison under
-//! `maxCollisionComparisons` (Decision 015-176). The digest is a parameter, so
+//! `maxCollisionComparisons`. The digest is a parameter, so
 //! a test can make chosen records collide.
 //!
 //! The evaluation keys each unit by its [`logical`] subject: the raw subject
@@ -387,8 +386,8 @@ impl Tokens {
 /// The token of every record of `sets`, each set the records of one key that
 /// share one digest, and the comparisons the sets took. A set of unequal
 /// records is numbered from 0 in ascending byte order before any token is
-/// handed out, and each pair in it counts as one comparison (Decision
-/// 015-176). A set of one record takes no ordinal and no comparison.
+/// handed out, and each pair in it counts as one comparison.
+/// A set of one record takes no ordinal and no comparison.
 pub(crate) fn number<K: Ord>(
     sets: BTreeMap<(K, [u8; 32]), BTreeSet<Vec<u8>>>,
 ) -> (BTreeMap<Vec<u8>, RedactedToken>, u64) {
@@ -1566,7 +1565,7 @@ mod tests {
     /// Every strategy and projection, and every compound identity view, is
     /// a frozen preimage and token that a Python script wrote from 015's
     /// token record apart from this crate
-    /// (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004, 015-COV-043).
+    /// (`.plans/drafts/025-pr7/t2-vectors.py`).
     /// Equal projected subjects in different owning scopes
     /// keep different tokens.
     #[test]
@@ -1609,7 +1608,7 @@ mod tests {
 
     /// Every identity key orders before every content key, and content keys
     /// order by their JSON type in the type order of Canonical content
-    /// identity, not by the bytes of the type's name (015-COV-043).
+    /// identity, not by the bytes of the type's name.
     #[test]
     fn content_keys_follow_the_type_order_after_every_identity() {
         let member = |key| logical(&Subject::ArtifactCollection(CollectionSubject::Member(key)));

@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-authority-set-revision",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-authority-set-revision.json",
-    "digest": "sha256:5c7346fe58bbb0d4b62f8f764989ac2523003fad7727836a3417f72fde934725"
+    "digest": "sha256:aa4d7cdd943a40452212162e10dfab2b4e1646f5780f578afa3721002f292443"
   },
   "expected": {
     "constructed": false,
@@ -13,14 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-108",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.configurationSchemaAuthoritySet.revision"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

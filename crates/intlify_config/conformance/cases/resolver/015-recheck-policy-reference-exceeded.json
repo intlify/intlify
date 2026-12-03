@@ -4,7 +4,7 @@
   "id": "015-recheck-policy-reference-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.file-expected.json",
-        "digest": "sha256:e2d02d457485062eaba1871d471338fcf050d55735b3b1f080675e35fa1108aa"
+        "digest": "sha256:9633b8ca3d552809f422359af544f51f78ef096a52ee796ed47b0d20b189f6a7"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.programmatic-expected.json",
-        "digest": "sha256:5a3697c189c07bb27fc221137fcfecb6dc6dbf2cd785c5cf527444bfbaddf187"
+        "digest": "sha256:ac06776b5006d31a19a59109a48f13d27ae239bc9366776eafc64ad1293a2127"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-050",
-      "015-054"
-    ],
     "ruleIds": [
       "015.resource-policy.policy-reference.within-bound"
     ],
     "checkIds": [
       "resource-policy.policy-reference.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

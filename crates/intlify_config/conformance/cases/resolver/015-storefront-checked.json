@@ -4,7 +4,7 @@
   "id": "015-storefront-checked",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-checked.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-checked.file-expected.json",
-        "digest": "sha256:a783e085eb336268cdcdc3f9085b61370cfa9dc87366c819173cf046a05fc498"
+        "digest": "sha256:add2582b2b9122610c6a3641c141feb3e31b4b4437f35247f350c57c2cfc17ec"
       }
     },
     "programmatic": {
@@ -28,65 +28,11 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-checked.programmatic-expected.json",
-        "digest": "sha256:2932ae854b1b3cf15c1a245aaece430737556125f9af3610939cbe373be19c5c"
+        "digest": "sha256:c492be1837bcf381f44fff057a7582a7cb6140164b514dbda55de947bb3853a2"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-002",
-      "015-004",
-      "015-005",
-      "015-008",
-      "015-009",
-      "015-013",
-      "015-016",
-      "015-024",
-      "015-028",
-      "015-031",
-      "015-032",
-      "015-037",
-      "015-038",
-      "015-041",
-      "015-043",
-      "015-056",
-      "015-057",
-      "015-058",
-      "015-060",
-      "015-064",
-      "015-065",
-      "015-066",
-      "015-067",
-      "015-069",
-      "015-071",
-      "015-072",
-      "015-073",
-      "015-074",
-      "015-085",
-      "015-090",
-      "015-091",
-      "015-094",
-      "015-097",
-      "015-103",
-      "015-105",
-      "015-111",
-      "015-113",
-      "015-118",
-      "015-133",
-      "015-135",
-      "015-136",
-      "015-137",
-      "015-139",
-      "015-148",
-      "015-150",
-      "015-151",
-      "015-155",
-      "015-163",
-      "015-184",
-      "015-194",
-      "015-196",
-      "015-218"
-    ],
     "ruleIds": [
       "015.coverage.rule.normalized-domain",
       "015.coverage.table.complete",
@@ -126,7 +72,6 @@
       "dependency.required-policies.established",
       "dependency.targets.established",
       "identity.declaration-field.opaque"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

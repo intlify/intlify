@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-member-file-digest",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-member-file-digest.json",
-    "digest": "sha256:b0ce981a60c4a9712030c52cf8e9285bb8cb746c45bfd9714c3eeca3d18bfe6e"
+    "digest": "sha256:aba17f11f0cdab17612bd3bdceeadf06eabe627dca0de023c79f28864906ff4f"
   },
   "expected": {
     "constructed": false,
@@ -13,14 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-108",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.configurationSchemaMember.file-digest"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

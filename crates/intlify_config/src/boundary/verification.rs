@@ -17,7 +17,7 @@
 //! outside the shape is one wherever it is, in a pin as at the top level.
 //!
 //! The bounds are the Admitted Implementation Capability's
-//! `bootstrapOnly.inputBoundary` bytes, depth, and pin count (018-017).
+//! `bootstrapOnly.inputBoundary` bytes, depth, and pin count.
 //! Admitting the input never consults the configuration or the collection,
 //! so a Resource Limit Policy cannot pin itself.
 

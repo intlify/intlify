@@ -4,7 +4,7 @@
   "id": "015-storefront-negotiation",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-storefront-negotiation.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-negotiation.file-expected.json",
-        "digest": "sha256:8941186c784b216011a47ff1555dc0066cf6cf2c36be0d943684dac9d40054e7"
+        "digest": "sha256:8cd6a6cf04e751e8220145130b36136ed60ddbfbe0f7f1bb97d42ff1d1e0a638"
       }
     },
     "programmatic": {
@@ -28,18 +28,12 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-storefront-negotiation.programmatic-expected.json",
-        "digest": "sha256:9b3af0a5d1d23adb2842be5303f497d1caa72b4104688b9ce31280b56310f222"
+        "digest": "sha256:9b60165393b60f7f597227903a4474e5be0c67d832e00b2f7fffbd9c325bab74"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-029",
-      "015-055",
-      "015-063"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -3,8 +3,8 @@
 
 //! Design 015's configuration source evidence: the Portable Source Identity
 //! that a source's exact identity projects to, and the Portable Source Span
-//! admitted over that source's exact snapshot, with the order and view of each
-//! (Decision 015-185). The Portable Source
+//! admitted over that source's exact snapshot, with the order and view of each.
+//! The Portable Source
 //! Locator keeps the form and order that `boundary::locator` gives it.
 //!
 //! The adapter or frontend that owns an identity domain supplies, with each
@@ -334,7 +334,7 @@ mod tests {
     /// Unmarked identities compare by every digest byte and then by the
     /// ordinal: the digests here differ only in their last byte and run
     /// against the origins' order, and the second ordinal of the lower digest
-    /// precedes the first of the higher (015-COV-055).
+    /// precedes the first of the higher.
     #[test]
     fn redacted_identities_order_by_every_digest_byte_then_the_ordinal() {
         let digest = LastByte(&[("configuration-programmatic", 1), ("configuration-file", 2)]);
@@ -379,8 +379,7 @@ mod tests {
     }
 
     /// An unmarked identity's payload and the direct digest of it or of the
-    /// whole identity reach neither the token's record nor its view
-    /// (015-COV-055).
+    /// whole identity reach neither the token's record nor its view.
     #[test]
     fn an_unmarked_identity_keeps_no_payload_or_digest_of_it() {
         let payload = "t2-canary-source-payload";
@@ -408,7 +407,7 @@ mod tests {
 
     /// A `safe-opaque` identity is the owner's exact bytes: its domain and
     /// payload stay apart, and no decoding, normalization, collation, or case
-    /// folding merges or reorders two of them (015-COV-054).
+    /// folding merges or reorders two of them.
     #[test]
     fn a_safe_opaque_identity_is_compared_as_exact_bytes() {
         let safe =
@@ -450,7 +449,7 @@ mod tests {
     }
 
     /// The identity a source keeps does not move with its revision, whatever
-    /// the source's bytes are, those that are no text included (015-COV-054).
+    /// the source's bytes are, those that are no text included.
     #[test]
     fn a_safe_opaque_identity_is_unchanged_across_source_revisions() {
         let largest = Bound::new(u64::MAX - 1).unwrap();

@@ -262,7 +262,7 @@ mod tests {
     /// accounting views
     /// and framed it apart from this crate, reading only each row's strategy,
     /// scope, projection, severity, and blocking state from the committed
-    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004).
+    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`).
     #[test]
     fn each_record_kinds_accounting_view_is_its_frozen_vector() {
         let vectors: Value =
@@ -338,7 +338,7 @@ mod tests {
     /// JSON type, whose frozen tokens the vectors hold. Their raw
     /// bodies, keys, secret-resolving locators, and direct digests are absent,
     /// the position each was submitted at changes nothing, and an injected
-    /// collision keeps the two keys apart by their ordinals (015-COV-052).
+    /// collision keeps the two keys apart by their ordinals.
     #[test]
     fn rejected_inputs_leave_nothing_raw_in_retained_records() {
         const CANARIES: [&str; 5] = [

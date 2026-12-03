@@ -7,7 +7,7 @@
 //! source locale, and the eligibility of the definitions a Store offers.
 //!
 //! A target that excludes the requested locale creates no requirement and
-//! no coverage debt for the pair (015-COV-247). Otherwise the requirement
+//! no coverage debt for the pair. Otherwise the requirement
 //! records the cell's effective mode and whether it is source-equal, its
 //! requested locale equal to the Intent's source locale:
 //!
@@ -31,11 +31,6 @@
 //! 022's.
 
 use serde_json::{json, Map, Value};
-
-/// The decisions every coverage vector rests on: the coverage decision
-/// table and its modes, and the fallback policy whose order a
-/// `fallback-allowed` requirement selects from.
-pub(super) const DECISIONS: [&str; 2] = ["015-030", "015-031"];
 
 /// A definition's state as a Store offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

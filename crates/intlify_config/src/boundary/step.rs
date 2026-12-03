@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The parts every one-step admission shares (015-168, 015-172, 015-201): a
+//! The parts every one-step admission shares: a
 //! typed input slot as a binding submits it, one boundary's typed refusal, one
 //! failure of a step, and the admission of a slot's origin beside its values.
 //! A step admits every origin, records an origin's failure before its values',

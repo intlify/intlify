@@ -97,8 +97,8 @@ impl LogicalWork {
         let artifact_bytes = sum(members.iter().map(FormalMember::canonical_bytes))?;
         let references = references(declaration);
         // Each logical member key, the tuple a member establishes without its
-        // semantic digest or else its JSON type (Decisions 015-174 and
-        // 015-177), has one unit under the capability and one under the
+        // semantic digest or else its JSON type,
+        // has one unit under the capability and one under the
         // policy, both recorded whatever the selection; the unit checks each
         // of its distinct bodies.
         let keys = members

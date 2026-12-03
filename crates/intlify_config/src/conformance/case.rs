@@ -66,7 +66,7 @@ pub(crate) const PATH: &str = "schemas/case-v0.schema.json";
 
 /// The Case Schema's file digest, which the runner pins.
 pub(crate) const DIGEST: &str =
-    "sha256:36faa40dd78f573c1e0e6f07b5e60a93193764fb0d527c90ddb6b602b2dd66db";
+    "sha256:a82af8befce907b8ef317f586ea9a1999c5d6d6e8f95dc96ea93e637862a871a";
 
 /// A case or Handoff Vector ID: `015-` and lowercase kebab-case.
 pub(crate) const CASE_ID_PATTERN: &str = "^015-[a-z0-9]+(?:-[a-z0-9]+)*$";
@@ -74,30 +74,14 @@ pub(crate) const CASE_ID_PATTERN: &str = "^015-[a-z0-9]+(?:-[a-z0-9]+)*$";
 /// A conditional obligation ID: `015-`, its class, `-`, and three digits.
 pub(crate) const OBLIGATION_ID_PATTERN: &str = "^015-(?:XV|AD|HV)-[0-9]{3}$";
 
-/// An Accepted Decision's ID.
-const DECISION_ID_PATTERN: &str = "^015-[0-9]{3}$";
-
 /// A construction rule ID: `015.construction.<component>.<check>`, after one
-/// row of the construction-failure precedence (Decision 015-208).
+/// row of the construction-failure precedence.
 const CONSTRUCTION_RULE_PATTERN: &str =
     "^015\\.construction\\.[a-z][A-Za-z0-9]*\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$";
 
 /// A pre-invocation rule ID: `015.input-admission.<boundary kind>.<reason>`.
 const INPUT_ADMISSION_RULE_PATTERN: &str =
     "^015\\.input-admission\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$";
-
-/// A Coverage inventory item's ID.
-const COVERAGE_ITEM_PATTERN: &str = "^015-COV-[0-9]{3}$";
-
-/// A Coverage inventory reference a manifest's `traceability` names: an
-/// item's ID, or the ID of the part of an item with several owners that one
-/// verification owner verifies, `015-COV-NNN/<owner>`.
-fn coverage_reference_pattern() -> String {
-    format!(
-        "^015-COV-[0-9]{{3}}(?:/(?:{}))?$",
-        VERIFICATION_OWNERS.join("|")
-    )
-}
 
 /// A Resolver Construction Identity's text: `rci0_` and the unpadded
 /// base64url of 32 bytes, whose last character carries four bits.
@@ -810,7 +794,6 @@ fn shared(definitions: &mut Map<String, Value>) {
     definitions.insert(
         "traceability".into(),
         closed(&[
-            ("decisionIds", unique(pattern(DECISION_ID_PATTERN))),
             (
                 "ruleIds",
                 unique(json!({
@@ -822,10 +805,6 @@ fn shared(definitions: &mut Map<String, Value>) {
                 })),
             ),
             ("checkIds", unique(pattern(CHECK_ID_PATTERN))),
-            (
-                "coverageItemIds",
-                unique(pattern(&coverage_reference_pattern())),
-            ),
         ]),
     );
     definitions.insert("verificationOwner".into(), strings(VERIFICATION_OWNERS));
@@ -1522,7 +1501,6 @@ fn resolver(definitions: &mut Map<String, Value>) {
                 ("role", constant("equivalence")),
                 ("kind", strings(equivalence)),
                 ("case", definition("caseId")),
-                ("class", pattern(COVERAGE_ITEM_PATTERN)),
             ]),
             closed(&[
                 ("role", constant("mutation")),
@@ -1771,10 +1749,8 @@ mod tests {
 
     fn traceability() -> Value {
         json!({
-            "decisionIds": ["015-086"],
             "ruleIds": ["015.construction.registryMember.file-digest"],
-            "checkIds": [],
-            "coverageItemIds": []
+            "checkIds": []
         })
     }
 
@@ -2080,7 +2056,6 @@ mod tests {
             manifest
         };
         for (member, good, bad) in [
-            ("decisionIds", "015-213", "015-21"),
             (
                 "ruleIds",
                 "015.locale.default-requested.member",
@@ -2105,13 +2080,6 @@ mod tests {
                 "checkIds",
                 "locale.default-requested.member",
                 "015.locale.default-requested.member",
-            ),
-            ("coverageItemIds", "015-COV-002", "015-COV-02"),
-            ("coverageItemIds", "015-COV-326/016", "015-COV-326/017"),
-            (
-                "coverageItemIds",
-                "015-COV-344/product-integration",
-                "015-COV-344/",
             ),
         ] {
             assert!(
@@ -2662,11 +2630,11 @@ mod tests {
         assert!(!validators.admits(&missing));
     }
 
-    /// A relation's class is a Coverage inventory item for an equivalence,
-    /// and a semantic group other than the construction-only
-    /// `profileSpecification` for a mutation.
+    /// A mutation relation's class is a semantic group other than the
+    /// construction-only `profileSpecification`, and an equivalence relation
+    /// has no class.
     #[test]
-    fn a_relation_names_a_class_of_its_role() {
+    fn a_mutation_relation_names_its_group_and_an_equivalence_one_no_class() {
         let validators = Validators::new();
         let with = |relations: Value| {
             let mut manifest = resolver_case(entry(), entry());
@@ -2674,9 +2642,10 @@ mod tests {
             manifest
         };
         let relation = |role: &str, kind: &str, class: &str| json!({ "role": role, "kind": kind, "case": "015-locale-default-other", "class": class });
+        let equivalence = |kind: &str| json!({ "role": "equivalence", "kind": kind, "case": "015-locale-default-other" });
         for kind in RelationKind::ALL.map(RelationKind::id) {
             assert_eq!(
-                validators.admits(&with(json!([relation("equivalence", kind, "015-COV-114")]))),
+                validators.admits(&with(json!([equivalence(kind)]))),
                 kind != "profile-changed",
                 "{kind}"
             );
@@ -2688,14 +2657,14 @@ mod tests {
         for relations in [
             json!([]),
             json!([relation("equivalence", "profile-equal", "projectLocales")]),
-            json!([relation("mutation", "profile-changed", "015-COV-114")]),
+            json!([relation("mutation", "profile-changed", "member-order")]),
             json!([relation(
                 "mutation",
                 "profile-changed",
                 "profileSpecification"
             )]),
             json!([relation("mutation", "profile-unequal", "projectLocales")]),
-            json!([relation("identity", "profile-equal", "015-COV-114")]),
+            json!([relation("identity", "profile-equal", "projectLocales")]),
         ] {
             assert!(!validators.admits(&with(relations.clone())), "{relations}");
         }

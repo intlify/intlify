@@ -50,7 +50,7 @@ pub fn intent_arguments() -> Detail {
 
 /// `intent()` chooses its declaration with a condition.
 ///
-/// 016-010 accepts conditional declaration selection but defers it past the
+/// Design 016 accepts conditional declaration selection but defers it past the
 /// first minimum, so the condition is not evaluated and neither alternative
 /// is chosen.
 #[must_use]

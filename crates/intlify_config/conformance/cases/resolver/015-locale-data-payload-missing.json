@@ -4,7 +4,7 @@
   "id": "015-locale-data-payload-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-data-payload-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-data-payload-missing.file-expected.json",
-        "digest": "sha256:022732c8ebdf54543d24b106b15fe62ae302d2f4f7817dcbd229917b4a755ac7"
+        "digest": "sha256:c5f3b5d98b8f5defeeba2fbfa3eadd5e0e902261c0dfe4730a670d011d23a177"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-data-payload-missing.programmatic-expected.json",
-        "digest": "sha256:3bfcece614e8c122126e17bd2596db0f4d0102f5c1cb864c62152539d8ee527c"
+        "digest": "sha256:0a694161ffc7bb1c308d9b621816b5c3ee0d4ffbda85598b2e5dcb553c62a682"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-016",
-      "015-133"
-    ],
     "ruleIds": [
       "015.specification.locale-data.manifest-intact"
     ],
     "checkIds": [
       "specification.locale-data.manifest-intact"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

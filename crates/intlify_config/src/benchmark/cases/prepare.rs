@@ -1597,7 +1597,7 @@ fn prepare_replay(declaration: &Declaration) -> Result<Candidate, PreparationFai
 /// `bootstrapOnly.snapshot` bound sits at the count an unbounded baseline
 /// admission of the recipe's Snapshot reports in its work, with that
 /// Snapshot, or one under it, with the terminal marker at the first overrun
-/// (plan 025 decision #263; 015-199). It is admitted with a document,
+/// (plan 025 decision #263). It is admitted with a document,
 /// holding a marker without one, or ending with the marker of its bound, as
 /// declared; a refused report fails the preparation.
 fn prepare_snapshot(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {

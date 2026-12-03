@@ -8,17 +8,17 @@
 //! that protect these checks.
 //!
 //! Each of the eight places a spelling sits has its canonical check: a
-//! spelling that is no valid locale is `project-profile-locale-invalid`
-//! (Decision 015-012), one that canonicalizes to another spelling is
+//! spelling that is no valid locale is `project-profile-locale-invalid`,
+//! one that canonicalizes to another spelling is
 //! `project-profile-locale-non-canonical`, a warning that suggests the
-//! canonical spelling (Decisions 015-023, 015-180), and one longer than
+//! canonical spelling, and one longer than
 //! `maxLocaleIdentifierBytes` is `project-profile-resource-limit-exceeded`.
 //! An invalid spelling and a non-canonical one are also the
 //! negative and the positive case of the valid Unicode BCP 47 domain, the
 //! conformance layer that wraps ICU4X, the forms outside the domain, and
-//! the layer's pipeline (Decisions 015-011, 015-017, 015-018, 015-134), and
-//! an invalid source default of a present default's check (Decision
-//! 015-026). A case of each puts, in place of the storefront's spelling
+//! the layer's pipeline, and
+//! an invalid source default of a present default's check.
+//! A case of each puts, in place of the storefront's spelling
 //! there, `en_US`, that spelling in upper case, or the three-byte `fil`
 //! under a limit of two bytes, which every storefront spelling meets, so
 //! the storefront under that limit is the bound's exact-bound case. Past the
@@ -27,10 +27,10 @@
 //! share, the first-over witness.
 //!
 //! A locale named twice in the project's or a target's requested set is a
-//! duplicate (Decision 015-023). Each counting bound, `maxLocaleOccurrences`,
+//! duplicate. Each counting bound, `maxLocaleOccurrences`,
 //! `maxRequestedLocales`, `maxTargetProfiles`, and `maxTargetIdBytes`, is
 //! set in the policy and the capability alike, one below and at what the
-//! storefront counts (Decision 015-162);
+//! storefront counts;
 //! the generator reads each count from the Findings a limit of one reports.
 //! The longest Target ID, `browser`, is also a group member and a
 //! hydration endpoint, which the same bound protects, so its first-over case
@@ -96,18 +96,6 @@ impl Place {
             }
         }
     }
-
-    /// The decisions a case of `spelling` here shows: the spelling's, and for
-    /// an invalid project source default, the decision that a present
-    /// default is checked under the common locale rules (Decision 015-026).
-    const fn decisions(self, spelling: Spelling) -> &'static [&'static str] {
-        match (self, spelling) {
-            (Self::DefaultSource, Spelling::Invalid) => &[
-                "015-011", "015-012", "015-017", "015-018", "015-026", "015-134",
-            ],
-            _ => spelling.decisions(),
-        }
-    }
 }
 
 /// An object of one member, `key` holding `value`.
@@ -146,17 +134,6 @@ impl Spelling {
         match self {
             Self::Exceeded => Storefront::at(identifier_bound()),
             Self::Invalid | Self::NonCanonical => Storefront::new(),
-        }
-    }
-
-    /// The decisions the case shows.
-    pub(super) const fn decisions(self) -> &'static [&'static str] {
-        match self {
-            Self::Invalid => &["015-011", "015-012", "015-017", "015-018", "015-134"],
-            Self::NonCanonical => &[
-                "015-011", "015-012", "015-017", "015-018", "015-023", "015-134", "015-180",
-            ],
-            Self::Exceeded => &["015-162"],
         }
     }
 }
@@ -309,18 +286,6 @@ static COUNTED: [Counted; 4] = [
     ),
 ];
 
-/// The decisions a counting bound's cases show: the bound's (Decision
-/// 015-162), and for the requested set, the one that bounds its canonical
-/// cardinality by the admitted policy without truncation (Decision
-/// 015-027).
-fn counted_decisions(name: &str) -> &'static [&'static str] {
-    if name == "maxRequestedLocales" {
-        &["015-027", "015-162"]
-    } else {
-        &["015-162"]
-    }
-}
-
 /// What `probe`, which sets the bound `name` of `group` to one, counts
 /// under that bound: the largest count a Finding of the bound reports.
 pub(super) fn count(
@@ -365,7 +330,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
                 constructed,
                 id,
                 &storefront,
-                place.decisions(spelling),
                 std::slice::from_ref(check),
             ));
         }
@@ -374,7 +338,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         constructed,
         "015-locale-identifier-at-bound",
         &Storefront::at(identifier_bound()),
-        Spelling::Exceeded.decisions(),
         &[],
     ));
     for (id, check, path) in &DUPLICATES {
@@ -388,7 +351,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             constructed,
             id,
             &storefront,
-            &["015-023"],
             std::slice::from_ref(check),
         ));
     }
@@ -396,9 +358,8 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
         let at = |limit| Storefront::at(bound_at(group, name, limit));
         let count = count(constructed, &at(1), group, name);
         let over = at(count - 1);
-        let decisions = counted_decisions(name);
-        cases.push(paired(constructed, exceeded, &over, decisions, checks));
-        cases.push(paired(constructed, at_bound, &at(count), decisions, &[]));
+        cases.push(paired(constructed, exceeded, &over, checks));
+        cases.push(paired(constructed, at_bound, &at(count), &[]));
     }
     cases
 }
@@ -412,7 +373,7 @@ impl Spelling {
     /// checked; and `fil` one byte past the bound, blocked, with its length
     /// by `relation`, `exact` for a single field's spelling and `at-least`,
     /// the first-over witness, for one whose subject can group distinct raw
-    /// spellings (Decisions 015-012, 015-023, 015-180).
+    /// spellings.
     pub(super) fn assert_reported(self, id: &str, check: &str, kept: &str, relation: &str) {
         let (_, done) = super::tests::run_of(id);
         assert_eq!(done.len(), 2, "{id}");
@@ -463,22 +424,6 @@ mod tests {
         )
     }
 
-    /// A place's decisions are its spelling's, which every place shows, and
-    /// an invalid source default's add Decision 015-026.
-    #[test]
-    fn a_place_s_decisions_are_its_spelling_s() {
-        for (place, _, _) in &PLACES {
-            for spelling in Spelling::ALL {
-                let mut decisions = spelling.decisions().to_vec();
-                if matches!((place, spelling), (Place::DefaultSource, Spelling::Invalid)) {
-                    decisions.push("015-026");
-                    decisions.sort_unstable();
-                }
-                assert_eq!(place.decisions(spelling), decisions);
-            }
-        }
-    }
-
     /// Each canonical case reports its place's spelling at its check, past
     /// the bound with a single field's exact length or the first-over witness
     /// of a spelling in a set or a map, and the storefront under the bound is
@@ -498,7 +443,7 @@ mod tests {
     }
 
     /// A locale named twice in the project's or the browser's requested set
-    /// is refused as a duplicate on both sides (Decision 015-023).
+    /// is refused as a duplicate on both sides.
     #[test]
     fn each_duplicate_case_reports_the_repeated_locale() {
         for (id, check, _) in &DUPLICATES {

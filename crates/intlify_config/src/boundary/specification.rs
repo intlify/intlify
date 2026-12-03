@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! 015's `profile-resolution-specification-input` boundary: the raw form of
-//! the Profile Resolution Specification Input that 015-165 fixes, read into
+//! the Profile Resolution Specification Input, read into
 //! the typed input the resolver takes or refused with one of the five reasons
 //! of its row.
 //!

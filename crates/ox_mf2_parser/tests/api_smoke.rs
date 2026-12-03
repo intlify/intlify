@@ -42,7 +42,7 @@ fn parse_message_returns_paired_source_owner_and_result() {
         parsed.sources().get(result.source).map(|file| &*file.text),
         Some("Hello")
     );
-    // Root, SimpleMessage, Pattern, Text — see design/002 §"Message Mode".
+    // Root, SimpleMessage, Pattern, Text.
     assert!(result.cst.node_count() >= 4);
     assert!(build_semantic_model(parsed.sources(), parsed.result()).is_ok());
 }

@@ -7,13 +7,7 @@
   "notApplicableReason": "no-extension-admitting-canonicalization-specification-revision",
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-212"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-169"
-    ]
+    "checkIds": []
   }
 }

@@ -4,12 +4,12 @@
   "id": "015-admission-construction-identity-assertion-comparison",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "resolver-construction-identity-reference",
   "inputFixture": {
     "path": "fixtures/admission/015-admission-construction-identity-assertion-comparison.json",
-    "digest": "sha256:cf14db86541363b2abf2fb1f5f11dd1510fbe1900747e3a6a6eeeb152d7fdbbc"
+    "digest": "sha256:fba3004c28fa290a3dfd97598478eee57319b3cc1b4f7b3911862117a408b292"
   },
   "expected": {
     "admitted": false,
@@ -19,20 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-095",
-      "015-117",
-      "015-125",
-      "015-143"
-    ],
     "ruleIds": [
       "015.input-admission.resolver-construction-identity-reference.construction-identity-mismatch"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -4,7 +4,7 @@
   "id": "015-construction-registry-member-revision",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-registry-member-revision.json",
-    "digest": "sha256:1cd803908693912b62ecd596d5e75d1ca723bda5eb1b7229cf2b0d28c66dfbf3"
+    "digest": "sha256:597d465b913812c9b2febc97f5e8892e2c2a02ce8caaae9b740c5600e35f7d48"
   },
   "expected": {
     "constructed": false,
@@ -13,15 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-059",
-      "015-086",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.registryMember.revision"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

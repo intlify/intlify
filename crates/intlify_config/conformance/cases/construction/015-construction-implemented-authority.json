@@ -4,7 +4,7 @@
   "id": "015-construction-implemented-authority",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-implemented-authority.json",
-    "digest": "sha256:6ff17a2f9523479185913e33af5ee3ababd7c9780492fad16dff10d5894ee79e"
+    "digest": "sha256:dc75a4c44e67c859a80458aacf6d937775bea370a477d5846ddae7c0d402111f"
   },
   "expected": {
     "constructed": false,
@@ -13,15 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-116",
-      "015-142",
-      "015-143"
-    ],
     "ruleIds": [
       "015.construction.all.implemented-authority"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

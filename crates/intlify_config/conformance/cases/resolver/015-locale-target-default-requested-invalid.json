@@ -4,7 +4,7 @@
   "id": "015-locale-target-default-requested-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-target-default-requested-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-target-default-requested-invalid.file-expected.json",
-        "digest": "sha256:584f2691556b3ee66ca2e9b7d69c5cd1d51966e721706764d33241b68ec16ffb"
+        "digest": "sha256:78bd5f3e525e0f8ae5cb8f79c40493ac955aad5f6b13f123f572a069c6605bec"
       }
     },
     "programmatic": {
@@ -28,24 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-target-default-requested-invalid.programmatic-expected.json",
-        "digest": "sha256:50468f7f2e124e99148f77c024bc402c6165350ccab2f3eb2d6b7e45e9116078"
+        "digest": "sha256:3c8e31db11ded439e47422ee2ed82d7dc278b930e59c3b6d5c836267a8150976"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-011",
-      "015-012",
-      "015-017",
-      "015-018",
-      "015-134"
-    ],
     "ruleIds": [
       "015.locale.target-default-requested.canonical"
     ],
     "checkIds": [
       "locale.target-default-requested.canonical"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

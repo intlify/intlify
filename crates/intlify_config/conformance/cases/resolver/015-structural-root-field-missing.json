@@ -4,7 +4,7 @@
   "id": "015-structural-root-field-missing",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-root-field-missing.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-root-field-missing.file-expected.json",
-        "digest": "sha256:a8e2de28d65d7dfc3d0bd6ba317ee7570c6ff42f91bd8c094b5f6122245afa73"
+        "digest": "sha256:3d707e8fbdd2f72da966957ba01c3e5ada571d7cdea10c124d6901e3e562395c"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-root-field-missing.programmatic-expected.json",
-        "digest": "sha256:5597a5f917e91a4f05ab372e046aae9342ed6991e111f32ed4c06e3906b7ebfe"
+        "digest": "sha256:74b8a98798078d51e49cbe5ebb5ade0eaf324bdb48839aa88da382f92f04913e"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-004",
-      "015-151"
-    ],
     "ruleIds": [
       "015.structural.root.required-field"
     ],
     "checkIds": [
       "structural.root.required-field"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

@@ -4,7 +4,7 @@
   "id": "015-locale-requested-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-requested-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-requested-duplicate.file-expected.json",
-        "digest": "sha256:461d9558f632754670d2e2c1560e7e17801c7c3baacc411e0b14c9203ad17688"
+        "digest": "sha256:99691a04a64a37a09523a33839faf36c149abd0412cd12e1aa3aa5bec61695af"
       }
     },
     "programmatic": {
@@ -28,20 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-requested-duplicate.programmatic-expected.json",
-        "digest": "sha256:6feb4949051d74f014bcb49403bc4fae0d088c12a3e39c25a4ccaee9f2d5e419"
+        "digest": "sha256:f00fd4964dd13f7b6793e33061a365242bc8bc556ccad71cf8b86d5d5cf862ad"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-023"
-    ],
     "ruleIds": [
       "015.locale.requested.unique"
     ],
     "checkIds": [
       "locale.requested.unique"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

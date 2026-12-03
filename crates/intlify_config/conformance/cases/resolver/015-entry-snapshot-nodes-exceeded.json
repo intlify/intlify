@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-nodes-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-nodes-exceeded.common.json",
@@ -24,22 +24,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-nodes-exceeded.programmatic-expected.json",
-        "digest": "sha256:948cb495bc1cc3dc0cedd009ee4c3de5fd03cc8968ad40ad9bc316536e23cf6e"
+        "digest": "sha256:c2645e114dd2004c5d36a491e8a55c06e6fff1bad077f0e9c6f11c68ed4b6c62"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-114",
-      "015-199",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.within-snapshot-nodes"
     ],
     "checkIds": [
       "entry.input.within-snapshot-nodes"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

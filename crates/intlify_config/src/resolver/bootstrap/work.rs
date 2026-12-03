@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's `bootstrapOnly.artifactBootstrap` work (decision 015-164): the exact
+//! 015's `bootstrapOnly.artifactBootstrap` work: the exact
 //! total each of the four bounds counts, each counted before the work it
 //! protects, and the Finding a total past its bound reports. The metadata scan
 //! protects candidate selection; envelope depth, decoded allocation, and

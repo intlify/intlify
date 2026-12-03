@@ -4,7 +4,7 @@
   "id": "015-construction-resolver-capability-specification-revision",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-resolver-capability-specification-revision.json",
-    "digest": "sha256:ff46ec835e15401c6bb4691cfa24bbc969b87fdd118f7b11b81540d3f6c78b7d"
+    "digest": "sha256:39b15069790962894a8815573fd4ec0d9b9c32e8e5abd409f9c833682d5d24aa"
   },
   "expected": {
     "constructed": false,
@@ -13,14 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-110",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.resolverCapabilitySpecification.revision"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

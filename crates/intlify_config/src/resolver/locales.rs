@@ -59,7 +59,7 @@ impl Content {
 
     /// The content that stands for every spelling without an identity in a
     /// logical subject: a spelling is a string, and `redacted-structure`
-    /// keeps only that type (Decision 015-174).
+    /// keeps only that type.
     pub(crate) fn projected() -> Self {
         Self(Arc::from(""))
     }
@@ -209,7 +209,7 @@ impl KnownSet {
     }
 
     /// The identities a count over the set reads: one without an identity has
-    /// none to add, so the count waits only when no element has one (015-COV-039).
+    /// none to add, so the count waits only when no element has one.
     pub(crate) fn counted(&self) -> Admitted<&LocaleSet> {
         match &self.missing {
             Some(causes) if self.known.as_slice().is_empty() => Err(causes.clone()),
@@ -803,7 +803,7 @@ pub(crate) mod fixtures {
 
     /// The key every spelling without a canonical identity shares in a
     /// logical unit: a spelling is a string, and `redacted-structure` keeps
-    /// only that type (Decision 015-174).
+    /// only that type.
     pub(crate) fn rejected() -> LocaleKey {
         LocaleKey::Content(Content::projected())
     }
@@ -1049,7 +1049,7 @@ mod tests {
 
     /// A spelling without an identity is missing from the set, beside what
     /// was never spelled; a check that spans the set waits on all of it, and
-    /// a count over it only when nothing has an identity (015-COV-039).
+    /// a count over it only when nothing has an identity.
     #[test]
     fn a_known_set_holds_the_identities_and_why_the_others_have_none() {
         let excluded = stand_in(Slot::Coverage);

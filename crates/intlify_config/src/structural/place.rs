@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! Where each member of an internal path sits in the configuration schema,
-//! which Evidence needs before it classifies the member (Decision 015-184).
+//! which Evidence needs before it classifies the member.
 //!
 //! A member is schema-defined when the object schema at its position, or one
 //! of that schema's `anyOf` branches, names it under `properties`. The keyed
@@ -46,7 +46,7 @@ pub(crate) enum Place {
     Undefined,
 }
 
-/// What the schema node at one position of a path is to Decision 015-184:
+/// What the schema node at one position of a path is to the keyed maps:
 /// an object that holds one of its keyed maps, or one of those maps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Role {
@@ -145,8 +145,8 @@ fn items(program: &SchemaProgram, position: Position) -> Option<Position> {
 }
 
 /// The role of the schema-defined member `name` of `holder`, whose schema is
-/// `schema`: a declaration's `localeNegotiation`, or one of the maps of
-/// Decision 015-184 when the member is at that map's position and its schema
+/// `schema`: a declaration's `localeNegotiation`, or one of the keyed maps
+/// when the member is at that map's position and its schema
 /// is one, where an identifier map keys its members by the identifier syntax
 /// and a locale map gives every key one schema.
 fn held(program: &SchemaProgram, holder: Role, schema: SchemaId, name: &str) -> Option<Role> {
@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(of(&[]), []);
     }
 
-    /// Each map of Decision 015-184 places its keys, and the schema goes on
+    /// Each keyed map places its keys, and the schema goes on
     /// below a key.
     #[test]
     fn the_keyed_maps_place_their_keys() {
@@ -322,7 +322,7 @@ mod tests {
         );
     }
 
-    /// Only the schema-defined members of 015-184 hold keyed maps: a key
+    /// Only the schema-defined members hold keyed maps: a key
     /// spelled like one of them is a key, and the schema below it goes on.
     #[test]
     fn only_the_named_members_hold_maps() {
@@ -417,14 +417,14 @@ mod tests {
         }
     }
 
-    /// The keyed maps of 015-184 sit only where 015 gives them: a member of
+    /// The keyed maps sit only where 015 gives them: a member of
     /// the same name and shape at the root, in a declaration, below a key of
     /// each map, or in an array element holds no keyed map.
     #[test]
     fn only_the_designated_positions_hold_maps() {
         let string = json!({ "type": "string" });
         let negotiation = |aliases: &Value| json!({ "type": "object", "properties": { "aliases": open(aliases) } });
-        // Every map name of 015-184 with the schema of its map.
+        // Every keyed map's name with the schema of its map.
         let stray = json!({
             "type": "object",
             "properties": {

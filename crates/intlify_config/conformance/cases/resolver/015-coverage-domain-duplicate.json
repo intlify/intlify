@@ -4,7 +4,7 @@
   "id": "015-coverage-domain-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-domain-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-domain-duplicate.file-expected.json",
-        "digest": "sha256:a2ca48bdcf791ee91fe0ea6c710be544d511912304fd6d1c8b904ba05e3340a4"
+        "digest": "sha256:aaece17701df272e7c0df2f5d8e304525b4070273a02615054d403e85c5d49a2"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-domain-duplicate.programmatic-expected.json",
-        "digest": "sha256:2dda8b4641df6717efc6185ae4db196dc14c22a420ae8ad382e721603356e9ff"
+        "digest": "sha256:98e7015a173c5a1f96843b48272b1677632fd28598c405944b1c39df1b4e5b08"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-031",
-      "015-073"
-    ],
     "ruleIds": [
       "015.coverage.domain.unique"
     ],
     "checkIds": [
       "coverage.domain.unique"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

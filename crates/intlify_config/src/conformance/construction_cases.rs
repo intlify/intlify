@@ -16,10 +16,9 @@
 //! construction vector, which an independent checker derives, so no case's
 //! expectation is what the construction it checks computes.
 //!
-//! Each case traces the decisions that state its rule and, as its rule ID,
-//! the row's `015.construction.<component>.<check>`; the
-//! constructing case traces every row's, the positive case of each rule
-//! (Decision 015-222), and the decisions of the input set it constructs.
+//! Each case traces, as its rule ID, the row's
+//! `015.construction.<component>.<check>`; the constructing case traces
+//! every row's, the positive case of each rule.
 
 use serde_json::{json, Map, Value};
 
@@ -33,7 +32,6 @@ use crate::model::CONFIGURATION_SCHEMA_VERSION;
 use crate::resolver::evidence_source::hex;
 
 use super::case::{ManifestKind, REVISION};
-use super::coverage_items;
 use super::index::SuiteFile;
 
 /// The case that constructs from the committed input.
@@ -365,51 +363,6 @@ fn changes() -> [fn(&mut Input); 43] {
     ]
 }
 
-/// The decisions that state a row's rule: the decision of its component, and
-/// the one that fixes the order of the rows (Decision 015-142).
-const fn decisions(row: PrecedenceRow) -> &'static [&'static str] {
-    use crate::construction::failure::{Check, Component};
-    match (row.component, row.check) {
-        (Component::All, Check::ConstructionBounds) => &["015-141", "015-142"],
-        (Component::All, Check::CrossAuthorityRules) => &["015-124", "015-126", "015-142"],
-        (Component::All, Check::ImplementedAuthority) => &["015-116", "015-142", "015-143"],
-        (Component::All, _) => &["015-142"],
-        (Component::ProfileSpecificationSchema, _) => &["015-107", "015-142"],
-        (Component::ProfileSpecification, Check::SemanticDigest) => {
-            &["015-100", "015-140", "015-142"]
-        }
-        (Component::ProfileSpecification, _) => &["015-140", "015-142"],
-        (Component::ConfigurationSchemaAuthoritySet | Component::ConfigurationSchemaMember, _) => {
-            &["015-108", "015-142"]
-        }
-        (Component::ResolverCapabilitySpecification, _) => &["015-110", "015-142"],
-        (Component::RegistryPackage | Component::RegistryMember, _) => {
-            &["015-059", "015-086", "015-142"]
-        }
-    }
-}
-
-/// The decisions the constructing case traces beyond every row's: the
-/// construction input set and its identity, the identity's derivation, and
-/// the declared tuples.
-const CONSTRUCTED_DECISIONS: [&str; 3] = ["015-095", "015-125", "015-140"];
-
-/// The decisions the constructing case traces: its own and every row's, in
-/// ascending order.
-fn constructed_decisions() -> Vec<&'static str> {
-    let mut traced = CONSTRUCTED_DECISIONS
-        .into_iter()
-        .chain(
-            PRECEDENCE
-                .into_iter()
-                .flat_map(|row| decisions(row).iter().copied()),
-        )
-        .collect::<Vec<_>>();
-    traced.sort_unstable();
-    traced.dedup();
-    traced
-}
-
 /// A row's component and check, as the construction-admission body spells
 /// them.
 fn spelled(row: PrecedenceRow) -> Result<(String, String), serde_json::Error> {
@@ -530,13 +483,12 @@ fn fixture(id: &str, input: &Input, files: &mut Vec<SuiteFile>) -> Value {
     Value::Object(fixture)
 }
 
-/// One case before it is written: its ID, input, expected outcome, and
-/// traceability.
+/// One case before it is written: its ID, input, expected outcome, and the
+/// rules it traces.
 struct Case {
     id: String,
     input: Input,
     expected: Value,
-    decisions: Vec<&'static str>,
     rules: Vec<String>,
 }
 
@@ -547,7 +499,6 @@ fn all() -> Result<Vec<Case>, serde_json::Error> {
         id: CONSTRUCTED.to_owned(),
         input: committed.clone(),
         expected: constructed()?,
-        decisions: constructed_decisions(),
         rules: PRECEDENCE.into_iter().map(rule).collect::<Result<_, _>>()?,
     }];
     for (row, change) in PRECEDENCE.into_iter().zip(changes()) {
@@ -557,7 +508,6 @@ fn all() -> Result<Vec<Case>, serde_json::Error> {
             id: case_id(row)?,
             input,
             expected: refused(row),
-            decisions: decisions(row).to_vec(),
             rules: vec![rule(row)?],
         });
     }
@@ -589,10 +539,8 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             },
             "expected": case.expected,
             "traceability": {
-                "decisionIds": case.decisions,
                 "ruleIds": case.rules,
                 "checkIds": [],
-                "coverageItemIds": coverage_items::of(&case.id),
             },
         }))?;
         let path = format!("{CASES}/{}.json", case.id);
@@ -679,7 +627,6 @@ mod tests {
                 assert_eq!(case.rules.len(), PRECEDENCE.len());
                 continue;
             }
-            assert!(case.decisions.contains(&"015-142"), "{}", case.id);
             let number = refusal.map(Refusal::number).unwrap_or_default();
             let row = PRECEDENCE[number - 1];
             assert_eq!(case.rules, [rule(row).unwrap()], "{}", case.id);

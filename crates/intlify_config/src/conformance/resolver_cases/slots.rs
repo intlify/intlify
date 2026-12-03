@@ -4,8 +4,8 @@
 //! The Resolver Cases of the Profile Resolution Specification Input's slots:
 //! Phase 0's `project-profile` slot and Phase 5's seven. Every slot is an
 //! optional member of the input's raw form, absent when omitted, so each has
-//! a case without its member, refused as `missing-required-slot` (Decisions
-//! 015-097, 015-165). A slot that asserts a versioned specification also
+//! a case without its member, refused as `missing-required-slot`.
+//! A slot that asserts a versioned specification also
 //! has a case asserting another identity, which the resolver does not
 //! support, and one asserting another revision of its identity, which is
 //! incompatible; the vocabulary slot asserts an artifact, whose own checks
@@ -47,14 +47,6 @@ enum Change {
 }
 
 impl Change {
-    /// The decisions a case of the change shows.
-    const fn decisions(self) -> &'static [&'static str] {
-        match self {
-            Self::Missing => &["015-057", "015-087", "015-097", "015-165"],
-            Self::Unsupported | Self::Incompatible => &["015-057", "015-087", "015-135"],
-        }
-    }
-
     /// The input's raw form with its slot `member` changed.
     fn apply(self, specification: &mut Value, member: &str) {
         match self {
@@ -240,18 +232,6 @@ static REFUSED: [Refused; 22] = [
     ),
 ];
 
-/// The decisions a case of `change` in the slot `member` shows: the
-/// change's, and for another canonicalization specification, the decision
-/// that the toolchain alone supplies it (Decision 015-013).
-fn slot_decisions(member: &str, change: Change) -> &'static [&'static str] {
-    match (member, change) {
-        ("locale-canonicalization", Change::Unsupported | Change::Incompatible) => {
-            &["015-013", "015-057", "015-087", "015-135"]
-        }
-        _ => change.decisions(),
-    }
-}
-
 /// The slot cases on the resolver `constructed`.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let storefront = Storefront::new();
@@ -264,7 +244,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             }),
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions: slot_decisions(member, *change),
             checks,
             relations: Vec::new(),
         })
@@ -288,7 +267,7 @@ mod tests {
     /// Each slot case is refused for its slot's check, on both sides, with
     /// the code and reason of its change: a missing member is an incomplete
     /// input, another identity is unsupported, and another revision is
-    /// incompatible (Decisions 015-097, 015-135).
+    /// incompatible.
     #[test]
     fn each_slot_case_is_refused_for_its_change() {
         for (id, _, checks, code, change) in &REFUSED {

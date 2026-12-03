@@ -4,7 +4,7 @@
   "id": "015-hydration-relations-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-relations-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-exceeded.file-expected.json",
-        "digest": "sha256:649a9229e26786005a5482fa4e20998c36900353a8e90ab50926d3a68e3c3daf"
+        "digest": "sha256:291c6a1b03f55f33a5e33fcfa11cf3df100ffb11ee5082769a9d2f12e14293ae"
       }
     },
     "programmatic": {
@@ -28,20 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-exceeded.programmatic-expected.json",
-        "digest": "sha256:b60e17b39cac5fa65033a8c15100f105e2269fed8a377fec68cea4fea2a44415"
+        "digest": "sha256:b07180f6dde22463deb0e4d3ec339e28bc59075505be5c02980c679f656b173b"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [
       "015.hydration.relations.within-bound"
     ],
     "checkIds": [
       "hydration.relations.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

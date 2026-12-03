@@ -7,13 +7,7 @@
   "notApplicableReason": "no-negotiation-adapter-resource-section",
   "verificationOwner": "027",
   "traceability": {
-    "decisionIds": [
-      "015-212"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-266"
-    ]
+    "checkIds": []
   }
 }

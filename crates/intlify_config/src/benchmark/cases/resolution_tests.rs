@@ -46,7 +46,7 @@ fn names(locales: &[CanonicalLocale]) -> Vec<&str> {
 }
 
 /// A subject key's locale, or `(no identity)` for the key that every
-/// spelling without one shares in a logical unit (Decision 015-174).
+/// spelling without one shares in a logical unit.
 fn key(key: &LocaleKey) -> String {
     match key {
         LocaleKey::Canonical(locale) => locale.as_str().to_owned(),
@@ -747,8 +747,7 @@ fn the_occurrence_bound_counts_every_role_at_its_exact_value_and_first_over() {
             policies[policy][usize::from(*status != Status::Evaluated)] += 1;
         }
         // Coverage's rules and its table wait too. Past the bound no spelling
-        // has an identity, so the units of each scope share one subject
-        // (Decision 015-174).
+        // has an identity, so the units of each scope share one subject.
         assert_eq!(policies, [[1, 2], [1, 7], [5, 7]]);
     }
 }

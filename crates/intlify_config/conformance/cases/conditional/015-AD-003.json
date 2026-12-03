@@ -7,15 +7,7 @@
   "notApplicableReason": "no-baked-canonicalization-provider",
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-212"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-198",
-      "015-COV-200",
-      "015-COV-202"
-    ]
+    "checkIds": []
   }
 }

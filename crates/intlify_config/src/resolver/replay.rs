@@ -4,7 +4,7 @@
 //! 015's replay of a Materialized Resolution Input Set: the Shared projection
 //! and, when the shared result admits them, the profile view and Resolved
 //! Profile Artifact Bindings, recomputed from a retained set under the
-//! construction it names (Decision 015-205).
+//! construction it names.
 //!
 //! [`Resolver::replay`] replays a set only under a constructed resolver whose
 //! Resolver Construction Identity equals the set's reference. An unequal
@@ -281,7 +281,7 @@ mod tests {
         raw
     }
 
-    /// Decision 015-205: replaying the set of a file, of a
+    /// Replaying the set of a file, of a
     /// Snapshot of its value, or of one beside a mirroring sidecar gives the
     /// invocation's identity and Shared projection, every Finding Key in
     /// order, status, cause, Coverage Decision Basis, dependency, and
@@ -401,7 +401,7 @@ mod tests {
         raw
     }
 
-    /// 015-COV-108: each Specification Input member's
+    /// Each Specification Input member's
     /// identity and revision is retained in the Materialized Resolution Input
     /// Set, reproduced, and compared. Another value of any one of the sixteen
     /// gives another set, an `invocation-stale` invocation, and a replay that

@@ -305,23 +305,17 @@ fn limit_of(name: &str, limit: fn(&Counts) -> u64, long: bool) -> u64 {
 /// The `artifactAdmission` cases on the resolver `constructed`, each bound
 /// set in the selected policy and the capability's `policyComparable` mirror
 /// alike. A case that reports a recheck also shows the policy rechecking
-/// every protected input (Decision 015-054).
+/// every protected input.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     BOUNDED
         .iter()
         .map(|&(id, name, limit, checks, long)| {
             let storefront = bounded(name, limit_of(name, limit, long), long);
-            let decisions: &[&str] = if checks.len() > 1 {
-                &["015-050", "015-054", "015-119"]
-            } else {
-                &["015-050", "015-119"]
-            };
             Case {
                 id,
                 common: storefront.common(constructed),
                 file: Side::Paired(storefront.file()),
                 programmatic: Side::Paired(storefront.programmatic()),
-                decisions,
                 checks,
                 relations: Vec::new(),
             }

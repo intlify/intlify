@@ -14,7 +14,7 @@
 //! after the capability's `artifactAdmission` bounds, then compares the
 //! admitted policy with the capability and rechecks the earlier phases under
 //! it. [`work`] counts the `bootstrapOnly.artifactBootstrap` work bounds that
-//! Phase 4 checks around the decision (Decision 015-164): the metadata scan
+//! Phase 4 checks around the decision: the metadata scan
 //! before candidate selection, and the chosen candidate's envelope depth,
 //! decoded allocation, and validation work before its body admission.
 //!
@@ -91,8 +91,8 @@ pub(crate) enum Compared<'m> {
 /// specification revision, and the exact-reference group also shares its
 /// semantic digest. A member without a tuple is never guessed into either
 /// group. The sole exact candidate it chooses is measured by the
-/// `artifactBootstrap` bounds before its body admission, a check of its own
-/// (Decision 015-164). Without one, it returns what it compared the reference
+/// `artifactBootstrap` bounds before its body admission, a check of its own.
+/// Without one, it returns what it compared the reference
 /// with.
 pub(crate) fn select_candidate<'m>(
     reference: &ExactTuple,

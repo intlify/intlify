@@ -4,7 +4,7 @@
   "id": "015-hydration-endpoint-cross-group",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-endpoint-cross-group.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-endpoint-cross-group.file-expected.json",
-        "digest": "sha256:dda76b738454d75a742ba10415ddc5d03dc3032f3bf29e235c8dfbf42d0959d6"
+        "digest": "sha256:3c6d1b68fa7bef74b1738d96e6ee3433b4465c94798a9cd3669424d9769c1fc9"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-endpoint-cross-group.programmatic-expected.json",
-        "digest": "sha256:af018dbe201cd4bee9b94d2a74e4de32f2dbd0a1aa06b90ce4d8f20894728eb8"
+        "digest": "sha256:203387222e2e924849879bb79e335d69681880a05254ee2e8590da5e9cead749"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-034",
-      "015-044"
-    ],
     "ruleIds": [
       "015.hydration.endpoint.same-group"
     ],
     "checkIds": [
       "hydration.endpoint.same-group"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

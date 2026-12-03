@@ -3,7 +3,7 @@
 
 //! 015's invocation staleness: how a later retained invocation compares with
 //! an earlier one, each the construction its resolver was built from and the
-//! Resolver Invocation Input Set admitted on it (Decision 015-129).
+//! Resolver Invocation Input Set admitted on it.
 //!
 //! It is one function of the two retained sets, never of a stored key, and
 //! compares the constructions first: another Resolver
@@ -380,7 +380,7 @@ mod tests {
         assert_eq!(staleness(&snapshot, &earlier), InvocationStale);
     }
 
-    /// 015-COV-123: a Programmatic Entry's identity, alone or with its
+    /// A Programmatic Entry's identity, alone or with its
     /// mark, and its locator are compared, and so are its sidecar's presence,
     /// identity alone or with its mark, locator, source, mappings, and
     /// candidates.
@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(staleness(&snapshot, &later), Corrupt);
     }
 
-    /// 015-COV-123: a set whose Phase 1 blocked before a value existed
+    /// A set whose Phase 1 blocked before a value existed
     /// compares as any other, its sidecar's presence included.
     #[test]
     fn a_set_whose_phase_1_blocked_still_compares() {
@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(staleness(&earlier, &later), InvocationStale);
     }
 
-    /// 015-COV-118: editing a declaration the selector does not select
+    /// Editing a declaration the selector does not select
     /// makes the file invocation stale, though the checked profile stays
     /// equal.
     #[test]

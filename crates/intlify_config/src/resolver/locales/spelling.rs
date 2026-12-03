@@ -197,7 +197,7 @@ impl<'e, 'c, 'o, P: Provider> Pass<'e, 'c, 'o, P> {
         let mut subjects = Vec::with_capacity(spellings.len());
         for (location, scope, raw) in spellings {
             // Past the byte bound, a subject several spellings can share
-            // reports only the first-over witness (Decision 015-157).
+            // reports only the first-over witness.
             let shared = scope.keyed_by_spelling();
             let attempt = match both(self.canonicalizer.clone(), after.clone()) {
                 Ok((canonicalizer, ())) => Ok(canonicalize(canonicalizer, raw)?.map_err(|issue| {
@@ -789,8 +789,8 @@ mod tests {
     }
 
     /// Each rejected spelling keeps its own key, but every one joins the one
-    /// unit of its scope that a spelling without an identity has (Decision
-    /// 015-174), so they give one issue.
+    /// unit of its scope that a spelling without an identity has,
+    /// so they give one issue.
     #[test]
     fn rejected_spellings_share_one_unit_and_are_an_issue_an_author_can_fix() {
         let canonicalizer = canonicalizer(64);

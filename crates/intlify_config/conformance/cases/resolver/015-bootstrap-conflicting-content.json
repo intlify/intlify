@@ -4,7 +4,7 @@
   "id": "015-bootstrap-conflicting-content",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-bootstrap-conflicting-content.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-conflicting-content.file-expected.json",
-        "digest": "sha256:54051af22f741265b39b2b213516dc202a88753d7edb260e168c9baf7c5aa487"
+        "digest": "sha256:811dccf6c9ac2f161e628b6def6712c1558994ed2f8d30b232784f8f2ae93b78"
       }
     },
     "programmatic": {
@@ -28,23 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-bootstrap-conflicting-content.programmatic-expected.json",
-        "digest": "sha256:3fe4fc45f9e36ecc6aa30642cc118366811b26d690e86830be8921eead1f0aa2"
+        "digest": "sha256:7bb90c35cf5f93922c64b2382f0b32d56e8d7e9b601f0f02a5391b484254e167"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-054",
-      "015-088",
-      "015-103",
-      "015-111"
-    ],
     "ruleIds": [
       "015.resource-policy.resource-limits.bootstrap-candidate"
     ],
     "checkIds": [
       "resource-policy.resource-limits.bootstrap-candidate"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

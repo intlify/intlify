@@ -3,14 +3,8 @@
 
 //! v0.1 snapshot compatibility guard tests.
 //!
-//! These tests lock in the surface that
-//! design 003 calls out as
-//! requiring a changelog entry on intentional change. A failure here
-//! is a signal to update both the format design doc and the
-//! changelog.
-
-use std::fs;
-use std::path::{Path, PathBuf};
+//! These tests lock in the v0.1 snapshot surface. A failure here means
+//! that the snapshot format changed.
 
 use ox_mf2_parser::snapshot::{
     decode_snapshot, DecodeErrorCode, SectionKind, SnapshotOptions, SnapshotWriteError,
@@ -274,29 +268,6 @@ fn source_text_error_code_numeric_values_are_locked() {
 }
 
 #[test]
-fn changelog_documents_v01() {
-    let changelog = repo_root().join("design/003-ox-mf2-binary-ast-format-changelog.md");
-    let body = fs::read_to_string(&changelog)
-        .unwrap_or_else(|_| panic!("changelog missing at {}", changelog.display()));
-    assert!(
-        body.contains("## v0.1"),
-        "format changelog must document v0.1"
-    );
-    assert!(
-        body.contains("OXMF2AST"),
-        "changelog must record the snapshot magic"
-    );
-    assert!(
-        body.contains("major_version = 0"),
-        "changelog must record the v0.1 major version"
-    );
-    assert!(
-        body.contains("minor_version = 1"),
-        "changelog must record the v0.1 minor version"
-    );
-}
-
-#[test]
 fn round_trip_helper_test_remains_stable() {
     // Tiny round-trip to exercise the encode → decode boundary so
     // any unrelated regression that breaks decoding shows up in the
@@ -312,15 +283,4 @@ fn round_trip_helper_test_remains_stable() {
     .unwrap();
     let view = decode_snapshot(&snap.bytes).expect("decode succeeds");
     assert_eq!(view.root_count(), 1);
-}
-
-fn repo_root() -> PathBuf {
-    // CARGO_MANIFEST_DIR is the parser crate; the repository root is
-    // two levels up.
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    manifest
-        .parent()
-        .and_then(Path::parent)
-        .expect("crate manifest has two parent dirs")
-        .to_path_buf()
 }

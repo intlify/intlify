@@ -471,7 +471,7 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
         // Two of the 21 spellings are fallback candidates and three coverage
         // selectors, which Phase 8 canonicalizes: 46 Phase 8 units, nine of
         // them cells and one the table's. Every rule shares one unit, and so
-        // do the items of one key under every rule (Decision 015-174).
+        // do the items of one key under every rule.
         (
             R::EveryRole,
             None,

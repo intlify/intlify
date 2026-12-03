@@ -3,7 +3,7 @@
 
 //! The formal Snapshot a binding submits of a value that overruns a
 //! `bootstrapOnly.snapshot` bound: the canonical tree with the terminal
-//! marker in place of the first overrun and no node after it (Decision 015-199),
+//! marker in place of the first overrun and no node after it,
 //! and the submitted form of a canonical tree. The
 //! benchmark builds its Snapshot edges with it, and the conformance suite
 //! its Resolver Cases at a Snapshot bound.
@@ -25,7 +25,7 @@ pub(crate) enum Slot {
 
 /// The tree at `root` with the terminal marker of `bound`, its witness
 /// `limit + 1`, at the first overrun and no node after it in traversal
-/// order (015-199). `None` when the tree fits.
+/// order. `None` when the tree fits.
 pub(crate) fn overrun(root: Node, bound: SnapshotBound, limit: Bound) -> Option<Node> {
     let path = first_overrun(&root, bound, limit.get())?;
     let witness = limit.get() + 1;
@@ -63,7 +63,7 @@ pub(crate) fn place(mut root: Node, path: &[Slot], node: Node) -> Option<Node> {
 /// `bound` at `limit`, each unit counted as the bound's row counts it:
 /// the node that overruns it, the edge for a
 /// collection entry or traversal unit, and for a key the object that owns
-/// it, as no Snapshot key can be a marker (015-199). `None` when the tree
+/// it, as no Snapshot key can be a marker. `None` when the tree
 /// fits. Walked without recursion, each visited node's place kept to read a
 /// path back (plan 025 decision #298).
 fn first_overrun(root: &Node, bound: SnapshotBound, limit: u64) -> Option<Vec<Slot>> {
@@ -255,7 +255,7 @@ mod tests {
         assert!(*admitted.root() == *expected, "{bound:?}");
     }
 
-    /// 015-199: inspecting in traversal order, each edge
+    /// Inspecting in traversal order, each edge
     /// before the node it holds, the binding puts the terminal marker where
     /// the first node overruns a bound, where the first edge overruns a
     /// collection entry or traversal unit, and, for a key that overruns a

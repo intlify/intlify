@@ -4,7 +4,7 @@
   "id": "015-specification-delivery-graph-unsupported",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-specification-delivery-graph-unsupported.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-delivery-graph-unsupported.file-expected.json",
-        "digest": "sha256:828678ccbd6c06697300d36336a90eebe2e778547a89276346640c4cc9c407f9"
+        "digest": "sha256:7db0ec3870807100da7c3bf55ac9a7fa7fc831a5744770dad631060fabf3f855"
       }
     },
     "programmatic": {
@@ -28,22 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-specification-delivery-graph-unsupported.programmatic-expected.json",
-        "digest": "sha256:4697b5e68b3ba0036f79ff81ceeaadc2eddc7e0c322b2f4cd6960503a6dd8e8e"
+        "digest": "sha256:72c5abbb27547b4ec9c01a2e9ea097f505b7dad153ace4c896be6d1af019ff17"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-057",
-      "015-087",
-      "015-135"
-    ],
     "ruleIds": [
       "015.specification.delivery-graph.supported"
     ],
     "checkIds": [
       "specification.delivery-graph.supported"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

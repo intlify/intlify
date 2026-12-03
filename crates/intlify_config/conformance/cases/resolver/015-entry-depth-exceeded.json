@@ -4,7 +4,7 @@
   "id": "015-entry-depth-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-depth-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-depth-exceeded.file-expected.json",
-        "digest": "sha256:5cf50ed99c569bc1312f0b1f265a1e606e92a48059d4474b8ef11e71389f357a"
+        "digest": "sha256:3a542415c02cf584c7ae4b06d4ba9a8aa57fcbe8325b7b3c5d0c21721e5f99b4"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-depth-exceeded.programmatic-expected.json",
-        "digest": "sha256:e16a8602a49aacc5d40d2bed49f8cc789caf7b0b53c1a3a83973d5a7842ecbe7"
+        "digest": "sha256:3d2c29356eaab601026c5eedf079ca38be2996bac5038e89c5b17a983a951a59"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-119",
-      "015-160"
-    ],
     "ruleIds": [
       "015.entry.input.within-depth"
     ],
     "checkIds": [
       "entry.input.within-depth"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

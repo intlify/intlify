@@ -4,7 +4,7 @@
   "id": "015-admission-entry-programmatic-refused-snapshot",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "entry-admission-input-set",
   "inputFixture": {
@@ -25,18 +25,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-173",
-      "015-201"
-    ],
     "ruleIds": [
       "015.input-admission.programmatic-entry-snapshot.malformed-snapshot"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

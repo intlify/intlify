@@ -63,12 +63,12 @@
       "json": {
         "identity": "intlify-project-profile-resolver-registry-package",
         "revision": "0",
-        "digest": "sha256:c5626a6dfedf831eaea74f336fd9523c064cf1caa0b168536794dd10f7f796cd"
+        "digest": "sha256:0bdb86a0fc810f04b9cb848bfd8e6fd16d600de4b048c1a35eeb2e5a376d800b"
       }
     },
     "bytes": {
       "path": "fixtures/construction/015-construction-registry-member-member-schema/registry-package.json",
-      "digest": "sha256:c5626a6dfedf831eaea74f336fd9523c064cf1caa0b168536794dd10f7f796cd"
+      "digest": "sha256:0bdb86a0fc810f04b9cb848bfd8e6fd16d600de4b048c1a35eeb2e5a376d800b"
     },
     "members": {
       "safe-origin-kind-registry-schema": {
@@ -81,7 +81,7 @@
       },
       "finding-registry-schema": {
         "path": "registries/finding-v0.schema.json",
-        "digest": "sha256:612d5cd39ad8a3cbef34be7c3a448ef8a666ea797658250950453cbe65bfabcc"
+        "digest": "sha256:7edb88457dc5f54b9654d4c855ca1d4acdeac05b402832a8b7f2a3c98340e176"
       },
       "safe-origin-kind-registry": {
         "path": "fixtures/construction/015-construction-registry-member-member-schema/registry-package.safe-origin-kind-registry.json",

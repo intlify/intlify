@@ -3,7 +3,7 @@
 
 //! Design 015's Profile Selector Evidence Projection: what profile-selector
 //! Evidence keeps of the selector the invocation boundary admitted, once the
-//! final projection authority is fixed (Decision 015-183).
+//! final projection authority is fixed.
 //!
 //! `absent` means no selector was supplied and keeps nothing else.
 //! `safe-profile-id` keeps the exact ASCII bytes of a declared Profile ID that
@@ -410,7 +410,7 @@ mod tests {
 
     /// Safe IDs compare by their exact unsigned ASCII bytes: not by length,
     /// which would put `b` first, and with `-`, `.`, digits, and `_` where
-    /// their bytes put them (015-COV-048).
+    /// their bytes put them.
     #[test]
     fn safe_ids_compare_by_their_exact_ascii_bytes() {
         let names = ["b", "aa", "a_b", "a0", "a.b", "a-b"];
@@ -440,7 +440,7 @@ mod tests {
 
     /// Redacted values rank by all six JSON types, a string's facts by
     /// ascending exact length, numerically, and then `over-limit`, and a value
-    /// without a fact before any with one (015-COV-049).
+    /// without a fact before any with one.
     #[test]
     fn redacted_values_rank_by_type_then_string_length_fact() {
         use InvalidSelectorType::{Array, Boolean, Null, Number, Object};
@@ -494,7 +494,7 @@ mod tests {
 
     /// Selectors with equal facts share one projection and token, an
     /// over-limit one whatever its final length; across origins they compare
-    /// by every digest byte and then by the ordinal (015-COV-049).
+    /// by every digest byte and then by the ordinal.
     #[test]
     fn equal_facts_group_and_then_order_by_digest_and_ordinal() {
         let string = |value: &str, authority| {

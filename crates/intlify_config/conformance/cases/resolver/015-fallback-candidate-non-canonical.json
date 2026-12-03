@@ -4,7 +4,7 @@
   "id": "015-fallback-candidate-non-canonical",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-candidate-non-canonical.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-candidate-non-canonical.file-expected.json",
-        "digest": "sha256:82c8f5c0f0b73ed79a09c50271ff2cf4912cdd8b33c8f7dd8215dbf1d18d5b5f"
+        "digest": "sha256:fe5dc27ea99469cafe7f1b1c826398b37143aafd2b92bfb37cef786e62a5fc41"
       }
     },
     "programmatic": {
@@ -28,26 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-candidate-non-canonical.programmatic-expected.json",
-        "digest": "sha256:b2d83377469a93c18b01351e43470cffccdf195f7a2a9b81a2415e86929d5017"
+        "digest": "sha256:bddf157bbcba92e9b34d0bd6823cab2009dfd26807548dad10d1286a53ce432c"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-011",
-      "015-012",
-      "015-017",
-      "015-018",
-      "015-023",
-      "015-134",
-      "015-180"
-    ],
     "ruleIds": [
       "015.fallback.candidate.canonical"
     ],
     "checkIds": [
       "fallback.candidate.canonical"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-file-digest",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-file-digest.json",
-    "digest": "sha256:f3c888a5552117559d450e69f88cc4051d20cbee005db8c1a6889b77f510a4ba"
+    "digest": "sha256:1d10ff320e0fef27a3be1a23c01b1ccda4d501fad9e7413c916b54be816cad52"
   },
   "expected": {
     "constructed": false,
@@ -13,14 +13,9 @@
     "resolverInvoked": false
   },
   "traceability": {
-    "decisionIds": [
-      "015-140",
-      "015-142"
-    ],
     "ruleIds": [
       "015.construction.profileSpecification.file-digest"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

@@ -8,7 +8,7 @@
 //! source id). `DecodeError` covers validating untrusted snapshot bytes
 //! and never panics on malformed input.
 //!
-//! Numeric API error codes follow `design/appendix-ox-mf2-error-code.md`.
+//! Their numeric API error codes take the decode and snapshot write ranges.
 
 use crate::error::OxMf2ErrorCode;
 use crate::snapshot::format::SectionKind;

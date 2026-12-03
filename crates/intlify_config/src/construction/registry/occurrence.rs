@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The Finding Registry rows' occurrence Evidence columns (Decisions 015-189 to 015-193).
+//! The Finding Registry rows' occurrence Evidence columns.
 //!
 //! For each check that may report its code, in `allowedCheckIds` order, a
 //! row names the primary evidence kind of the check's Finding Occurrences,
@@ -24,13 +24,13 @@
 //! conflicting locale spelling is primary with the others related.
 //! Elsewhere the primary Evidence is where the check observes
 //! the value its Finding reports, and the related Evidence every other
-//! location it compares with that value, a set counting as one (Decision
-//! 015-191): the source of an exceeded bound, which is the capability until
+//! location it compares with that value, a set counting as one:
+//! the source of an exceeded bound, which is the capability until
 //! the Resource Limit Policy is admitted and the admitted Policy after; the
 //! configuration reference through which the check reaches a primary
 //! resolver input; the `pins` that do not authenticate a
 //! candidate; and the collection a reference fails to resolve in. A related
-//! record equal to the primary one is omitted (Decision 015-193), so a
+//! record equal to the primary one is omitted, so a
 //! member that only a redacted key names relates no other member. What 015
 //! leaves open is read as plan 025 records it: a total derived from several
 //! configuration locations is `configuration-value`, with the bound source
@@ -318,7 +318,7 @@ const fn raw(
 }
 
 /// A pair of a Snapshot-bound check, whose Entry Source Evidence comes only
-/// through a Programmatic Entry Snapshot (Decision 015-202).
+/// through a Programmatic Entry Snapshot.
 const fn snapshot(
     check: &'static str,
     code: Code,

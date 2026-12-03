@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015-008/009/038 structural fixtures; semantic checks belong to later steps.
+//! Structural fixtures; semantic checks belong to later steps.
 //!
 //! The generic reference arguments are finite test encodings, not a production
 //! configuration schema or a Profile Specification conformance claim.

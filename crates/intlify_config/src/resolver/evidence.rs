@@ -3,7 +3,7 @@
 
 //! Design 015's Evidence record: one origin-bearing location that a Finding
 //! Occurrence or Coverage Decision Evidence names, built from the parts plan
-//! 025 PR 5d defines, with its kind, order, and view (Decision 015-187).
+//! 025 PR 5d defines, with its kind, order, and view.
 //!
 //! Every record has one Safe Origin Kind, and its constructor projects every
 //! part under that origin, so no part can name another. A configuration
@@ -18,7 +18,7 @@
 //! Evidence compares by Safe Origin Kind rank first. Configuration Evidence
 //! then compares its source identity, its locator after absence, Entry Source
 //! Evidence with its path before Materialized Value Evidence with its value
-//! locator (Decision 015-187), and its span after absence. Selector Evidence
+//! locator, and its span after absence. Selector Evidence
 //! compares its projection and resolver-input Evidence its component path.
 //! The derived order is that comparison. Nothing builds Evidence yet.
 
@@ -340,7 +340,7 @@ impl EvidenceProjection {
 
 /// Where a retained configuration record points: Entry Source Evidence and
 /// its optional Logical input path before Materialized Value Evidence and its
-/// value locator (Decision 015-187).
+/// value locator.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum RetainedLocation {
     Entry(Option<LogicalInputPath>),

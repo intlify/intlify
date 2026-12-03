@@ -13,8 +13,8 @@
 //! subject. One bound's violation suppresses no other.
 //!
 //! The External Profile Selector Input is a singleton subject,
-//! whose checks record a unit only when the selector has what they examine
-//! (Decision 015-196): `maxProfileIdBytes` for a string selector, with its
+//! whose checks record a unit only when the selector has what they examine:
+//! `maxProfileIdBytes` for a string selector, with its
 //! exact bytes or the smallest first-over witness; that more
 //! than one declaration has a selector, for every invocation;
 //! and, for a supplied selector, its Profile ID admission, which an
@@ -281,7 +281,7 @@ fn bound_declarations(
 }
 
 /// The selector's checks of `input` under its bound, each recorded only when
-/// the selector has what it examines (Decision 015-196): the declared Profile
+/// the selector has what it examines: the declared Profile
 /// ID a supplied selector names, none for an absent selector once `bounds`,
 /// the declarations' checks, require none, or the causes of neither.
 /// `declared` is the declarations' Profile IDs.
@@ -352,7 +352,7 @@ fn check_selector(
 
 /// The Profile ID of the only declaration, which an absent selector selects
 /// once one declaration requires none, or the causes of its key without the
-/// identifier syntax, which leaves the selection no subject (015-COV-026).
+/// identifier syntax, which leaves the selection no subject.
 /// `declared` is the declarations' Profile IDs.
 fn sole(
     evaluation: &Evaluation,
@@ -798,8 +798,7 @@ mod tests {
 
     /// The selector's checks are recorded only where the selector has what
     /// they examine: the requirement always, the bound for a string, and
-    /// its admission and its declaration for a supplied selector (Decision
-    /// 015-196).
+    /// its admission and its declaration for a supplied selector.
     #[test]
     fn a_selector_check_is_recorded_only_with_what_it_examines() {
         let limits = bounds(1, 64);
@@ -971,7 +970,7 @@ mod tests {
 
     /// The only declaration whose key lacks the identifier syntax, or whose
     /// Profile ID exceeds the bound, is selected by no omitted selector: its
-    /// key's Finding, or its ID's, holds the selection back (015-COV-026).
+    /// key's Finding, or its ID's, holds the selection back.
     #[test]
     fn the_only_declaration_without_an_admitted_id_is_not_selected() {
         let key = Unit {
@@ -995,7 +994,7 @@ mod tests {
     /// A structural failure inside the selected declaration holds the
     /// selection back only at the declaration's boundary or its
     /// `resourceLimits` reference, and one elsewhere in it or outside it does
-    /// not (015-COV-119; plan 025 interpretation #218).
+    /// not (plan 025 interpretation #218).
     #[test]
     fn only_a_declarations_boundary_and_reference_hold_the_selection_back() {
         let limits = bounds(2, 64);

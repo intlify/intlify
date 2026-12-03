@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-string-bytes-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-string-bytes-exceeded.common.json",
@@ -24,22 +24,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-string-bytes-exceeded.programmatic-expected.json",
-        "digest": "sha256:19d845977a867685c9dd22a2248d60d903d8fabe3cfb8164dc3f8952febca485"
+        "digest": "sha256:37fc8da9be90405c729beb52b274641b1eeb11b422813871cef3b8b375dfa99d"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-114",
-      "015-199",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.within-snapshot-total-string-bytes"
     ],
     "checkIds": [
       "entry.input.within-snapshot-total-string-bytes"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

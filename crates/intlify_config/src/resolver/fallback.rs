@@ -241,7 +241,7 @@ fn entries<'a>(
 }
 
 /// How many of a sequence's candidates its bound counts: those of an admitted
-/// kind, so that only a sequence with none waits on why (015-COV-039).
+/// kind, so that only a sequence with none waits on why.
 fn counted(sequence: &Admitted<Vec<Admitted<&FallbackCandidate>>>) -> Admitted<usize> {
     let candidates = sequence.as_ref().map_err(Causes::clone)?;
     let mut held = 0;
@@ -337,9 +337,8 @@ fn source(
 /// holds alone: it then has one sequence, the one the bound measures, which
 /// past the bound is observed beside the confirmed policy that supplies the
 /// bound. It counts the candidates of an admitted kind, the others
-/// being excluded (015-COV-039). The key can stand for several sources, so
-/// past the bound the sequence reports only the first-over witness (Decision
-/// 015-157).
+/// being excluded. The key can stand for several sources, so
+/// past the bound the sequence reports only the first-over witness.
 fn bounded_sequence(
     evaluation: &mut Evaluation,
     (confirmed, alone): (
@@ -551,7 +550,7 @@ fn literal_at<P: Provider>(
             };
             // A candidate sits under a source key that can stand for several
             // sources: past the byte bound it reports only the first-over
-            // witness, even under a key holding alone (Decision 015-157).
+            // witness, even under a key holding alone.
             Ok(canonicalize(canonicalizer, raw)?.map_err(Blocking::first_over))
         }
         Err(causes) => Err(causes.clone()),
@@ -1055,8 +1054,7 @@ mod tests {
 
     /// Reciprocal mappings are finite independent sequences rather than graph
     /// cycles: two sources naming each other, or three naming one another in
-    /// a ring, are admitted, and each keeps exactly the candidates it declares
-    /// (015-COV-276).
+    /// a ring, are admitted, and each keeps exactly the candidates it declares.
     #[test]
     fn reciprocal_sequences_are_admitted_and_stay_independent() {
         for (requested, fallback, expected) in [
@@ -1772,7 +1770,7 @@ mod tests {
 
     /// The sequence's bound counts the candidates of an admitted kind: one
     /// that failed neither counts nor names a unit, and the policy, which
-    /// needs every candidate, waits on it (015-COV-039).
+    /// needs every candidate, waits on it.
     #[test]
     fn the_candidate_bound_counts_the_candidates_of_an_admitted_kind() {
         let declaration = declared(&["ja"], json!({"ja": ["en", "de", "fr"]}));
@@ -1839,7 +1837,7 @@ mod tests {
     }
 
     /// A sequence with no candidate admitted waits on why each failed, while
-    /// its key's own checks are evaluated (015-COV-039).
+    /// its key's own checks are evaluated.
     #[test]
     fn a_sequence_without_an_admitted_candidate_waits_on_every_cause() {
         let declaration = declared(&["ja"], json!({"ja": ["en", "de"]}));

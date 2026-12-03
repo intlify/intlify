@@ -7,7 +7,7 @@
 //! or entry of the path, so its result cannot tell them apart, while each of
 //! its candidates has a result of its own. Reading a value
 //! from its candidates therefore keeps a failure of one element out of its
-//! siblings (015-COV-025).
+//! siblings.
 //!
 //! A value's candidates are its own checks. The check of an identity map's
 //! key is kept apart, by the entry's value: an entry without an admitted key

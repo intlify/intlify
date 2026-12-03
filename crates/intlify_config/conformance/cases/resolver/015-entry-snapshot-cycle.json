@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-cycle",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-cycle.common.json",
@@ -24,21 +24,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-cycle.programmatic-expected.json",
-        "digest": "sha256:69360e4b0f521e1da4ff1cb187de026c3379832098925f04e3d77675a65b6698"
+        "digest": "sha256:29d50ff23d5e2833f412b80f2e61de0f8a78bc4f5366cbcfae246485a131e719"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-098",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.json-compatible"
     ],
     "checkIds": [
       "entry.input.json-compatible"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

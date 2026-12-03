@@ -4,7 +4,7 @@
   "id": "015-entry-member-duplicate",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-member-duplicate.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-member-duplicate.file-expected.json",
-        "digest": "sha256:d371e4b53ee5ccdf8267fb3019b3a34e4a28087f0f9ac5a1d03d660771754b04"
+        "digest": "sha256:ac307648e14b6f0927c082276541d07d61810d4b25ff13b34a54158138494630"
       }
     },
     "programmatic": {
@@ -29,17 +29,11 @@
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-150",
-      "015-194",
-      "015-202"
-    ],
     "ruleIds": [
       "015.entry.input.unique-members"
     ],
     "checkIds": [
       "entry.input.unique-members"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

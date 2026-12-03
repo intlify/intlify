@@ -4,7 +4,7 @@
   "id": "015-fallback-sources-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-sources-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sources-exceeded.file-expected.json",
-        "digest": "sha256:7f178c0c4a5390be55cd1d45efa44af8f76c0be5c7736189a779da3b84c70e3d"
+        "digest": "sha256:3da96e3a1679efa5dc17c31e4155901d08114ba4715235a52e04ef7e9d6dd03d"
       }
     },
     "programmatic": {
@@ -28,20 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sources-exceeded.programmatic-expected.json",
-        "digest": "sha256:082c92cd2478ca1e4a989808032c18a77c6f75bea86176a027961de05ac957db"
+        "digest": "sha256:73238541ba2e3a1ca2ec4cccad5346a748ba07f0160e8732a4571b872b95c51b"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-162"
-    ],
     "ruleIds": [
       "015.fallback.sources.within-bound"
     ],
     "checkIds": [
       "fallback.sources.within-bound"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

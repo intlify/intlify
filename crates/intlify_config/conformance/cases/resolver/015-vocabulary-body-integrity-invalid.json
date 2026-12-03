@@ -4,7 +4,7 @@
   "id": "015-vocabulary-body-integrity-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-vocabulary-body-integrity-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-body-integrity-invalid.file-expected.json",
-        "digest": "sha256:66c7254600e8d04c8bf17a57558ac9444b336e9249d7685591dc73e6147550e3"
+        "digest": "sha256:8d1df93a1e1621b3c5ee6b42ed153e7c3cf17c520d9be63d70f96e4fa485d644"
       }
     },
     "programmatic": {
@@ -28,21 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-vocabulary-body-integrity-invalid.programmatic-expected.json",
-        "digest": "sha256:45fc3e5243dfd5c95bbbecedd2a0a7e2bba1387f4796588889c86cf8ef6bc87f"
+        "digest": "sha256:2704daa86d2460f911ec3e67a1dc103202aa736dd72533ed98e98c75337cbe66"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-099",
-      "015-138"
-    ],
     "ruleIds": [
       "015.specification.vocabulary.intact"
     ],
     "checkIds": [
       "specification.vocabulary.intact"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }

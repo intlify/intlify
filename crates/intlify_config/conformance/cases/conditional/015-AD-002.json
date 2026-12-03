@@ -7,13 +7,7 @@
   "notApplicableReason": "no-compatibility-conversion-adapter",
   "verificationOwner": "029",
   "traceability": {
-    "decisionIds": [
-      "015-212"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-158"
-    ]
+    "checkIds": []
   }
 }

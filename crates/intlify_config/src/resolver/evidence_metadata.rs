@@ -6,7 +6,7 @@
 //! Locator, and Resolver Input Component Path that a Finding Occurrence or
 //! Coverage Decision Evidence candidate's Evidence needs is admitted, and the
 //! four counts of the resolver's own Evidence metadata work, which no adapter
-//! applies (Decision 015-197).
+//! applies.
 //!
 //! Both come once after the last evaluation phase, in two scopes, each before
 //! its domain plans any reporting slice: first the Shared scope, the

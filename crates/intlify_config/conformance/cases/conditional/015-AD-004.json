@@ -7,13 +7,7 @@
   "notApplicableReason": "no-cli-adapter",
   "verificationOwner": "product-integration",
   "traceability": {
-    "decisionIds": [
-      "015-212"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": [
-      "015-COV-145"
-    ]
+    "checkIds": []
   }
 }

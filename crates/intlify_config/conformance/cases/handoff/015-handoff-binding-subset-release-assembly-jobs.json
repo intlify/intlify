@@ -333,12 +333,7 @@
   },
   "verificationOwner": "025",
   "traceability": {
-    "decisionIds": [
-      "015-045",
-      "015-058"
-    ],
     "ruleIds": [],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

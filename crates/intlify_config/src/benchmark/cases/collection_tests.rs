@@ -40,8 +40,7 @@ fn issues(resolved: &Resolved) -> Vec<(Unit, Code, Option<Reason>)> {
 }
 
 /// The unit of `check` over the member key of `value` that its unit records:
-/// its tuple without the semantic digest, or the key of its JSON type
-/// (Decisions 015-174 and 015-177).
+/// its tuple without the semantic digest, or the key of its JSON type.
 fn member(value: &Value, check: Check) -> Unit {
     let key = logical_member(&FormalMember::new(value.clone()).unwrap().key());
     unit(CollectionSubject::Member(key), check)
@@ -301,7 +300,7 @@ fn the_scales_count_occurrences_bodies_and_units_apart() {
             ["33", "1", "32", "2", "6", "1", unavailable],
         ),
         // Two bodies in one group, which share their member units without
-        // the semantic digest (Decision 015-177).
+        // the semantic digest.
         (
             R::ArtifactConflict,
             ["4", "3", "1", "4", "9", "1", unavailable],

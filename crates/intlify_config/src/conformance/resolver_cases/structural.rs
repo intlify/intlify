@@ -34,145 +34,122 @@ const WITHIN: &str = "structural.analysis.within-capability";
 /// A change to the storefront's configuration.
 type Spoil = fn(&mut Value);
 
-/// Each case of a structural check: its ID, the check, the decisions it
-/// shows, and how it spoils the storefront's configuration.
-static SPOILED: [(&str, &str, &[&str], Spoil); 23] = [
+/// Each case of a structural check: its ID, the check, and how it spoils
+/// the storefront's configuration.
+static SPOILED: [(&str, &str, Spoil); 23] = [
     (
         "015-structural-root-not-object",
         "structural.schema-selection.object-root",
-        &["015-004", "015-039", "015-108"],
         |config| *config = json!([]),
     ),
     (
         "015-structural-schema-version-missing",
         "structural.schema-selection.present-schema-version",
-        &["015-004", "015-008", "015-039", "015-108"],
         |config| remove(config, "schemaVersion"),
     ),
     (
         "015-structural-schema-version-not-string",
         "structural.schema-selection.string-schema-version",
-        &["015-004", "015-008", "015-039", "015-108"],
         |config| config["schemaVersion"] = json!(0),
     ),
     (
         "015-structural-schema-version-unsupported",
         "structural.schema-selection.supported-schema-version",
-        &["015-004", "015-008", "015-039", "015-108"],
         |config| config["schemaVersion"] = json!("1"),
     ),
     (
         "015-structural-root-field-missing",
         "structural.root.required-field",
-        &["015-004", "015-151"],
         |config| remove(config, "profiles"),
     ),
     (
         "015-structural-root-field-type",
         "structural.root.field-type",
-        &["015-004", "015-151"],
         |config| config["$schema"] = json!(1),
     ),
     (
         "015-structural-root-field-value",
         "structural.root.field-value",
-        &["015-004", "015-137", "015-151"],
         |config| config["profiles"] = json!({}),
     ),
     (
         "015-structural-root-field-unknown",
         "structural.root.known-field",
-        &["015-004", "015-009", "015-151"],
         |config| config["extra"] = json!(true),
     ),
     (
         "015-structural-profile-key-invalid",
         "structural.profile-key.field-value",
-        &["015-151", "015-155", "015-184"],
         |config| duplicate(&mut config["profiles"], SELECTED),
     ),
     (
         "015-structural-profile-field-missing",
         "structural.profile.required-field",
-        &["015-151", "015-155"],
         |config| remove(profile(config), "projectId"),
     ),
     (
         "015-structural-profile-field-type",
         "structural.profile.field-type",
-        &["015-151", "015-155"],
         |config| profile(config)["requestedLocales"] = json!("ja"),
     ),
     (
         "015-structural-profile-field-value",
         "structural.profile.field-value",
-        &["015-137", "015-151", "015-155"],
         |config| profile(config)["requestedLocales"] = json!([]),
     ),
     (
         "015-structural-profile-field-unknown",
         "structural.profile.known-field",
-        &["015-009", "015-151", "015-155"],
         |config| profile(config)["extra"] = json!(true),
     ),
     (
         "015-structural-target-key-invalid",
         "structural.target-key.field-value",
-        &["015-151", "015-155", "015-184"],
         |config| duplicate(&mut profile(config)["targetProfiles"], "browser"),
     ),
     (
         "015-structural-target-field-missing",
         "structural.target.required-field",
-        &["015-151", "015-155"],
         |config| remove(target(config), "requestedLocales"),
     ),
     (
         "015-structural-target-field-type",
         "structural.target.field-type",
-        &["015-151", "015-155"],
         |config| target(config)["requestedLocales"] = json!("ja"),
     ),
     (
         "015-structural-target-field-value",
         "structural.target.field-value",
-        &["015-137", "015-151", "015-155"],
         |config| target(config)["requestedLocales"] = json!([]),
     ),
     (
         "015-structural-target-field-unknown",
         "structural.target.known-field",
-        &["015-009", "015-151", "015-155"],
         |config| target(config)["extra"] = json!(true),
     ),
     (
         "015-structural-group-key-invalid",
         "structural.group-key.field-value",
-        &["015-151", "015-155", "015-184"],
         |config| duplicate(&mut profile(config)["deploymentGroups"], "web"),
     ),
     (
         "015-structural-group-field-missing",
         "structural.group.required-field",
-        &["015-151", "015-155"],
         |config| remove(group(config), "members"),
     ),
     (
         "015-structural-group-field-type",
         "structural.group.field-type",
-        &["015-151", "015-155"],
         |config| group(config)["members"] = json!("browser"),
     ),
     (
         "015-structural-group-field-value",
         "structural.group.field-value",
-        &["015-137", "015-151", "015-155"],
         |config| group(config)["members"] = json!([]),
     ),
     (
         "015-structural-group-field-unknown",
         "structural.group.known-field",
-        &["015-009", "015-151", "015-155"],
         |config| group(config)["extra"] = json!(true),
     ),
 ];
@@ -241,7 +218,7 @@ pub(super) fn analysis_units(constructed: &ConstructedResolver) -> u64 {
 /// `policyComparable` mirror alike, where the pre-policy check reads it.
 pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
     let mut cases = Vec::new();
-    for (id, check, decisions, spoil) in &SPOILED {
+    for (id, check, spoil) in &SPOILED {
         let mut storefront = Storefront::new();
         spoil(&mut storefront.config);
         cases.push(Case {
@@ -249,7 +226,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             common: storefront.common(constructed),
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            decisions,
             checks: std::slice::from_ref(check),
             relations: Vec::new(),
         });
@@ -269,7 +245,6 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
             common: bounded.common(constructed),
             file: Side::Paired(bounded.file()),
             programmatic: Side::Paired(bounded.programmatic()),
-            decisions: &["015-039", "015-119"],
             checks,
             relations: Vec::new(),
         });
@@ -289,7 +264,7 @@ mod tests {
     /// exact-bound case is checked.
     #[test]
     fn each_structural_case_is_refused_for_its_check() {
-        for (id, check, _, _) in &SPOILED {
+        for (id, check, _) in &SPOILED {
             let (_, done) = run_of(id);
             assert_eq!(done.len(), 2, "{id}");
             for (side, done) in done {

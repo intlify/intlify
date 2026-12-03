@@ -4,7 +4,7 @@
   "id": "015-admission-vocabulary-count-bounds",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "boundaryKind": "intent-surface-class-vocabulary-artifact",
   "inputFixture": {
@@ -19,18 +19,9 @@
   },
   "verificationOwner": "intlify_config",
   "traceability": {
-    "decisionIds": [
-      "015-096",
-      "015-112",
-      "015-122",
-      "015-144",
-      "015-099",
-      "015-138"
-    ],
     "ruleIds": [
       "015.input-admission.intent-surface-class-vocabulary-artifact.over-bound-envelope"
     ],
-    "checkIds": [],
-    "coverageItemIds": []
+    "checkIds": []
   }
 }

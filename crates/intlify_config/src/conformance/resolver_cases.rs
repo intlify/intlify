@@ -48,7 +48,6 @@ use crate::snapshot::Node;
 use super::admission::node_view;
 use super::case::{ManifestKind, RelationKind, REVISION};
 use super::construction_cases::{Cases, CONSTRUCTED};
-use super::coverage_items;
 use super::fixture::{written, Bodies};
 use super::index::SuiteFile;
 use super::resolution::resolved;
@@ -706,36 +705,34 @@ enum Side {
 }
 
 /// One Resolver Case before it is written: its ID, its common input fixture,
-/// both sides, the decisions and checks it traces, and its relations.
+/// both sides, the checks it traces, and its relations.
 struct Case {
     id: &'static str,
     common: Value,
     file: Side,
     programmatic: Side,
-    decisions: &'static [&'static str],
     checks: &'static [&'static str],
     relations: Vec<Related>,
 }
 
-/// A relation a case declares to the storefront: its role, its
-/// kind, and its class, a Coverage inventory item for an equivalence and a
-/// semantic group for a mutation.
+/// A relation a case declares to the storefront: its role, its kind, and
+/// for a mutation the semantic group it changes.
 struct Related {
     role: &'static str,
     kind: RelationKind,
-    class: &'static str,
+    class: Option<&'static str>,
 }
 
 impl Related {
-    /// The relations of an input class whose change leaves the profile
-    /// unchanged, each of `kinds`.
-    fn equivalence(class: &'static str, kinds: &[RelationKind]) -> Vec<Self> {
+    /// The relations of a change that leaves the profile unchanged, each of
+    /// `kinds`.
+    fn equivalence(kinds: &[RelationKind]) -> Vec<Self> {
         kinds
             .iter()
             .map(|&kind| Self {
                 role: "equivalence",
                 kind,
-                class,
+                class: None,
             })
             .collect()
     }
@@ -748,14 +745,18 @@ impl Related {
             .map(|&kind| Self {
                 role: "mutation",
                 kind,
-                class,
+                class: Some(class),
             })
             .collect()
     }
 
     /// The relation as a manifest lists it.
     fn view(&self) -> Value {
-        json!({ "role": self.role, "kind": self.kind.id(), "case": STOREFRONT, "class": self.class })
+        let mut view = json!({ "role": self.role, "kind": self.kind.id(), "case": STOREFRONT });
+        if let Some(class) = self.class {
+            view["class"] = json!(class);
+        }
+        view
     }
 }
 
@@ -772,7 +773,6 @@ fn paired(
     constructed: &ConstructedResolver,
     id: &'static str,
     storefront: &Storefront,
-    decisions: &'static [&'static str],
     checks: &'static [&'static str],
 ) -> Case {
     Case {
@@ -780,7 +780,6 @@ fn paired(
         common: storefront.common(constructed),
         file: Side::Paired(storefront.file()),
         programmatic: Side::Paired(storefront.programmatic()),
-        decisions,
         checks,
         relations: Vec::new(),
     }
@@ -848,24 +847,19 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: reordered,
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            // The collection keyed by its members, not their positions.
-            decisions: &["015-036", "015-088", "015-129", "015-159", "015-177"],
             checks: &[],
-            relations: Related::equivalence(
-                "015-COV-028",
-                &[
-                    Kind::ProfileEqual,
-                    Kind::InvocationNotStale,
-                    Kind::MaterializedInputEqual,
-                ],
-            ),
+            // The collection is keyed by its members, not their positions.
+            relations: Related::equivalence(&[
+                Kind::ProfileEqual,
+                Kind::InvocationNotStale,
+                Kind::MaterializedInputEqual,
+            ]),
         },
         Case {
             id: "015-entry-json-invalid",
             common: common.clone(),
             file: Side::Paired(file(&storefront.unclosed())),
             programmatic: Side::Unpaired("raw-json-syntax"),
-            decisions: &["015-037", "015-065", "015-202"],
             checks: &["entry.input.well-formed-json"],
             relations: Vec::new(),
         },
@@ -874,7 +868,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: common.clone(),
             file: Side::Paired(default.file()),
             programmatic: Side::Paired(default.programmatic()),
-            decisions: &["015-005", "015-028", "015-036", "015-129"],
             checks: &[
                 "locale.default-requested.member",
                 "target.effective-default.supported",
@@ -887,7 +880,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             file: Side::Paired(added.file()),
             programmatic: Side::Paired(added.programmatic()),
             // A project locale no target requests is no coverage debt.
-            decisions: &["015-036", "015-052", "015-129"],
             checks: &[],
             relations: Related::mutation(
                 "projectLocales",
@@ -903,7 +895,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: entry.common(constructed),
             file: Side::Paired(file(&entry.unclosed())),
             programmatic: Side::Unpaired("raw-json-syntax"),
-            decisions: &["015-060", "015-065", "015-067", "015-069"],
             checks: &["reporting.diagnostic-domain.complete"],
             relations: Vec::new(),
         },
@@ -912,7 +903,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: shared.common(constructed),
             file: Side::Paired(shared.file()),
             programmatic: Side::Paired(shared.programmatic()),
-            decisions: &["015-036", "015-060", "015-067", "015-069", "015-129"],
             checks: &["reporting.diagnostic-domain.complete"],
             relations: Related::mutation("requiredPolicies", &changed),
         },
@@ -921,21 +911,8 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common,
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
-            // The decisions it shows, among them the rule of each refusal
-            // case that the storefront meets, its positive case (Decision
-            // 015-222).
-            decisions: &[
-                "015-002", "015-004", "015-005", "015-008", "015-009", "015-013", "015-016",
-                "015-024", "015-028", "015-031", "015-032", "015-037", "015-038", "015-041",
-                "015-043", "015-056", "015-057", "015-058", "015-060", "015-064", "015-065",
-                "015-066", "015-067", "015-069", "015-071", "015-072", "015-073", "015-074",
-                "015-085", "015-090", "015-091", "015-094", "015-097", "015-103", "015-105",
-                "015-111", "015-113", "015-118", "015-133", "015-135", "015-136", "015-137",
-                "015-139", "015-148", "015-150", "015-151", "015-155", "015-163", "015-184",
-                "015-194", "015-196", "015-218",
-            ],
             // The checks that list no possible Finding code, each of which
-            // owns a row of the storefront's outcomes (Decision 015-218).
+            // owns a row of the storefront's outcomes.
             checks: &[
                 "coverage.rule.normalized-domain",
                 "coverage.table.complete",
@@ -963,7 +940,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: fallback.common(constructed),
             file: Side::Paired(fallback.file()),
             programmatic: Side::Paired(fallback.programmatic()),
-            decisions: &["015-026", "015-030", "015-158"],
             checks: &[],
             relations: Vec::new(),
         },
@@ -972,7 +948,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: negotiation.common(constructed),
             file: Side::Paired(negotiation.file()),
             programmatic: Side::Paired(negotiation.programmatic()),
-            decisions: &["015-029", "015-055", "015-063"],
             checks: &[],
             relations: Vec::new(),
         },
@@ -981,7 +956,6 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             common: two.common(constructed),
             file: Side::Paired(two.file()),
             programmatic: Side::Paired(two.programmatic()),
-            decisions: &["015-034", "015-044", "015-049"],
             checks: &[],
             relations: Vec::new(),
         },
@@ -1120,10 +1094,8 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
             "commonInvocationInputFixture": reference(&common_path, &common),
             "entries": entries,
             "traceability": {
-                "decisionIds": case.decisions,
                 "ruleIds": rules,
                 "checkIds": checks,
-                "coverageItemIds": coverage_items::of(case.id),
             },
         });
         if !case.relations.is_empty() {
@@ -1712,10 +1684,16 @@ mod tests {
                 assert!(
                     relation.role != "equivalence" || relation.kind != RelationKind::ProfileChanged
                 );
-                if relation.role == "mutation" {
-                    assert!(crate::resolver::dependency::SemanticGroup::ALL
-                        .iter()
-                        .any(|group| group.id() == relation.class));
+                // A mutation names the semantic group it changes, and an
+                // equivalence names no class.
+                match relation.class {
+                    Some(class) => {
+                        assert_eq!(relation.role, "mutation");
+                        assert!(crate::resolver::dependency::SemanticGroup::ALL
+                            .iter()
+                            .any(|group| group.id() == class));
+                    }
+                    None => assert_eq!(relation.role, "equivalence"),
                 }
                 if !kinds.contains(&relation.kind) {
                     kinds.push(relation.kind);

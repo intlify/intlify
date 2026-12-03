@@ -1484,10 +1484,8 @@ mod tests {
             "notApplicableReason": reason,
             "verificationOwner": owner,
             "traceability": {
-                "decisionIds": ["015-051"],
                 "ruleIds": [],
-                "checkIds": [],
-                "coverageItemIds": []
+                "checkIds": []
             }
         })
     }
@@ -1525,10 +1523,8 @@ mod tests {
                 "resolverInvoked": false
             },
             "traceability": {
-                "decisionIds": ["015-086"],
                 "ruleIds": [],
-                "checkIds": [],
-                "coverageItemIds": []
+                "checkIds": []
             }
         })
     }
@@ -1562,10 +1558,8 @@ mod tests {
             },
             "verificationOwner": "intlify_config",
             "traceability": {
-                "decisionIds": ["015-086"],
                 "ruleIds": [],
-                "checkIds": [],
-                "coverageItemIds": []
+                "checkIds": []
             }
         })
     }

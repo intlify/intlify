@@ -4,7 +4,7 @@
   "id": "015-structural-group-key-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-group-key-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-group-key-invalid.file-expected.json",
-        "digest": "sha256:8add730fd9fdf82decfa8b31c902b2f9c14bf6ae8ae00cc6494f0efab21e8108"
+        "digest": "sha256:43c79d00fb8118712a267fb1901db3677ccd26debb1531c172549175542871df"
       }
     },
     "programmatic": {
@@ -28,22 +28,16 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-group-key-invalid.programmatic-expected.json",
-        "digest": "sha256:4958379763f96ccb7a25ec192cdb33c674fda7a413b461408f8ffce790861b1f"
+        "digest": "sha256:4bcda61f643825d02a30e38851fafd6e24ff227687dfde18365c4eac16d520bd"
       }
     }
   },
   "traceability": {
-    "decisionIds": [
-      "015-151",
-      "015-155",
-      "015-184"
-    ],
     "ruleIds": [
       "015.structural.group-key.field-value"
     ],
     "checkIds": [
       "structural.group-key.field-value"
-    ],
-    "coverageItemIds": []
+    ]
   }
 }
