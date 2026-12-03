@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-unsupported-type",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-unsupported-type.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-unsupported-type.programmatic-expected.json",
-        "digest": "sha256:9464485a69854f724c050facf74b33c48af95829a080083c10f289762a71ad43"
+        "digest": "sha256:0dc5fcde2794d4ef22fee5851766149147cf99875eba4b4e551b82b0084e0765"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-semantic-digest",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-semantic-digest.json",
-    "digest": "sha256:7c79a47a9b56fed13300e9b2bde13a84bc5c25533bb984c7f1cf210569da43dd"
+    "digest": "sha256:a2af91ec77fcf40d360f8cbb00c04524e05e9a05a790f6acd4db6581a466aff7"
   },
   "expected": {
     "constructed": false,

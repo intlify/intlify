@@ -63,7 +63,7 @@
       "json": {
         "identity": "intlify-project-profile-resolver-registry-package",
         "revision": "0",
-        "digest": "sha256:0f7271e6509c3db7c8c0b25e7d19c5c173242ca6b79ff2844457be989842691c"
+        "digest": "sha256:4736db7991cfbb69740544d752b949747ed1a36d60760746a73387e9adbb0627"
       }
     },
     "bytes": {
@@ -80,7 +80,7 @@
       },
       "finding-registry-schema": {
         "path": "registries/finding-v0.schema.json",
-        "digest": "sha256:bc8c5e812b72c58df25d2b8cbe2593ae719dd1bdbe1b275f5d83685b6b1a8ce8"
+        "digest": "sha256:612d5cd39ad8a3cbef34be7c3a448ef8a666ea797658250950453cbe65bfabcc"
       },
       "safe-origin-kind-registry": {
         "path": "registries/safe-origin-kind-v0.json",

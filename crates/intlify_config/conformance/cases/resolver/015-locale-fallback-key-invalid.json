@@ -4,7 +4,7 @@
   "id": "015-locale-fallback-key-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-locale-fallback-key-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-fallback-key-invalid.file-expected.json",
-        "digest": "sha256:30ea4f8dba5101ba009c48f03b96656640f4b5a7e982e09b7cee60c4519ada1b"
+        "digest": "sha256:5a2acf989d7fc9d013f4f14d34f3f9b2715a50ca76aed4c1679e8e3bffaef980"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-locale-fallback-key-invalid.programmatic-expected.json",
-        "digest": "sha256:7857961a6d061ecbc3edde8f22114683faff9705907d6a4e5b4ebbb5a0358c61"
+        "digest": "sha256:f0fe2a3469745e358a59a5d55a77f8bc8df641321059713055c3d37c0780ce19"
       }
     }
   },

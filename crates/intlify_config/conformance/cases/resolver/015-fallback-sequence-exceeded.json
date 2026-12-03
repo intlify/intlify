@@ -4,7 +4,7 @@
   "id": "015-fallback-sequence-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-sequence-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-exceeded.file-expected.json",
-        "digest": "sha256:aa4b9fb8cc7a064aee00872321293ba2185786f181ded7538c512a3426204ed7"
+        "digest": "sha256:546232f259f82f24de74996a59c939d717d3e600d8a61ebc1d290921e8853622"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sequence-exceeded.programmatic-expected.json",
-        "digest": "sha256:a27d942c3af6a47068c4922459ddeeefbeeebeb1395c55229f56f485be4fdffa"
+        "digest": "sha256:e8b17e1744eeb8c99c4a35fa11a4c84a9781acebd57e549ec484b6777f04b7d1"
       }
     }
   },

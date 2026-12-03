@@ -4,7 +4,7 @@
   "id": "015-recheck-root-depth-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-recheck-root-depth-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-depth-exceeded.file-expected.json",
-        "digest": "sha256:ac36f5ec06c1699c8e35c288c485a22f37f15cbe3365642d81e12c45a35d8c76"
+        "digest": "sha256:0675e33fb340261d072496bc148b39bbbb47b3a74e37f8bd0f05a04179bd3046"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-root-depth-exceeded.programmatic-expected.json",
-        "digest": "sha256:ac849bcf97e4e0ad5894805a70aa64b023d073f91d629f84e0ed7a973c130a00"
+        "digest": "sha256:a554376139469f6cd6d8427187a12226eb38ef24df0f1edf7bca263807fd4561"
       }
     }
   },

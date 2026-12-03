@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-missing",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-missing.json",
-    "digest": "sha256:1690fff0adcf9637c74eca7678efed7741235c94abe602d5593c40c0193e355a"
+    "digest": "sha256:822dcd35e031cce913fa6a65fc6f4c694f2ea85348602d4275e5f4c9c57ac2e5"
   },
   "expected": {
     "constructed": false,

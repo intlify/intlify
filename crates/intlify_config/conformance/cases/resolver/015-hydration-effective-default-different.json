@@ -4,7 +4,7 @@
   "id": "015-hydration-effective-default-different",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-effective-default-different.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-effective-default-different.file-expected.json",
-        "digest": "sha256:4190d5e1804c913efb8a373e840c8c22beb7d29c89b82b7d22d86d44d74ef2a0"
+        "digest": "sha256:7c1ae084080b03ea4ad14060a6badc06cd3a21295cf55edb0fe5be9312d6b42b"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-effective-default-different.programmatic-expected.json",
-        "digest": "sha256:09e444ab60b40d86349601d6eba41e4ea3218206a09594d07055b1796e67220f"
+        "digest": "sha256:a3320e6172039e0a3e8770c13fdd1a1a9eab6141fae331ed03b4857244a299a9"
       }
     }
   },

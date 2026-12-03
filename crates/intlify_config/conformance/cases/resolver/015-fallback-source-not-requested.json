@@ -4,7 +4,7 @@
   "id": "015-fallback-source-not-requested",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-source-not-requested.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-source-not-requested.file-expected.json",
-        "digest": "sha256:59b4233c631655db46a411a73513e6b8426ba96635f5bc27f5029eda3f007f9c"
+        "digest": "sha256:5790c8314cba699053fe2cac6664ddfe80e49cde7d5ead291464cd3adc600f9a"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-source-not-requested.programmatic-expected.json",
-        "digest": "sha256:a6fc4cbd96ced5eddfc05006b6c3971abd3bac6d06f39360b972004dfb5a4b65"
+        "digest": "sha256:d41e733f79694fda1d795c849913162aa3aa5cb6026c289fa0d988e401ea4dd6"
       }
     }
   },

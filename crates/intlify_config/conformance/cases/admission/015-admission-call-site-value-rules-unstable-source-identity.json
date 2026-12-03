@@ -4,7 +4,7 @@
   "id": "015-admission-call-site-value-rules-unstable-source-identity",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "boundaryKind": "programmatic-call-site-evidence-input",
   "inputFixture": {

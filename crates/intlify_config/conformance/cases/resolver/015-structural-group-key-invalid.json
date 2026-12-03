@@ -4,7 +4,7 @@
   "id": "015-structural-group-key-invalid",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-group-key-invalid.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-group-key-invalid.file-expected.json",
-        "digest": "sha256:7951da27f4b35c30a39b9fe9fb405856a19cc699371304e66901a97c45361b47"
+        "digest": "sha256:8add730fd9fdf82decfa8b31c902b2f9c14bf6ae8ae00cc6494f0efab21e8108"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-group-key-invalid.programmatic-expected.json",
-        "digest": "sha256:d0d7729e441331fc9e468d04adfa1ba2becb1c79117c6fa3785c19adf6d87b7a"
+        "digest": "sha256:4958379763f96ccb7a25ec192cdb33c674fda7a413b461408f8ffce790861b1f"
       }
     }
   },

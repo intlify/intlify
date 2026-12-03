@@ -51,7 +51,7 @@ use crate::resolver::specification::Slot;
 use super::safe_origin::SafeOriginKindRegistry;
 use super::RANK_PATTERN;
 
-/// A member of an Evidence view (D15:2482).
+/// A member of an Evidence view.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -68,7 +68,7 @@ pub(crate) enum Member {
 
 /// A component an Evidence view can retain: a leaf variant of one of its
 /// members, in the order of the view's members and of each member's
-/// variants (D15:2493).
+/// variants.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
@@ -171,7 +171,7 @@ impl Component {
     }
 }
 
-/// One of the two disclosure policies of a component (D15:721).
+/// One of the two disclosure policies of a component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Disclosure {
@@ -188,23 +188,21 @@ pub(crate) enum NonSecretClass {
     /// The adapter or frontend that owns the identity's domain marks it
     /// non-secret (Decision 015-185).
     OwnerMarkedIdentity,
-    /// The supplying adapter classifies the canonical locator non-secret
-    /// (D15:767).
+    /// The supplying adapter classifies the canonical locator non-secret.
     AdapterClassifiedLocator,
-    /// The member name is defined by the configuration schema (D15:777).
+    /// The member name is defined by the configuration schema.
     SchemaDefinedName,
     /// A `profiles`, `targetProfiles`, or `deploymentGroups` key that matches
-    /// the identifier syntax within the capability's byte bound (D15:777).
+    /// the identifier syntax within the capability's byte bound.
     IdentifierKey,
     /// A `localeNegotiation.aliases` or `messageFallback` key for which the
-    /// admitted canonicalization data returns a canonical identifier
-    /// (D15:777).
+    /// admitted canonicalization data returns a canonical identifier.
     CanonicalLocaleKey,
-    /// A selector that exactly matches a declared Profile ID (D15:808).
+    /// A selector that exactly matches a declared Profile ID.
     DeclaredProfileId,
-    /// A vocabulary member's canonical vocabulary identity (D15:825).
+    /// A vocabulary member's canonical vocabulary identity.
     VocabularyIdentity,
-    /// An admitted envelope's canonical exact-reference identity (D15:825).
+    /// An admitted envelope's canonical exact-reference identity.
     AdmittedExactReference,
 }
 
@@ -225,8 +223,7 @@ pub(crate) struct ComponentPolicy {
     pub(crate) token_projection: Option<TokenKind>,
 }
 
-/// A fixed role of a component path, with its rank within its parent path
-/// (D15:824).
+/// A fixed role of a component path, with its rank within its parent path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RoleShape {

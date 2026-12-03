@@ -4,7 +4,7 @@
   "id": "015-construction-configuration-schema-authority-set-identity",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-configuration-schema-authority-set-identity.json",
-    "digest": "sha256:c3557dd00812b6ae484ed0b64d898d6873df7431b01fbb9fdeccf2fadc73dba0"
+    "digest": "sha256:ed8b1ad70b958cf63729dffadbb51f3a061aa6518b9a73f8fb4fe5c6ab0e3eb5"
   },
   "expected": {
     "constructed": false,

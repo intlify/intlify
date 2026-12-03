@@ -4,7 +4,7 @@
   "id": "015-construction-profile-specification-schema-identity",
   "constructionInputFixture": {
     "path": "fixtures/construction/015-construction-profile-specification-schema-identity.json",
-    "digest": "sha256:25b5b03408096161b0bd2df8e89fbf58fa4052c506a425675714b9553bea8187"
+    "digest": "sha256:cf97ed5964186dc13cf96c18cc1139f64f5002dd84442beeaa5c2bc68fb2259c"
   },
   "expected": {
     "constructed": false,

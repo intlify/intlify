@@ -4,7 +4,7 @@
   "id": "015-recheck-policy-reference-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.file-expected.json",
-        "digest": "sha256:9caa8302980198113b12164dfc260d777360fc8ac4f5c15fdf2033db42c88908"
+        "digest": "sha256:e2d02d457485062eaba1871d471338fcf050d55735b3b1f080675e35fa1108aa"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-recheck-policy-reference-exceeded.programmatic-expected.json",
-        "digest": "sha256:62a7a5ce22b8a29cee671bbb2ac51b3bffbb90819843259b87e556fd55536811"
+        "digest": "sha256:5a3697c189c07bb27fc221137fcfecb6dc6dbf2cd785c5cf527444bfbaddf187"
       }
     }
   },

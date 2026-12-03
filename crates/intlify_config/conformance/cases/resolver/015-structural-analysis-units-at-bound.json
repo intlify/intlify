@@ -4,7 +4,7 @@
   "id": "015-structural-analysis-units-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-structural-analysis-units-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-at-bound.file-expected.json",
-        "digest": "sha256:dfecc467800c2d1bc0b2cb78aa74a15990e70cc3241ca7b8743301e3e9655c4e"
+        "digest": "sha256:8ee1369eb438af2ce983a62733b75a9f4b4d00a9718473fbd77b3e649d565d29"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-structural-analysis-units-at-bound.programmatic-expected.json",
-        "digest": "sha256:ec74f94a14927e5a1523a622cd03d0fb07bf97149824c8359abc972c51fd1d5c"
+        "digest": "sha256:d9ea9c634c2cf1fdf28985aa6fbbff3c0797e0b39f1a81031ef33e2e729e138a"
       }
     }
   },

@@ -4,7 +4,7 @@
   "id": "015-coverage-comparisons-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-coverage-comparisons-exceeded.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-comparisons-exceeded.file-expected.json",
-        "digest": "sha256:42a3af79544e803554deabf6b3f70128dfc1d9ef030eba134eb8654e87572605"
+        "digest": "sha256:8a955a28bb20db2f7eba4cee00a9a596acd2dadd1a10cd33384171a83eeb0ecd"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-coverage-comparisons-exceeded.programmatic-expected.json",
-        "digest": "sha256:24d26f79346b3f8cc04ae1ab2ace60f0427b8255d78a1659fe60dfe685566fca"
+        "digest": "sha256:4fe6b9f1d6b5ab9b4c49eba9a5e9a02c2ee4885e20bda60815432bd18c2b8dfc"
       }
     }
   },

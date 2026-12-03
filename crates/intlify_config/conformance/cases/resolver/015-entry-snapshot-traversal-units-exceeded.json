@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-traversal-units-exceeded",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-traversal-units-exceeded.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-traversal-units-exceeded.programmatic-expected.json",
-        "digest": "sha256:2b518186268ffa30cce8621765a4ee3fd141d0b9bf19447fdd9cba2a820ef7ac"
+        "digest": "sha256:a4322bda25ddd300aa6128a57372e814f5638cab3b0670604da186caed3fc237"
       }
     }
   },

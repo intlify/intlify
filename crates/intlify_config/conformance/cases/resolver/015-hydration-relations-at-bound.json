@@ -4,7 +4,7 @@
   "id": "015-hydration-relations-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-hydration-relations-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-at-bound.file-expected.json",
-        "digest": "sha256:c7fefedffd3a03713f26e2e2b4d0f026267ee29f9879cf218cee13c46d237f8d"
+        "digest": "sha256:d72d1b0632d68735dfbf8f7c9fe166e02dd13ad27111103ae6365d3fbb1a68ac"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-hydration-relations-at-bound.programmatic-expected.json",
-        "digest": "sha256:2f7ea29830810c252bad2d2962c0bd3140f069112ebc6764e2da734749381cf4"
+        "digest": "sha256:0371e7e5f8560ccaa4d982e919ab612b8d6d6ae0f9fb860980008e78b72d51a8"
       }
     }
   },

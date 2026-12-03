@@ -4,7 +4,7 @@
   "id": "015-entry-snapshot-dynamic-container",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-entry-snapshot-dynamic-container.common.json",
@@ -24,7 +24,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-entry-snapshot-dynamic-container.programmatic-expected.json",
-        "digest": "sha256:0ce2b1abce8c5a9110314862f31f03a7ab22f65da47ef1bdd36fb517059bbc8c"
+        "digest": "sha256:c1cc2596a7055a390eb5b9b38b67b2b8be2f11cf4398d7af511b1c22b74a82d4"
       }
     }
   },

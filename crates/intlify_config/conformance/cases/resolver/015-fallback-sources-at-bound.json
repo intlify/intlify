@@ -4,7 +4,7 @@
   "id": "015-fallback-sources-at-bound",
   "resolverConstruction": {
     "caseId": "015-construction-revision-0",
-    "identityReference": "rci0_R7M3UvM7NIX6R-PZkvxMwAAGeh5TG4mob-Fx0cUXNYM"
+    "identityReference": "rci0_CtAWNEND9pWRxuLYdojGcheRa6CJEPDvekxupRHUQjM"
   },
   "commonInvocationInputFixture": {
     "path": "fixtures/resolver/015-fallback-sources-at-bound.common.json",
@@ -18,7 +18,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sources-at-bound.file-expected.json",
-        "digest": "sha256:61cbec1712fa25b0911bf79858b93495afebd235c5015e189ad02e65e0933ce8"
+        "digest": "sha256:b0561d2365c26f68e9142691f5ccb041bdd346ad3ce995dedc9f2eb457ea2fee"
       }
     },
     "programmatic": {
@@ -28,7 +28,7 @@
       },
       "expectedOutcomeFixture": {
         "path": "fixtures/resolver/015-fallback-sources-at-bound.programmatic-expected.json",
-        "digest": "sha256:b0adfaacd77db6a83870d6d5d750d4170387c64e680af78f17e2680ee6e0b204"
+        "digest": "sha256:703f43df382f7cc5510eea5984be05f4aeb16f3dd67a964fafd7ee360647ce95"
       }
     }
   },
