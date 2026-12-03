@@ -75,7 +75,7 @@ pub(crate) const CASE_ID_PATTERN: &str = "^015-[a-z0-9]+(?:-[a-z0-9]+)*$";
 pub(crate) const OBLIGATION_ID_PATTERN: &str = "^015-(?:XV|AD|HV)-[0-9]{3}$";
 
 /// A construction rule ID: `015.construction.<component>.<check>`, after one
-/// row of the construction-failure precedence (Decision 015-208).
+/// row of the construction-failure precedence.
 const CONSTRUCTION_RULE_PATTERN: &str =
     "^015\\.construction\\.[a-z][A-Za-z0-9]*\\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*$";
 

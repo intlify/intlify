@@ -20,7 +20,7 @@
 //! At an edge of a `bootstrapOnly.snapshot` bound, a recipe's Snapshot is
 //! admitted under that bound at its count, or at one under it, where the
 //! binding inspects the value in traversal order and puts the terminal
-//! marker at the first overrun (015-199).
+//! marker at the first overrun.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -670,7 +670,7 @@ mod tests {
         }
     }
 
-    /// 015-199; plan 025 decision #263: each edge's case is
+    /// Plan 025 decision #263: each edge's case is
     /// admitted under its bound at the count its recipe's unbounded case
     /// reports, or one under it, and every other bound at the room. The
     /// exact edge admits the recipe's Snapshot. The first-over edge's holds

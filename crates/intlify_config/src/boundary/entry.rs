@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! 015's admission of a file or programmatic Entry Admission Input Set, each
-//! in a step of its own (015-172, 015-201).
+//! in a step of its own.
 //!
 //! A file entry has two typed input slots. The `configuration-file` slot's
 //! value is the raw configuration bytes with their exact logical source
@@ -18,8 +18,7 @@
 //! the slot fixes. The step borrows the Snapshot and selector reports, which
 //! stay the binding's, so an interval that admits them frees neither.
 //! A mark is carried as supplied and never decides
-//! admission; an adapter that supplies none leaves the identity unmarked
-//! (Decision 015-185).
+//! admission; an adapter that supplies none leaves the identity unmarked.
 //!
 //! Each step works like the Common Invocation Input Set's. Every value
 //! boundary and every locator is read under the admitted capability's bounds,
@@ -514,7 +513,7 @@ pub(crate) mod tests {
 
     /// A stable configuration-root identity plus a logical source slot
     /// establishes the file's identity with no locator, and the same pair
-    /// under any locator: the locator takes no part in it (015-COV-073).
+    /// under any locator: the locator takes no part in it.
     #[test]
     fn a_root_identity_and_slot_establish_the_file_identity_without_a_locator() {
         const ROOTED: &str = "intlify-file-source.v0:root-7f3a#intlify.config";
@@ -827,8 +826,7 @@ pub(crate) mod tests {
 
     /// The pair is compared with the admitted Snapshot's digest, so a refused
     /// Snapshot leaves it without a result whatever it holds, while the
-    /// sidecar, which reads no Snapshot, is still admitted or refused
-    /// (015-201).
+    /// sidecar, which reads no Snapshot, is still admitted or refused.
     #[test]
     fn a_refused_snapshot_leaves_the_pair_without_a_result() {
         let programmatic = Programmatic::new();
@@ -933,7 +931,7 @@ pub(crate) mod tests {
 
     /// A Programmatic Entry locator candidate that is not admitted is absence,
     /// and each locator stays with its own source: neither fills the other's
-    /// absence (015-COV-088).
+    /// absence.
     #[test]
     fn a_programmatic_locator_that_is_not_admitted_is_absence() {
         let programmatic = Programmatic::new();

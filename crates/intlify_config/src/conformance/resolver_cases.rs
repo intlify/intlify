@@ -912,7 +912,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             file: Side::Paired(storefront.file()),
             programmatic: Side::Paired(storefront.programmatic()),
             // The checks that list no possible Finding code, each of which
-            // owns a row of the storefront's outcomes (Decision 015-218).
+            // owns a row of the storefront's outcomes.
             checks: &[
                 "coverage.rule.normalized-domain",
                 "coverage.table.complete",

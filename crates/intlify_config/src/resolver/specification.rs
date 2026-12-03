@@ -7,7 +7,7 @@
 //! resolver supports, admits the vocabulary artifact against its slot, and
 //! reads the rest of the canonicalization data past the boundary and binds it
 //! to the admitted specification. Not a wire
-//! decoder: `boundary::specification` reads 015-165's raw form into
+//! decoder: `boundary::specification` reads the raw form into
 //! [`SpecificationInput`] and refuses a duplicate, unknown, malformed, or
 //! over-bound member before invocation. Not construction authority: until 015
 //! Phase 5 constructs the supported values, tests supply them.
@@ -525,7 +525,7 @@ impl<Id: Clone> SpecificationSet<Id> {
 #[cfg(any(test, feature = "benchmark"))]
 impl<Id: From<&'static str>> SupportedSpecifications<Id> {
     /// Revision "0" around a fixture's active profile specification and
-    /// canonicalization specifications: 015-135 names the toolchain-supplied
+    /// canonicalization specifications: the toolchain supplies these
     /// specifications, all at revision "0". A resolver built from the
     /// committed input supports the same values.
     pub(crate) fn revision_zero(

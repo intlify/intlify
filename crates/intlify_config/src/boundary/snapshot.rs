@@ -4,7 +4,7 @@
 //! 015's `programmatic-entry-snapshot` boundary: the formal Snapshot a
 //! binding built from a host value, its tree and the digest it supplied,
 //! admitted as the canonical tree or refused with one of the five reasons of
-//! its row (015-199, 015-200).
+//! its row.
 //!
 //! The binding reports the Snapshot, or that it could not build one without
 //! running host behavior, which includes not being able to construct the
@@ -218,7 +218,7 @@ fn is_terminal(node: &SubmittedNode, terminal: Option<&SubmittedNode>) -> bool {
 }
 
 /// Whether `S(root)` and every marker frame fit their byte bounds and the
-/// tree without its terminal marker fits every bound (015-199).
+/// tree without its terminal marker fits every bound.
 fn within_bounds(
     root: &SubmittedNode,
     terminal: Option<&SubmittedNode>,
@@ -327,7 +327,7 @@ impl SubmittedMarker {
 
     /// The marker in the closed model: an ordinary reason with no other field,
     /// or `bootstrap-limit-exceeded` with a `bootstrapOnly.snapshot` bound's
-    /// path and a witness (015-200).
+    /// path and a witness.
     fn model(&self) -> Option<Marker> {
         match (&self.bound, self.witness) {
             (None, None) => MarkerReason::from_id(&self.reason).map(Marker::Rejected),
@@ -372,7 +372,7 @@ enum Open<'a> {
 /// canonical: a repeated key, a number that is not portable, a string or key
 /// that is not a sequence of Unicode scalar values, a bootstrap marker other
 /// than `terminal`, or a terminal one whose witness is not its bound's limit
-/// plus one (015-199, 015-200). Every marker is in the closed model by now.
+/// plus one. Every marker is in the closed model by now.
 /// Built without recursion: a container opens on a stack, and each finished
 /// node goes into the container on top (plan 025 decision #298).
 fn canonical(
@@ -703,7 +703,7 @@ mod tests {
     }
 
     /// `S` frames negative zero as positive zero and members in key order, so
-    /// neither is refused (015-200).
+    /// neither is refused.
     #[test]
     fn negative_zero_and_member_order_are_normalized() {
         let root = object(vec![
@@ -744,8 +744,7 @@ mod tests {
     }
 
     /// The tree without its terminal marker and the member holding it must
-    /// fit every bound, while `S(root)` and the marker's frame count it
-    /// (015-199).
+    /// fit every bound, while `S(root)` and the marker's frame count it.
     #[test]
     fn the_terminal_marker_is_left_out_of_the_bounds_but_not_its_frames() {
         let rest = rich();
@@ -807,7 +806,7 @@ mod tests {
     }
 
     /// Only the last node in key order may be a bootstrap marker, whatever
-    /// order the members came in (015-199).
+    /// order the members came in.
     #[test]
     fn only_the_last_node_may_be_a_bootstrap_marker() {
         let limits = under(SnapshotBound::Nodes, 5);
@@ -834,7 +833,7 @@ mod tests {
     }
 
     /// The terminal marker's witness is the limit plus one of the bound it
-    /// names (015-199).
+    /// names.
     #[test]
     fn the_witness_is_the_named_bound_plus_one() {
         let limits = under(SnapshotBound::Nodes, 5);
@@ -856,7 +855,7 @@ mod tests {
 
     /// Under each bound at its largest value, `limit + 1` is `u64::MAX`: the
     /// marker's witness is representable, framed as its `U64`, and admitted,
-    /// and the value below it is not the witness (015-COV-008).
+    /// and the value below it is not the witness.
     #[test]
     fn the_largest_bound_admits_the_witness_u64_max() {
         for bound in SnapshotBound::ALL {
@@ -877,7 +876,7 @@ mod tests {
 
     /// A repeated key, a number that is not portable, and a string or key
     /// that is not a sequence of Unicode scalar values are model values that
-    /// are not finite and canonical (015-200).
+    /// are not finite and canonical.
     #[test]
     fn a_model_value_that_is_not_canonical_is_over_bound() {
         // The generalized UTF-8 of the isolated surrogate U+D800.
@@ -911,8 +910,7 @@ mod tests {
 
     /// A marker outside the closed vocabulary or with fields its reason does
     /// not take, a bound path that names no `bootstrapOnly.snapshot` bound,
-    /// and a digest outside its presentation are outside the closed model
-    /// (015-200).
+    /// and a digest outside its presentation are outside the closed model.
     #[test]
     fn a_value_outside_the_closed_model_is_malformed() {
         let path = SnapshotBound::Nodes.path();
@@ -997,7 +995,7 @@ mod tests {
     }
 
     /// The first failing position decides: the bounds, the closed model, the
-    /// remaining value rules, and then the digest (015-200).
+    /// remaining value rules, and then the digest.
     #[test]
     fn the_first_failing_position_decides() {
         let unknown = || marker("unknown", None, None);

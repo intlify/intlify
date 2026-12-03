@@ -50,8 +50,8 @@ impl LogicalWork {
             .collect::<BTreeSet<_>>();
         let artifact_bytes = sum(members.iter().map(FormalMember::canonical_bytes))?;
         // Each logical member key, the tuple a member establishes without its
-        // semantic digest or else its JSON type (Decisions 015-174 and
-        // 015-177), has a unit checking its bodies, and each tuple another
+        // semantic digest or else its JSON type,
+        // has a unit checking its bodies, and each tuple another
         // checking their occurrences.
         let keys = members
             .iter()

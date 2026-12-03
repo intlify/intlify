@@ -8,8 +8,8 @@
 //!
 //! The resolver walks an internal path, the exact member names and array
 //! indices from the root, which never leaves it. Classification decides each
-//! member from facts fixed before its record is constructed (Decision
-//! 015-184): its place in the configuration schema; for a Profile, Target, or
+//! member from facts fixed before its record is constructed:
+//! its place in the configuration schema; for a Profile, Target, or
 //! Group ID key, the identifier syntax and the capability's `policyComparable`
 //! bound for that identifier; and for an alias or message-fallback key,
 //! whether the canonicalizer bound once `specification-admission` admits the
@@ -68,7 +68,7 @@ impl<P: Provider> LocaleKeys for Canonicalizer<P> {
     }
 }
 
-/// The facts Decision 015-184 classifies a configuration key from: the
+/// The facts that classify a configuration key: the
 /// capability's `policyComparable` bounds, and the canonicalizer once
 /// `specification-admission` has admitted the Locale Canonicalization Data
 /// Artifact, `None` before.
@@ -699,7 +699,7 @@ mod tests {
     /// Redacted members compare by every digest byte and then by the ordinal,
     /// whichever path holds them: the digests differ only in their last byte,
     /// and the second ordinal of the lower digest precedes the first of the
-    /// higher (015-COV-064, 015-COV-067).
+    /// higher.
     #[test]
     fn redacted_members_order_by_every_digest_byte_then_the_ordinal() {
         let digest = LastByte(&[("configuration-file", 1), ("configuration-programmatic", 2)]);
@@ -743,8 +743,7 @@ mod tests {
 
     /// A name that classification finds unsafe reaches a token only as the
     /// `logical-input-path-member` projection: unequal names are one segment,
-    /// and neither a name nor its direct digest is in the record or the view
-    /// (015-COV-067).
+    /// and neither a name nor its direct digest is in the record or the view.
     #[test]
     fn an_unsafe_name_and_its_digest_stay_out_of_its_token() {
         let comparable = comparable();
@@ -896,7 +895,7 @@ mod tests {
     /// Each ID key is kept when it matches the identifier syntax and is within
     /// the capability's bound for its own identifier; the schema goes on below
     /// a key over the bound, and below one outside the syntax, whose entry
-    /// structural admission evaluates (015-COV-065).
+    /// structural admission evaluates.
     #[test]
     fn an_id_key_is_kept_within_its_identifiers_bound() {
         let comparable = comparable();
@@ -1004,8 +1003,7 @@ mod tests {
 
     /// Safe members order by their exact UTF-8 bytes in either path kind: a
     /// decomposed spelling before its composed one, and a supplementary
-    /// character after U+FF5E, which UTF-16 code units would put first
-    /// (015-COV-066).
+    /// character after U+FF5E, which UTF-16 code units would put first.
     #[test]
     fn safe_members_compare_by_their_exact_utf8_bytes() {
         let names = ["Z", "a", "e\u{301}", "\u{e9}", "\u{ff5e}", "\u{1f600}"];
@@ -1029,7 +1027,7 @@ mod tests {
     /// The empty name and canonically equivalent spellings are never
     /// classified non-secret, at any place that holds dynamic keys, before
     /// or after the data is admitted. No name reaches the segment, so such
-    /// spellings of one name project alike (015-COV-066).
+    /// spellings of one name project alike.
     #[test]
     fn an_empty_name_and_equivalent_spellings_are_never_non_secret() {
         let comparable = comparable();
@@ -1076,7 +1074,7 @@ mod tests {
 
     /// Indices ascend numerically over the whole unsigned 64-bit range in
     /// either path kind, where their decimal text would not, and each keeps
-    /// only its decimal digits (015-COV-066).
+    /// only its decimal digits.
     #[test]
     fn array_indices_ascend_over_the_unsigned_64_bit_range() {
         let indices = [0, 1, 9, 10, u64::from(u32::MAX) + 1, u64::MAX - 1, u64::MAX];

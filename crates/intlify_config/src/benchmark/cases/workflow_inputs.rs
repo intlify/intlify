@@ -312,7 +312,7 @@ pub(in crate::benchmark) fn rebuilt(
     Some((raw, before(resolver, entry, constructed, root)?))
 }
 
-/// The Profile Resolution Specification Input in the raw form 015-165 fixes:
+/// The Profile Resolution Specification Input in its raw form:
 /// each slot asserting what `supported` supports, and the vocabulary slot the
 /// benchmark's vocabulary.
 fn specification(supported: &SupportedSpecifications<String>) -> Option<Vec<u8>> {

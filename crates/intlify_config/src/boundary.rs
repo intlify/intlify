@@ -12,24 +12,24 @@
 //! capability boundary runs first, because every boundary that reads raw input
 //! takes its bounds from the admitted capability. A Safe Origin
 //! Kind candidate is admitted at its own boundary beside its component's
-//! value, and reads no bound (015-166); a candidate that is no text is refused
+//! value, and reads no bound; a candidate that is no text is refused
 //! there too. A selector is admitted from its binding's closed
-//! report, not from a live host value (015-167). The Common
+//! report, not from a live host value. The Common
 //! Invocation Input Set is admitted in one step that yields the admitted set
-//! or every failure in the rank of its slots (015-168). A file entry's source
-//! identity and revision are admitted against its bytes (015-170), and its
-//! locator candidate is admitted or treated as absence, never as a failure
-//! (015-171), as a Programmatic Entry's or Call-Site Source's `safe-label` or
+//! or every failure in the rank of its slots. A file entry's source
+//! identity and revision are admitted against its bytes, and its
+//! locator candidate is admitted or treated as absence, never as a failure,
+//! as a Programmatic Entry's or Call-Site Source's `safe-label` or
 //! `safe-uri` candidate is. A Programmatic Entry Snapshot is admitted as its
 //! canonical tree or refused by the first failing check of its bounds, its
-//! closed model, its remaining value rules, and its digest (015-199,
-//! 015-200), and the Programmatic Entry identity and revision are admitted
-//! like a file's pair, against the digest of the admitted Snapshot (015-201).
+//! closed model, its remaining value rules, and its digest,
+//! and the Programmatic Entry identity and revision are admitted
+//! like a file's pair, against the digest of the admitted Snapshot.
 //! An optional call-site sidecar is admitted with its span candidates as
 //! submitted, or refused in the order of its row's reasons, its own
 //! Call-Site Source pair checked against the sidecar's source bytes. A file
 //! or programmatic Entry Admission Input Set is admitted in a step of its own
-//! that works like the common one (015-172, 015-201); the steps share the
+//! that works like the common one; the steps share the
 //! parts in `step`. The reference to the Resolver Construction Identity is
 //! admitted at a boundary of its own, against the identity of the resolver the
 //! invocation runs on. The Resolver Invocation Input Set is

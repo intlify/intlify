@@ -3,7 +3,7 @@
 
 //! Design 015's Resolver Input Component Path: where resolver-input Evidence
 //! points inside the complete input its Safe Origin Kind names, with the order
-//! and view of each path (Decisions 015-186 and 015-188).
+//! and view of each path.
 //!
 //! Every origin permits only its own shapes, and the constructors build only
 //! those: the empty root of any resolver input; one of the eight slots of the
@@ -705,8 +705,7 @@ mod tests {
 
     /// Rejected keys of one JSON type are one `redacted-key`. Unequal
     /// projections stay apart under one digest with ordinals in record byte
-    /// order, and otherwise the complete digest decides, against that order
-    /// (015-COV-052).
+    /// order, and otherwise the complete digest decides, against that order.
     #[test]
     fn redacted_keys_group_and_order_by_digest_then_ordinal() {
         let key = |source| ComponentPath::artifact_member(Key::Unsafe(source)).unwrap();

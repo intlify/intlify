@@ -7,7 +7,7 @@
 //! source locale, and the eligibility of the definitions a Store offers.
 //!
 //! A target that excludes the requested locale creates no requirement and
-//! no coverage debt for the pair (015-COV-247). Otherwise the requirement
+//! no coverage debt for the pair. Otherwise the requirement
 //! records the cell's effective mode and whether it is source-equal, its
 //! requested locale equal to the Intent's source locale:
 //!

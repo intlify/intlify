@@ -6,7 +6,7 @@
 //! counting. Parsing stops only at the token bound or at the first byte that
 //! is not UTF-8 or not strict JSON. Past a duplicate member, a lone surrogate,
 //! or a number outside the Portable JSON Number domain it continues, so the
-//! complete file's facts are known (Decision 015-150). Each fact
+//! complete file's facts are known. Each fact
 //! keeps the internal structural path of its value or member: the parser
 //! follows the current path, and enters it into [`Paths`] only when a fact
 //! is found there, so a file without facts enters none. The raw-token index,
@@ -315,7 +315,7 @@ impl Parser<'_> {
 
     /// Records the duplicates of the closed object at `depth`: each member
     /// after the first with its name, with every other member of the name,
-    /// the first included, as the others (Decision 015-194), at the object's
+    /// the first included, as the others, at the object's
     /// path and then its key.
     fn close(&mut self, seen: SeenMembers, depth: u64) {
         let mut object = None;

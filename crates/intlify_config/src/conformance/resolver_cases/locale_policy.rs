@@ -23,7 +23,7 @@
 //! since its subject can group distinct raw spellings. Each
 //! counting bound this phase applies is set in the policy and the capability
 //! alike, one below and at what the storefront counts, after one more alias
-//! and fallback source where it has only one (Decision 015-162).
+//! and fallback source where it has only one.
 //! A fallback sequence's key can also group distinct raw
 //! spellings, so its bound reports the witness `limit + 1`; under the
 //! probe's limit of one that is two, the storefront's two candidates, which
@@ -436,8 +436,7 @@ mod tests {
     /// Each counting bound's first-over case is refused for its bound one
     /// past the limit, counted exactly but for a fallback sequence, whose
     /// key can group distinct raw spellings of its source and so reports the
-    /// first-over witness, and its exact-bound case is checked
-    /// (Decision 015-162).
+    /// first-over witness, and its exact-bound case is checked.
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, widen) in &COUNTED {

@@ -8,17 +8,17 @@
 //! that protect these checks.
 //!
 //! Each of the eight places a spelling sits has its canonical check: a
-//! spelling that is no valid locale is `project-profile-locale-invalid`
-//! (Decision 015-012), one that canonicalizes to another spelling is
+//! spelling that is no valid locale is `project-profile-locale-invalid`,
+//! one that canonicalizes to another spelling is
 //! `project-profile-locale-non-canonical`, a warning that suggests the
-//! canonical spelling (Decisions 015-023, 015-180), and one longer than
+//! canonical spelling, and one longer than
 //! `maxLocaleIdentifierBytes` is `project-profile-resource-limit-exceeded`.
 //! An invalid spelling and a non-canonical one are also the
 //! negative and the positive case of the valid Unicode BCP 47 domain, the
 //! conformance layer that wraps ICU4X, the forms outside the domain, and
-//! the layer's pipeline (Decisions 015-011, 015-017, 015-018, 015-134), and
-//! an invalid source default of a present default's check (Decision
-//! 015-026). A case of each puts, in place of the storefront's spelling
+//! the layer's pipeline, and
+//! an invalid source default of a present default's check.
+//! A case of each puts, in place of the storefront's spelling
 //! there, `en_US`, that spelling in upper case, or the three-byte `fil`
 //! under a limit of two bytes, which every storefront spelling meets, so
 //! the storefront under that limit is the bound's exact-bound case. Past the
@@ -27,10 +27,10 @@
 //! share, the first-over witness.
 //!
 //! A locale named twice in the project's or a target's requested set is a
-//! duplicate (Decision 015-023). Each counting bound, `maxLocaleOccurrences`,
+//! duplicate. Each counting bound, `maxLocaleOccurrences`,
 //! `maxRequestedLocales`, `maxTargetProfiles`, and `maxTargetIdBytes`, is
 //! set in the policy and the capability alike, one below and at what the
-//! storefront counts (Decision 015-162);
+//! storefront counts;
 //! the generator reads each count from the Findings a limit of one reports.
 //! The longest Target ID, `browser`, is also a group member and a
 //! hydration endpoint, which the same bound protects, so its first-over case
@@ -373,7 +373,7 @@ impl Spelling {
     /// checked; and `fil` one byte past the bound, blocked, with its length
     /// by `relation`, `exact` for a single field's spelling and `at-least`,
     /// the first-over witness, for one whose subject can group distinct raw
-    /// spellings (Decisions 015-012, 015-023, 015-180).
+    /// spellings.
     pub(super) fn assert_reported(self, id: &str, check: &str, kept: &str, relation: &str) {
         let (_, done) = super::tests::run_of(id);
         assert_eq!(done.len(), 2, "{id}");
@@ -443,7 +443,7 @@ mod tests {
     }
 
     /// A locale named twice in the project's or the browser's requested set
-    /// is refused as a duplicate on both sides (Decision 015-023).
+    /// is refused as a duplicate on both sides.
     #[test]
     fn each_duplicate_case_reports_the_repeated_locale() {
         for (id, check, _) in &DUPLICATES {

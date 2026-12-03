@@ -50,7 +50,7 @@ impl ImplementationCapability {
     /// admit it: the specification this crate writes, the given
     /// `policyComparable` bounds, and `bootstrapOnly`'s minimum vector except
     /// `artifactBootstrap`, whose bounds are as large as a bound can be: at its
-    /// minima no Resource Limit Policy can be admitted (Decision 015-164).
+    /// minima no Resource Limit Policy can be admitted.
     #[cfg(any(
         test,
         feature = "benchmark",

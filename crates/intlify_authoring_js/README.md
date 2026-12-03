@@ -96,7 +96,7 @@ A proven sink assigned anything but a literal, a compound assignment to one, or 
 
 ### What the empty analyzed-callee list blocks
 
-016-022 invalidates a receiver passed to a call whose effects on it are not analyzed. This profile analyzes no callee, so every call that receives a tracked receiver invalidates it, however ordinary the call. `inserting_a_receiver_or_writing_it_from_a_callback_blocks_the_sinks_after_it` in `tests/dom_receivers.rs` reads four common ways of building and updating a page. Of their nine `textContent` literals, the four written before the element is handed over are proven, and the other five are reported:
+Design 016 invalidates a receiver passed to a call whose effects on it are not analyzed. This profile analyzes no callee, so every call that receives a tracked receiver invalidates it, however ordinary the call. `inserting_a_receiver_or_writing_it_from_a_callback_blocks_the_sinks_after_it` in `tests/dom_receivers.rs` reads four common ways of building and updating a page. Of their nine `textContent` literals, the four written before the element is handed over are proven, and the other five are reported:
 
 | Code | Reported |
 | --- | --- |
@@ -214,4 +214,4 @@ Phase 3 assigns persistent identity, starting from what this crate hands on:
 
 Rewriting `el.textContent = 'Pay now'` as `intent('Pay now')` changes both the role and the revision, because an explicit form takes no usage from its sink. Phase 3's continuity rules carry no identity across it: an edit that lands on a declaration of another role lands elsewhere, so continuing one identity there is an explicit choice.
 
-The registry, its codecs, allocation and reconciliation are listed in [`intlify_authoring`](../intlify_authoring/README.md#what-phase-3-adds), with the two questions still open with designs 017 and 019. Beyond Phase 3 come conditional selection under 016-010, module references, production profile inputs, the lowering consumer that has to keep the host's evaluation order, and the profile extensions above, each with its own fixtures.
+The registry, its codecs, allocation and reconciliation are listed in [`intlify_authoring`](../intlify_authoring/README.md#what-phase-3-adds), with the two questions still open with designs 017 and 019. Beyond Phase 3 come conditional selection, module references, production profile inputs, the lowering consumer that has to keep the host's evaluation order, and the profile extensions above, each with its own fixtures.

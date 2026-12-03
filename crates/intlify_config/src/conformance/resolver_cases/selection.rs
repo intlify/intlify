@@ -14,7 +14,7 @@
 //! of its two checks has a first-over case of its own: the declared `app`
 //! past a limit of two with no selector, and a selector the binding reports
 //! as `over-limit-string`, since a complete string longer than the bound is
-//! malformed at the selector boundary (Decision 015-167).
+//! malformed at the selector boundary.
 
 use serde_json::{json, Value};
 

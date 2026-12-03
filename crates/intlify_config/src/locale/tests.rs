@@ -143,7 +143,7 @@ fn binding_failures_are_classified_where_015_reports_them() {
         Admission::PreInvocation(EnvelopeReason::MissingInput)
     );
     // The slot admitted the specification before the data is bound, so data
-    // naming another specification is data that disagrees with it (015-135).
+    // naming another specification is data that disagrees with it.
     for parts in [
         vec![Part::SpecificationIdentity],
         vec![Part::SpecificationRevision],

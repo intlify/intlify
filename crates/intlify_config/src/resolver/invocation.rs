@@ -38,7 +38,7 @@
 //! Beside the outcome of every invocation whose Phase 1 materialized a value,
 //! never on request, [`Resolver::resolve`] returns the invocation's
 //! Materialized Resolution Input Set, and none when Phase 1 blocked before a
-//! value existed (015-COV-125). The set owns its value and shares the
+//! value existed. The set owns its value and shares the
 //! admitted common values, so it outlives the [`OutcomeStorage`] and the
 //! admitted set it came from.
 
@@ -320,7 +320,7 @@ pub(crate) mod tests {
     /// A bound no invocation here reaches.
     pub(crate) const ROOM: u64 = 1 << 30;
 
-    /// What every secret canary of 015-COV-078's sweep starts with: it has no
+    /// What every secret canary of the secret sweep starts with: it has no
     /// identifier, token, or locale syntax, so no field can admit it.
     const CANARY: &str = "T3 CANARY";
 
@@ -962,7 +962,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-099: a file and a Snapshot of its value, beside a mirroring
+    /// A file and a Snapshot of its value, beside a mirroring
     /// sidecar or not, share the identity, the checked profile, and the Shared
     /// projection, whether the outcome is checked or blocked, and blocked on
     /// an unknown member nested in the declaration too.
@@ -983,7 +983,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-125: Phase 1 blocking before a complete
+    /// Phase 1 blocking before a complete
     /// JSON-compatible value exists, over a file that is no JSON, one with a
     /// duplicate member, one past each root-value bound, or a Snapshot with a
     /// marker of each ordinary reason, the ancestor cycle's among them, or a
@@ -1118,7 +1118,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-037: an occurrence's ordinal is assigned after
+    /// An occurrence's ordinal is assigned after
     /// candidate-level admission. Two markers of one Finding at their own
     /// Logical input paths are two groups, each at ordinal 0; past the path
     /// bound both have no path, so their primary Evidence is equal and they
@@ -1192,7 +1192,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// 015-COV-134: callers on several threads share one resolver, each
+    /// Callers on several threads share one resolver, each
     /// with its own storage, and each gets the outcome a call alone gets for
     /// its input, checked, blocked, or stopped at entry, from a file or a
     /// Snapshot. The core schedules nothing itself, so what can vary is when
@@ -1245,7 +1245,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// 015-COV-006: a report without a formal container is one typed
+    /// A report without a formal container is one typed
     /// failure of the collection's slot. The pattern names every field of the
     /// refused set, so nothing resolver-shaped can come beside it.
     #[test]
@@ -1278,7 +1278,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-007: a formal container is admitted with every representable
+    /// A formal container is admitted with every representable
     /// invalid member and occurrence, in the order submitted, and the
     /// resolver reports them: one Shared Finding for the repeated member and
     /// one Entry occurrence for each time it was submitted. The same members
@@ -1371,7 +1371,7 @@ pub(crate) mod tests {
     /// What retained text must not hold for `canary`: its bytes, their
     /// hexadecimal spelling, and their direct digest and that of their
     /// canonical framing, in hexadecimal and as a digest's `Debug` lists its
-    /// bytes (015-COV-078).
+    /// bytes.
     fn traces(canary: &str) -> Vec<String> {
         let framed = encode(&json!(canary)).unwrap();
         let mut traces = vec![canary.to_owned(), hex(canary.as_bytes())];
@@ -1404,7 +1404,7 @@ pub(crate) mod tests {
         text
     }
 
-    /// What 015-COV-078's sweep has scanned: each record kind, and each
+    /// What the secret sweep has scanned: each record kind, and each
     /// exhausted
     /// domain's terminal record.
     #[derive(Default)]
@@ -1458,7 +1458,7 @@ pub(crate) mod tests {
             .any(|(from, to)| from <= start && end <= to && to - from <= within)
     }
 
-    /// 015-COV-078 over the configuration: each member key and each string of
+    /// The secret sweep over the configuration: each member key and each string of
     /// the example, replaced in turn by a canary, through either entry. The
     /// canary is admitted nowhere, so the outcome is blocked and a Finding's
     /// span holds it, narrower than the root's but for a renamed
@@ -1561,7 +1561,7 @@ pub(crate) mod tests {
         ),
     ];
 
-    /// 015-COV-078 over the sources: unmarked identities, each locator candidate
+    /// The secret sweep over the sources: unmarked identities, each locator candidate
     /// a source does not admit, through a file and a Snapshot beside a sidecar
     /// or none. Every configuration Evidence names its source by a redacted
     /// token and has no locator.
@@ -1620,7 +1620,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-078 over a selector no declaration has, which its Evidence keeps
+    /// The secret sweep over a selector no declaration has, which its Evidence keeps
     /// only as a redacted string with its length.
     fn sweep_selector(sweep: &mut Sweep, resolver: &Resolver<'_>) {
         let mut raw = example(|inputs| inputs);
@@ -1641,7 +1641,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-078, 015-COV-052 over the collection and the vocabulary: a member of
+    /// The secret sweep over the collection and the vocabulary: a member of
     /// each way to be rejected, every occurrence's Evidence a redacted key.
     fn sweep_artifacts(sweep: &mut Sweep, resolver: &Resolver<'_>) {
         const CANARIES: [&str; 9] = [
@@ -1709,7 +1709,7 @@ pub(crate) mod tests {
         }));
     }
 
-    /// 015-COV-078 over what Phase 1 rejects: a repeated key and a truncated
+    /// The secret sweep over what Phase 1 rejects: a repeated key and a truncated
     /// file, and a Snapshot's marker under a canary key, each observed with
     /// the key redacted and no value built.
     fn sweep_entries(sweep: &mut Sweep, resolver: &Resolver<'_>) {
@@ -1747,7 +1747,7 @@ pub(crate) mod tests {
             .any(|view| view["primary"]["path"][0].get("redacted-member").is_some()));
     }
 
-    /// 015-COV-078 over identifiers past the capability's byte bound for
+    /// The secret sweep over identifiers past the capability's byte bound for
     /// them: a key is then unsafe whatever its syntax, and a member or an
     /// endpoint naming one is no admitted identity.
     fn sweep_over_bound_identifiers(sweep: &mut Sweep, resolver: &Resolver<'_>) {
@@ -1794,7 +1794,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// 015-COV-078 over the terminal records: a domain exhausted by canary keys
+    /// The secret sweep over the terminal records: a domain exhausted by canary keys
     /// names its cursor by tokens alone.
     fn sweep_terminals(sweep: &mut Sweep, resolver: &Resolver<'_>) {
         let tight = [(entry("maxRecords"), 3), (shared("maxRecords"), 3)];
@@ -1808,7 +1808,7 @@ pub(crate) mod tests {
         assert!(sweep.terminals > before);
     }
 
-    /// 015-COV-078: what no resolver reads is refused before invocation,
+    /// What no resolver reads is refused before invocation,
     /// each failure typed with nothing of the input: an origin candidate
     /// beside every slot, and an unreadable specification input, vocabulary,
     /// Verification Input, and capability.
@@ -1848,7 +1848,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// No fixture holds what the sweep's inputs carry (015-COV-078).
+    /// No fixture holds what the sweep's inputs carry.
     fn assert_no_fixture_holds_a_canary() {
         fn walk(dir: &std::path::Path, files: &mut usize) {
             for entry in std::fs::read_dir(dir).unwrap() {
@@ -1873,7 +1873,7 @@ pub(crate) mod tests {
         assert!(files > 0);
     }
 
-    /// 015-COV-078: secret canaries in every input kind that reaches
+    /// Secret canaries in every input kind that reaches
     /// analysis produce Findings that locate them, while neither the bytes nor
     /// a direct digest of them is in any record of any of the twelve kinds,
     /// a terminal record, an owner, or the `Debug` of the outcome, of a

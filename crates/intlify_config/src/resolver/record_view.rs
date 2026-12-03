@@ -8,8 +8,8 @@
 //!
 //! A view writes a unit's subject as its Redacted subject token. The tokens of
 //! one evaluation are assigned together, over the subject of every unit it
-//! recorded, so each collision ordinal is fixed before any view carries it
-//! (Decision 015-176). A Finding Key names the Profile Specification, the
+//! recorded, so each collision ordinal is fixed before any view carries it.
+//! A Finding Key names the Profile Specification, the
 //! phase, the check, the code, the subject, and the reason when there is one.
 //! It leaves the subject kind out, since each check belongs to one kind. An
 //! evaluation status lists its causes, the Finding Keys of the blocking results
@@ -19,11 +19,11 @@
 //! A Finding adds its code's severity and blocking state, as the Finding
 //! Registry fixes them, details exactly when the code's payload strategy gives
 //! them a member, and a suggestion exactly when the code's suggestion kind is
-//! not `none` (Decision 015-181). Its key determines the details: the reason,
+//! not `none`. Its key determines the details: the reason,
 //! and the slot, component, or subject kind of the subject, come from the key,
 //! and only a bound and its counts come with the result, equal for every
 //! candidate of the key. A suggestion is a single-member object
-//! keyed by its kind (Decision 015-180).
+//! keyed by its kind.
 //!
 //! Accounting charges a retained ordinary record the bytes of its accounting
 //! view, `{ owner, record: { <record kind>: view } }`, which names the

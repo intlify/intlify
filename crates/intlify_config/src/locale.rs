@@ -224,7 +224,7 @@ pub(crate) struct DataFacts {
     pub(crate) payloads: DataCount,
     /// Whether a payload declares more bytes than `maxPayloadBytes`. The
     /// singleton's check sees each payload on its own, so it reports a
-    /// witness rather than a length (Decision 015-157).
+    /// witness rather than a length.
     pub(crate) payload_bytes_over: bool,
     /// The manifest's read: its integrity, each payload's length and digest,
     /// and the dataset schema. An `Err` also when a bound the

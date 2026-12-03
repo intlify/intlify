@@ -8,12 +8,12 @@
 //! the comparison with the capability.
 //!
 //! Each `bootstrapOnly.artifactBootstrap` bound has a case one below what
-//! the bootstrap counts and one at it, set in the capability alone (Decision 015-164),
-//! past the bound with its root-scoped at-least witness
-//! (Decision 015-061). Candidate selection has a case for each reason it
+//! the bootstrap counts and one at it, set in the capability alone,
+//! past the bound with its root-scoped at-least witness.
+//! Candidate selection has a case for each reason it
 //! rejects the reference with: the reference's own kind and specification
 //! revision, a conflicting or duplicate member in its group, and each
-//! mismatch tier down to no related candidate (Decisions 015-103, 015-111).
+//! mismatch tier down to no related candidate.
 //! Body admission has a case for each of its four reasons, and the
 //! comparison one for a policy that needs more than the capability allows.
 //! Every case changes the configuration or the common inputs
@@ -349,7 +349,7 @@ mod tests {
 
     /// Each case candidate selection or body admission refuses reports its
     /// one check with the code and reason of its step of 015's closed
-    /// decision, on both sides (Decision 015-111).
+    /// decision, on both sides.
     #[test]
     fn each_refused_case_shows_its_code_and_reason() {
         for &(id, check, code, reason, _) in &REFUSED {

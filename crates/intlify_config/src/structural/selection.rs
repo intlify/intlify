@@ -6,7 +6,7 @@
 //! selector under the final projection authority. Selection applies the
 //! pre-policy `maxProfiles` to every declaration and `maxProfileIdBytes` to
 //! the declaration it selects and to the selector, which 015 gives
-//! `profile-selection` (Decision 015-162).
+//! `profile-selection`.
 
 use serde::de::{value::BorrowedStrDeserializer, DeserializeOwned};
 use serde::Deserialize;
@@ -343,7 +343,7 @@ impl<Policy: DeserializeOwned, Target> StructuralAnalysis<Policy, Target> {
         // A declaration boundary is its value as an object under its admitted
         // key, evaluated against the declaration's schema. A missing required
         // member, an undeclared member, or a failure below suppresses only
-        // what reads it (015-COV-026; plan 025 interpretation #218).
+        // what reads it (plan 025 interpretation #218).
         let boundary_evaluated = evaluation.fragments.iter().any(|fragment| {
             fragment.subject == subject
                 && fragment.schema == self.binding.declaration_schema

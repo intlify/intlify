@@ -8,7 +8,7 @@
 //! only at the token bound or the first byte that is not UTF-8 or not strict
 //! JSON; past a duplicate member or a value outside the JSON-compatible domain
 //! it continues, and reports every one in the complete file with its internal
-//! structural path (Decision 015-150). Complete logical counts are
+//! structural path. Complete logical counts are
 //! checked before constructing any materialized value nodes. Rejected input never yields an authoritative
 //! prefix. The index and parser stack use ordinary safe collections; nested
 //! values contain indices, so successful and failed cleanup do not recurse.
@@ -212,8 +212,8 @@ pub(crate) struct Inadmissible {
 }
 
 /// A member of an object after the first member with its name: its key, the
-/// keys of every other member with the name, the first included (Decision
-/// 015-194), and its own path, which ends at its key.
+/// keys of every other member with the name, the first included,
+/// and its own path, which ends at its key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DuplicateMember {
     pub(crate) key: ByteSpan,

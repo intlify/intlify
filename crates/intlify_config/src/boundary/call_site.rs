@@ -151,7 +151,7 @@ impl LocationRole {
 /// The derived order is 015's for mapping keys: paths compare edge by edge
 /// with a shorter equal prefix first, and at one position a key precedes an
 /// index, keys comparing by their unsigned UTF-8 bytes and indices
-/// numerically (Decision 015-204). A key and an index meet at one
+/// numerically. A key and an index meet at one
 /// position only when one of the paths names no established node.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum StructuralEdge {
@@ -885,7 +885,7 @@ pub(crate) mod tests {
 
     /// The pair runs the file pair's checks other than its bounds, with the
     /// file row's reasons, against the Call-Site Source revision: the file
-    /// domain's revision of the same bytes is a mismatch (015-COV-074).
+    /// domain's revision of the same bytes is a mismatch.
     #[test]
     fn the_pair_runs_the_file_pairs_other_checks() {
         let own = revision();
@@ -911,7 +911,7 @@ pub(crate) mod tests {
     }
 
     /// The whole boundary, not only its pair, applies the identity form and
-    /// takes no host fact for an identity or a revision (015-COV-073, 015-COV-074).
+    /// takes no host fact for an identity or a revision.
     #[test]
     fn the_sidecar_applies_the_identity_form_and_takes_no_host_fact() {
         let own = revision();
@@ -1019,8 +1019,7 @@ pub(crate) mod tests {
     /// The submitted order is no part of the value: every order admits the
     /// same mappings in one canonical order, by path and then by role. Keys
     /// compare by their unsigned UTF-8 bytes, indices numerically, a shorter
-    /// equal prefix first, and a key before an index at one position
-    /// (Decision 015-204).
+    /// equal prefix first, and a key before an index at one position.
     #[test]
     fn mappings_in_any_order_are_admitted_in_one_canonical_order() {
         let revision = revision();

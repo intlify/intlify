@@ -260,7 +260,7 @@ pub(crate) struct ReferenceOccurrence {
 /// The canonical bytes of the references that have them: an exact total,
 /// since one that failed structural admission has none to add.
 /// Not evaluated only when every value is excluded, with the
-/// causes of each (015-COV-039).
+/// causes of each.
 fn reference_total(references: &[ReferenceOccurrence]) -> Admitted<Tally> {
     let admitted = references
         .iter()
@@ -697,7 +697,7 @@ pub(crate) fn admit_resource_policy(
 
 /// Phase 4 up to the comparison with the capability: the `artifactAdmission`
 /// bounds under the capability's values, then the bootstrap decision with each
-/// `artifactBootstrap` bound before the work it protects (Decision 015-164),
+/// `artifactBootstrap` bound before the work it protects,
 /// each check waiting on the one before it: the metadata scan, candidate
 /// selection, the chosen candidate's envelope depth, decoded allocation, and
 /// validation work, its body admission, and the comparison.
@@ -1850,7 +1850,7 @@ mod tests {
 
     /// The member keys the units of `values` record, in their order: a tuple
     /// without its semantic digest, or the key every member of one JSON type
-    /// without a tuple shares (Decisions 015-174 and 015-177).
+    /// without a tuple shares.
     fn keys_of(values: &[Value]) -> Vec<MemberKey> {
         collection(values)
             .members()
@@ -1865,7 +1865,7 @@ mod tests {
         unit(PolicySubject::ResourceLimits, Check::CompatiblePolicy)
     }
 
-    /// The bootstrap's checks in their order (Decision 015-164).
+    /// The bootstrap's checks in their order.
     const BOOTSTRAP: [Check; 7] = [
         Check::WithinMetadataScan,
         Check::BootstrapCandidate,
@@ -1968,7 +1968,7 @@ mod tests {
                 "{check:?}"
             );
             // The work it protects, and every check after it, waits on it,
-            // while what was proved before it stands (015-COV-036).
+            // while what was proved before it stands.
             let rank = BOOTSTRAP.iter().position(|each| *each == check).unwrap();
             for earlier in &BOOTSTRAP[..rank] {
                 assert_eq!(
@@ -1989,7 +1989,7 @@ mod tests {
 
     /// A candidate without the section counts only the four rules of its
     /// body: at that total its body is admitted as far as the missing
-    /// section, and one below it the body is not evaluated (015-COV-028).
+    /// section, and one below it the body is not evaluated.
     #[test]
     fn the_validation_total_without_the_section_is_bounded_at_four() {
         let sectionless = envelope_of(
@@ -2041,7 +2041,7 @@ mod tests {
 
     /// Several candidates of the closest mismatch tier are one reason whose
     /// related Evidence is the same in every submission order: no candidate
-    /// is chosen, and a farther tier is not used (015-COV-028).
+    /// is chosen, and a farther tier is not used.
     #[test]
     fn several_candidates_of_one_tier_are_related_evidence_of_one_reason() {
         let policy = |identity: &str, revision: &str| {
@@ -2141,7 +2141,7 @@ mod tests {
         // bytes, one unit per visible reference, and the references' bytes;
         // then the bootstrap: the metadata scan, candidate selection, the
         // candidate's depth, allocation, and validation work, its body
-        // admission, and the comparison (Decision 015-164).
+        // admission, and the comparison.
         let reference = |field| capability_unit(ArtifactSubject::Reference(field));
         let target = |id: &str| {
             reference(ReferenceField::TargetProfile(
@@ -3365,7 +3365,7 @@ mod tests {
     }
 
     /// The total is of the references with bytes, exact, and is not evaluated
-    /// only when none has any (015-COV-039).
+    /// only when none has any.
     #[test]
     fn the_total_waits_only_when_every_reference_is_excluded() {
         let of = |bytes| ReferenceOccurrence {

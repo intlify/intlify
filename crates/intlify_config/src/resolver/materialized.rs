@@ -9,7 +9,7 @@
 //! reference the invocation was admitted under, the value as the canonical
 //! tree of a marker-free Snapshot of it, whichever entry materialized it, the
 //! normalized External Profile Selector Input, and the six values of the
-//! Common Invocation Input Set (015-COV-121). It holds no entry source,
+//! Common Invocation Input Set. It holds no entry source,
 //! locator, Snapshot digest, or call-site sidecar, which only Entry
 //! reproduction needs, and no Derived Admission State:
 //! Configuration Schema Selection, the confirmed selector, the admitted
@@ -211,7 +211,7 @@ mod tests {
         assert!(other != set);
     }
 
-    /// 015-COV-121: by type, a set holds exactly the replay inventory, the
+    /// By type, a set holds exactly the replay inventory, the
     /// reference, the value, the selector, and the six common values, and so
     /// no Derived Admission State. Each pattern names every field, so a field
     /// added to either type fails to compile here.

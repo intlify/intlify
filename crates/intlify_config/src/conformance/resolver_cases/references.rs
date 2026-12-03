@@ -8,12 +8,12 @@
 //! Each check has a case of each reason it reports. The collection gains a
 //! Trust Policy no one references whose body 017 does not admit, a Glossary
 //! Set under a schema revision 017 does not register, the trust policy
-//! again, or a Glossary Set with the storefront's tuple but other content
-//! (Decisions 015-040, 015-159, 015-177). The trust policy's
+//! again, or a Glossary Set with the storefront's tuple but other content.
+//! The trust policy's
 //! reference finds no candidate once the collection drops the trust policy,
 //! finds a Glossary Set where the trust policy was, names another identity,
 //! revision, or digest, asks for specification revision `"1"`, or names the
-//! Glossary Set, a kind the trust role does not take (Decision 015-136).
+//! Glossary Set, a kind the trust role does not take.
 //! The browser's Target Profile reference does likewise but for
 //! its role's kind, which the configuration schema closes to
 //! `target-profile`, so structural admission refuses any other and the
@@ -344,7 +344,7 @@ mod tests {
     ];
 
     /// Each case is blocked on both sides by its check alone, with the code
-    /// and reason of its change (Decision 015-136).
+    /// and reason of its change.
     #[test]
     fn each_case_is_refused_with_its_reason() {
         for ((id, check, _), (refused, code, reason, count)) in CHANGED.iter().zip(&REFUSALS) {

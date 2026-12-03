@@ -5,7 +5,7 @@
 //! Resource Limit Policy is admitted and compatible with the capability, it
 //! is the final authority: it rechecks what entry admission, structural
 //! analysis, and profile selection measured under the capability's
-//! `policyComparable`, and every `artifactAdmission` bound (Decision 015-054).
+//! `policyComparable`, and every `artifactAdmission` bound.
 //! Each recheck has a case whose policy alone sets the
 //! bound one below what the storefront counts, the capability keeping the
 //! scenario's room; the cases that set a bound in the policy and

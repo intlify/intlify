@@ -319,7 +319,7 @@ fn origin(_: &Context) -> KindCases {
 
 /// The selector's closed report: a string within the capability's
 /// `maxProfileIdBytes`, refused as an unsafe inspection, as unrepresentable,
-/// or as a string past the bound (Decision 015-167).
+/// or as a string past the bound.
 fn selector(context: &Context) -> KindCases {
     let capability = &context.capability;
     let report = json!({ "report": "string", "value": "app" });

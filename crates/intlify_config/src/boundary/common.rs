@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's admission of the Common Invocation Input Set in one step (015-168).
+//! 015's admission of the Common Invocation Input Set in one step.
 //!
 //! The set has six components: the Profile Resolution Specification Input,
 //! the Intent Surface-Class Vocabulary Artifact, the Locale Canonicalization

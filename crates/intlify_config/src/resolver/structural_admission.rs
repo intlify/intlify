@@ -24,7 +24,7 @@
 //! such entries of one map join one unit while each stays a candidate of its
 //! own. A candidate waits on the type check of the value
 //! that holds it, or of its own value, a key on its map's type check, and
-//! the root's own type check on the analysis's measure (Decision 015-195).
+//! the root's own type check on the analysis's measure.
 //! A value whose type check failed is that check's to report, so
 //! its other checks are not evaluated.
 //!
@@ -50,7 +50,7 @@
 //! needs a complete `IntlifyConfig`, the whole root ([`whole`]).
 //! The semantic phases read the selected declaration from what each
 //! candidate left at its value ([`ValueAdmissions`]), since a unit keyed by a
-//! path with `*` cannot tell its elements apart (015-COV-025).
+//! path with `*` cannot tell its elements apart.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -221,8 +221,7 @@ impl Field {
 /// Profile ID, holds the selection back through that ID's check.
 /// Otherwise the causes: each such unit's blocking results, and the causes
 /// of each not evaluated. A missing required member, an undeclared member,
-/// or a failure elsewhere in the declaration suppresses only what reads it
-/// (015-COV-026).
+/// or a failure elsewhere in the declaration suppresses only what reads it.
 pub(crate) fn selectable(evaluation: &Evaluation, id: &str) -> Admitted<()> {
     evaluation.admitted_within(|unit| match &unit.subject {
         Subject::Structural(subject @ StructuralSubject::ProfileField(_, field))
@@ -1083,7 +1082,7 @@ mod tests {
     /// check of a field on the type check of the value that holds the field,
     /// or of its own value, an entry's value's type check and its key on the
     /// map's type check, and so every check under an entry on what its entry
-    /// waits on (Decision 015-195).
+    /// waits on.
     #[test]
     fn each_check_of_the_scope_levels_waits_on_the_type_checks_it_needs() {
         let structural = |unit: &Unit| matches!(unit.subject, Subject::Structural(_));
@@ -1288,7 +1287,7 @@ mod tests {
     /// reference, `anyOf`, and its branches' three), and an alias is one. Each
     /// failing entry is a separate occurrence of one Finding, each at its own
     /// value, and the entry that passes beside them is a candidate with no
-    /// occurrence (015-COV-039).
+    /// occurrence.
     #[test]
     fn the_entries_of_a_map_without_identity_keys_count_and_join_one_finding() {
         for (fallback, path, valid, each, safe) in [
@@ -1696,7 +1695,7 @@ mod tests {
     /// A value under two unsafe keys is located by a path that keeps every
     /// safe member and takes the pinned `value-path-member` token for each
     /// unsafe one. The locator is no RFC 6901 pointer, and its span still
-    /// finds the value (015-COV-080).
+    /// finds the value.
     #[test]
     fn a_locator_takes_the_pinned_token_for_each_unsafe_member() {
         let mut value = minimal_config();
@@ -1744,7 +1743,7 @@ mod tests {
     /// A member missing under an unsafe key is observed at its nearest
     /// locatable owner, the redacted entry, followed by its schema-defined
     /// name. The key's own Finding keeps its span while neither the key nor
-    /// its direct digest is retained (015-COV-081).
+    /// its direct digest is retained.
     #[test]
     fn a_member_missing_under_an_unsafe_key_keeps_its_field_name() {
         let mut value = minimal_config();
@@ -1828,7 +1827,7 @@ mod tests {
     /// An unknown member is observed at its own key at every depth, the
     /// members above it kept as their classes allow and its own name
     /// redacted: 015 classifies every unknown member as unsafe, so no exact
-    /// pointer can name one (015-COV-099).
+    /// pointer can name one.
     #[test]
     fn an_unknown_member_is_redacted_at_its_key_at_every_depth() {
         let mut value = minimal_config();
@@ -1943,7 +1942,7 @@ mod tests {
     /// fragment are admitted: a failure elsewhere in it, a missing required
     /// member, or an undeclared member leaves it selectable, while the whole
     /// root waits on every structural Finding; a unit not evaluated holds it
-    /// back with its causes (015-COV-026; plan 025 interpretation #218).
+    /// back with its causes (plan 025 interpretation #218).
     #[test]
     fn a_declaration_is_selectable_once_its_boundary_and_resource_limits_are_admitted() {
         let mut value = minimal_config();

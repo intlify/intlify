@@ -471,8 +471,7 @@ mod tests {
 
     /// The member key the unit of `value` records: its tuple without the
     /// semantic digest, which every body of its conflict group shares, or the
-    /// key every member of its JSON type without a tuple shares (Decisions
-    /// 015-174 and 015-177).
+    /// key every member of its JSON type without a tuple shares.
     fn key(value: &Value) -> MemberKey {
         logical_member(&FormalMember::new(value.clone()).unwrap().key())
     }

@@ -6,12 +6,12 @@
 //! against the `locale-canonicalization` slot.
 //!
 //! For each bound, the capability alone sets it one below what the
-//! storefront's data counts and at it (Decision 015-145). The
+//! storefront's data counts and at it. The
 //! reader counts the manifest's payload entries, the marker payloads'
 //! compact bytes, and the conformance payload's validity groups, codes,
 //! extension keys, types, corrections, and the work over them, each exactly;
 //! a payload's declared length is checked on its own, so past the bound it
-//! reports the first-over witness (Decision 015-157). The generator reads
+//! reports the first-over witness. The generator reads
 //! each exact count from the Finding a limit of one reports, and a payload's
 //! declared length from its file.
 //!
@@ -179,7 +179,7 @@ const MATCHING: &str = "specification.locale-data.matching";
 
 /// The reference adapter's fixture artifact, each file by its name: revision
 /// "0"'s specification over a small test dataset, which is not the dataset
-/// that specification admits (Decision 015-133).
+/// that specification admits.
 const OTHER: [(&str, &[u8]); 3] = [
     (
         "manifest.json",
@@ -404,8 +404,7 @@ mod tests {
 
     /// Each `localeData` first-over case is refused for its bound one past
     /// the limit, counted exactly but for a payload's declared length, which
-    /// reports the first-over witness; each exact-bound case is checked
-    /// (Decision 015-157).
+    /// reports the first-over witness; each exact-bound case is checked.
     #[test]
     fn each_locale_data_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, how) in &BOUNDED {

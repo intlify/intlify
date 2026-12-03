@@ -581,8 +581,7 @@ impl SubjectKind {
             | Self::CapabilityStructuralAnalysis
             | Self::CapabilityProfiles
             | Self::CapabilityProfileId => &[Check::WithinCapability],
-            // Each artifactBootstrap bound comes before the work it protects
-            // (Decision 015-164).
+            // Each artifactBootstrap bound comes before the work it protects.
             Self::ResourceLimits => &[
                 Check::WithinMetadataScan,
                 Check::BootstrapCandidate,
@@ -785,7 +784,7 @@ impl Check {
     /// Whether an invocation through `path` records a unit of this check:
     /// the raw-byte, parser-token, strict-syntax, and duplicate-member checks
     /// only for a file, the Snapshot-bound checks only for a Snapshot, and
-    /// every other check for either (Decision 015-202).
+    /// every other check for either.
     pub(crate) const fn recorded_for(self, path: EntryPath) -> bool {
         match self {
             Self::WithinFileBytes
@@ -1372,7 +1371,7 @@ mod tests {
     /// A file records the raw-byte, parser-token, strict-syntax, and
     /// duplicate-member checks, a Snapshot the nine Snapshot-bound checks, and
     /// either the JSON-compatible domain, the five root-value bounds, and every
-    /// check of another kind (Decision 015-202).
+    /// check of another kind.
     #[test]
     fn each_entry_path_records_the_checks_it_has_something_to_examine() {
         use Check as C;
@@ -1473,8 +1472,7 @@ mod tests {
                     ][..],
                 ),
                 (SubjectKind::CapabilityStructuralAnalysis, capability),
-                // The scope levels and the identity maps' keys, parents first
-                // (015-COV-039).
+                // The scope levels and the identity maps' keys, parents first.
                 (SubjectKind::RootField, fields),
                 (SubjectKind::ProfileKey, key),
                 (SubjectKind::ProfileField, fields),

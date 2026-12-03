@@ -5,7 +5,7 @@
 //! Snapshot the boundary admitted. As for a file, the phase's first kind owns
 //! the entry dependency records and waits on nothing. Of the complete input's
 //! checks, a Snapshot records those it has something to examine, in
-//! check-rank order (Decision 015-202): the nine Snapshot-bound
+//! check-rank order: the nine Snapshot-bound
 //! checks, which read the admitted Snapshot alone, the JSON-compatible domain
 //! on them, and the five root-value bounds on the domain.
 //!
@@ -855,10 +855,10 @@ mod tests {
         assert_eq!(document.counts(), None);
     }
 
-    /// 015-COV-039: a Snapshot records no raw-byte, parser-token,
+    /// A Snapshot records no raw-byte, parser-token,
     /// strict-syntax, or duplicate-member unit, a file no Snapshot-bound
     /// unit, and both the owner, the JSON-compatible domain, and the five
-    /// root-value bounds (Decision 015-202).
+    /// root-value bounds.
     #[test]
     fn each_entry_records_only_the_checks_it_examines() {
         let value = json!({ "a": [1, "b"] });
@@ -961,7 +961,7 @@ mod tests {
     }
 
     /// Under the largest bound the terminal marker's Finding reports the
-    /// witness `u64::MAX`, the bound's limit plus one (015-COV-008).
+    /// witness `u64::MAX`, the bound's limit plus one.
     #[test]
     fn the_terminal_marker_reports_u64_max_under_the_largest_bound() {
         let mut limits = limits();
@@ -1200,7 +1200,7 @@ mod tests {
     /// The units a Snapshot records, each made to block in turn, hold back
     /// exactly what the Check Registry says waits on them among those units:
     /// each wait is on a row the dependent requires, and each prerequisite a
-    /// row lists is waited on (Decision 015-202; plan 025 decision #279).
+    /// row lists is waited on (plan 025 decision #279).
     #[test]
     fn each_programmatic_stage_holds_back_what_waits_on_it() {
         let registry = CheckRegistry::revision_zero();
@@ -1256,7 +1256,7 @@ mod tests {
     }
 
     /// A document exists only when every check a Snapshot records
-    /// admits it (Decision 015-202).
+    /// admits it.
     #[test]
     fn a_document_needs_every_programmatic_check_to_admit_it() {
         let limits = limits();
@@ -1642,7 +1642,7 @@ mod tests {
         );
     }
 
-    /// 015-COV-101: programmatic Entry Source Evidence holds the
+    /// Programmatic Entry Source Evidence holds the
     /// present empty path for a marker at the root, the complete path to a
     /// marker inside the value, the longest safely established prefix when a
     /// further edge would need dynamic behavior, an unsafe member of that
@@ -1699,7 +1699,7 @@ mod tests {
         );
     }
 
-    /// 015-COV-101: Materialized Value Evidence names one source with
+    /// Materialized Value Evidence names one source with
     /// that source's own admitted locator, `safe-label`, `safe-uri`, or none,
     /// and its required Portable Value Locator, exact or redacted, with the
     /// span where the sidecar maps one and without it where it does not.
@@ -1840,7 +1840,7 @@ mod tests {
         (evaluation, admitted)
     }
 
-    /// Decision 015-203: a marker is observed at the span the
+    /// A marker is observed at the span the
     /// sidecar maps for the value at its position, `member-value` at a member
     /// and `node` at an element, in the call-site source. A marker whose
     /// position has only another role mapped, or none, is observed in the
@@ -1899,7 +1899,7 @@ mod tests {
         );
     }
 
-    /// Decision 015-203: beside a sidecar that maps every
+    /// Beside a sidecar that maps every
     /// value and key of the file of the same text at its token, the root-value
     /// bounds are observed at the file's spans in the call-site source, a key
     /// past the single-string bound at its key's rather than its value's; a
@@ -2090,7 +2090,7 @@ mod tests {
     /// The file and the Snapshot of one value, whatever the file's member
     /// order, construct one `IntlifyConfig`, and exactly when the checks that
     /// gate profile projection admitted the whole root; a value with a
-    /// structural failure constructs none through either entry (015-COV-014, 015-COV-024).
+    /// structural failure constructs none through either entry.
     #[test]
     fn both_entries_converge_on_one_intlify_config_only_after_structural_admission() {
         for value in [minimal_config(), complete_config()] {
@@ -2120,7 +2120,7 @@ mod tests {
     /// root of another type, a missing member of the root and of a
     /// declaration, a member's value, an array element, an undeclared
     /// member's key at the root and nested in a declaration, a target, and a
-    /// group (015-COV-099), a malformed Profile ID's key, and a selector no
+    /// group, a malformed Profile ID's key, and a selector no
     /// declaration has, beside the declarations.
     fn locations() -> Vec<(Value, &'static str)> {
         let mut unversioned = minimal_config();
@@ -2211,7 +2211,7 @@ mod tests {
         free
     }
 
-    /// Decision 015-203: beside a sidecar that
+    /// Beside a sidecar that
     /// maps every value and key of the file of the same text at its token,
     /// Phases 2 and 3 observe the programmatic entry at the file's spans, a
     /// missing member at its owning object's, in the call-site source and

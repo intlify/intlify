@@ -299,6 +299,6 @@ These are named so that their absence is a decision rather than an oversight.
 - **Local persistence and production publication** — generations on disk, one current pointer, pending markers, the outcome of an interrupted transaction, locks, fault injection, and reopen, restart and multi-process tests (design 029), with retained provenance (design 018). They come with a later plan, once checked 015 inputs, policy bodies and a bootstrap format exist.
 - **Production authority** — only the explicitly test-owned context establishes authority. A production `LocalizationProjectProfile` and its checked inputs are design 015's.
 - **Target handles and the consumer handoff** — Phases 4 and 5, through designs 017, 019, 020, 024 and 028.
-- **Conditional selection** — 016-010 is accepted but not implemented, as in Phase 2.
+- **Conditional selection** — design 016 accepts it, but it is not implemented, as in Phase 2.
 - **Allocation as a measured operation** — drawing an ID is the host's, and is measured with the host that persists. The measurement reports candidate comparisons as unavailable rather than counting them.
 - **Two questions to the 017 and 019 owners** — an update does not record the membership it was planned against, so a reader replaying it cannot check that an inventory claiming to be complete covered every unit (plan 021, interpretation #11); and an inventory's basis does not include the binding configuration, so a configuration change is seen only where it changes the basis, which stops automatic newness and absence (interpretation #12).

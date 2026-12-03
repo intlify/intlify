@@ -52,7 +52,7 @@ fn corrected(resolved: &ResolvedLocales) -> Vec<Location> {
 
 /// Each blocking result as its subject's role and locale, and its code. A
 /// spelling without an identity has the unit every such spelling shares,
-/// which no longer holds the spelling (Decision 015-174).
+/// which no longer holds the spelling.
 fn issues(evaluation: &Evaluation) -> Vec<(String, Code)> {
     let key = |key: &LocaleKey| match key {
         LocaleKey::Canonical(locale) => locale.as_str().to_owned(),

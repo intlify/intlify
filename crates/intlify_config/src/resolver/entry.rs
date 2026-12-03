@@ -4,7 +4,7 @@
 //! Design 015's Phase 1, `entry-admission`, over strict file entry. The
 //! phase's first kind owns the entry dependency records and waits on nothing.
 //! The complete input is one singleton subject, of whose checks a
-//! file records ten (Decision 015-202). They run in check-rank order, each
+//! file records ten. They run in check-rank order, each
 //! waiting on the checks whose result it needs: the parser's tokens on the
 //! file's bytes, strict JSON on the tokens, duplicate
 //! members and the JSON-compatible domain on a syntactically parsed file,
@@ -390,7 +390,7 @@ impl Findings {
 }
 
 /// The duplicate members' Finding, with a candidate for each at its key,
-/// beside every other member of its name (Decision 015-194). The
+/// beside every other member of its name. The
 /// others are in the same object under the same name, so at the same Logical
 /// input path, and only their keys' spans differ.
 fn duplicates(
@@ -873,7 +873,7 @@ mod tests {
 
     /// A document exists only when every check a file records admits it: a
     /// check a test makes block holds the document back as a failure that
-    /// strict file entry found would (Decision 015-202).
+    /// strict file entry found would.
     #[test]
     fn a_document_needs_every_check_to_admit_it() {
         let fixture = FileFixture::new(&fixture_limits(100));
@@ -923,7 +923,7 @@ mod tests {
         assert_eq!(located(utf8[0].primary()), at(2, 3));
     }
 
-    /// Decision 015-194: a duplicate member is observed at its
+    /// A duplicate member is observed at its
     /// key and path, beside every other member of its name at theirs; a
     /// member the schema defines, or a valid Profile ID, keeps its name, and
     /// any other is redacted.

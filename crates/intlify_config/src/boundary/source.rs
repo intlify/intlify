@@ -7,7 +7,7 @@
 //! `programmatic-entry-identity-revision`, which admits a Programmatic Entry
 //! identity and revision against the digest of the admitted Snapshot. Each
 //! refuses with one of the seven reasons of its row, and the two rows spell
-//! the same checks (015-149, 015-170, 015-201).
+//! the same checks.
 //!
 //! An identity is a versioned identity-domain tag, `:`, and a non-empty
 //! payload. The tag is a name, `.v`, and a decimal version without a leading
@@ -186,7 +186,7 @@ pub(crate) fn read_pair(
 
 /// Admit a submitted Programmatic Entry pair, either part `None` when absent,
 /// against the admitted Snapshot whose digest is the Programmatic Entry
-/// revision, under the capability's bounds (015-201).
+/// revision, under the capability's bounds.
 pub(crate) fn admit_entry(
     identity: Option<&str>,
     revision: Option<&str>,
@@ -291,7 +291,7 @@ fn valid_tag(tag: &str) -> bool {
 }
 
 /// Lowercase ASCII letters, digits, `.`, and `-`, beginning and ending with a
-/// letter or digit (015-170).
+/// letter or digit.
 fn valid_name(name: &str) -> bool {
     let edge = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
     let bytes = name.as_bytes();
@@ -399,7 +399,7 @@ pub(super) mod tests {
     /// exact bytes: frozen preimages and digests that a Python script computed
     /// apart from this crate from 015's source-revision rule and the field
     /// framing
-    /// (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004).
+    /// (`.plans/drafts/025-pr7/t2-vectors.py`).
     #[test]
     fn both_revision_domains_digest_their_frozen_preimages() {
         let vectors: serde_json::Value =
@@ -697,7 +697,7 @@ pub(super) mod tests {
     /// Identities outside the form: no `:`, an empty payload, a tag without
     /// `.v` and a version, an empty name, a name that begins or ends with `.`
     /// or `-` or holds an uppercase letter or `_`, and a version with a
-    /// leading zero (015-COV-074).
+    /// leading zero.
     pub(in crate::boundary) const UNSTABLE: [&str; 21] = [
         "", "a.v0", "a.v0:", ":", ":p", "a:p", "a.v:p", "a.vx:p", "a.V0:p", ".v0:p", ".a.v0:p",
         "a..v0:p", "-a.v0:p", "a-.v0:p", "A.v0:p", "aB.v0:p", "a_b.v0:p", "a b.v0:p", "a.v01:p",
@@ -705,7 +705,7 @@ pub(super) mod tests {
     ];
 
     /// The contrasts: a name with `.` and `-` inside, a longer or zero
-    /// version, and payloads that hold a further `:` (015-COV-074).
+    /// version, and payloads that hold a further `:`.
     pub(in crate::boundary) const STABLE: [(&str, &str, &str); 7] = [
         ("x.y-z.v3:p", "x.y-z.v3", "p"),
         ("a.v12:p", "a.v12", "p"),
@@ -719,7 +719,7 @@ pub(super) mod tests {
     /// What a host knows of a source, none of which alone establishes a pair:
     /// a normalized path, a URI, a modification timestamp, filesystem
     /// metadata, a process-local object address, a stack frame, and a value
-    /// random per invocation (015-COV-073).
+    /// random per invocation.
     pub(in crate::boundary) const HOST_FACTS: [&str; 14] = [
         "config/intlify.json",
         "/repository/intlify.config.json",
@@ -778,7 +778,7 @@ pub(super) mod tests {
 
     /// Every pair applies one form: each spelling outside it is the row's
     /// unstable identity, and each contrast is admitted with the first `:`
-    /// as the end of its tag (015-COV-074).
+    /// as the end of its tag.
     #[test]
     fn every_pair_applies_the_identity_form() {
         for identity in UNSTABLE {
@@ -810,7 +810,7 @@ pub(super) mod tests {
 
     /// None of a host's facts establishes any pair, as its identity or as
     /// its revision, while the content-derived revision of each pair still
-    /// establishes it under a stable identity (015-COV-073).
+    /// establishes it under a stable identity.
     #[test]
     fn no_host_fact_alone_establishes_a_pair() {
         for fact in HOST_FACTS {

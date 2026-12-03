@@ -1040,7 +1040,7 @@ pub(crate) mod tests {
     /// never at reporting finalization: statuses, occurrences, the evidence
     /// index, entry dependencies, and the cause references of an entry that
     /// materialized no value, and the complete invocation's decision records
-    /// and semantic and materialized dependencies (015-COV-139).
+    /// and semantic and materialized dependencies.
     #[test]
     fn a_record_of_each_kind_past_a_domain_wide_bound_ends_its_domain_at_its_owner() {
         let (evaluation, causes) = entered();

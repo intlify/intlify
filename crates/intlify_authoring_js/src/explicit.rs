@@ -351,7 +351,7 @@ where
             [] => return self.report(unsupported, detail::intent_arguments(), call.span),
             [source] => (source, None),
             [source, parameters] => (source, Some(parameters)),
-            // There is no third argument: metadata is not an argument (016-002).
+            // There is no third argument: metadata is not an argument.
             [_, _, extra, ..] => {
                 return self.report(unsupported, detail::intent_arguments(), extra.span())
             }

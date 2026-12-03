@@ -15,8 +15,8 @@
 //! The occurrences retain each record under them, and then group
 //! the candidates that share a Finding Key and a primary Evidence, whose view
 //! is its identity. Within a group, related Evidence is merged and
-//! deduplicated in Evidence order without any record equal to the primary one
-//! (Decision 015-193), and the candidates' multiplicity becomes the ordinals
+//! deduplicated in Evidence order without any record equal to the primary one,
+//! and the candidates' multiplicity becomes the ordinals
 //! `0..n-1`, which follow neither physical nor worker order. Each
 //! ordinal is one record, `{ finding, primary, ordinal, related }`,
 //! whose ordinal is a decimal string. The Finding Occurrence Key is
@@ -575,7 +575,7 @@ mod tests {
 
     /// A group merges its candidates' related Evidence, each record once
     /// and in Evidence order, and leaves out any equal to its primary
-    /// Evidence (Decision 015-193).
+    /// Evidence.
     #[test]
     fn related_evidence_is_merged_once_in_order_without_the_primary() {
         let mut evaluation = Evaluation::default();

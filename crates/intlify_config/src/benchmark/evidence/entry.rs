@@ -239,7 +239,7 @@ mod tests {
 
     /// The example's file with its default locale twice: a duplicate member,
     /// so no value, and the duplicate's Logical input path the only path
-    /// Evidence carries (015-COV-125).
+    /// Evidence carries.
     fn duplicate(metadata: EvidenceMetadataLimits) -> Resolved {
         let member = br#""defaultRequestedLocale":"en""#;
         let mut prepared = prepared(R::Storefront);

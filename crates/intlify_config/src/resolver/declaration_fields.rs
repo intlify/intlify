@@ -6,7 +6,7 @@
 //! and each `policies` slot, map entry, and array element on its own, with
 //! its value, absent where an optional one is, or the causes of its absence.
 //! What structural admission did not admit suppresses only the work that
-//! reads it, while its independently admitted siblings continue (015-COV-025);
+//! reads it, while its independently admitted siblings continue;
 //! an undeclared member of the declaration belongs to no field.
 //!
 //! The checks decide: a field they admitted and the analysis did not, or a
@@ -423,7 +423,7 @@ mod tests {
     }
 
     /// A field structural admission rejected is unavailable with the
-    /// Findings under it, and its siblings stay admitted (015-COV-025).
+    /// Findings under it, and its siblings stay admitted.
     #[test]
     fn a_rejected_field_holds_back_only_itself() {
         let mut config = minimal_config();

@@ -36,7 +36,7 @@ mod observation;
 /// Explicit bounds for this stage, not a default or a formal capability body.
 /// Structural admission applies `max_structural_analysis_units`; provisional
 /// selection applies `max_profiles` and `max_profile_id_bytes`, which 015
-/// gives `profile-selection` (Decision 015-162).
+/// gives `profile-selection`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(clippy::struct_field_names, reason = "mirror the 015 bound IDs")]
 pub(crate) struct StructuralLimits {
@@ -152,7 +152,7 @@ impl<Policy, Target> AuthoringSchema<Policy, Target> {
     }
 
     /// Where each edge of `edges`, an internal path from the configuration
-    /// root, sits in this schema: `None` for an index (Decision 015-184).
+    /// root, sits in this schema: `None` for an index.
     pub(crate) fn places(&self, edges: &[Edge<'_>]) -> Vec<Option<Place>> {
         place::places(&self.binding.program, edges)
     }

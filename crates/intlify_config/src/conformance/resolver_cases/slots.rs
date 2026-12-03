@@ -4,8 +4,8 @@
 //! The Resolver Cases of the Profile Resolution Specification Input's slots:
 //! Phase 0's `project-profile` slot and Phase 5's seven. Every slot is an
 //! optional member of the input's raw form, absent when omitted, so each has
-//! a case without its member, refused as `missing-required-slot` (Decisions
-//! 015-097, 015-165). A slot that asserts a versioned specification also
+//! a case without its member, refused as `missing-required-slot`.
+//! A slot that asserts a versioned specification also
 //! has a case asserting another identity, which the resolver does not
 //! support, and one asserting another revision of its identity, which is
 //! incompatible; the vocabulary slot asserts an artifact, whose own checks
@@ -267,7 +267,7 @@ mod tests {
     /// Each slot case is refused for its slot's check, on both sides, with
     /// the code and reason of its change: a missing member is an incomplete
     /// input, another identity is unsupported, and another revision is
-    /// incompatible (Decisions 015-097, 015-135).
+    /// incompatible.
     #[test]
     fn each_slot_case_is_refused_for_its_change() {
         for (id, _, checks, code, change) in &REFUSED {

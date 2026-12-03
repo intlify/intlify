@@ -7,8 +7,8 @@
 //! Artifact Bindings that planning one group consumes, its members' Target
 //! Profiles and the Resource Limit Policy. Neither selects a group. 020 admits
 //! the selector, permitting omission only when the profile has one group, and
-//! the selector and the group it selects never enter the profile's state
-//! (015-COV-096). The conformance suite's Group ID selection Handoff Vectors
+//! the selector and the group it selects never enter the profile's state.
+//! The conformance suite's Group ID selection Handoff Vectors
 //! (`conformance/cases/handoff/`) hand 020 the same facts as the checked
 //! profile view's `deploymentGroups` and `targets`, with the Target Profiles
 //! `targets` references; 020 verifies what each selector selects.

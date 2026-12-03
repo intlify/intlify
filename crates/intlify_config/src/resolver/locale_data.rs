@@ -4,8 +4,7 @@
 //! Phase 5's reading of the Locale Canonicalization Data Artifact past its
 //! boundary, as the checks of its singleton subject. Each of the
 //! nine `bootstrapOnly.localeData` bounds is a check of its own, reporting
-//! `project-profile-bootstrap-limit-exceeded` with the bound's capability path
-//! (015-COV-041; Decision 015-160).
+//! `project-profile-bootstrap-limit-exceeded` with the bound's capability path.
 //!
 //! The checks run in the bounds' order, except that a bound measured from a
 //! decoded payload follows the read that decodes it: the two bounds
@@ -492,7 +491,7 @@ pub(crate) mod tests {
 
     /// Each bound admits its exact value, and the next is its own
     /// check's Finding with its capability path and total, the payload length
-    /// its first-over witness (015-157), leaving unevaluated only what needs
+    /// its first-over witness, leaving unevaluated only what needs
     /// the bound.
     #[test]
     fn each_bound_admits_its_limit_and_reports_the_next() {

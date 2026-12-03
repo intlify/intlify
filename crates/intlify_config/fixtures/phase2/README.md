@@ -151,7 +151,7 @@ Design 015 lists these beside the Phase 2 items. None is approximated here; Phas
 
 | Requirement | Owner |
 | --- | --- |
-| Explicit compatibility conversions such as `en_US` to `en-US`, `root` to `und`, and `Latn` to `und-Latn`, with conversion evidence | Design 029, whose compatibility adapter converts a legacy spelling before resolution (Decision 015-018) |
+| Explicit compatibility conversions such as `en_US` to `en-US`, `root` to `und`, and `Latn` to `und-Latn`, with conversion evidence | Design 029, whose compatibility adapter converts a legacy spelling before resolution |
 | The blocking configuration Finding for an invalid identifier, and the non-blocking Finding that carries a canonical replacement and its source | Phase 5. This crate's provider reports the rejection or the replacement |
 | Duplicate locales after canonicalization, one locale in independent roles, set order by unsigned bytes, permutations, and explicitly ordered sequences | Phase 3, in its [locale rows](../phase3/README.md#locales). The byte order itself is `canonical_locale_order_is_unsigned_byte_order_and_keeps_prefixes` |
 | Authoring spellings and the canonicalization specification in profile equality and digests | Phase 5 |

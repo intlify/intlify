@@ -53,7 +53,7 @@ fn decision() -> Unit {
 }
 
 /// The chosen candidate's body admission, a check of its own after the
-/// bounds that measure the candidate (Decision 015-164).
+/// bounds that measure the candidate.
 fn body() -> Unit {
     unit(PolicySubject::ResourceLimits, Check::CandidateBody)
 }

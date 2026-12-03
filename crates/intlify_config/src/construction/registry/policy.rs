@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Finding Registry's disclosure policies: one for each of design 015's
-//! seven evidence kinds, in a table beside the registry's rows (Decision 015-192).
+//! seven evidence kinds, in a table beside the registry's rows.
 //!
 //! A policy names the members every Evidence of its kind has and each
 //! component its view can retain: a leaf variant of a member of an Evidence
@@ -10,8 +10,8 @@
 //! `value.redacted-logical-path.redacted-member`. Each component has one of
 //! the two disclosure policies. A `non-secret-literal` component whose
 //! content is not fixed lists the classifications under which that content
-//! counts as non-secret: the owner's mark on an exact identity (Decision
-//! 015-185), the adapter's classification of a locator, a
+//! counts as non-secret: the owner's mark on an exact identity,
+//! the adapter's classification of a locator, a
 //! schema-defined name, an identifier key, or a canonical locale key,
 //! a declared Profile ID, and a vocabulary member's
 //! identity or an admitted envelope's exact reference. A
@@ -19,7 +19,7 @@
 //! evidence token replaces it.
 //!
 //! A resolver-input kind's policy also lists the component path shapes that
-//! some retained Evidence can carry, and no other (Decision 015-190):
+//! some retained Evidence can carry, and no other:
 //! each with its Safe Origin Kind, its fixed roles and their
 //! ranks, and the key that ends it, as the Resolver Input Component Path
 //! builds them. No Finding reaches the verification `mode` role, the root of
@@ -748,7 +748,7 @@ mod tests {
     /// The pinned shapes are those some retained Evidence carries: no
     /// verification `mode`, no Specification Input, verification, or
     /// capability root, and only the `bootstrapOnly` groups construction and
-    /// invocation check (Decision 015-190).
+    /// invocation check.
     #[test]
     fn a_resolver_input_policy_pins_only_reachable_shapes() {
         fn roles(shape: &PathShape) -> Vec<(&str, &str)> {

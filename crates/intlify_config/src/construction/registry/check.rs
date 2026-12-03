@@ -22,7 +22,7 @@
 //! examples, with the phase's area first, and a rule ID is the check ID after
 //! `015.`. A kind keyed by an identity or content uses `redacted-structure`,
 //! because classifying invalid content as non-secret would expose arbitrary
-//! values (Decision 015-157); every other kind uses `none`.
+//! values; every other kind uses `none`.
 //!
 //! A row's prerequisites are the checks its units wait on: a
 //! unit waits on a check whose result it needs, and is not evaluated without
@@ -31,7 +31,7 @@
 //! lists already waits on: earlier rows, and rows of its own kind, whose units
 //! an earlier subject may run at any check rank, such as the path that contains
 //! a field; a row whose units wait on the same check of an earlier subject
-//! lists itself (Decision 015-195). A check under the admitted
+//! lists itself. A check under the admitted
 //! Resource Limit Policy waits on every Policy recheck. Entry
 //! admission's complete input waits along the stages of strict file entry: the
 //! parser's tokens on the file's bytes, strict JSON on the tokens, duplicate
@@ -56,7 +56,7 @@
 //! first unit requires no check. Profile selection selects a
 //! declaration once structural admission admitted its boundary and its
 //! `resourceLimits` reference, and the later phases read its other fields one
-//! by one (015-COV-025; plan 025 interpretation #218): a row of a
+//! by one (plan 025 interpretation #218): a row of a
 //! later phase lists the structural checks of the fields its units read
 //! unless a check it lists already waits on them. The checks of the
 //! declaration's reference counts list those of `policies` and of the Target
@@ -89,7 +89,7 @@
 //! derives. Where its key can stand for distinct raw values, the
 //! payload derives only from its check, code, reason, Logical subject key,
 //! and bound authority, so past a bound it reports the first-over witness
-//! `limit + 1` even for one value (Decision 015-157). Elsewhere its key names
+//! `limit + 1` even for one value. Elsewhere its key names
 //! one value, whose exact total it reports. The strategy also
 //! names, for each code the row may report, the members of the code's
 //! `details` from 015's closed vocabulary, and the stable reasons
@@ -111,7 +111,7 @@
 //! parents ends at an unscoped kind; a prerequisite names a row once, never
 //! one of a later phase or of a kind its phase ranks later, and following
 //! prerequisites never comes back to a row by way of another row, while a row
-//! may name itself (Decision 015-195); every dependency record is owned
+//! may name itself; every dependency record is owned
 //! by exactly one row, which lists its record kind; and a row's
 //! payload strategy covers exactly the codes it may report, in their order.
 //! A row of
@@ -544,7 +544,7 @@ fn parents_end(domains: &BTreeMap<(Phase, SubjectKind), Domain<'_>>) -> bool {
 /// all of its dependent's in canonical unit order, and whether following the
 /// prerequisites that name other rows ends, so that no prerequisite cycle
 /// joins distinct rows. A row may name itself, whose units wait on
-/// the same check of an earlier subject (Decision 015-195).
+/// the same check of an earlier subject.
 fn prerequisites_end(rows: &[CheckRow]) -> bool {
     let named: BTreeMap<&str, &CheckRow> = rows
         .iter()
@@ -705,7 +705,7 @@ impl Shape {
 
 /// The shape of each kind's keys, from the key the resolver gives its
 /// subjects: none for a singleton, a field path in the owning scope for a
-/// single-valued field (Decision 015-155), an identity or a content projection
+/// single-valued field, an identity or a content projection
 /// in a map or collection, and a position in a semantic sequence. A parent's
 /// own key comes first in a parent-scoped key.
 #[expect(
@@ -778,7 +778,7 @@ const fn shape(kind: SubjectKind) -> Shape {
         | K::DeploymentGroupsDependency
         | K::DiagnosticDomain => (Singleton, None, None),
         // Structural admission: each scope level's fields and each identity
-        // map's keys (Decision 015-155).
+        // map's keys.
         K::RootField => (Field, Some("root"), None),
         K::ProfileKey | K::CapabilityProfileId | K::ProfileId => (Identity, Some("profiles"), None),
         K::ProfileField => (Field, Some("profile"), Some(K::ProfileKey)),
@@ -834,7 +834,7 @@ const fn shape(kind: SubjectKind) -> Shape {
             Some(K::NegotiationKey),
         ),
         // The fallback mapping's keys and, under each, its sequence and its
-        // candidates (Decision 015-158).
+        // candidates.
         K::MessageFallbackKey | K::FallbackSource => (Identity, Some("message-fallback"), None),
         K::FallbackSequence => (Field, Some("fallback-entry"), Some(K::FallbackSource)),
         K::FallbackCandidate => (
@@ -1244,7 +1244,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         // selection: its Profile ID, the selector naming it, and the structural
         // checks of its boundary and `resourceLimits` reference, which no check
         // of profile selection reports. No one reference's failure
-        // holds the count or the total back (015-COV-039).
+        // holds the count or the total back.
         K::CapabilityTargetProfileReference => &[&[
             "structural.profile.required-field",
             "structural.profile.field-value",
@@ -1282,7 +1282,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         // holds the field, or of the field's own value, and a key on the type
         // check of its map; an entry's value is typed under its map's type,
         // and the root under the analysis's measure. A type check thus waits
-        // on the same check of the path that contains it (Decision 015-195).
+        // on the same check of the path that contains it.
         K::RootField => &[
             &["structural.root.field-type"],
             &[
@@ -1327,7 +1327,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         // bounds, which read the admitted Snapshot alone, and the root-value
         // bounds measure the root that entry materializes, so they wait on
         // both. A unit waits only on the
-        // checks its entry path records (Decision 015-202), and the
+        // checks its entry path records, and the
         // JSON-compatible domain's pass alone needs the Snapshot's bounds
         // (plan 025 decision #266).
         K::CompleteInput => &[
@@ -1353,7 +1353,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         ],
         // The scan waits on the selected `resourceLimits` reference and the
         // collection's bounds; selection, on the scan and the reference's own
-        // bytes; and each later check, on the one before it (Decision 015-164).
+        // bytes; and each later check, on the one before it.
         K::ResourceLimits => &[
             &[
                 "structural.profile.required-field",
@@ -1623,7 +1623,7 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
             "target.requested-locales.directed",
         ]],
         // A Group ID's checks need its admitted key, and its member count an
-        // array to count (015-COV-039).
+        // array to count.
         K::Group => &[&[
             "structural.group-key.field-value",
             "group.groups.within-bound",
@@ -2002,8 +2002,8 @@ pub(crate) fn possible_record_kinds(kind: SubjectKind, check: Check) -> Vec<Reco
 /// codes, a Finding in that domain, its Entry-owned occurrences, and the
 /// evidence index they refer to, and in entry admission
 /// also the causes of a Shared projection that cannot materialize;
-/// both coverage decision records for the decision table
-/// (Decision 015-161), with the evidence index records its Coverage
+/// both coverage decision records for the decision table,
+/// with the evidence index records its Coverage
 /// Decision Evidence refers to, which it owns when no earlier unit refers
 /// to them; and the dependency records the check owns.
 /// Reporting finalization owns no ordinary record: its domains' terminal
@@ -2150,7 +2150,7 @@ const fn reasons(kind: SubjectKind, check: Check, code: Code) -> &'static [Reaso
     }
 }
 
-/// What each check's payloads derive from (Decision 015-157): only its key
+/// What each check's payloads derive from: only its key
 /// where the key can stand for distinct raw values, and otherwise the one
 /// value the key names.
 ///
@@ -2925,8 +2925,7 @@ mod tests {
                 .map(|id| place[id.as_str()])
                 .collect();
             // An earlier row, or a row of the same kind, whose units an
-            // earlier subject may run at any check rank, itself included
-            // (Decision 015-195).
+            // earlier subject may run at any check rank, itself included.
             assert!(
                 listed.iter().all(|&at| {
                     let prerequisite = &registry.rows[at];
@@ -3014,7 +3013,7 @@ mod tests {
             [C::TargetUnassigned, C::TargetAssignedToMultipleGroups]
         );
         // The bootstrap decision is two checks, and each artifactBootstrap
-        // bound one of its own (Decision 015-164).
+        // bound one of its own.
         assert_eq!(
             codes(K::ResourceLimits, Check::BootstrapCandidate),
             [
@@ -3634,7 +3633,7 @@ mod tests {
     }
 
     /// A row derives its payloads from its key alone where the key can stand
-    /// for distinct raw values (Decision 015-157), and otherwise from the one
+    /// for distinct raw values, and otherwise from the one
     /// value its key names.
     #[test]
     fn a_row_derives_its_payloads_from_its_key_alone_where_it_can_stand_for_several_values() {
@@ -4084,7 +4083,7 @@ mod tests {
     }
 
     /// A row may name itself, whose units wait on the same check of an
-    /// earlier subject; no cycle may join distinct rows (Decision 015-195).
+    /// earlier subject; no cycle may join distinct rows.
     #[test]
     fn a_row_may_name_itself_while_no_cycle_joins_distinct_rows() {
         let unique = "hydration.relation.unique";

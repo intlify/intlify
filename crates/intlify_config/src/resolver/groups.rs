@@ -31,13 +31,12 @@
 //! of its occurrences beside those in the other groups, the conflicting
 //! group/member evidence.
 //!
-//! Each group and each member occurrence is read on its own (015-COV-130).
+//! Each group and each member occurrence is read on its own.
 //! The counts take what was submitted, an entry whose key failed and a
 //! member that failed included. A value that failed has no subject here, and
 //! holds back only what needs it: a group's members and the partition wait on
 //! every occurrence, while a target's place is found from the groups that can
-//! be read and waits on the others only when none of those names it
-//! (015-COV-039).
+//! be read and waits on the others only when none of those names it.
 
 use std::collections::{BTreeMap, BTreeSet};
 

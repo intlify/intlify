@@ -861,7 +861,7 @@ mod tests {
     /// Over the committed artifact: each `localeData` bound admits
     /// the artifact's exact value, and one below it is that bound's Finding
     /// alone, with its path, its value, and the exact total, except the
-    /// payload length's first-over witness (Decision 015-157).
+    /// payload length's first-over witness.
     #[test]
     fn each_locale_data_bound_admits_its_exact_value_and_reports_the_next() {
         let exact = exact_bounds();

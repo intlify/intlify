@@ -10,7 +10,7 @@
 //! each code and reason it reports. A target is `worker`, the second
 //! group's, requesting a locale outside the project's set, overriding its
 //! default with one outside its own, or requesting one its Target Profile
-//! gives no direction (Decisions 015-028, 015-139).
+//! gives no direction.
 //! The web group names a target no one declares or one twice, and the second
 //! group leaves `worker` out of every group or adds the browser to it.
 //! A relation names an undeclared endpoint, which is also no
@@ -18,17 +18,17 @@
 //! Profile lacks its field's role; a relation's endpoints are one target; a
 //! relation is written twice; the server requests other locales or another
 //! default; the browser's Target Profile has another MF2 specification, the
-//! one statically known incompatibility (Decisions 015-034, 015-055);
+//! one statically known incompatibility;
 //! and the server and the browser each take both roles, with a
 //! relation each way. A Target Profile with both roles lists them in byte
 //! order, as its closed body requires. Each refusal of a group or a
 //! relation is one of the partition and the hydration validation that 015
-//! defines for every consumer (Decision 015-044).
+//! defines for every consumer.
 //!
 //! Each counting bound of `targetGrouping` these phases apply is set in the
 //! policy and the capability alike, one below and at what the storefront
 //! counts, after a second group or a second relation, to the worker in the
-//! web group, where it has only one (Decision 015-162).
+//! web group, where it has only one.
 //!
 //! Each case changes the configuration both entries spell, or the
 //! collection or a bound, common inputs, so each is paired.
@@ -492,8 +492,7 @@ mod tests {
     }
 
     /// Each counting bound's first-over case is refused for its bound one
-    /// past the limit, counted exactly, and its exact-bound case is checked
-    /// (Decision 015-162).
+    /// past the limit, counted exactly, and its exact-bound case is checked.
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, widen) in &COUNTED {
