@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Handoff Vectors of an Intent's source locale, for 016, and of the
-//! message locale fallback sequence, for 020 (D15:1369-1375, 1494-1522).
+//! message locale fallback sequence, for 020.
 //!
 //! 016 resolves every Intent to exactly one source locale. An
 //! application-owned Intent that omits its source locale inherits the
@@ -10,7 +10,7 @@
 //! stage when the profile records no default; an explicit application
 //! source locale stays authoritative over the default; and a library Intent
 //! keeps the source locale it published, never the application's default,
-//! failing library admission without that evidence (D15:1369-1375). The
+//! failing library admission without that evidence. The
 //! source-locale vectors hand over `projectLocales`, with or without a
 //! default, beside one Intent's owner and its explicit or published source
 //! locale, and expect the resolved source locale and where it came from, or
@@ -20,14 +20,14 @@
 //! requested locale first, then the configured sequence in its order, each
 //! literal as it is and the Intent source-locale candidate as that Intent's
 //! source locale. A sequence is complete: a literal's own sequence is never
-//! spliced in, and nothing implicit is added (D15:1503-1522). The fallback
+//! spliced in, and nothing implicit is added. The fallback
 //! vectors hand over `messageFallback` and `projectLocales` beside a
 //! requested locale and an Intent's source locale, and expect the complete
 //! candidate order, each candidate with its kind. Each Intent source locale
 //! differs from the requested locale and from every literal, since 020's
-//! Linker decides how such a candidate is probed (D15:1518).
+//! Linker decides how such a candidate is probed.
 //!
-//! 016 and 020 own the form of the inputs and the relationships (D15:3336),
+//! 016 and 020 own the form of the inputs and the relationships,
 //! which these spell in 015's words until they define it.
 
 use serde_json::{json, Value};
@@ -162,7 +162,7 @@ const fn fallback(
 }
 
 /// 015's example over Intents of three source locales, and two sequences
-/// that stay independent (D15:1505-1518).
+/// that stay independent.
 pub(super) const FALLBACK_VECTORS: [FallbackVector; 5] = [
     fallback("english-source", "ja-JP", "en", &["ja-JP", "ja", "en"]),
     fallback("french-source", "ja-JP", "fr", &["ja-JP", "ja", "fr"]),
@@ -288,7 +288,7 @@ mod tests {
 
     /// 016's resolution of one Intent's source locale, read from 015's rules
     /// as a decision table over the Intent's owner, its own locale, and the
-    /// project default (D15:1369-1375).
+    /// project default.
     fn other_source(locales: &Value, inputs: &Value) -> Value {
         let intent = &inputs["intent"];
         let own = intent
@@ -367,7 +367,7 @@ mod tests {
                 manifest["id"]
             );
             // No candidate repeats, so no probe representation is 020's
-            // Linker's to choose (D15:1518).
+            // Linker's to choose.
             let locales = expected
                 .iter()
                 .map(|candidate| candidate["locale"].as_str().unwrap())

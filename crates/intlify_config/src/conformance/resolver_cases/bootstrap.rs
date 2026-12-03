@@ -5,18 +5,18 @@
 //! each check of the selected `resourceLimits` reference in its order: the
 //! metadata scan, candidate selection, the chosen candidate's envelope
 //! depth, decoded allocation, and validation work, its body admission, and
-//! the comparison with the capability (D15:1694-1711).
+//! the comparison with the capability.
 //!
 //! Each `bootstrapOnly.artifactBootstrap` bound has a case one below what
-//! the bootstrap counts and one at it, set in the capability alone (D15:3413,
-//! Decision 015-164), past the bound with its root-scoped at-least witness
+//! the bootstrap counts and one at it, set in the capability alone (Decision 015-164),
+//! past the bound with its root-scoped at-least witness
 //! (Decision 015-061). Candidate selection has a case for each reason it
 //! rejects the reference with: the reference's own kind and specification
 //! revision, a conflicting or duplicate member in its group, and each
 //! mismatch tier down to no related candidate (Decisions 015-103, 015-111).
 //! Body admission has a case for each of its four reasons, and the
-//! comparison one for a policy that needs more than the capability allows
-//! (D15:1776). Every case changes the configuration or the common inputs
+//! comparison one for a policy that needs more than the capability allows.
+//! Every case changes the configuration or the common inputs
 //! both entries share, so each is paired.
 
 use serde_json::{json, Value};
@@ -69,7 +69,7 @@ static WORK: [Work; 4] = [
 
 /// What the bootstrap counts of the storefront under `bound`: the metadata
 /// scan reads every member's tuple fields, and the other three measure the
-/// selected policy, the chosen candidate (D15:1852).
+/// selected policy, the chosen candidate.
 fn work_count(storefront: &Storefront, bound: WorkBound) -> u64 {
     let selected = &storefront.members[0];
     let content = selected["body"]["content"]
@@ -137,7 +137,7 @@ const COLLECTION: &str = "project-profile-artifact-collection-not-admitted";
 const POLICY: &str = "project-profile-resource-policy-not-admitted";
 
 /// The cases candidate selection and body admission refuse, in the order of
-/// 015's closed decision (D15:1694-1711).
+/// 015's closed decision.
 static REFUSED: [Refused; 14] = [
     (
         "015-bootstrap-role-kind-mismatch",
@@ -345,7 +345,7 @@ mod tests {
 
     /// Each work bound's first-over case is refused for its bound one past
     /// the limit, counted exactly before the work it protects, and its
-    /// exact-bound case is checked (D15:1852, 3413).
+    /// exact-bound case is checked.
     #[test]
     fn each_work_case_reports_its_bound_one_past_the_limit() {
         for &(bound, exceeded, at_bound, checks) in &WORK {
@@ -374,7 +374,7 @@ mod tests {
 
     /// Each case candidate selection or body admission refuses reports its
     /// one check with the code and reason of its step of 015's closed
-    /// decision, on both sides (D15:1694-1711, Decision 015-111).
+    /// decision, on both sides (Decision 015-111).
     #[test]
     fn each_refused_case_shows_its_code_and_reason() {
         for &(id, check, code, reason, _, _) in &REFUSED {
@@ -392,7 +392,7 @@ mod tests {
 
     /// A policy that needs one artifact more than the capability's
     /// `policyComparable` allows is admitted and then refused as
-    /// incompatible, beside the bound it needs more of (D15:1776).
+    /// incompatible, beside the bound it needs more of.
     #[test]
     fn a_policy_needing_more_than_the_capability_is_incompatible() {
         let (_, done) = run_of(INCOMPATIBLE);

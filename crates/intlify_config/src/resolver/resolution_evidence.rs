@@ -2,31 +2,29 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! Design 015's Resolution Evidence projections: what reporting finalization
-//! makes of the slices each diagnostic domain committed (D15:1162-1184,
-//! 2144).
+//! makes of the slices each diagnostic domain committed.
 //!
 //! Finalization only orders. Every record keeps the owner and bytes its slice
 //! committed it with, and no record is added, dropped, or moved to the other
-//! domain (D15:2144, 2212). A projection holds its records record kind by
-//! record kind, in 015's order of record kinds (D15:2519), and each kind's
+//! domain. A projection holds its records record kind by
+//! record kind, in 015's order of record kinds, and each kind's
 //! records in canonical order. The slices commit unit by unit in canonical
 //! unit order, so their order is already canonical for every kind but the
-//! evidence index: Findings in their total order and occurrences in theirs
-//! (D15:2214, 2390), Shared-unavailability causes by the Finding Keys they
-//! name (D15:1166), statuses and semantic dependencies by their owners, and
+//! evidence index: Findings in their total order and occurrences in theirs,
+//! Shared-unavailability causes by the Finding Keys they
+//! name, statuses and semantic dependencies by their owners, and
 //! the decision table's records and the dependency records of one owner in
-//! the order their slice holds them (D15:1608, 1612; plan 025 interpretation
-//! #244). A slice holds an index
+//! the order their slice holds them (plan 025 interpretation #244).
+//! A slice holds an index
 //! record for each Evidence it is the first to refer to, so the domain's
-//! index is reordered by the Evidence comparisons (D15:841-843, 2506; plan
-//! 025 interpretation #250).
+//! index is reordered by the Evidence comparisons (plan 025 interpretation #250).
 //!
 //! A domain that a bound exhausted also holds its terminal Finding and terminal
-//! state, which take its reserved slots rather than being records of a slice
-//! (D15:1973, 2409, 2519), and, without a Shared projection, the Entry reserve
-//! holds the Shared-unavailability cause that names the Entry terminal Finding
-//! (D15:2015). Resolution Evidence reserves no Rust struct or wire encoding
-//! (D15:1162), so the projection keeps them beside its records.
+//! state, which take its reserved slots rather than being records of a slice,
+//! and, without a Shared projection, the Entry reserve
+//! holds the Shared-unavailability cause that names the Entry terminal Finding.
+//! Resolution Evidence reserves no Rust struct or wire encoding,
+//! so the projection keeps them beside its records.
 
 use serde_json::Value;
 
@@ -173,7 +171,7 @@ mod tests {
     /// What `check` asserts of each domain's projection within every bound,
     /// with the domain's committed records, for each of three invocations: the
     /// complete one, `failing`'s, and `entered`'s, which materializes no value.
-    /// Each record's view is the one its bytes count (D15:2519).
+    /// Each record's view is the one its bytes count.
     fn each_projection(mut check: impl FnMut(&Projection<'_>, &[(&Unit, Retained<'_>)])) {
         each_viewed_projection(|projection, records, _| check(projection, records));
     }
@@ -234,7 +232,7 @@ mod tests {
     /// record kind in 015's order of record kinds, each with the owner and
     /// bytes it was committed with. Every kind but the evidence index keeps
     /// the order its slices committed it in; the three invocations hold all
-    /// twelve kinds between them (D15:2144, 2212, 2519).
+    /// twelve kinds between them.
     #[test]
     fn a_projection_groups_its_records_by_kind_and_keeps_each_kinds_order() {
         let mut kinds = BTreeSet::new();
@@ -260,10 +258,11 @@ mod tests {
     }
 
     /// One record of each of the twelve kinds is charged the frozen `C` of
-    /// its accounting view. A Python script wrote each view from D15:2473-2519
+    /// its accounting view. A Python script wrote each view from 015's
+    /// accounting views
     /// and framed it apart from this crate, reading only each row's strategy,
     /// scope, projection, severity, and blocking state from the committed
-    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`; D15:3468).
+    /// registries (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004).
     #[test]
     fn each_record_kinds_accounting_view_is_its_frozen_vector() {
         let vectors: Value =
@@ -336,11 +335,10 @@ mod tests {
 
     /// Rejected envelopes and an unsafe vocabulary member reach retained
     /// records and Finding Occurrence Keys only as the `redacted-key` of their
-    /// JSON type, whose frozen tokens the vectors hold (D15:2469). Their raw
+    /// JSON type, whose frozen tokens the vectors hold. Their raw
     /// bodies, keys, secret-resolving locators, and direct digests are absent,
     /// the position each was submitted at changes nothing, and an injected
-    /// collision keeps the two keys apart by their ordinals (D15:826, 828,
-    /// 835, 3516).
+    /// collision keeps the two keys apart by their ordinals (015-COV-052).
     #[test]
     fn rejected_inputs_leave_nothing_raw_in_retained_records() {
         const CANARIES: [&str; 5] = [
@@ -427,8 +425,7 @@ mod tests {
 
     /// The index takes the Evidence comparisons, not the order of the slices
     /// that first referred to each Evidence, which differ for at least one of
-    /// the invocations; each Evidence has one index record (D15:841-843,
-    /// 2506; plan 025 interpretation #250).
+    /// the invocations; each Evidence has one index record (plan 025 interpretation #250).
     #[test]
     fn the_evidence_index_takes_the_evidence_order() {
         let mut reordered = false;
@@ -450,8 +447,7 @@ mod tests {
     /// several units own: Findings in their total order, occurrences by
     /// Finding, primary Evidence, and ordinal, and statuses, causes, and
     /// semantic dependencies by their owners, with every kind's order checked
-    /// over at least two records (D15:2214, 2390; plan 025 interpretation
-    /// #244).
+    /// over at least two records (plan 025 interpretation #244).
     #[test]
     fn the_kinds_several_units_own_come_in_their_canonical_order() {
         let mut checked = BTreeSet::new();
@@ -514,7 +510,7 @@ mod tests {
 
     /// A domain that a bound exhausted projects the prefix it committed as
     /// it projects it within every bound, and holds the terminal Finding and
-    /// state of how it was exhausted (D15:1186, 2212, 2409, 2519).
+    /// state of how it was exhausted.
     #[test]
     fn an_exhausted_domain_holds_its_terminal_finding_and_state() {
         failing().resolve(|evaluation, _| {
@@ -578,7 +574,7 @@ mod tests {
 
     /// Without a Shared projection, the reserve of the exhausted Entry domain
     /// also holds the Shared-unavailability cause that names its terminal
-    /// Finding (D15:2015, 2409).
+    /// Finding.
     #[test]
     fn without_a_value_the_entry_reserve_holds_the_unavailability_cause() {
         let (evaluation, causes) = entered();

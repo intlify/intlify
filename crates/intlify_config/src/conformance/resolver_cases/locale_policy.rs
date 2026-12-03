@@ -3,28 +3,28 @@
 
 //! The Resolver Cases of locale policy resolution, Phase 8, which resolves
 //! the negotiation aliases, the message fallback, and the coverage table
-//! under their admitted specifications (D15:2137).
+//! under their admitted specifications.
 //!
 //! Each check that refuses a policy has a case of each reason it reports:
 //! an alias key named twice, to the same or another destination, and a
-//! destination outside the requested set (D15:2419); a fallback source
+//! destination outside the requested set; a fallback source
 //! named twice or outside the requested set, and a sequence that names its
-//! own source, a literal twice, or the Intent source twice (D15:1520,
-//! 2423); and two coverage rules that decide one cell apart, one normalized
+//! own source, a literal twice, or the Intent source twice;
+//! and two coverage rules that decide one cell apart, one normalized
 //! domain twice, and a rule that selects a locale outside the requested
 //! set, a locale or a surface class twice, or a class outside the
-//! vocabulary (D15:2427). A key named twice in another spelling of its
+//! vocabulary. A key named twice in another spelling of its
 //! locale also reports Phase 7's non-canonical warning for that spelling,
 //! since one locale's two spellings cannot both be canonical.
 //!
 //! A fallback candidate and a coverage locale selector, which Phase 7
 //! leaves to this phase, are spelled as the locale resolution cases spell
 //! theirs; past the identifier bound each reports the first-over witness,
-//! since its subject can group distinct raw spellings (D15:2007, 2204). Each
+//! since its subject can group distinct raw spellings. Each
 //! counting bound this phase applies is set in the policy and the capability
 //! alike, one below and at what the storefront counts, after one more alias
-//! and fallback source where it has only one (D15:1899-1906, 3413,
-//! Decision 015-162). A fallback sequence's key can also group distinct raw
+//! and fallback source where it has only one (Decision 015-162).
+//! A fallback sequence's key can also group distinct raw
 //! spellings, so its bound reports the witness `limit + 1`; under the
 //! probe's limit of one that is two, the storefront's two candidates, which
 //! its checked exact-bound case confirms.
@@ -422,7 +422,7 @@ mod tests {
     /// Each changed case is blocked on both sides by one error with its
     /// code and reason, and a key named twice in another spelling also
     /// warns that the spelling is non-canonical, suggesting the storefront's
-    /// key (D15:1520, 2419, 2423, 2427).
+    /// key.
     #[test]
     fn each_changed_case_is_refused_with_its_reason() {
         for ((id, checks, _, _), (refused, code, reason, warned)) in CHANGED.iter().zip(&REFUSALS) {
@@ -456,7 +456,7 @@ mod tests {
 
     /// Each canonical case reports its place's spelling at its check, past
     /// the bound with the first-over witness, since a candidate's and a
-    /// selector's subjects can group distinct raw spellings (D15:2007, 2204).
+    /// selector's subjects can group distinct raw spellings.
     #[test]
     fn each_canonical_case_reports_its_place_s_spelling() {
         for (kept, check, ids, _) in &PLACES {
@@ -470,7 +470,7 @@ mod tests {
     /// past the limit, counted exactly but for a fallback sequence, whose
     /// key can group distinct raw spellings of its source and so reports the
     /// first-over witness, and its exact-bound case is checked
-    /// (D15:1899-1906, 2007, 3413, Decision 015-162).
+    /// (Decision 015-162).
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, widen) in &COUNTED {

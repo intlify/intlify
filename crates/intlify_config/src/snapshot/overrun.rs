@@ -3,8 +3,8 @@
 
 //! The formal Snapshot a binding submits of a value that overruns a
 //! `bootstrapOnly.snapshot` bound: the canonical tree with the terminal
-//! marker in place of the first overrun and no node after it (D15:868;
-//! Decision 015-199), and the submitted form of a canonical tree. The
+//! marker in place of the first overrun and no node after it (Decision 015-199),
+//! and the submitted form of a canonical tree. The
 //! benchmark builds its Snapshot edges with it, and the conformance suite
 //! its Resolver Cases at a Snapshot bound.
 
@@ -13,7 +13,7 @@ use crate::boundary::snapshot::{SubmittedMarker, SubmittedNode};
 use crate::input_limits::Bound;
 use crate::snapshot::{Marker, Node, SnapshotBound, SnapshotCounts, BOOTSTRAP_LIMIT_EXCEEDED};
 
-/// A frame's tag and `U64` payload length (D15:874).
+/// A frame's tag and `U64` payload length.
 const HEADER: u64 = 9;
 
 /// Where a node sits in the container that holds it.
@@ -25,7 +25,7 @@ pub(crate) enum Slot {
 
 /// The tree at `root` with the terminal marker of `bound`, its witness
 /// `limit + 1`, at the first overrun and no node after it in traversal
-/// order (D15:868; 015-199). `None` when the tree fits.
+/// order (015-199). `None` when the tree fits.
 pub(crate) fn overrun(root: Node, bound: SnapshotBound, limit: Bound) -> Option<Node> {
     let path = first_overrun(&root, bound, limit.get())?;
     let witness = limit.get() + 1;
@@ -60,10 +60,10 @@ pub(crate) fn place(mut root: Node, path: &[Slot], node: Node) -> Option<Node> {
 
 /// The path to where a binding inspecting the tree at `root` in traversal
 /// order, each edge before the node it holds, finds the first overrun of
-/// `bound` at `limit`, each unit counted as the bound's row counts it
-/// (D15:868, 1797-1805): the node that overruns it, the edge for a
+/// `bound` at `limit`, each unit counted as the bound's row counts it:
+/// the node that overruns it, the edge for a
 /// collection entry or traversal unit, and for a key the object that owns
-/// it, as no Snapshot key can be a marker (D15:4050). `None` when the tree
+/// it, as no Snapshot key can be a marker (015-199). `None` when the tree
 /// fits. Walked without recursion, each visited node's place kept to read a
 /// path back (plan 025 decision #298).
 fn first_overrun(root: &Node, bound: SnapshotBound, limit: u64) -> Option<Vec<Slot>> {
@@ -255,7 +255,7 @@ mod tests {
         assert!(*admitted.root() == *expected, "{bound:?}");
     }
 
-    /// D15:868, 1797-1805, 4050: inspecting in traversal order, each edge
+    /// 015-199: inspecting in traversal order, each edge
     /// before the node it holds, the binding puts the terminal marker where
     /// the first node overruns a bound, where the first edge overruns a
     /// collection entry or traversal unit, and, for a key that overruns a

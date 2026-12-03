@@ -61,7 +61,7 @@ literal_type!(ExecutionModel, "same-process-synchronous-ordinary-core");
 literal_type!(Concurrency, "sequential-cases-calling-thread-no-workers");
 
 /// Design 026's common grouping of the costs of one of design 015's phases:
-/// their category, operation class, and Performance Surface (D26:2804-2813).
+/// their category, operation class, and Performance Surface.
 /// The complete invocation's costs are workflows on the product workflow
 /// surface, and the peak memory's are on the core surface whatever interval
 /// they observe; every other phase of 015's is a component on the core
@@ -269,10 +269,10 @@ impl CaseProjection {
 
     /// The peak live memory of a case's interval: the same fixture, workload,
     /// and execution state as its duration, and its variant with the entry
-    /// kind the memory cost does not name (D15:2797), under the memory pair
+    /// kind the memory cost does not name, under the memory pair
     /// and its grouping, the observer's method, and the domain of what it
     /// observes: an invocation of a resolver in the case's state, or a
-    /// construction, whose case names no resolver state (D15:2810).
+    /// construction, whose case names no resolver state.
     fn memory(duration: Self, memory: PeakMemory, boundary: Boundary, method: Method) -> Self {
         let (category, operation_class, performance_surface) = grouping(memory.phase);
         let domain = match duration.variant.resolver {

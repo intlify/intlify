@@ -4,7 +4,7 @@
 //! v0.1 snapshot compatibility guard tests.
 //!
 //! These tests lock in the surface that
-//! `design/003-ox-mf2-binary-ast-format-changelog.md` calls out as
+//! design 003 calls out as
 //! requiring a changelog entry on intentional change. A failure here
 //! is a signal to update both the format design doc and the
 //! changelog.

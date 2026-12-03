@@ -2,7 +2,7 @@
 
 # Validator schema fixtures
 
-Design 015's [revision `"0"`](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#active-project-profile-specification-and-profile-resolution-specification-input) validates schema artifacts under Draft 7 and counts its work in schema nodes and `$ref` occurrences. This file states how revision `"0"` reads a schema document before it validates anything with it, and maps each rule to where it is checked.
+Design 015's revision `"0"` validates schema artifacts under Draft 7 and counts its work in schema nodes and `$ref` occurrences. This file states how revision `"0"` reads a schema document before it validates anything with it, and maps each rule to where it is checked.
 
 ## Running them
 

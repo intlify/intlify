@@ -3,15 +3,15 @@
 
 //! The Case Schema: the closed form of the suite's five manifest kinds.
 //!
-//! Every manifest the Suite Index lists passes the Case Schema (D15:3031).
+//! Every manifest the Suite Index lists passes the Case Schema.
 //! Its root admits exactly one of the five kinds, each a closed object whose
-//! `manifestKind` names it: a Resolver Construction Case (D15:3035-3061), a
-//! Resolver Input Admission Case (D15:3110-3170), a Resolver Case
-//! (D15:3176-3242), a Handoff Vector (D15:3314-3354), and a Conditional
-//! Obligation (D15:3358-3400). The schema closes what those sections fix: the
+//! `manifestKind` names it: a Resolver Construction Case, a
+//! Resolver Input Admission Case, a Resolver Case,
+//! a Handoff Vector, and a Conditional
+//! Obligation. The schema closes what those sections fix: the
 //! ID grammars, the `traceability` member and its rule-ID grammars, the 38
 //! construction failure reasons, each boundary kind's failure reasons and the
-//! form of its admitted input (D15:3144-3158, 3261-3270), the slots of the two
+//! form of its admitted input, the slots of the two
 //! admission steps' failures, the closed reasons of an unpaired entry, the
 //! relations, the verification owners, and the nineteen rows of the
 //! obligation table. Each vocabulary is written from this crate's own: the
@@ -19,7 +19,7 @@
 //! groups, the artifact kinds, and the Snapshot marker reasons.
 //!
 //! Beside the forms, the schema pins the failure precedence as its top-level
-//! `failurePrecedence` (D15:3274): each boundary kind's ordered
+//! `failurePrecedence`: each boundary kind's ordered
 //! `{ check, reason }` rows, and for the construction cases a reference to
 //! the construction-admission body that holds the construction rows. Draft 7
 //! ignores the keyword, so it changes nothing that the schema admits.
@@ -31,8 +31,8 @@
 //! suite-root-relative path and a file digest only. The construction input
 //! fixture is here: each of the five components as its declared tuple, a
 //! decoded JSON value, and its bytes, the two containers with their members
-//! by `schemaVersion` and by role (D15:3257). Bytes are lowercase
-//! hexadecimal or a reference to a file the case keeps them in (D15:3248-3253).
+//! by `schemaVersion` and by role. Bytes are lowercase
+//! hexadecimal or a reference to a file the case keeps them in.
 
 use serde_json::{json, Map, Value};
 
@@ -91,7 +91,7 @@ const COVERAGE_ITEM_PATTERN: &str = "^015-COV-[0-9]{3}$";
 
 /// A Coverage inventory reference a manifest's `traceability` names: an
 /// item's ID, or the ID of the part of an item with several owners that one
-/// verification owner verifies, `015-COV-NNN/<owner>` (D15:3457).
+/// verification owner verifies, `015-COV-NNN/<owner>`.
 fn coverage_reference_pattern() -> String {
     format!(
         "^015-COV-[0-9]{{3}}(?:/(?:{}))?$",
@@ -103,7 +103,7 @@ fn coverage_reference_pattern() -> String {
 /// base64url of 32 bytes, whose last character carries four bits.
 const CONSTRUCTION_IDENTITY_PATTERN: &str = "^rci0_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$";
 
-/// Bytes in lowercase hexadecimal, two digits a byte (D15:3250).
+/// Bytes in lowercase hexadecimal, two digits a byte.
 const HEX_PATTERN: &str = "^(?:[0-9a-f]{2})*$";
 
 /// A decimal number's text.
@@ -153,7 +153,7 @@ impl ManifestKind {
 }
 
 /// Design 015's boundary kinds, each with its closed failure reasons in the
-/// order of its row (D15:3144-3158).
+/// order of its row.
 pub(crate) const BOUNDARIES: [(&str, &[&str]); 13] = [
     (
         "profile-resolution-specification-input",
@@ -301,8 +301,8 @@ pub(crate) const BOUNDARIES: [(&str, &[&str]); 13] = [
 ];
 
 /// Each boundary kind's failure precedence, in the order of [`BOUNDARIES`]:
-/// its ordered `{ check, reason }` rows, the first failing row deciding
-/// (D15:3162, 3274). Each row places one of the boundary's checks at the
+/// its ordered `{ check, reason }` rows, the first failing row deciding.
+/// Each row places one of the boundary's checks at the
 /// position of the general order that the check takes, in the order the
 /// boundary applies them, so a row lists its reasons in the order of the
 /// first position each occupies. A reason can take several positions, such
@@ -514,7 +514,7 @@ pub(crate) const COMMON_SLOTS: [(SafeOriginKind, &str); 6] = [
 
 /// The value boundaries of a file entry's slots, each with the kinds of its
 /// value. Each entry is admitted in a step of its own, which lists failures
-/// of its own slots only (D15:3166).
+/// of its own slots only.
 const FILE_ENTRY_SLOTS: [(SafeOriginKind, &[&str]); 2] = [
     (
         SafeOriginKind::ConfigurationFile,
@@ -542,8 +542,7 @@ const PROGRAMMATIC_ENTRY_SLOTS: [(SafeOriginKind, &[&str]); 2] = [
     ),
 ];
 
-/// The boundary kinds whose admitted input is `{ "json": <value> }`
-/// (D15:3263).
+/// The boundary kinds whose admitted input is `{ "json": <value> }`.
 const JSON_NORMALIZED: [&str; 6] = [
     "profile-resolution-specification-input",
     "intent-surface-class-vocabulary-artifact",
@@ -553,7 +552,7 @@ const JSON_NORMALIZED: [&str; 6] = [
     "implementation-capability",
 ];
 
-/// The owners a traceability record or a manifest may name (D15:3438).
+/// The owners a traceability record or a manifest may name.
 pub(crate) const VERIFICATION_OWNERS: [&str; 14] = [
     "intlify_config",
     "016",
@@ -571,7 +570,7 @@ pub(crate) const VERIFICATION_OWNERS: [&str; 14] = [
     "product-integration",
 ];
 
-/// The owners of a Handoff Vector (D15:3340-3352).
+/// The owners of a Handoff Vector.
 const HANDOFF_OWNERS: [&str; 11] = [
     "016", "019", "020", "021", "022", "023", "024", "025", "026", "027", "030",
 ];
@@ -592,7 +591,7 @@ const PROGRAMMATIC_ONLY_REASONS: [&str; 4] = [
     "safe-host-inspection",
 ];
 
-/// The kind of a relation between two Resolver Cases (D15:3310).
+/// The kind of a relation between two Resolver Cases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RelationKind {
     ProfileEqual,
@@ -628,8 +627,8 @@ impl RelationKind {
 }
 
 /// The conditional obligations of revision `"0"`: the ID, the activation,
-/// the not-applicable reason, and the verification owner of each row
-/// (D15:3380-3400). Rows `015-HV-003` to `015-HV-013` wait, one for each
+/// the not-applicable reason, and the verification owner of each row.
+/// Rows `015-HV-003` to `015-HV-013` wait, one for each
 /// Handoff Vector owner, until that owner defines the form of its vectors.
 pub(crate) const OBLIGATIONS: [(&str, &str, &str, &str); 19] = [
     (
@@ -861,8 +860,8 @@ fn shared(definitions: &mut Map<String, Value>) {
 }
 
 /// A Resolver Construction Case: success with its identity, or one closed
-/// failure reason, the input-limit reason alone with the bound it crossed
-/// (D15:3061, 3106). Construction never invokes the resolver.
+/// failure reason, the input-limit reason alone with the bound it crossed.
+/// Construction never invokes the resolver.
 fn construction(definitions: &mut Map<String, Value>) {
     let reasons = of::<ConstructionFailure>();
     let limit = "construction-input-limit-exceeded";
@@ -903,7 +902,7 @@ fn construction(definitions: &mut Map<String, Value>) {
     construction_fixture(definitions);
 }
 
-/// The construction input fixture (D15:3257): each component present is its
+/// The construction input fixture: each component present is its
 /// declared tuple, which construction reads as a decoded JSON value, and the
 /// declared artifact's bytes, and the two containers add their members' bytes,
 /// the Configuration Schema Authority Set's by `schemaVersion` and the
@@ -944,7 +943,7 @@ fn construction_fixture(definitions: &mut Map<String, Value>) {
     );
 }
 
-/// A canonical Snapshot node (D15:3255).
+/// A canonical Snapshot node.
 fn snapshot_node(definitions: &mut Map<String, Value>) {
     let ordinary = MARKER_REASONS
         .iter()
@@ -993,7 +992,7 @@ fn snapshot_node(definitions: &mut Map<String, Value>) {
     );
 }
 
-/// A selector as its boundary admits it (D15:3257, 3266).
+/// A selector as its boundary admits it.
 fn selector(definitions: &mut Map<String, Value>) {
     definitions.insert(
         "admittedSelector".into(),
@@ -1012,7 +1011,7 @@ fn selector(definitions: &mut Map<String, Value>) {
 }
 
 /// The input fixture of each boundary kind in the table, by the name of its
-/// definition (D15:3164, 3257).
+/// definition.
 pub(crate) const ADMISSION_FIXTURES: [(&str, &str); 13] = [
     (
         "profile-resolution-specification-input",
@@ -1055,7 +1054,7 @@ pub(crate) const ADMISSION_FIXTURES: [(&str, &str); 13] = [
 
 /// The input fixture of each admission step's kind, by the name of its
 /// definition: the Common Invocation Input Set's, and an entry's beside the
-/// capability value that bounds it (D15:3168, 3170, 3257).
+/// capability value that bounds it.
 pub(crate) const STEP_FIXTURES: [(&str, &str); 2] = [
     (COMMON_SET, "commonInvocationInputFixture"),
     (ENTRY_SET, "entryInputFixture"),
@@ -1070,14 +1069,14 @@ pub(crate) fn input_fixture(kind: &str) -> Option<(&'static str, &'static str)> 
         .find(|(name, _)| *name == kind)
 }
 
-/// The input fixtures of the boundary kinds in the table (D15:3164, 3257). A
+/// The input fixtures of the boundary kinds in the table. A
 /// boundary that reads capability bounds holds the capability value beside
 /// its input, a decoded value the harness admits first; the Verification
 /// Input also holds the assertion the boundary takes as a parameter. An
 /// omitted input is an absent one, but for the selector and the call-site
 /// sidecar, whose absence is admitted and has no normalized form of its own
 /// here: an absent selector is the `absent` report, and an absent sidecar is
-/// an entry's (D15:3170). A refused input must be representable:
+/// an entry's. A refused input must be representable:
 /// bytes are any byte sequence, a Snapshot node any object, and a report any
 /// of its closed forms, the unsafe host inspection included.
 fn admission_fixtures(definitions: &mut Map<String, Value>) {
@@ -1204,7 +1203,7 @@ fn admission_fixtures(definitions: &mut Map<String, Value>) {
     }
 }
 
-/// The input fixtures of the two admission steps (D15:3168, 3170, 3257). A
+/// The input fixtures of the two admission steps. A
 /// common invocation input fixture holds the Verification Input assertion
 /// and one member per slot, keyed by the Safe Origin Kind ID the slot fixes:
 /// the slot's candidate and, as its input, what the slot's boundary fixture
@@ -1303,8 +1302,7 @@ fn locator() -> Value {
     json!({ "oneOf": forms })
 }
 
-/// The admitted input of one boundary kind, as an admitted case states it
-/// (D15:3261-3270).
+/// The admitted input of one boundary kind, as an admitted case states it.
 fn normalized(kind: &str) -> Value {
     match kind {
         _ if JSON_NORMALIZED.contains(&kind) => definition("jsonObject"),
@@ -1362,7 +1360,7 @@ fn step_failures(slots: &[(SafeOriginKind, &[&str])]) -> Value {
 }
 
 /// A Resolver Input Admission Case: one boundary kind with its reasons and
-/// admitted form, or one of the two admission steps (D15:3142-3170).
+/// admitted form, or one of the two admission steps.
 fn input_admission(definitions: &mut Map<String, Value>) {
     snapshot_node(definitions);
     selector(definitions);
@@ -1486,7 +1484,7 @@ fn input_admission(definitions: &mut Map<String, Value>) {
 
 /// A Resolver Case: its construction, its common input, both entries, each
 /// with its fixtures or left unpaired with a closed reason, and its
-/// relations (D15:3176-3242, 3310).
+/// relations.
 fn resolver(definitions: &mut Map<String, Value>) {
     let paired = closed(&[
         ("entryAdmissionInputFixture", definition("reference")),
@@ -1556,7 +1554,7 @@ fn resolver(definitions: &mut Map<String, Value>) {
 
 /// A Handoff Vector: the producing case, the profile facts and bindings it
 /// hands over, the consumer's input and relationship, and the owner that
-/// verifies them (D15:3314-3354).
+/// verifies them.
 fn handoff(definitions: &mut Map<String, Value>) {
     definitions.insert(
         "exactReference".into(),
@@ -1599,7 +1597,7 @@ fn handoff(definitions: &mut Map<String, Value>) {
 }
 
 /// A Conditional Obligation: one row of the obligation table, inactive with
-/// its not-applicable reason or active without one (D15:3358-3400).
+/// its not-applicable reason or active without one.
 fn obligation(definitions: &mut Map<String, Value>) {
     let kind = ManifestKind::ConditionalObligation;
     let rows = OBLIGATIONS
@@ -1626,12 +1624,11 @@ fn obligation(definitions: &mut Map<String, Value>) {
     definitions.insert(kind.definition().into(), json!({ "oneOf": rows }));
 }
 
-/// The top-level `failurePrecedence` (D15:3274): each boundary kind's rows,
+/// The top-level `failurePrecedence`: each boundary kind's rows,
 /// and for the construction cases a reference to the construction-admission
 /// body's rows, by the Root Package member that holds the body and the file
 /// digest the Suite Index declares for it, instead of a copy. The two
-/// admission steps' kinds order their failures as the steps do and have none
-/// (D15:3168, 3170).
+/// admission steps' kinds order their failures as the steps do and have none.
 fn failure_precedence() -> Result<Value, serde_json::Error> {
     let role = RootRole::ConstructionAdmissionSpecification;
     let body = generate::artifacts()?
@@ -1994,7 +1991,7 @@ mod tests {
         }
     }
 
-    /// The Case Schema adds no default that 015 does not name (D15:3246): no
+    /// The Case Schema adds no default that 015 does not name: no
     /// schema in it has a `default`. A member's name or a constant may spell
     /// `default`, and neither is a schema.
     #[test]
@@ -2241,7 +2238,7 @@ mod tests {
     }
 
     /// Each boundary kind admits only its own form of normalized input: a form
-    /// that breaks one rule of the kind's row is refused (D15:3261-3270).
+    /// that breaks one rule of the kind's row is refused.
     #[test]
     fn an_admitted_input_has_its_kind_s_form() {
         let validators = Validators::new();
@@ -2864,7 +2861,7 @@ mod tests {
     }
 
     /// The positions of the general order in which every boundary applies its
-    /// checks, in that order (D15:3162, 3274).
+    /// checks, in that order.
     const CHECKS: [&str; 12] = [
         "missing-input",
         "unsafe-host-inspection",
@@ -2882,7 +2879,7 @@ mod tests {
 
     /// The order of the positions a kind's rows take: the general order,
     /// except that the capability boundary compares its specification before
-    /// its inventory and bounds (D15:3274).
+    /// its inventory and bounds.
     fn positions(kind: &str) -> Vec<&'static str> {
         let mut order = CHECKS.to_vec();
         if kind == "implementation-capability" {
@@ -2893,7 +2890,7 @@ mod tests {
 
     /// Each kind's rows never go back in its order of positions, and list
     /// exactly the reasons of its row of the boundary table, in that row's
-    /// order: the order of the first position each occupies (D15:3162).
+    /// order: the order of the first position each occupies.
     #[test]
     fn each_precedence_follows_the_general_order_and_its_row() {
         assert_eq!(
@@ -3029,8 +3026,8 @@ mod tests {
         }
     }
 
-    /// A step's fixture holds what its slots read, in the form 015 gives it
-    /// (D15:3168, 3170, 3257): the common step's slots, each with a candidate
+    /// A step's fixture holds what its slots read, in the form 015 gives it:
+    /// the common step's slots, each with a candidate
     /// of any value and an input in its slot's boundary fixture form, either
     /// absent, beside the assertion; an entry's file input with its raw bytes
     /// and its mark always, and its pair and locator candidate when present;
@@ -3065,7 +3062,8 @@ mod tests {
             }))
         };
         let unsafe_host = json!({ "hostInspection": "unsafe" });
-        // The common form is the one D15:3257 names, which a Resolver Case's
+        // The common form is the one 015's Resolver Case manifest names, which
+        // a Resolver Case's
         // `commonInvocationInputFixture` holds too.
         let common_form = Validators::of("commonInvocationInputFixture");
         let entry_form = Validators::of("entryInputFixture");
@@ -3141,7 +3139,7 @@ mod tests {
 
     /// Every fixture of the committed input admission cases has its kind's
     /// form, a refused input's included, and has none with a member outside
-    /// it (D15:3164, 3257).
+    /// it.
     #[test]
     fn each_admission_fixture_has_its_kind_s_form() {
         let cases = &super::super::index::written::cases().admission;
@@ -3173,7 +3171,7 @@ mod tests {
     /// bounds, bytes where a boundary reads bytes, the selector's report and
     /// the call-site input always, a candidate as any value, and a refused
     /// Snapshot as any object, while the programmatic pair's Snapshot is
-    /// canonical (D15:3164, 3255, 3257).
+    /// canonical.
     #[test]
     fn an_admission_fixture_holds_what_its_boundary_reads() {
         let capability = json!({ "json": {} });

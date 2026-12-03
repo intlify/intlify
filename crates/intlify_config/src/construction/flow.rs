@@ -12,8 +12,8 @@
 //! and the Registry Package, each with its own rows, then applies the four
 //! cross-authority rules in the order the construction-admission body lists
 //! them ([`rules`](super::rules)), and ends with one check after every other:
-//! every admitted authority must be the one the resolver is compiled from
-//! (D15:992). It reports the first row that fails and nothing else.
+//! every admitted authority must be the one the resolver is compiled from.
+//! It reports the first row that fails and nothing else.
 
 use super::authority_set::{self, AdmittedSet, SubmittedSet};
 use super::bounds;
@@ -94,7 +94,7 @@ pub(crate) fn construct(
 
 /// Whether every admitted authority is the one the resolver is compiled from:
 /// the Profile Specification by its semantic digest alone, and every other
-/// component and member by its file digest (D15:992).
+/// component and member by its file digest.
 ///
 /// The rows before have checked each declared digest against the bytes, so
 /// the declared digests are the ones compared.
@@ -578,7 +578,7 @@ mod tests {
 
     /// `input` in another order: every declared tuple's members, every
     /// body's members, and the order its members were found in. A container's
-    /// own keys keep their order, which is part of its form (D15:1012, 3079).
+    /// own keys keep their order, which is part of its form.
     fn in_another_order(input: &ConstructionInput) -> ConstructionInput {
         let mut input = input.clone();
         for submitted in [
@@ -666,7 +666,7 @@ mod tests {
 
     /// One failure is reported of several, the first in the precedence's
     /// order, whatever order their tuples', bodies', and mappings' members
-    /// come in and whichever worker finishes first (D15:3106, 3466).
+    /// come in and whichever worker finishes first (015-COV-002).
     #[test]
     fn several_invalid_authorities_select_one_reason_in_any_order() {
         // The order alone refuses nothing: the committed authorities, every
@@ -724,7 +724,7 @@ mod tests {
     /// equal the Active Profile Specification's: they pass the rule together,
     /// and fail only at the implemented authority, which maps one. No mapped
     /// schema can name a Profile Specification of its own, in its record or
-    /// in its bytes (D15:1018-1021, 3079, 3469).
+    /// in its bytes (015-COV-005).
     #[test]
     fn several_mapped_schemas_target_the_one_association() {
         let second = compact(&value(CONFIGURATION_SCHEMA));

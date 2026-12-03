@@ -3,28 +3,27 @@
 
 //! The suite's Resolver Input Admission Cases of the boundary kinds: for each
 //! kind of the boundary table, one case its boundary admits, and one for each
-//! row of the kind's failure precedence, refused with that row's reason
-//! (D15:3142-3172, 3244-3274).
+//! row of the kind's failure precedence, refused with that row's reason.
 //!
 //! Every case is evaluated under the constructing construction case, which
 //! its `resolverConstruction` names with the identity of the committed
-//! construction vector (D15:3160). A failing case's fixture is its kind's
+//! construction vector. A failing case's fixture is its kind's
 //! admitted fixture, changed only where its row looks, so that every row
 //! before it holds. A boundary that reads capability bounds takes them from
 //! the fixture's capability value: a fixture owner's, with each bound these
 //! boundaries read raised past every input here, and a row over a bound
 //! lowers that bound alone. A raw input that is strict UTF-8 JSON is a file
 //! of its own beside the fixture, and any other raw input is its bytes in
-//! lowercase hexadecimal (D15:3248-3253).
+//! lowercase hexadecimal.
 //!
 //! An admitted case expects the normalized input this generator derives from
 //! the fixture itself, and a refused case its row's reason, so no case's
 //! expectation is what the boundary it checks computes. A refusal shows only
-//! its first reason (D15:3162), so two rows of a kind that share a reason are
+//! its first reason, so two rows of a kind that share a reason are
 //! told apart only by the inputs made for them, which differ. Each case traces the
 //! decisions of its boundary and, as its rule IDs, its row's
 //! `015.input-admission.<kind>.<reason>` pair, the admitted case each pair of
-//! its kind (D15:2174).
+//! its kind.
 
 use std::collections::BTreeMap;
 
@@ -239,7 +238,7 @@ fn reads(capability: &Value, input: Option<Value>) -> Value {
 }
 
 /// `value` with every object's members in ascending unsigned byte order of
-/// their names, as an admitted input states its decoded value (D15:3263).
+/// their names, as an admitted input states its decoded value.
 fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(members) => {
@@ -315,7 +314,7 @@ fn specification(context: &Context) -> KindCases {
 
 /// The Safe Origin Kind of the `configuration-file` slot: its own ID,
 /// refused when absent, not a string, unregistered, a case or whitespace
-/// variant, or another slot's ID (D15:3164).
+/// variant, or another slot's ID.
 fn origin(_: &Context) -> KindCases {
     let slot = SafeOriginKind::ConfigurationFile.id();
     let with = |candidate: Option<Value>| {
@@ -341,7 +340,7 @@ fn origin(_: &Context) -> KindCases {
 
 /// The selector's closed report: a string within the capability's
 /// `maxProfileIdBytes`, refused as an unsafe inspection, as unrepresentable,
-/// or as a string past the bound (D15:3257; Decision 015-167).
+/// or as a string past the bound (Decision 015-167).
 fn selector(context: &Context) -> KindCases {
     let capability = &context.capability;
     let report = json!({ "report": "string", "value": "app" });
@@ -937,7 +936,7 @@ fn rows(kind: &str) -> &'static [(&'static str, &'static str)] {
         .expect("every kind has its precedence")
 }
 
-/// A pair's pre-invocation rule ID (D15:2174).
+/// A pair's pre-invocation rule ID.
 pub(super) fn rule(kind: &str, reason: &str) -> String {
     format!("015.input-admission.{kind}.{reason}")
 }
@@ -1136,7 +1135,7 @@ fn step_case(
     }
 }
 
-/// The common step's cases (D15:3166, 3168): every slot's admitted input; and
+/// The common step's cases: every slot's admitted input; and
 /// its failures in slot rank, under a refused capability, which leaves a
 /// refused vocabulary unevaluated, and of one slot's origin before its
 /// value.
@@ -1260,7 +1259,7 @@ fn remove(fixture: &mut Value, slot: SafeOriginKind, member: &str) {
         .remove(member);
 }
 
-/// A file entry's step cases (D15:3166, 3170): the admitted set with its
+/// A file entry's step cases: the admitted set with its
 /// `relative-path` locator, and with a locator that is not admitted, which is
 /// absence; and its failures under a refused capability, none when both
 /// origins hold and only the origin's when one does not, and in slot rank.
@@ -1356,7 +1355,7 @@ fn file_steps(context: &Context, kinds: &BTreeMap<&str, Built>) -> Vec<Case> {
     ]
 }
 
-/// A programmatic entry's step cases (D15:3166, 3170): the admitted set with
+/// A programmatic entry's step cases: the admitted set with
 /// its call-site sidecar and its `safe-label` locator, and without the
 /// sidecar; and its failures after a refused Snapshot, which leaves the
 /// identity and revision unevaluated, and in the boundary table's order.
@@ -1637,8 +1636,7 @@ mod tests {
                     .map(|(_, reason)| *reason)
                     .collect::<BTreeSet<_>>();
                 assert_eq!(case.rules.len(), reasons.len(), "{}", case.id);
-                // A decoded value states its members in byte order
-                // (D15:3263).
+                // A decoded value states its members in byte order.
                 if SORTED.contains(&case.kind) {
                     let normalized = &case.expected["normalizedInput"];
                     assert_eq!(
@@ -1655,7 +1653,7 @@ mod tests {
         }
     }
 
-    /// The two admission steps' 13 cases follow the kinds' (D15:3408): the
+    /// The two admission steps' 13 cases follow the kinds': the
     /// common step, a file entry, and a programmatic entry each have an
     /// admitted case and a refused one. Each traces the shared decisions and
     /// its step's; a refused one traces the pair of each of its failures,
@@ -1732,7 +1730,7 @@ mod tests {
     }
 
     /// A step case that shows a boundary left unevaluated holds an input
-    /// that boundary refuses (D15:3166): the common step's refused capability
+    /// that boundary refuses: the common step's refused capability
     /// beside a vocabulary of a malformed envelope, and a programmatic entry's
     /// refused Snapshot beside an unstable identity, which the admitted
     /// case's canonical Snapshot shows.

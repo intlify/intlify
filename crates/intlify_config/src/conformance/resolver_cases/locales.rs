@@ -5,15 +5,15 @@
 //! every locale spelling of the selected declaration but a fallback
 //! candidate and a coverage selector, checks the project's and each
 //! target's requested set for a locale named twice, and applies the bounds
-//! that protect these checks (D15:2136).
+//! that protect these checks.
 //!
 //! Each of the eight places a spelling sits has its canonical check: a
 //! spelling that is no valid locale is `project-profile-locale-invalid`
 //! (Decision 015-012), one that canonicalizes to another spelling is
 //! `project-profile-locale-non-canonical`, a warning that suggests the
 //! canonical spelling (Decisions 015-023, 015-180), and one longer than
-//! `maxLocaleIdentifierBytes` is `project-profile-resource-limit-exceeded`
-//! (D15:1896). An invalid spelling and a non-canonical one are also the
+//! `maxLocaleIdentifierBytes` is `project-profile-resource-limit-exceeded`.
+//! An invalid spelling and a non-canonical one are also the
 //! negative and the positive case of the valid Unicode BCP 47 domain, the
 //! conformance layer that wraps ICU4X, the forms outside the domain, and
 //! the layer's pipeline (Decisions 015-011, 015-017, 015-018, 015-134), and
@@ -24,13 +24,13 @@
 //! the storefront under that limit is the bound's exact-bound case. Past the
 //! bound, a single field's spelling reports its exact length, and a
 //! spelling in a set or a map, whose subject other spellings of its locale
-//! share, the first-over witness (D15:2204).
+//! share, the first-over witness.
 //!
 //! A locale named twice in the project's or a target's requested set is a
 //! duplicate (Decision 015-023). Each counting bound, `maxLocaleOccurrences`,
 //! `maxRequestedLocales`, `maxTargetProfiles`, and `maxTargetIdBytes`, is
 //! set in the policy and the capability alike, one below and at what the
-//! storefront counts (D15:1897-1898, 1931-1932, 3413, Decision 015-162);
+//! storefront counts (Decision 015-162);
 //! the generator reads each count from the Findings a limit of one reports.
 //! The longest Target ID, `browser`, is also a group member and a
 //! hydration endpoint, which the same bound protects, so its first-over case
@@ -99,8 +99,7 @@ impl Place {
 
     /// The decisions a case of `spelling` here shows: the spelling's, and for
     /// an invalid project source default, the decision that a present
-    /// default is checked under the common locale rules (D15:1369, Decision
-    /// 015-026).
+    /// default is checked under the common locale rules (Decision 015-026).
     const fn decisions(self, spelling: Spelling) -> &'static [&'static str] {
         match (self, spelling) {
             (Self::DefaultSource, Spelling::Invalid) => &[
@@ -413,7 +412,7 @@ impl Spelling {
     /// checked; and `fil` one byte past the bound, blocked, with its length
     /// by `relation`, `exact` for a single field's spelling and `at-least`,
     /// the first-over witness, for one whose subject can group distinct raw
-    /// spellings (D15:1896, 2007, 2204, Decisions 015-012, 015-023, 015-180).
+    /// spellings (Decisions 015-012, 015-023, 015-180).
     pub(super) fn assert_reported(self, id: &str, check: &str, kept: &str, relation: &str) {
         let (_, done) = super::tests::run_of(id);
         assert_eq!(done.len(), 2, "{id}");
@@ -483,7 +482,7 @@ mod tests {
     /// Each canonical case reports its place's spelling at its check, past
     /// the bound with a single field's exact length or the first-over witness
     /// of a spelling in a set or a map, and the storefront under the bound is
-    /// checked (D15:2204, 3413).
+    /// checked.
     #[test]
     fn each_canonical_case_reports_its_place_s_spelling() {
         for (place, check, ids) in &PLACES {
@@ -521,8 +520,7 @@ mod tests {
     /// Each counting bound's first-over case is refused for its bound one
     /// past the limit, counted exactly but at a hydration endpoint, whose key
     /// can stand for several values and so reports the first-over witness,
-    /// and its exact-bound case is checked
-    /// (D15:1897-1898, 1931-1932, 2204, 3413).
+    /// and its exact-bound case is checked.
     #[test]
     fn each_counting_case_reports_its_bound_one_past_the_limit() {
         for &(group, name, exceeded, at_bound, checks) in &COUNTED {

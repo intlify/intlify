@@ -110,8 +110,7 @@ pub(crate) struct Declared {
 }
 
 /// The precedence row a check refused at, and, at the construction-root
-/// bounds' row, the first bound the input exceeds: a refusal's only detail
-/// (D15:3106).
+/// bounds' row, the first bound the input exceeds: a refusal's only detail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Refusal {
     row: usize,

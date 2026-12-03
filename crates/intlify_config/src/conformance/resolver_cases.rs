@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The Resolver Cases this crate writes (D15:3174-3242, 3276-3308).
+//! The Resolver Cases this crate writes.
 //!
 //! Every case starts from one storefront, the shape the benchmark's
 //! Storefront recipe resolves: a profile `app` with two requested locales,
@@ -10,16 +10,16 @@
 //! selected Resource Limit Policy sets the scenario's limits, which the
 //! implementation capability matches with room for every bootstrap bound,
 //! and the Verification Input pins it. Each input is one its boundary admits
-//! and each candidate the ID its slot fixes (D15:3257); the canonicalization
+//! and each candidate the ID its slot fixes; the canonicalization
 //! data is the committed ICU4X artifact, which the suite holds below its
-//! root, since a fixture refers to nothing outside it (D15:2858).
+//! root, since a fixture refers to nothing outside it.
 //!
 //! A file entry submits the configuration's bytes and a programmatic entry
 //! the formal Snapshot of the value they spell, so each pair reaches one
-//! Materialized Resolution Input Set (D15:3238). What each entry expects is
+//! Materialized Resolution Input Set. What each entry expects is
 //! what the resolver does with it, written as a candidate for review: a
 //! checked-in expectation is reviewable evidence, not output accepted
-//! because the implementation produced it (D15:3813).
+//! because the implementation produced it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -158,7 +158,7 @@ const JOBS: (&str, &str, &str) = ("jobs", "worker", "storefront-worker");
 /// storefront's two.
 const NEGOTIATED: [&str; 6] = ["de", "en", "fr-FR", "ja", "zh", "zh-Hant"];
 
-/// The negotiation storefront's aliases (D15:1478): a region to a supported
+/// The negotiation storefront's aliases: a region to a supported
 /// locale of another language, the language `fr` to its supported region,
 /// and a supported locale itself to another, which an exact match precedes.
 const ALIASES: [(&str, &str); 3] = [("en-AU", "fr-FR"), ("fr", "fr-FR"), ("fr-FR", "en")];
@@ -322,7 +322,7 @@ impl Storefront {
     /// The storefront whose selected policy sets `policy` and whose
     /// implementation capability's `policyComparable` sets `capability`, with
     /// room in every `bootstrapOnly` bound. A policy that needs a bound past
-    /// the capability's is incompatible with it (D15:1776).
+    /// the capability's is incompatible with it.
     pub(crate) fn split(policy: &ResolutionLimits, capability: ResolutionLimits) -> Self {
         let mut config = complete_config();
         let app = &mut config["profiles"][SELECTED];
@@ -474,10 +474,10 @@ impl Storefront {
     }
 
     /// The storefront that omits `defaultSourceLocale`, which leaves the
-    /// project without a source default (D15:1373), and requests `ja-JP`
+    /// project without a source default, and requests `ja-JP`
     /// beside its two locales, in no target's subset, under three complete
     /// fallback sequences: `ja-JP` to `ja` and the Intent source-locale
-    /// candidate, `ja` to `en`, and `en` to `fr` (D15:1505-1518).
+    /// candidate, `ja` to `en`, and `en` to `fr`.
     fn fallback() -> Self {
         let mut storefront = Self::new();
         let app = &mut storefront.config["profiles"][SELECTED];
@@ -496,7 +496,7 @@ impl Storefront {
     /// The common input fixture on the resolver `constructed`: each slot's
     /// candidate its own ID and its input one its boundary admits, the
     /// specification asserting what the resolver supports and the
-    /// vocabulary the committed one (D15:3257).
+    /// vocabulary the committed one.
     pub(crate) fn common(&self, constructed: &ConstructedResolver) -> Value {
         self.common_with(constructed, |_, _| {})
     }
@@ -584,7 +584,7 @@ impl Storefront {
 
     /// The programmatic entry's admission input fixture: the formal Snapshot
     /// of the value the configuration spells, its revision the Snapshot's
-    /// digest (D15:890), with a safe-label locator, and the programmatic
+    /// digest, with a safe-label locator, and the programmatic
     /// selector naming the profile.
     pub(crate) fn programmatic(&self) -> Value {
         snapshot_entry(&node(&self.config))
@@ -592,7 +592,7 @@ impl Storefront {
 }
 
 /// The programmatic entry's admission input fixture for the Snapshot whose
-/// tree is `root`: its revision the Snapshot's digest (D15:890), with a
+/// tree is `root`: its revision the Snapshot's digest, with a
 /// safe-label locator, and the programmatic selector naming the profile.
 fn snapshot_entry(root: &Node) -> Value {
     use SafeOriginKind as Kind;
@@ -648,7 +648,7 @@ fn file(bytes: &[u8]) -> Value {
 
 /// The Profile Resolution Specification Input asserting what `constructed`
 /// supports in each slot, and the vocabulary `artifact` with its semantic
-/// digest `digest` in its own (D15:3257).
+/// digest `digest` in its own.
 fn specification(constructed: &ConstructedResolver, artifact: &Value, digest: &Value) -> Value {
     let supported = constructed.supported();
     let slot = |pinned: &VersionedIdentity<String>| {
@@ -699,7 +699,7 @@ fn node(value: &Value) -> Node {
 }
 
 /// What one side of a case submits: its entry admission input fixture, or
-/// the closed reason it is left unpaired for (D15:3240, 3242).
+/// the closed reason it is left unpaired for.
 enum Side {
     Paired(Value),
     Unpaired(&'static str),
@@ -717,7 +717,7 @@ struct Case {
     relations: Vec<Related>,
 }
 
-/// A relation a case declares to the storefront (D15:3310): its role, its
+/// A relation a case declares to the storefront: its role, its
 /// kind, and its class, a Coverage inventory item for an equivalence and a
 /// semantic group for a mutation.
 struct Related {
@@ -822,7 +822,7 @@ fn paired(
 /// ([`references::cases`]); and each refusal of a target, a group, or a
 /// hydration relation, and each counting bound of target grouping one past
 /// and at the storefront's count ([`targets::cases`]). Each relation
-/// compares its case with the storefront (D15:3310).
+/// compares its case with the storefront.
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -1026,7 +1026,7 @@ fn data_bodies() -> Bodies {
 /// fixtures, expected outcomes, common input fixture, and manifest. Each
 /// expected outcome is what the resolver does with its entry, a candidate
 /// that review accepts or refuses, since a checked-in expectation is
-/// reviewable evidence (D15:3813).
+/// reviewable evidence.
 ///
 /// # Errors
 ///
@@ -1169,7 +1169,7 @@ fn checked<'a>(
 }
 
 /// Whether a Resolver Case that names the checks `named` traces its expected
-/// `outcomes` as 015 lets it (D15:3232): it names every check whose Finding
+/// `outcomes` as 015 lets it: it names every check whose Finding
 /// an outcome reports, and besides those only checks whose Check Registry
 /// row lists no possible Finding code and that own a row of an outcome. The
 /// suite names them once each, in ascending unsigned byte order.
@@ -1404,9 +1404,8 @@ mod tests {
     /// Both entries of a paired case reach one Materialized Resolution Input
     /// Set and agree where 015 makes them agree, unless an entry stops before
     /// it, which only an entry admission check's Finding does: then they
-    /// agree in their construction identity (D15:3238). A file-only or
-    /// programmatic-only case pairs no other entry and has no Shared evidence
-    /// (D15:3240).
+    /// agree in their construction identity. A file-only or
+    /// programmatic-only case pairs no other entry and has no Shared evidence.
     #[test]
     fn paired_entries_reach_one_set_and_agree() {
         for (case, done) in runs() {
@@ -1439,7 +1438,7 @@ mod tests {
 
     /// A case names each check whose Finding its outcomes report, and
     /// besides those only checks that list no possible Finding code and own
-    /// a row of its outcomes (D15:3232). The storefront names every such
+    /// a row of its outcomes. The storefront names every such
     /// check, so each is traced.
     #[test]
     fn each_case_traces_the_checks_its_outcomes_report() {
@@ -1538,7 +1537,7 @@ mod tests {
     /// The storefront resolves to a checked profile whose bindings are the
     /// exact reference each sealed member of its collection declares, one
     /// row each, in ascending unsigned byte order of the keys' canonical
-    /// bytes (D15:3308).
+    /// bytes.
     #[test]
     fn the_storefront_resolves_to_a_checked_profile_with_each_binding() {
         let encode = |key: &Value| intlify_shared_json::encoding::encode(key).unwrap();
@@ -1568,7 +1567,7 @@ mod tests {
     /// A file-only case names the reason its file entry is file-only: a
     /// case of raw JSON syntax submits bytes that are no JSON, and one of a
     /// duplicate member bytes that strict JSON reads but strict file entry
-    /// refuses for a repeated member (D15:3240).
+    /// refuses for a repeated member.
     #[test]
     fn a_file_only_case_names_why_its_file_entry_is_file_only() {
         let cases = all(committed());
@@ -1631,8 +1630,7 @@ mod tests {
 
     /// Exhausting Entry before any Shared evidence keeps the terminal Finding
     /// and the reserve's cause, both without an owner; exhausting Shared
-    /// keeps the terminal Finding last in Shared, beside a complete Entry
-    /// (D15:3276-3308).
+    /// keeps the terminal Finding last in Shared, beside a complete Entry.
     #[test]
     fn the_exhaustion_cases_keep_their_reserved_records() {
         let last = |outcome: &Value, domain: &str, name: &str| {
@@ -1677,7 +1675,7 @@ mod tests {
     /// Each relation holds on every side both cases pair, and the cases
     /// together show each of 015's six kinds; a case that relates to the
     /// storefront changes its inputs, an equivalence never changes the
-    /// profile, and a mutation names a semantic group (D15:3310).
+    /// profile, and a mutation names a semantic group.
     #[test]
     fn each_relation_holds_on_every_side_both_cases_pair() {
         use crate::conformance::resolution::related;
@@ -1736,8 +1734,7 @@ mod tests {
     /// invocation, and a changed set; no profile kind holds beside a blocked
     /// outcome, no set kind beside an entry that never materialized, and no
     /// staleness kind beside an entry whose source identity carries another
-    /// non-secret mark, which is corrupt rather than stale (D15:2586, 2590,
-    /// 3310).
+    /// non-secret mark, which is corrupt rather than stale.
     #[test]
     fn each_kind_holds_only_where_its_comparison_does() {
         use crate::conformance::resolution::related;

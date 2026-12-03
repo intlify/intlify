@@ -2,7 +2,7 @@
 
 # Validator value fixtures
 
-Design 015's [revision `"0"`](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#active-project-profile-specification-and-profile-resolution-specification-input) admits Draft 7 alone, under a validator this crate implements. Draft 7's keywords compare numbers by their mathematical values, compare JSON values for `const`, `enum`, and `uniqueItems`, and name schemas by URI references whose fragments may be JSON Pointers. This file states how revision `"0"` reads each of those, and maps each rule to where it is checked.
+Design 015's revision `"0"` admits Draft 7 alone, under a validator this crate implements. Draft 7's keywords compare numbers by their mathematical values, compare JSON values for `const`, `enum`, and `uniqueItems`, and name schemas by URI references whose fragments may be JSON Pointers. This file states how revision `"0"` reads each of those, and maps each rule to where it is checked.
 
 ## Running them
 

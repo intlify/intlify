@@ -5,7 +5,7 @@
 //! Locale Negotiation Specification revision `"0"` selects concludes from
 //! one target's supported subset and effective default, the project's
 //! aliases, and an application's ordered preferences, or what a direct
-//! selection concludes (D15:1416-1484).
+//! selection concludes.
 //!
 //! The producer is the negotiation storefront. Its browser and server
 //! support `de`, `en`, `fr-FR`, `ja`, `zh`, and `zh-Hant`, `en` by default,
@@ -21,7 +21,7 @@
 //! probe found, an exact member, an applicable or inapplicable alias, or no
 //! match. An invalid preference fails the whole invocation, and a direct
 //! selection outside the subset fails without negotiating or defaulting.
-//! 027 owns the form of both (D15:3336), which these spell in 015's words
+//! 027 owns the form of both, which these spell in 015's words
 //! until 027 defines it.
 
 use serde_json::{json, Map, Value};
@@ -249,8 +249,8 @@ impl<'a> Parts<'a> {
     }
 }
 
-/// The portable lookup candidate sequence of the canonical locale `locale`
-/// (D15:1432-1441): the complete locale, then without its rightmost
+/// The portable lookup candidate sequence of the canonical locale `locale`:
+/// the complete locale, then without its rightmost
 /// complete extension while one remains, its rightmost variant while one
 /// remains, its region, and its script, down to its language.
 pub(super) fn candidates(locale: &str) -> Vec<String> {
@@ -273,7 +273,7 @@ pub(super) fn candidates(locale: &str) -> Vec<String> {
 
 /// What the portable lookup concludes for `preferences` on a target whose
 /// supported subset is `supported` and whose effective default is
-/// `default`, under the alias map `aliases` (D15:1466-1474): at each
+/// `default`, under the alias map `aliases`: at each
 /// candidate, an exact member, else a direct alias whose destination is a
 /// member, else the next candidate of the same preference.
 pub(super) fn lookup(
@@ -449,7 +449,7 @@ mod tests {
     }
 
     /// The lookup, written from 015's three checks at each candidate
-    /// (D15:1466-1472) over `other_candidates`.
+    ///  over `other_candidates`.
     fn other_lookup(facts: &Value, inputs: &Value) -> Value {
         let target = &facts["targets"][inputs["targetId"].as_str().unwrap()];
         let held = |locale: &str| {
@@ -552,7 +552,7 @@ mod tests {
 
     /// Each preference and direct selection is a canonical spelling, so its
     /// canonicalization leaves it as it is, but the one invalid preference,
-    /// which is outside the admitted domain (D15:1288, 1430).
+    /// which is outside the admitted domain.
     #[test]
     fn each_preference_is_canonical_and_the_invalid_one_is_refused() {
         let canonicalizer = canonicalizer();

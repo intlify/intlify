@@ -1,19 +1,17 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's admission of the Common Invocation Input Set in one step (015-168,
-//! D15:3166).
+//! 015's admission of the Common Invocation Input Set in one step (015-168).
 //!
 //! The set has six components: the Profile Resolution Specification Input,
 //! the Intent Surface-Class Vocabulary Artifact, the Locale Canonicalization
 //! Data Artifact, the Submitted Profile Resolution Artifact Collection, the
 //! Resource Limit Policy Verification Input, and the Admitted Implementation
 //! Capability. A binding submits each in its typed input slot, which fixes one
-//! Safe Origin Kind, with its candidate for that kind beside the value
-//! (D15:201, 3164).
+//! Safe Origin Kind, with its candidate for that kind beside the value.
 //!
 //! The capability is admitted first, because every other value's boundary
-//! reads its `inputBoundary` bounds (D15:1107). When it is refused, those
+//! reads its `inputBoundary` bounds. When it is refused, those
 //! boundaries are not evaluated, and their values yield no result. Every
 //! origin is admitted whatever happens to the values, since its boundary reads
 //! no bound, and every value is admitted whatever happens to its origin. The
@@ -22,7 +20,7 @@
 //! and within one slot an origin failure before a value failure. A refused
 //! set still yields the capability when its own boundary admitted it, since
 //! the entry step's bound-reading boundaries go unevaluated only when the
-//! capability is refused (D15:3166, plan 025 decision #304). The
+//! capability is refused (plan 025 decision #304). The
 //! construction-identity reference and the Entry Admission Input Set are
 //! admitted outside this step, and the Verification Input assertion is the
 //! trusted setup path's parameter beside the set, not one of its components.
@@ -72,7 +70,7 @@ pub(crate) struct CommonInputs<D> {
 }
 
 /// Two sets are equal by value, as invocation staleness and the Materialized
-/// Resolution Input Set compare them (D15:2584, 2590): the collection as the
+/// Resolution Input Set compare them: the collection as the
 /// multiset of its members' `C(member)` bytes, and every other component by
 /// its admitted value. The origins need no comparison, since every admitted
 /// origin is the one Safe Origin Kind its slot fixes. The pattern names every
@@ -211,8 +209,7 @@ where
     }
 }
 
-/// The vocabulary's limits: the capability's `inputBoundary` bounds on it
-/// (D15:1806, 1808-1811).
+/// The vocabulary's limits: the capability's `inputBoundary` bounds on it.
 pub(crate) const fn vocabulary_limits(bounds: &InputBoundaryLimits) -> VocabularyLimits {
     VocabularyLimits {
         artifact_bytes: bounds.max_vocabulary_bytes.get(),
@@ -224,7 +221,7 @@ pub(crate) const fn vocabulary_limits(bounds: &InputBoundaryLimits) -> Vocabular
 }
 
 /// The collection's limits: the capability's `inputBoundary` bounds on its
-/// raw bytes (D15:1806, 1813-1814).
+/// raw bytes.
 pub(crate) const fn collection_limits(bounds: &InputBoundaryLimits) -> CollectionLimits {
     CollectionLimits {
         member_bytes: bounds.max_collection_member_bytes.get(),
@@ -537,7 +534,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// D15:3149, 3164, 3166: a collection adapter's report without a formal
+    /// A collection adapter's report without a formal
     /// container is that slot's one failure under its boundary and reason,
     /// after the slot's origin failure, and a refused capability leaves it
     /// without a result, as every value that reads its bounds.

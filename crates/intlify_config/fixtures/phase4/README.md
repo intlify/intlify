@@ -72,7 +72,7 @@ Plan 024 adds six examples of 024's roles and compatibility and of 017's directi
 
 ## The matrix
 
-The rows come from design 015's [Coverage inventory](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#coverage-inventory), grouped by the resolution phase that checks them.
+The rows come from design 015's Coverage inventory, grouped by the resolution phase that checks them.
 
 ### Target bounds (Phase 7)
 

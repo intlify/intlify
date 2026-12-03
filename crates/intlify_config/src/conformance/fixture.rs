@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The raw inputs a fixture holds (D15:3248-3253).
+//! The raw inputs a fixture holds.
 //!
 //! A raw input that its boundary reads as bytes is lowercase hexadecimal or
 //! a `{ path, digest }` reference to a file below the suite root, which

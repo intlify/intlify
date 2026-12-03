@@ -4,30 +4,29 @@
 //! The coverage Handoff Vectors for 020: what a requirement for one checked
 //! Intent at one requested locale on one target concludes from the
 //! profile's coverage decision table, its fallback policy, the Intent's
-//! source locale, and the eligibility of the definitions a Store offers
-//! (D15:1552-1629).
+//! source locale, and the eligibility of the definitions a Store offers.
 //!
 //! A target that excludes the requested locale creates no requirement and
 //! no coverage debt for the pair (015-COV-247). Otherwise the requirement
 //! records the cell's effective mode and whether it is source-equal, its
-//! requested locale equal to the Intent's source locale (D15:1559, 1616):
+//! requested locale equal to the Intent's source locale:
 //!
 //! - source-equal: the checked source fulfills it and creates no Provider
-//!   work (D15:1627);
+//!   work;
 //! - `direct-required`: only an eligible direct definition fulfills it; an
 //!   eligible fallback cannot make a missing, stale, invalid, or unapproved
 //!   direct definition admissible, and the direct state is the blocking
-//!   cause (D15:1623);
+//!   cause;
 //! - `fallback-allowed`: an eligible direct definition fulfills it;
 //!   otherwise the first eligible candidate of the fallback order does, with
 //!   a visible coverage debt naming the direct state and the selected
-//!   definition locale; with none it blocks (D15:1625).
+//!   definition locale; with none it blocks.
 //!
 //! A requirement that is not source-equal keeps its Provider demand, the
-//! direct localization, whatever fulfills it (D15:1625). Each vector hands
+//! direct localization, whatever fulfills it. Each vector hands
 //! over `coverage`, `messageFallback`, `projectLocales`, and `targets`, so its
 //! bindings are the Target Profiles. 020 owns the form of the inputs and the
-//! relationship (D15:3336), which these spell in 015's words until it
+//! relationship, which these spell in 015's words until it
 //! defines it; the Release and the Provider work themselves are 025's and
 //! 022's.
 
@@ -237,7 +236,7 @@ pub(super) const VECTORS: [Vector; 12] = {
 
 /// The fallback order of `requested` for an Intent whose source locale is
 /// `source`: the configured sequence, a literal as it is and the Intent
-/// source-locale candidate as `source` (D15:1503).
+/// source-locale candidate as `source`.
 fn order(fallback: &Value, requested: &str, source: &str) -> Vec<String> {
     fallback["mappings"][requested]
         .as_array()

@@ -4,7 +4,7 @@
 //! Semantic lowering tests.
 //!
 //! Covers the semantic-lowering contract described in
-//! `design/002-ox-mf2-phase-1-rust-parser-design.md`:
+//! design 002:
 
 #![allow(clippy::doc_markdown)]
 //!

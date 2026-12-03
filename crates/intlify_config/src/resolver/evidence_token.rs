@@ -3,8 +3,7 @@
 
 //! Design 015's Redacted evidence token: the token record of an Evidence
 //! component that is not disclosed, and the token itself, with the collision
-//! ordinals that keep unequal records with one digest apart (D15:723,
-//! 2455-2469; Decisions 015-182 and 015-183).
+//! ordinals that keep unequal records with one digest apart (Decisions 015-182 and 015-183).
 //!
 //! A token replaces one component: a Portable Source Identity that its owner
 //! does not mark non-secret, an unsafe member segment of a Logical input path
@@ -76,7 +75,7 @@ impl TokenKind {
     /// Whether an input that `origin` supplies can carry a component of this
     /// kind: configuration sources carry identities and path members, the
     /// vocabulary and the artifact collection carry the only keyed component
-    /// paths (D15:833, 835), and the selector slots carry selectors.
+    /// paths, and the selector slots carry selectors.
     pub(crate) const fn admits(self, origin: SafeOriginKind) -> bool {
         use SafeOriginKind as O;
         match self {
@@ -97,7 +96,7 @@ impl TokenKind {
     }
 }
 
-/// A JSON type tag (D15:2469).
+/// A JSON type tag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum JsonType {
     Null,
@@ -260,8 +259,7 @@ impl Redacted {
     }
 
     /// The projected evidence identity: `{ "domain": tag }`,
-    /// `{ "type": "string" }`, `{ "type": t }`, or `{ "type": t, "length"?: l }`
-    /// (D15:2469).
+    /// `{ "type": "string" }`, `{ "type": t }`, or `{ "type": t, "length"?: l }`.
     pub(crate) fn projected(&self) -> Value {
         match &self.projected {
             Projected::Domain(tag) => json!({ "domain": tag.as_ref() }),
@@ -279,7 +277,7 @@ impl Redacted {
     }
 }
 
-/// A String Length Fact as a selector's view writes it (D15:2506).
+/// A String Length Fact as a selector's view writes it.
 pub(crate) fn length_view(length: StringLengthFact) -> Value {
     match length {
         StringLengthFact::Exact(bytes) => json!({ "exact": bytes.to_string() }),
@@ -287,7 +285,7 @@ pub(crate) fn length_view(length: StringLengthFact) -> Value {
     }
 }
 
-/// The token record of `redacted`: its six field frames (D15:2455-2467).
+/// The token record of `redacted`: its six field frames.
 ///
 /// # Panics
 ///
@@ -525,8 +523,8 @@ mod tests {
 
     /// Every pair of a token kind and a Safe Origin Kind that can carry it
     /// has a frozen preimage and token, written apart from this crate from
-    /// D15:723 and 2455-2469 (`.plans/drafts/025-pr7/t2-vectors.py`; D15:3468,
-    /// 3511).
+    /// 015's token rules (`.plans/drafts/025-pr7/t2-vectors.py`; 015-COV-004,
+    /// 015-COV-047).
     #[test]
     fn every_kind_and_origin_that_carries_a_token_is_frozen() {
         let vectors: serde_json::Value =
@@ -640,7 +638,7 @@ mod tests {
             tokens.token(PROFILE, &second)
         );
         // Equal projections under different origins are different tokens
-        // (D15:3511), as are the two path-member kinds.
+        // (015-COV-047), as are the two path-member kinds.
         assert_ne!(
             tokens.token(PROFILE, &first),
             tokens.token(PROFILE, &programmatic)
@@ -680,7 +678,7 @@ mod tests {
         assert_eq!(tokens.comparisons(), 21);
     }
 
-    /// D15:3511: a subject record and an evidence record with one digest form
+    /// 015-COV-047: a subject record and an evidence record with one digest form
     /// no colliding set.
     #[test]
     fn subject_and_evidence_records_never_share_a_set() {

@@ -2,26 +2,25 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Finding Registry's disclosure policies: one for each of design 015's
-//! seven evidence kinds, in a table beside the registry's rows (D15:721,
-//! 2234, 2250; Decision 015-192).
+//! seven evidence kinds, in a table beside the registry's rows (Decision 015-192).
 //!
 //! A policy names the members every Evidence of its kind has and each
-//! component its view can retain: a leaf variant of a member of D15:2493's
-//! view, such as `source.redacted` or
+//! component its view can retain: a leaf variant of a member of an Evidence
+//! record's view, such as `source.redacted` or
 //! `value.redacted-logical-path.redacted-member`. Each component has one of
 //! the two disclosure policies. A `non-secret-literal` component whose
 //! content is not fixed lists the classifications under which that content
 //! counts as non-secret: the owner's mark on an exact identity (Decision
-//! 015-185), the adapter's classification of a locator (D15:767), a
-//! schema-defined name, an identifier key, or a canonical locale key
-//! (D15:777), a declared Profile ID (D15:808), and a vocabulary member's
-//! identity or an admitted envelope's exact reference (D15:825). A
+//! 015-185), the adapter's classification of a locator, a
+//! schema-defined name, an identifier key, or a canonical locale key,
+//! a declared Profile ID, and a vocabulary member's
+//! identity or an admitted envelope's exact reference. A
 //! `redacted-structure` component names the projection whose Redacted
-//! evidence token replaces it (D15:723).
+//! evidence token replaces it.
 //!
 //! A resolver-input kind's policy also lists the component path shapes that
-//! some retained Evidence can carry, and no other (D15:839; Decision
-//! 015-190): each with its Safe Origin Kind, its fixed roles and their
+//! some retained Evidence can carry, and no other (Decision 015-190):
+//! each with its Safe Origin Kind, its fixed roles and their
 //! ranks, and the key that ends it, as the Resolver Input Component Path
 //! builds them. No Finding reaches the verification `mode` role, the root of
 //! the Specification Input, the verification input, or the capability, or a
@@ -159,7 +158,7 @@ impl Component {
     }
 
     /// The projection whose Redacted evidence token replaces the component,
-    /// for a redacted one (D15:723).
+    /// for a redacted one.
     pub(crate) const fn projection(self) -> Option<TokenKind> {
         match self {
             Self::SourceRedacted => Some(TokenKind::SourceIdentity),
@@ -280,8 +279,8 @@ impl PathShape {
     }
 
     /// Evidence order: the origin's rank, then the roles by rank with a
-    /// shorter equal prefix first, then the key, `safe-key` first (D15:824,
-    /// 828). `None` when a rank is not a shortest decimal string.
+    /// shorter equal prefix first, then the key, `safe-key` first.
+    /// `None` when a rank is not a shortest decimal string.
     pub(crate) fn order(&self, other: &Self) -> Option<Ordering> {
         let ranks = |shape: &Self| {
             shape
@@ -386,7 +385,7 @@ pub(crate) const fn resolver_input(kind: EvidenceKind) -> bool {
     )
 }
 
-/// The members every Evidence of `kind` has (D15:2493).
+/// The members every Evidence of `kind` has.
 const fn required(kind: EvidenceKind) -> &'static [Member] {
     match kind {
         EvidenceKind::EntrySource => &[Member::Source],
@@ -399,7 +398,7 @@ const fn required(kind: EvidenceKind) -> &'static [Member] {
     }
 }
 
-/// The members `kind`'s view can have (D15:2493).
+/// The members `kind`'s view can have.
 const fn members(kind: EvidenceKind) -> &'static [Member] {
     match kind {
         EvidenceKind::EntrySource => &[Member::Source, Member::Locator, Member::Path, Member::Span],
@@ -416,7 +415,7 @@ const fn members(kind: EvidenceKind) -> &'static [Member] {
 
 /// How `kind`'s view discloses each component it can retain, in view order.
 /// Only the vocabulary and the artifact collection have keyed component
-/// paths (D15:833, 835).
+/// paths.
 fn components(kind: EvidenceKind) -> Vec<ComponentPolicy> {
     Component::ALL
         .into_iter()
@@ -441,7 +440,7 @@ fn components(kind: EvidenceKind) -> Vec<ComponentPolicy> {
 /// The classifications under which `component` counts as non-secret, none
 /// when its content is fixed or redacted. Only Entry Source Evidence has
 /// path members, and it precedes the admission of the canonicalization data,
-/// so none of them is a canonical locale key (D15:777); only the artifact
+/// so none of them is a canonical locale key; only the artifact
 /// input has keys.
 const fn classes(component: Component) -> &'static [NonSecretClass] {
     use NonSecretClass as C;
@@ -518,7 +517,7 @@ fn origin_shapes(origin: SafeOriginKind) -> Vec<PathShape> {
 }
 
 /// For the vocabulary and the artifact collection, a member with each key:
-/// an admitted identity's, then a redacted one (D15:833, 835).
+/// an admitted identity's, then a redacted one.
 fn member_shapes(origin: SafeOriginKind) -> Vec<PathShape> {
     [KeyKind::SafeKey, KeyKind::RedactedKey]
         .into_iter()
@@ -544,7 +543,7 @@ pub(crate) fn member_shape(origin: SafeOriginKind, key: KeyKind) -> Option<PathS
 /// Every shape the Resolver Input Component Path builds: each resolver
 /// input's root, each Specification Input slot, a vocabulary or artifact
 /// member with either key, each verification component, and each capability
-/// bound (D15:830-837).
+/// bound.
 fn grammar() -> Vec<PathShape> {
     let roots = SafeOriginKind::ALL
         .into_iter()
@@ -608,8 +607,7 @@ mod tests {
         assert!(are_closed(&policies(), &origins()));
     }
 
-    /// Each kind discloses the members of its view, and only those
-    /// (D15:2493).
+    /// Each kind discloses the members of its view, and only those.
     #[test]
     fn each_kind_discloses_the_components_of_its_view() {
         use Component as C;
@@ -670,7 +668,7 @@ mod tests {
 
     /// A redacted component names the projection whose token replaces it,
     /// and a literal one the classifications that make its content
-    /// non-secret (D15:723, 777, 808, 825).
+    /// non-secret.
     #[test]
     fn a_component_is_disclosed_as_015_requires() {
         let find = |kind: EvidenceKind, component: Component| {
@@ -753,7 +751,7 @@ mod tests {
     /// The pinned shapes are those some retained Evidence carries: no
     /// verification `mode`, no Specification Input, verification, or
     /// capability root, and only the `bootstrapOnly` groups construction and
-    /// invocation check (D15:839, 2357; Decision 015-190).
+    /// invocation check (Decision 015-190).
     #[test]
     fn a_resolver_input_policy_pins_only_reachable_shapes() {
         fn roles(shape: &PathShape) -> Vec<(&str, &str)> {

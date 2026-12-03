@@ -5,16 +5,16 @@
 //! Resource Limit Policy is admitted and compatible with the capability, it
 //! is the final authority: it rechecks what entry admission, structural
 //! analysis, and profile selection measured under the capability's
-//! `policyComparable`, and every `artifactAdmission` bound (D15:1677, 1912;
-//! Decision 015-054). Each recheck has a case whose policy alone sets the
+//! `policyComparable`, and every `artifactAdmission` bound (Decision 015-054).
+//! Each recheck has a case whose policy alone sets the
 //! bound one below what the storefront counts, the capability keeping the
-//! scenario's room (D15:3413); the cases that set a bound in the policy and
+//! scenario's room; the cases that set a bound in the policy and
 //! the capability alike at the count are its exact-bound cases.
 //!
 //! A declared Profile ID and a string selector are rechecked independently,
 //! but the selector names a declaration, so past the bound for the selector
 //! the selected declaration's key is past it too, and that case reports
-//! both (D15:1887). `maxProfiles` needs one declaration, so its case adds a
+//! both. `maxProfiles` needs one declaration, so its case adds a
 //! second and lets the policy allow one.
 
 use serde_json::{json, Value};
@@ -297,7 +297,7 @@ mod tests {
     /// What a recheck past its bound reports of the count: exact, but where
     /// one key stands for several values, the first-over witness, at least
     /// one past the limit: one artifact's bodies, the materialized root's
-    /// strings under its longest, and the selector (D15:2204).
+    /// strings under its longest, and the selector.
     fn relation(check: &str) -> &'static str {
         match check {
             "resource-policy.artifact.within-bound"
@@ -309,8 +309,7 @@ mod tests {
 
     /// Each recheck's case is refused by the admitted policy alone, for its
     /// bound one past the policy's limit; the capability's room lets every
-    /// check under `policyComparable` hold, so no Finding of theirs appears
-    /// (D15:1677, 1912, 3413).
+    /// check under `policyComparable` hold, so no Finding of theirs appears.
     #[test]
     fn each_recheck_case_is_refused_under_the_policy_alone() {
         let measured = measures(committed());

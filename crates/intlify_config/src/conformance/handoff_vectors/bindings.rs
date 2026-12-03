@@ -3,12 +3,12 @@
 
 //! The binding-subset Handoff Vectors: the minimum projection of the
 //! Resolved Profile Artifact Bindings each downstream consumer receives
-//! beside the checked profile (D15:2714-2728).
+//! beside the checked profile.
 //!
 //! The sidecar holds exactly the admitted Policy and Target Profile bodies
 //! the checked profile references, and a producer or the project graph
-//! passes each consumer only the subset its owning specification requires
-//! (D15:1761). 015's consumer table fixes that subset (D15:2718-2726):
+//! passes each consumer only the subset its owning specification requires.
+//! 015's consumer table fixes that subset:
 //!
 //! - the Source producer (016): the source-admission, trust, and
 //!   resource-limit policies;
@@ -25,7 +25,7 @@
 //!   approval, selection, trust, source-admission, and resource-limit
 //!   policies;
 //! - the Target Exporter (024): the Target Profile of the one target an
-//!   export operation handles (D24:144) and the resource-limit policy;
+//!   export operation handles and the resource-limit policy;
 //! - Release Assembly (025): the selected group's Target Profiles and the
 //!   approval, selection, trust, and resource-limit policies;
 //! - execution integration (027): none.
@@ -36,7 +36,7 @@
 //! them, the selected Group ID and the exported target, and its relationship
 //! is the subset's keys in the sidecar's order. The consumer rejects a
 //! missing, extra, or mismatched binding without rereading or reacquiring
-//! anything (D15:2728); its owner defines and verifies that rejection.
+//! anything; its owner defines and verifies that rejection.
 
 use serde_json::{json, Value};
 

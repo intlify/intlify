@@ -2,13 +2,12 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The implementation evidence list: the tests and commands of the
-//! implementation that verify a subject of the traceability report
-//! (D15:3457).
+//! implementation that verify a subject of the traceability report.
 //!
 //! The list is a JSON artifact committed beside the suite and outside the
 //! Suite Index closure, written by hand. The report generator reads it with
 //! the suite, the registries, and design 015, and gives each subject it
-//! names the list's evidence (D15:3422). A record names one subject by its
+//! names the list's evidence. A record names one subject by its
 //! `kind` and `id`, and its evidence: each test by its crate and test path,
 //! and each command by the root `package.json` script that runs it. This
 //! module reads the list's form and finds the tests and scripts that the

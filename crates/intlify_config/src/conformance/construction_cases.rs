@@ -3,21 +3,21 @@
 
 //! The suite's Resolver Construction Cases: one that constructs from the
 //! committed input, and one for each row of the construction-failure
-//! precedence, refused with that row's reason (D15:3035-3106).
+//! precedence, refused with that row's reason.
 //!
-//! Each fixture is a complete five-component Resolver Construction Input Set
-//! (D15:3257), changed only where its row looks, so that every row before it
-//! holds (D15:3061). A body the case does not change is a reference to the
+//! Each fixture is a complete five-component Resolver Construction Input Set,
+//! changed only where its row looks, so that every row before it
+//! holds. A body the case does not change is a reference to the
 //! committed file below the suite root; one it changes is a file of its own
 //! beside the fixture, or its bytes in lowercase hexadecimal when they are
-//! not strict UTF-8 JSON (D15:3248-3253). A failing case expects its row's
+//! not strict UTF-8 JSON. A failing case expects its row's
 //! reason, and the construction-root bounds' row also the bound the input
 //! exceeds. The constructing case expects the identity of the committed
 //! construction vector, which an independent checker derives, so no case's
 //! expectation is what the construction it checks computes.
 //!
 //! Each case traces the decisions that state its rule and, as its rule ID,
-//! the row's `015.construction.<component>.<check>` (D15:2174); the
+//! the row's `015.construction.<component>.<check>`; the
 //! constructing case traces every row's, the positive case of each rule
 //! (Decision 015-222), and the decisions of the input set it constructs.
 
@@ -80,7 +80,7 @@ impl Part {
         Self::Package,
     ];
 
-    /// The component's member of the fixture (D15:3257).
+    /// The component's member of the fixture.
     const fn name(self) -> &'static str {
         match self {
             Self::Schema => "profileSpecificationSchema",
@@ -418,7 +418,7 @@ fn spelled(row: PrecedenceRow) -> Result<(String, String), serde_json::Error> {
     Ok((text("component"), text("check")))
 }
 
-/// A row's construction rule ID (D15:2174).
+/// A row's construction rule ID.
 pub(super) fn rule(row: PrecedenceRow) -> Result<String, serde_json::Error> {
     let (component, check) = spelled(row)?;
     Ok(format!("015.construction.{component}.{check}"))

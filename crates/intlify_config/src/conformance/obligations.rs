@@ -2,7 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The conditional obligations this crate writes, and the state the harness
-//! finds for one (D15:3356-3400).
+//! finds for one.
 //!
 //! Each row of the obligation table is one manifest, inactive with its
 //! not-applicable reason while nothing activates it. Two rows have an
@@ -10,7 +10,7 @@
 //! the Profile Specification the construction admits; the others are
 //! declared, stated by their owner when it ships what activates them. An
 //! evaluated obligation's `activationState` must be the computed one, and an
-//! active obligation needs the cases its row names to exist (D15:3378). No
+//! active obligation needs the cases its row names to exist. No
 //! revision-`"0"` manifest can name such a case, so the harness finds an
 //! active obligation unmet.
 
@@ -29,7 +29,7 @@ const CASES: &str = "cases/conditional";
 
 /// The Locale Canonicalization Specification revisions the harness knows to
 /// admit no extension but `u` and `t`: revision `"0"` refuses private use
-/// and every other singleton (D15:1288, 1311).
+/// and every other singleton.
 const UNEXTENDED: [&str; 1] = ["0"];
 
 /// The decision that states the obligation `id`: 015-051 the first
@@ -48,7 +48,7 @@ fn decision(id: &str) -> &'static str {
 
 /// Whether the evaluated activation of the obligation `id` holds, as the
 /// harness computes it from the Suite Index `index` and the Profile
-/// Specification `profile` (D15:3378): `015-XV-001`'s once the Configuration
+/// Specification `profile`: `015-XV-001`'s once the Configuration
 /// Schema Authority Set maps two configuration schema revisions, and
 /// `015-XV-002`'s once the canonicalization specification the Profile
 /// Specification names is a revision not known to refuse extensions. `None`
@@ -71,7 +71,7 @@ pub(crate) fn evaluated(id: &str, index: &Value, profile: &Value) -> Option<bool
 /// Whether the obligation `id`, `active` as its manifest states, is in the
 /// state the harness finds: inactive, as an evaluated activation must
 /// compute, since an active one would need cases no revision-`"0"` manifest
-/// can name (D15:3378).
+/// can name.
 pub(crate) fn met(id: &str, active: bool, index: &Value, profile: &Value) -> bool {
     !active && evaluated(id, index, profile) != Some(true)
 }

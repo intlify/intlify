@@ -2,7 +2,7 @@
 
 # Construction artifacts
 
-Design 015's [Resolver Construction Root Package](../../../../design/015-intlify-project-profile-and-locale-policy-design.md#active-project-profile-specification-and-profile-resolution-specification-input) is the finite root every resolver construction is validated under. Its five members, in fixed roles, close the construction bounds, the identities and revisions each construction slot admits, the envelope schemas, the JSON Schema dialect, the construction-failure precedence, and the cross-authority rules. This directory holds the revision `"0"` artifacts at the paths 015's Suite Index example uses below the conformance suite's root, `conformance/`.
+Design 015's Resolver Construction Root Package is the finite root every resolver construction is validated under. Its five members, in fixed roles, close the construction bounds, the identities and revisions each construction slot admits, the envelope schemas, the JSON Schema dialect, the construction-failure precedence, and the cross-authority rules. This directory holds the revision `"0"` artifacts at the paths 015's Suite Index example uses below the conformance suite's root, `conformance/`.
 
 This crate writes every artifact from its own values and compiles them in. On first use it checks the package against the two digests it pins: the Root Package artifact's file digest, and the canonical digest framed from the package identity, its revision, and each member's role and file digest. A failure there is an implementation failure, never a construction result.
 
@@ -41,7 +41,7 @@ vp run construction:check
 
 The bound values are this implementation's; 015 makes the checked-in body their sole source. The Draft 7 meta-schema is the text json-schema.org publishes, kept byte for byte in [`data/json-schema-draft-07.json`](../../data/json-schema-draft-07.json) and pinned by its digest.
 
-The construction vectors pin the preimages and digests 015 asks construction vectors to pin (D15:988). The generator writes them by constructing the authorities and registries it writes, under the digests the crate pins, and deriving the identity from what construction admitted.
+The construction vectors pin the preimages and digests 015 asks construction vectors to pin. The generator writes them by constructing the authorities and registries it writes, under the digests the crate pins, and deriving the identity from what construction admitted.
 
 The Node checker shares no code with this crate. It hashes every artifact, frames the canonical digest and the construction identity itself, lists the roles, bounds, units, each component's envelope schemas, the package's schemas, and the precedence from its own copy of 015's tables, and reads the two pinned digests out of `src/construction/root.rs`. It does not read the design document.
 

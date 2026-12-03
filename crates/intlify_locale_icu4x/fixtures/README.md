@@ -2,7 +2,7 @@
 
 # Locale canonicalization data fixtures
 
-Design 017's [Locale canonicalization data admission and fixtures](../../../design/017-intlify-shared-artifact-and-version-admission-design.md#locale-canonicalization-data-admission-and-fixtures) names six areas of independent expectations. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
+Design 017's Locale canonicalization data admission and fixtures names six areas of independent expectations. This file maps each one to where it is checked, so a reader can go from a requirement to the code that pins it.
 
 The dataset and artifact files are test values. Their marker payloads are ICU4X's data cut down to two entries per map and list, and their conformance data is modelled on CLDR's records. None of it is the dataset revision `"0"` admits, which is the committed artifact in [`data/`](../data). The conformance layer's cases in `layer/` are the exception: they hold against that committed artifact.
 
@@ -47,7 +47,7 @@ The unit tests are at the end of each source file, named here by their function.
 
 ## The conformance layer
 
-Design 015's [Conformance and Fixtures](../../../design/015-intlify-project-profile-and-locale-policy-design.md#conformance-and-fixtures) lists what the layer's fixtures show. Each group of `layer/cases.json` names one of those requirements; `layer.rs`'s `the_handwritten_015_cases_hold` runs them all through the layer over the committed artifact. The requirements the handwritten cases cannot cover alone are generated from the committed data:
+Design 015's Conformance and Fixtures lists what the layer's fixtures show. Each group of `layer/cases.json` names one of those requirements; `layer.rs`'s `the_handwritten_015_cases_hold` runs them all through the layer over the committed artifact. The requirements the handwritten cases cannot cover alone are generated from the committed data:
 
 | 015 requirement | Checked by |
 | --- | --- |
@@ -59,7 +59,7 @@ Design 015's [Conformance and Fixtures](../../../design/015-intlify-project-prof
 
 ## The corpus gate
 
-`src/corpus.rs` runs CLDR 48.2.0's corpus, vendored in [`cldr/`](../cldr/README.md), through the committed artifact and writes the registry in [`evidence/gap-registry.json`](../evidence/gap-registry.json). Design 015's [Conformance and Fixtures](../../../design/015-intlify-project-profile-and-locale-policy-design.md#conformance-and-fixtures) asks the following of it:
+`src/corpus.rs` runs CLDR 48.2.0's corpus, vendored in [`cldr/`](../cldr/README.md), through the committed artifact and writes the registry in [`evidence/gap-registry.json`](../evidence/gap-registry.json). Design 015's Conformance and Fixtures asks the following of it:
 
 | 015 requirement | Checked by |
 | --- | --- |

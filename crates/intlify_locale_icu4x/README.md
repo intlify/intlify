@@ -1,10 +1,10 @@
 # intlify_locale_icu4x
 
-The ICU4X 2.2.0 reference adapter for [Intlify](../../design/000-intlify-overview-design.md)'s locale canonicalization.
+The ICU4X 2.2.0 reference adapter for Intlify's locale canonicalization.
 
 > [!IMPORTANT]
 >
-> This crate is part of Phase 2 of [design 015](../../design/015-intlify-project-profile-and-locale-policy-design.md), the Locale Canonicalization Boundary. It reads [design 017](../../design/017-intlify-shared-artifact-and-version-admission-design.md#locale-canonicalization-data-representation)'s Locale Canonicalization Data Artifact in 017's six steps, rebuilds its logical dataset to check the semantic digest, and builds ICU4X's canonicalizer from the four marker families that the Locale Canonicalization Specification revision `"0"` admits, and applies 015's revision `"0"` conformance layer around it. `intlify_config` uses it as its locale provider behind that crate's non-default `icu4x` feature. See [Current status](#current-status).
+> This crate is part of Phase 2 of design 015, the Locale Canonicalization Boundary. It reads design 017's Locale Canonicalization Data Artifact in 017's six steps, rebuilds its logical dataset to check the semantic digest, and builds ICU4X's canonicalizer from the four marker families that the Locale Canonicalization Specification revision `"0"` admits, and applies 015's revision `"0"` conformance layer around it. `intlify_config` uses it as its locale provider behind that crate's non-default `icu4x` feature. See [Current status](#current-status).
 
 Design 015 keeps canonicalization semantics in an Intlify-owned specification and treats ICU4X as one physical engine behind a provider boundary. In its default build, `intlify_config` holds no locale data and links no ICU4X. This crate is where the engine lives: it receives the data as a blob, checks that the blob carries exactly what revision `"0"` admits, and answers what ICU4X 2.2.0 does with it.
 
@@ -75,7 +75,7 @@ Every limit is the caller's, with no defaults: the manifest's bytes and depth, t
 
 ## The conformance layer
 
-`AdmittedData::canonicalize` is design 015's [revision `"0"` conformance layer](../../design/015-intlify-project-profile-and-locale-policy-design.md#revision-0-conformance-layer). It takes one direct-input identifier through 015's five steps and reads nothing but the admitted dataset:
+`AdmittedData::canonicalize` is design 015's revision `"0"` conformance layer. It takes one direct-input identifier through 015's five steps and reads nothing but the admitted dataset:
 
 1. **Structure.** The identifier is read by UTS #35's grammar for a Unicode BCP 47 Locale Identifier with its well-formedness constraints, before ICU4X reads it, and has at most one `u` and one `t` extension, no other singleton, no private use, no `u` attribute, and no key twice.
 2. **Validity.** Every language, script, region, and variant subtag, also in a `t` extension's transformed language, has an admitted status, and every key and type is one its listing admits, by the key's `valueType` and class.
@@ -110,7 +110,7 @@ Some consequences of 015's rules with ICU4X 2.2.0, each pinned by a test:
 | `conformance.json` | The conformance data generated from the vendored CLDR 48.2.0 records in [`cldr/`](cldr/README.md), as canonical JSON text |
 | `manifest.json` | The manifest naming both payloads and the dataset's semantic digest, with the package checksum and the SHA-256 of every CLDR file read |
 
-The conformance data follows design 015's [revision `"0"` conformance layer](../../design/015-intlify-project-profile-and-locale-policy-design.md#revision-0-conformance-layer): every validity group with its ranges expanded, every `u` and `t` key with its types, and the corrections derived from deprecated types' preferred values and from aliases that are well-formed types and do not name another listed type. Generation fails rather than guess: on an unknown status, class, or `valueType`, a repeated code or key, a cycle, a source with two values, or a mapping ICU4X 2.2.0 already realizes. ICU4X's exporter orders everything it writes, and the conformance data is written in 017's order, so the same inputs always give the same bytes. To regenerate the artifact, or to check that it is current:
+The conformance data follows design 015's revision `"0"` conformance layer: every validity group with its ranges expanded, every `u` and `t` key with its types, and the corrections derived from deprecated types' preferred values and from aliases that are well-formed types and do not name another listed type. Generation fails rather than guess: on an unknown status, class, or `valueType`, a repeated code or key, a cycle, a source with two values, or a mapping ICU4X 2.2.0 already realizes. ICU4X's exporter orders everything it writes, and the conformance data is written in 017's order, so the same inputs always give the same bytes. To regenerate the artifact, or to check that it is current:
 
 ```sh
 cargo run -p intlify_locale_icu4x --features generate --example generate_locale_data -- --write
@@ -121,7 +121,7 @@ The test suite checks the same freshness under `--all-features`, reads the commi
 
 ## The corpus gate
 
-The adapter is admitted only if it explains every case of CLDR 48.2.0's locale canonicalization corpus, [`cldr/common/testData/localeIdentifiers/localeCanonicalization.txt`](cldr/common/testData/localeIdentifiers/localeCanonicalization.txt), as design 015's [conformance-gap registry](../../design/015-intlify-project-profile-and-locale-policy-design.md#initial-conformance-gap-registry) requires. The gate reads all four of its sets and joins each case's underscore-separated subtags with hyphens. Whether the input is in revision `"0"`'s domain comes from the validity data alone: every component must have a status the layer admits on input. Each case then gets one disposition:
+The adapter is admitted only if it explains every case of CLDR 48.2.0's locale canonicalization corpus, [`cldr/common/testData/localeIdentifiers/localeCanonicalization.txt`](cldr/common/testData/localeIdentifiers/localeCanonicalization.txt), as design 015's conformance-gap registry requires. The gate reads all four of its sets and joins each case's underscore-separated subtags with hyphens. Whether the input is in revision `"0"`'s domain comes from the validity data alone: every component must have a status the layer admits on input. Each case then gets one disposition:
 
 | Disposition | When |
 | --- | --- |

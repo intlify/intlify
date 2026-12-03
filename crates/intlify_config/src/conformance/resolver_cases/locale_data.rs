@@ -3,10 +3,10 @@
 
 //! The Resolver Cases of the canonicalization data, which Phase 5 reads
 //! under the capability's `bootstrapOnly` `localeData` bounds and admits
-//! against the `locale-canonicalization` slot (D15:1141, 1821-1829).
+//! against the `locale-canonicalization` slot.
 //!
 //! For each bound, the capability alone sets it one below what the
-//! storefront's data counts and at it (D15:3413, Decision 015-145). The
+//! storefront's data counts and at it (Decision 015-145). The
 //! reader counts the manifest's payload entries, the marker payloads'
 //! compact bytes, and the conformance payload's validity groups, codes,
 //! extension keys, types, corrections, and the work over them, each exactly;
@@ -16,13 +16,13 @@
 //! declared length from its file.
 //!
 //! Each of the data's reads refuses other data as
-//! `project-profile-locale-data-not-admitted` (D15:2307): a manifest whose
+//! `project-profile-locale-data-not-admitted`: a manifest whose
 //! integrity does not hold, or that names a payload the data does not
-//! supply (D17:1069, 1070); a markers payload that is no ICU4X 2.2 blob, or
+//! supply; a markers payload that is no ICU4X 2.2 blob, or
 //! that the manifest gives another provider schema, and a conformance
-//! payload that is no canonical JSON text (D17:1071); a dataset whose
-//! semantic digest differs (D17:1072); and an intact artifact of another
-//! specification or of another dataset than the slot admits (D15:1141). A
+//! payload that is no canonical JSON text; a dataset whose
+//! semantic digest differs; and an intact artifact of another
+//! specification or of another dataset than the slot admits. A
 //! case that changes the manifest seals it again, but for the integrity's
 //! case, so that only its own failure stands. The files a case submits that
 //! the committed artifact does not hold are in its own directory
@@ -421,7 +421,7 @@ mod tests {
     /// Each `localeData` first-over case is refused for its bound one past
     /// the limit, counted exactly but for a payload's declared length, which
     /// reports the first-over witness; each exact-bound case is checked
-    /// (D15:1821-1829, 3413, Decision 015-157).
+    /// (Decision 015-157).
     #[test]
     fn each_locale_data_case_reports_its_bound_one_past_the_limit() {
         for &(name, exceeded, at_bound, checks, how) in &BOUNDED {
@@ -460,7 +460,7 @@ mod tests {
     }
 
     /// Each read case is refused for its one check, on both sides, as data
-    /// that is not admitted (D15:2307).
+    /// that is not admitted.
     #[test]
     fn each_read_case_is_refused_for_its_check() {
         for (id, check, _) in &READS {

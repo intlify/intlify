@@ -2,20 +2,20 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The Handoff Vectors this crate writes, and what a vector's producer
-//! members are (D15:3312-3354).
+//! members are.
 //!
 //! A Handoff Vector fixes what a checked profile hands a downstream owner,
 //! the consumer input the owner receives beside it, and the relationship the
-//! owner verifies; `intlify_config` never runs one (D15:3314). Its
+//! owner verifies; `intlify_config` never runs one. Its
 //! `producerProfileFacts` are semantic groups of the expected profile view of
 //! the Resolver Case its `producerCaseId` names, each with its complete
 //! value, and its `producerArtifactBindings` are that outcome's binding rows
-//! those values reference, in the outcome's order (D15:3336). The harness
+//! those values reference, in the outcome's order. The harness
 //! reproduces both from each expected outcome of that case, which must be
-//! checked (D15:3354).
+//! checked.
 //!
-//! Revision `"0"` writes the twelve Group ID selection vectors for 020
-//! (D15:2085): each of six selector forms over the storefront, whose one
+//! Revision `"0"` writes the twelve Group ID selection vectors for 020:
+//! each of six selector forms over the storefront, whose one
 //! group `web` holds `browser` and `server`, and over the storefront with a
 //! second group, `jobs`, which holds `worker`. Each hands over the profile's
 //! `deploymentGroups` and `targets`, so its bindings are the Target Profiles
@@ -24,7 +24,7 @@
 //! and its `expectedRelationship` the selected group with every member
 //! planned, or a rejection by the rule 015 states: `selector-required`,
 //! `unknown-group-id`, `multiple-selectors`, `target-id-selector`, or
-//! `group-subset`. 020 owns the form of both (D15:3336), which these spell in
+//! `group-subset`. 020 owns the form of both, which these spell in
 //! 015's words until 020 defines it.
 //!
 //! It also writes the twenty negotiation vectors for 027, which hand over a
@@ -65,7 +65,7 @@ const GROUPS: [SemanticGroup; 2] = [SemanticGroup::DeploymentGroups, SemanticGro
 
 /// The semantic groups a negotiation vector hands over: the specification
 /// preferences are canonicalized under, the negotiation profile, and each
-/// target's supported subset and effective default (D15:1416-1422).
+/// target's supported subset and effective default.
 const NEGOTIATION_GROUPS: [SemanticGroup; 3] = [
     SemanticGroup::LocaleCanonicalization,
     SemanticGroup::LocaleNegotiation,
@@ -73,11 +73,11 @@ const NEGOTIATION_GROUPS: [SemanticGroup; 3] = [
 ];
 
 /// The semantic group a source-locale vector hands over: the project's
-/// locales, its source default among them (D15:1369-1375).
+/// locales, its source default among them.
 const SOURCE_GROUPS: [SemanticGroup; 1] = [SemanticGroup::ProjectLocales];
 
 /// The semantic groups a fallback vector hands over: the fallback policy and
-/// the project's locales, whose requested locales key it (D15:1494).
+/// the project's locales, whose requested locales key it.
 const FALLBACK_GROUPS: [SemanticGroup; 2] = [
     SemanticGroup::MessageFallback,
     SemanticGroup::ProjectLocales,
@@ -85,7 +85,7 @@ const FALLBACK_GROUPS: [SemanticGroup; 2] = [
 
 /// The semantic groups a coverage vector hands over: the decision table,
 /// the fallback policy a `fallback-allowed` requirement selects from, the
-/// project's locales, and each target's subset (D15:1552-1629).
+/// project's locales, and each target's subset.
 const COVERAGE_GROUPS: [SemanticGroup; 4] = [
     SemanticGroup::Coverage,
     SemanticGroup::MessageFallback,
@@ -95,7 +95,7 @@ const COVERAGE_GROUPS: [SemanticGroup; 4] = [
 
 /// The semantic groups a binding-subset vector hands over: the policy
 /// references, each target's Target Profile reference, and the groups that
-/// select targets, so its bindings are the complete set (D15:2714).
+/// select targets, so its bindings are the complete set.
 const BINDING_GROUPS: [SemanticGroup; 4] = [
     SemanticGroup::DeploymentGroups,
     SemanticGroup::OptionalPolicies,
@@ -105,7 +105,7 @@ const BINDING_GROUPS: [SemanticGroup; 4] = [
 
 /// The semantic groups a graph-admission vector hands over: the Delivery
 /// Graph Specification and placement policy, and the groups whose selected
-/// members the graphs partition (D15:2029-2055).
+/// members the graphs partition.
 const GRAPH_GROUPS: [SemanticGroup; 2] = [SemanticGroup::Delivery, SemanticGroup::DeploymentGroups];
 
 /// The decisions every Group ID selection vector rests on: one complete
@@ -118,7 +118,7 @@ const DECISIONS: [&str; 3] = ["015-034", "015-044", "015-049"];
 enum Relationship {
     /// This group, with every member planned.
     Selected(&'static str),
-    /// No group, by the rule 015 states (D15:2085).
+    /// No group, by the rule 015 states.
     Rejected(&'static str),
 }
 
@@ -149,7 +149,7 @@ const fn vector(
 }
 
 /// Each of the six selector forms over a profile with one group and over one
-/// with two (D15:2085): omitted, one Group ID, an unknown Group ID, several
+/// with two: omitted, one Group ID, an unknown Group ID, several
 /// selectors, a Target ID, and a subset of a group.
 const VECTORS: [Vector; 12] = {
     use Relationship::{Rejected, Selected};
@@ -231,8 +231,8 @@ const VECTORS: [Vector; 12] = {
 
 /// The members `groups` of the expected outcome `outcome`'s profile view, and
 /// the outcome's binding rows whose key one of their values holds, in the
-/// outcome's order: a vector's facts and bindings as its producer gives them
-/// (D15:3336). `None` unless the outcome is checked and its view holds each
+/// outcome's order: a vector's facts and bindings as its producer gives them.
+/// `None` unless the outcome is checked and its view holds each
 /// group.
 pub(crate) fn produced<'a>(
     outcome: &Value,
@@ -561,7 +561,7 @@ mod tests {
         manifests_of(vectors, "015-handoff-group-selection-")
     }
 
-    /// Group selection as 015 states it (D15:2085), from the groups a vector
+    /// Group selection as 015 states it, from the groups a vector
     /// hands over and its selectors alone: one group permits omission,
     /// several require one exact Group ID, and an unknown Group ID, several
     /// selectors, a Target ID, or a subset of a group is rejected.

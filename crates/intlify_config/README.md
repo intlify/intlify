@@ -1,6 +1,6 @@
 # intlify_config
 
-Shared configuration support for [Intlify](../../design/000-intlify-overview-design.md), a toolchain for compiling localization from application source.
+Shared configuration support for Intlify, a toolchain for compiling localization from application source.
 
 > [!IMPORTANT]
 >
@@ -158,9 +158,9 @@ For configuration test scenarios, see the [minimum fixture index](./fixtures/min
 
 ## Further reading
 
-- [Intlify overview](../../design/000-intlify-overview-design.md): the source-first localization concept and overall architecture.
-- [Project profile and locale policy design](../../design/015-intlify-project-profile-and-locale-policy-design.md): configuration semantics, the intended profile resolver, and implementation scope.
-- [Conformance and measurement design](../../design/026-intlify-conformance-and-measurement-design.md): shared correctness and performance-verification requirements.
+- Intlify overview (design 000): the source-first localization concept and overall architecture.
+- Project profile and locale policy design (design 015): configuration semantics, the intended profile resolver, and implementation scope.
+- Conformance and measurement design (design 026): shared correctness and performance-verification requirements.
 
 ## License
 
