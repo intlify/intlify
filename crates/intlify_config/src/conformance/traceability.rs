@@ -21,15 +21,20 @@
 //! traced through its own manifest, which the Suite Index lists and the
 //! harness runs.
 //!
+//! The benchmark's active phase/cost pairs and the cases of its Workload
+//! Profile are subjects too, read from the benchmark's traceability document,
+//! which the measurement support writes and commits beside the report. Each
+//! is `implementation-validation`, mapped by the tests and commands the
+//! document names for it, which never count as a resolver pass.
+//!
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
 //! module writes. A subject without a record is listed among the report's
-//! gaps instead, and the summary counts both for each kind. The Workload
-//! Profile's benchmark cases and phase/cost pairs are not inventoried yet:
-//! the summary says so rather than counting them.
+//! gaps instead, and the summary counts both for each kind.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::construction::failure::PRECEDENCE;
@@ -45,8 +50,8 @@ use super::index::SuiteFile;
 /// Where the report is written below the suite root.
 pub const PATH: &str = "traceability-v0.json";
 
-/// The kinds of subject, in the report's order, with the two benchmark
-/// kinds, which are not inventoried yet, last.
+/// The kinds of subject, in the report's order, with the benchmark's two
+/// last.
 const KINDS: [&str; 15] = [
     "check",
     "construction-rule",
@@ -65,11 +70,16 @@ const KINDS: [&str; 15] = [
     "benchmark-case",
 ];
 
-/// The kinds whose subjects are not inventoried yet.
-const NOT_INVENTORIED: [&str; 2] = ["benchmark-pair", "benchmark-case"];
-
 /// The verifier this crate is.
 const SELF: &str = "intlify_config";
+
+/// The class of a subject that an implementation test or command verifies.
+const IMPLEMENTATION: &str = "implementation-validation";
+
+/// The benchmark's traceability document, as committed beside the report.
+/// The measurement support writes it, and its tests compare it with the
+/// benchmark they verify.
+const BENCHMARK: &[u8] = include_bytes!("../../conformance/benchmark-traceability-v0.json");
 
 /// A record or a gap for one subject.
 struct Traced {
@@ -235,12 +245,13 @@ fn findings_in(value: &Value, found: &mut BTreeSet<(String, Option<String>)>) {
     }
 }
 
-/// The report for the suite `files` this crate writes.
+/// The report for the suite `files` this crate writes and the benchmark's
+/// traceability document committed beside it.
 ///
 /// # Errors
 ///
 /// Returns the failure to parse a file of the suite, which this crate
-/// writes, or to serialize the report.
+/// writes, or the benchmark's document, or to serialize the report.
 pub fn report(files: &[SuiteFile]) -> Result<SuiteFile, serde_json::Error> {
     let suite = Suite::read(files)?;
     let expected = suite.expected()?;
@@ -253,6 +264,7 @@ pub fn report(files: &[SuiteFile]) -> Result<SuiteFile, serde_json::Error> {
     registry(&suite, &mut traced);
     manifests(&suite, &mut traced);
     relations(&suite, &mut traced);
+    benchmark(BENCHMARK, &mut traced)?;
     written(traced)
 }
 
@@ -273,9 +285,6 @@ fn written(mut traced: Vec<Traced>) -> Result<SuiteFile, serde_json::Error> {
     let summary = KINDS
         .iter()
         .map(|kind| {
-            if NOT_INVENTORIED.contains(kind) {
-                return json!({ "kind": kind, "inventoried": false });
-            }
             let of = traced
                 .iter()
                 .filter(|subject| subject.kind == *kind)
@@ -564,6 +573,89 @@ fn relations(suite: &Suite, traced: &mut Vec<Traced>) {
     }
 }
 
+/// The benchmark's traceability document: each active phase/cost pair with
+/// the boundaries that measure it, and each case of the Workload Profile with
+/// the pairs that measure it, each with the tests and commands that verify
+/// it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Benchmark {
+    revision: String,
+    pairs: Vec<BenchmarkPair>,
+    cases: Vec<BenchmarkCase>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BenchmarkPair {
+    id: String,
+    boundaries: Vec<String>,
+    evidence: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BenchmarkCase {
+    id: String,
+    pairs: Vec<String>,
+    evidence: BTreeSet<String>,
+}
+
+/// Benchmark pairs and cases, read from the benchmark's traceability
+/// document `bytes`, each mapped by the tests and commands it names.
+///
+/// # Errors
+///
+/// Returns the failure to read `bytes` as a revision-`"0"` document: a
+/// member out of its form, a pair that no boundary measures, or a case that
+/// no listed pair measures.
+fn benchmark(bytes: &[u8], traced: &mut Vec<Traced>) -> Result<(), serde_json::Error> {
+    let refused = |message: String| <serde_json::Error as serde::de::Error>::custom(message);
+    let document: Benchmark = serde_json::from_slice(bytes)?;
+    if document.revision != "0" {
+        let revision = document.revision;
+        return Err(refused(format!(
+            "the benchmark's document is of revision {revision:?}, not \"0\""
+        )));
+    }
+    let listed: BTreeSet<&str> = document.pairs.iter().map(|pair| pair.id.as_str()).collect();
+    if let Some(pair) = document
+        .pairs
+        .iter()
+        .find(|pair| pair.boundaries.is_empty())
+    {
+        return Err(refused(format!(
+            "no boundary measures the benchmark pair {}",
+            pair.id
+        )));
+    }
+    if let Some(case) = document.cases.iter().find(|case| {
+        case.pairs.is_empty() || !case.pairs.iter().all(|pair| listed.contains(pair.as_str()))
+    }) {
+        return Err(refused(format!(
+            "no listed pair measures the benchmark case {}",
+            case.id
+        )));
+    }
+    for pair in document.pairs {
+        traced.push(mapped(
+            "benchmark-pair",
+            pair.id,
+            &[IMPLEMENTATION],
+            pair.evidence,
+        ));
+    }
+    for case in document.cases {
+        traced.push(mapped(
+            "benchmark-case",
+            case.id,
+            &[IMPLEMENTATION],
+            case.evidence,
+        ));
+    }
+    Ok(())
+}
+
 /// The class of the subjects a manifest array holds.
 fn class_of(array: &str) -> &'static str {
     ARRAYS
@@ -794,6 +886,20 @@ mod tests {
                 !record["classes"].as_array().unwrap().is_empty(),
                 "{subject}"
             );
+            // Only a benchmark subject is an implementation's to verify, and
+            // nothing else verifies it.
+            let benchmark = matches!(
+                subject["kind"].as_str(),
+                Some("benchmark-pair" | "benchmark-case")
+            );
+            let implementation = record["classes"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(IMPLEMENTATION));
+            assert_eq!(implementation, benchmark, "{subject}");
+            if benchmark {
+                assert_eq!(record["classes"], json!([IMPLEMENTATION]), "{subject}");
+            }
             match record["verificationStatus"].as_str().unwrap() {
                 "mapped" => {
                     assert!(record["reason"].is_null());
@@ -813,14 +919,17 @@ mod tests {
             assert!(seen.insert((gap["kind"].clone().to_string(), gap["id"].to_string())));
         }
         // The summary counts each kind's records and gaps.
-        for row in report["summary"].as_array().unwrap() {
+        let summary = report["summary"].as_array().unwrap();
+        assert_eq!(
+            summary
+                .iter()
+                .map(|row| row["kind"].clone())
+                .collect::<Vec<_>>(),
+            KINDS.map(|kind| json!(kind))
+        );
+        for row in summary {
             let kind = &row["kind"];
-            if row["inventoried"] == false {
-                assert!(records
-                    .iter()
-                    .all(|record| record["subject"]["kind"] != *kind));
-                continue;
-            }
+            assert_eq!(row["inventoried"], true, "{kind}");
             let records = records
                 .iter()
                 .filter(|record| record["subject"]["kind"] == *kind)
@@ -846,11 +955,9 @@ mod tests {
         // Every vector is its owner's, and every obligation is inactive.
         assert_eq!(summary("handoff-vector")["ownedElsewhere"], 87);
         assert_eq!(summary("conditional-obligation")["notApplicable"], 19);
-        // Every inventoried subject has its record.
+        // Every subject has its record.
         for kind in KINDS {
-            if !NOT_INVENTORIED.contains(&kind) {
-                assert_eq!(summary(kind)["gaps"], 0, "{kind}");
-            }
+            assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
         assert_eq!(summary("case")["subjects"], 474);
         assert_eq!(summary("relation")["subjects"], 10);
@@ -861,5 +968,109 @@ mod tests {
         assert_eq!(summary("check")["subjects"], 191);
         assert_eq!(summary("finding-code")["subjects"], 48);
         assert_eq!(summary("finding-reason")["subjects"], 66);
+    }
+
+    #[test]
+    fn the_benchmark_s_pairs_and_cases_are_mapped_by_its_document() {
+        let report = &written();
+        let document: Value = serde_json::from_slice(BENCHMARK).unwrap();
+        for (kind, rows, count) in [
+            ("benchmark-pair", &document["pairs"], 22),
+            ("benchmark-case", &document["cases"], 572),
+        ] {
+            let rows = rows.as_array().unwrap();
+            assert_eq!(rows.len(), count, "{kind}");
+            let records: BTreeMap<&str, &Value> = report["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|record| record["subject"]["kind"] == kind)
+                .map(|record| (record["subject"]["id"].as_str().unwrap(), record))
+                .collect();
+            assert_eq!(records.len(), count, "{kind}");
+            // Each subject's record holds the evidence the document gives it.
+            for row in rows {
+                let record = records[row["id"].as_str().unwrap()];
+                assert_eq!(record["classes"], json!([IMPLEMENTATION]));
+                assert_eq!(record["verificationStatus"], "mapped");
+                assert_eq!(record["reason"], Value::Null);
+                assert_eq!(record["verificationOwner"], SELF);
+                assert_eq!(record["evidence"], row["evidence"], "{}", row["id"]);
+            }
+            let summary = report["summary"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["kind"] == kind)
+                .unwrap();
+            assert_eq!(summary["subjects"], count, "{kind}");
+            assert_eq!(summary["mapped"], count, "{kind}");
+            assert_eq!(summary["gaps"], 0, "{kind}");
+        }
+    }
+
+    /// The benchmark subjects a document of these pairs and cases gives.
+    fn benchmark_of(document: &Value) -> Result<Vec<Traced>, serde_json::Error> {
+        let mut traced = Vec::new();
+        benchmark(&serde_json::to_vec(document).unwrap(), &mut traced)?;
+        Ok(traced)
+    }
+
+    #[test]
+    fn a_benchmark_subject_without_evidence_is_a_gap() {
+        let document = json!({
+            "revision": "0",
+            "pairs": [
+                { "id": "phase/cost", "boundaries": ["boundary/0"], "evidence": ["test"] },
+                { "id": "phase/other", "boundaries": ["other/0"], "evidence": [] },
+            ],
+            "cases": [
+                { "id": "operation/recipe", "pairs": ["phase/cost"], "evidence": ["command", "test"] },
+                { "id": "operation/other", "pairs": ["phase/other"], "evidence": [] },
+            ],
+        });
+        let traced = benchmark_of(&document).unwrap();
+        let found = |kind: &str, id: &str| {
+            traced
+                .iter()
+                .find(|subject| subject.kind == kind && subject.id == id)
+                .unwrap()
+                .record
+                .clone()
+        };
+        assert_eq!(
+            found("benchmark-pair", "phase/cost").unwrap()["evidence"],
+            json!(["test"])
+        );
+        assert_eq!(
+            found("benchmark-case", "operation/recipe").unwrap()["evidence"],
+            json!(["command", "test"])
+        );
+        assert!(found("benchmark-pair", "phase/other").is_none());
+        assert!(found("benchmark-case", "operation/other").is_none());
+    }
+
+    #[test]
+    fn a_benchmark_document_out_of_its_form_is_refused() {
+        let document = json!({
+            "revision": "0",
+            "pairs": [{ "id": "phase/cost", "boundaries": ["boundary/0"], "evidence": ["test"] }],
+            "cases": [{ "id": "operation/recipe", "pairs": ["phase/cost"], "evidence": ["test"] }],
+        });
+        assert_eq!(benchmark_of(&document).unwrap().len(), 2);
+        for (pointer, value) in [
+            ("/revision", json!("1")),
+            ("/extra", json!(true)),
+            ("/pairs/0/extra", json!(true)),
+            ("/pairs/0/boundaries", json!([])),
+            ("/cases/0/pairs", json!([])),
+            ("/cases/0/pairs", json!(["phase/unlisted"])),
+            ("/cases/0/evidence", json!("test")),
+        ] {
+            let mut changed = document.clone();
+            let (parent, name) = pointer.rsplit_once('/').unwrap();
+            changed.pointer_mut(parent).unwrap()[name] = value;
+            assert!(benchmark_of(&changed).is_err(), "{pointer}");
+        }
     }
 }

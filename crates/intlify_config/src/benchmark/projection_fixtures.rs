@@ -285,7 +285,7 @@ pub(super) static ITEMS: [Item; 31] = [
 ];
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
@@ -348,12 +348,13 @@ mod tests {
         identifier(name).then_some(name)
     }
 
-    /// Each `#[test]` function of a source file, by the modules written
-    /// inside the file that hold it and its name. rustfmt indents a module's
-    /// items past the line that opens it and closes the module at that line's
-    /// indentation, so the modules are read off the indentation, as the
-    /// attributes and comments above a function are read off the lines right
-    /// before it.
+    /// Each `#[test]` function of a source file that runs, by the modules
+    /// written inside the file that hold it and its name: an `#[ignore]`d one
+    /// runs only when asked for, so it verifies nothing. rustfmt indents a
+    /// module's items past the line that opens it and closes the module at
+    /// that line's indentation, so the modules are read off the indentation,
+    /// as the attributes and comments above a function are read off the lines
+    /// right before it.
     fn tests_in(text: &str) -> BTreeSet<(Vec<&str>, &str)> {
         let mut modules: Vec<(&str, usize)> = Vec::new();
         let mut above: Vec<&str> = Vec::new();
@@ -368,7 +369,8 @@ mod tests {
                 modules.push((module, indentation));
             }
             if let Some(name) = function(code) {
-                if above.contains(&"#[test]") {
+                let ignored = above.iter().any(|line| line.starts_with("#[ignore"));
+                if above.contains(&"#[test]") && !ignored {
                     tests.insert((modules.iter().map(|(module, _)| *module).collect(), name));
                 }
             }
@@ -381,9 +383,10 @@ mod tests {
         tests
     }
 
-    /// Whether `path` names a `#[test]` function: its crate's sources hold
-    /// the module path, and the function is a test of that module.
-    fn names_a_test(path: &str) -> bool {
+    /// Whether `path` names a `#[test]` function that runs: its crate's
+    /// sources hold the module path, and the function is a test of that
+    /// module.
+    pub(in crate::benchmark) fn names_a_test(path: &str) -> bool {
         let mut parts: Vec<&str> = path.split("::").collect();
         let (Some(name), Some(sources)) = (
             parts.pop(),
@@ -472,6 +475,11 @@ mod tests {
             ),
             (
                 "intlify_measurement::acquisition::memory::tests::the_observer_names_itself_apart_from_the_crate_it_counts_with",
+                false,
+            ),
+            // An ignored writer runs only when asked for.
+            (
+                "intlify_config::benchmark::canonical_fixtures::write_canonical_fixtures",
                 false,
             ),
             // A helper beside the tests is no test, nor is a name no

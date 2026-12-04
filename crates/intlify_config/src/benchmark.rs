@@ -80,6 +80,8 @@ mod structural_admission;
 #[cfg(feature = "benchmark")]
 mod target_group;
 #[cfg(feature = "benchmark")]
+mod traceability;
+#[cfg(feature = "benchmark")]
 mod work;
 #[cfg(feature = "benchmark")]
 mod workflow;
