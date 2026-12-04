@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::bounds::AuthorityBound;
 use super::operation::Operation;
 
 mod inputs;
@@ -28,6 +29,8 @@ mod construction_inputs;
 pub(super) use construction_inputs::ConstructionRecipe;
 mod evidence_inputs;
 pub(super) use evidence_inputs::limits as evidence_limits;
+#[cfg(test)]
+pub(super) use evidence_inputs::EvidenceBound;
 pub(super) use evidence_inputs::EvidenceRecipe;
 #[cfg(test)]
 pub(super) use evidence_inputs::DENSE;
@@ -187,6 +190,290 @@ impl LimitKind {
     const STRUCTURAL: [Self; 1] = [Self::StructuralUnits];
     /// The pre-policy bounds of `profile-selection`.
     const SELECTION: [Self; 2] = [Self::Profiles, Self::ProfileIdBytes];
+
+    /// The bound this kind's cases test, by the authority that sets it and
+    /// its ID. Where a case sets one value in both the capability's
+    /// `policyComparable` bound and the selected policy's bound of the same
+    /// name, it is the bound whose check refuses the first-over case: the
+    /// capability's while no policy is admitted, or before the policy
+    /// recounts the domain, and the policy's once it does.
+    pub(super) const fn bound(self) -> AuthorityBound {
+        use crate::construction::admission::ConstructionBoundId as C;
+        use crate::resolver::capability::BootstrapGroup as B;
+        use crate::resolver::limits::Group as G;
+        use AuthorityBound as A;
+        match self {
+            Self::FileBytes => A::bootstrap(B::RawInput, "maxFileBytes"),
+            Self::ParserTokens => A::bootstrap(B::RawInput, "maxParserTokens"),
+            Self::Nodes => A::comparable(G::ConfigurationInput, "maxNodes"),
+            Self::Depth => A::comparable(G::ConfigurationInput, "maxDepth"),
+            Self::CollectionEntries => A::comparable(G::ConfigurationInput, "maxCollectionEntries"),
+            Self::TotalStringBytes => A::comparable(G::ConfigurationInput, "maxTotalStringBytes"),
+            Self::SingleStringBytes => A::comparable(G::ConfigurationInput, "maxSingleStringBytes"),
+            Self::Profiles => A::comparable(G::ConfigurationInput, "maxProfiles"),
+            Self::ProfileIdBytes => A::comparable(G::ConfigurationInput, "maxProfileIdBytes"),
+            Self::StructuralUnits => {
+                A::comparable(G::ConfigurationInput, "maxStructuralAnalysisUnits")
+            }
+            Self::LocaleRawIdentifierBytes
+            | Self::LocaleCanonicalIdentifierBytes
+            | Self::ResolutionRawIdentifierBytes
+            | Self::ResolutionCanonicalIdentifierBytes => {
+                A::policy(G::LocaleResolution, "maxLocaleIdentifierBytes")
+            }
+            Self::ResolutionLocaleOccurrences => {
+                A::policy(G::LocaleResolution, "maxLocaleOccurrences")
+            }
+            Self::ResolutionRequestedLocales => {
+                A::policy(G::LocaleResolution, "maxRequestedLocales")
+            }
+            Self::ResolutionNegotiationAliases => {
+                A::policy(G::LocaleResolution, "maxNegotiationAliases")
+            }
+            Self::ResolutionFallbackSources => A::policy(G::LocaleResolution, "maxFallbackSources"),
+            Self::ResolutionFallbackCandidatesPerSource => {
+                A::policy(G::LocaleResolution, "maxFallbackCandidatesPerSource")
+            }
+            Self::ResolutionCoverageRules => A::policy(G::LocaleResolution, "maxCoverageRules"),
+            Self::ResolutionCoverageLocaleSelectorOccurrences => {
+                A::policy(G::LocaleResolution, "maxCoverageLocaleSelectorOccurrences")
+            }
+            Self::ResolutionCoverageSurfaceSelectorOccurrences => {
+                A::policy(G::LocaleResolution, "maxCoverageSurfaceSelectorOccurrences")
+            }
+            Self::ResolutionCoverageDecisionCells => {
+                A::policy(G::LocaleResolution, "maxCoverageDecisionCells")
+            }
+            Self::ResolutionCoverageRuleCellComparisons => {
+                A::policy(G::LocaleResolution, "maxCoverageRuleCellComparisons")
+            }
+            Self::BootstrapArtifacts => A::comparable(G::ArtifactAdmission, "maxArtifacts"),
+            Self::RecheckArtifacts => A::policy(G::ArtifactAdmission, "maxArtifacts"),
+            Self::RecheckProfileIdBytes => A::policy(G::ConfigurationInput, "maxProfileIdBytes"),
+            Self::BootstrapPolicyArtifacts => {
+                A::comparable(G::ArtifactAdmission, "maxPolicyArtifacts")
+            }
+            Self::BootstrapTargetProfileArtifacts => {
+                A::comparable(G::ArtifactAdmission, "maxTargetProfileArtifacts")
+            }
+            Self::BootstrapArtifactReferences => {
+                A::comparable(G::ArtifactAdmission, "maxArtifactReferences")
+            }
+            Self::BootstrapSingleArtifactCanonicalBytes => {
+                A::comparable(G::ArtifactAdmission, "maxSingleArtifactCanonicalBytes")
+            }
+            Self::BootstrapTotalArtifactCanonicalBytes => {
+                A::comparable(G::ArtifactAdmission, "maxTotalArtifactCanonicalBytes")
+            }
+            Self::BootstrapSingleReferenceCanonicalBytes => {
+                A::comparable(G::ArtifactAdmission, "maxSingleReferenceCanonicalBytes")
+            }
+            Self::BootstrapTotalReferenceCanonicalBytes => {
+                A::comparable(G::ArtifactAdmission, "maxTotalReferenceCanonicalBytes")
+            }
+            Self::ArtifactBootstrapEnvelopeDepth => {
+                A::bootstrap(B::ArtifactBootstrap, "maxEnvelopeDepth")
+            }
+            Self::ArtifactBootstrapDecodedAllocationBytes => {
+                A::bootstrap(B::ArtifactBootstrap, "maxDecodedAllocationBytes")
+            }
+            Self::ArtifactBootstrapMetadataScanUnits => {
+                A::bootstrap(B::ArtifactBootstrap, "maxMetadataScanUnits")
+            }
+            Self::ArtifactBootstrapValidationWorkUnits => {
+                A::bootstrap(B::ArtifactBootstrap, "maxValidationWorkUnits")
+            }
+            Self::RecheckNodes => A::policy(G::ConfigurationInput, "maxNodes"),
+            Self::RecheckDepth => A::policy(G::ConfigurationInput, "maxDepth"),
+            Self::RecheckCollectionEntries => {
+                A::policy(G::ConfigurationInput, "maxCollectionEntries")
+            }
+            Self::RecheckTotalStringBytes => {
+                A::policy(G::ConfigurationInput, "maxTotalStringBytes")
+            }
+            Self::RecheckSingleStringBytes => {
+                A::policy(G::ConfigurationInput, "maxSingleStringBytes")
+            }
+            Self::RecheckProfiles => A::policy(G::ConfigurationInput, "maxProfiles"),
+            Self::RecheckStructuralUnits => {
+                A::policy(G::ConfigurationInput, "maxStructuralAnalysisUnits")
+            }
+            Self::RecheckPolicyArtifacts => A::policy(G::ArtifactAdmission, "maxPolicyArtifacts"),
+            Self::RecheckTargetProfileArtifacts => {
+                A::policy(G::ArtifactAdmission, "maxTargetProfileArtifacts")
+            }
+            Self::RecheckArtifactReferences => {
+                A::policy(G::ArtifactAdmission, "maxArtifactReferences")
+            }
+            Self::RecheckSingleArtifactCanonicalBytes => {
+                A::policy(G::ArtifactAdmission, "maxSingleArtifactCanonicalBytes")
+            }
+            Self::RecheckTotalArtifactCanonicalBytes => {
+                A::policy(G::ArtifactAdmission, "maxTotalArtifactCanonicalBytes")
+            }
+            Self::RecheckSingleReferenceCanonicalBytes => {
+                A::policy(G::ArtifactAdmission, "maxSingleReferenceCanonicalBytes")
+            }
+            Self::RecheckTotalReferenceCanonicalBytes => {
+                A::policy(G::ArtifactAdmission, "maxTotalReferenceCanonicalBytes")
+            }
+            Self::TargetProfiles => A::policy(G::TargetGrouping, "maxTargetProfiles"),
+            Self::TargetIdBytes | Self::HydrationEndpointBytes => {
+                A::policy(G::TargetGrouping, "maxTargetIdBytes")
+            }
+            Self::DeploymentGroups => A::policy(G::TargetGrouping, "maxDeploymentGroups"),
+            Self::GroupIdBytes => A::policy(G::TargetGrouping, "maxGroupIdBytes"),
+            Self::MembersPerGroup => A::policy(G::TargetGrouping, "maxMembersPerGroup"),
+            Self::MembershipOccurrences => A::policy(G::TargetGrouping, "maxMembershipOccurrences"),
+            Self::HydrationRelations => A::policy(G::TargetGrouping, "maxHydrationRelations"),
+            Self::ConstructionTotalArtifactBytes => {
+                A::ConstructionRoot(C::InputMaxTotalArtifactBytes)
+            }
+            Self::ConstructionSingleArtifactBytes => {
+                A::ConstructionRoot(C::InputMaxSingleArtifactBytes)
+            }
+            Self::ConstructionDepth => A::ConstructionRoot(C::InputMaxDepth),
+            Self::ConstructionNodes => A::ConstructionRoot(C::InputMaxNodes),
+            Self::ConstructionSingleStringBytes => {
+                A::ConstructionRoot(C::InputMaxSingleStringBytes)
+            }
+            Self::ConstructionConfigurationSchemas => {
+                A::ConstructionRoot(C::SchemaMaxConfigurationSchemas)
+            }
+            Self::ConstructionSchemaSingleArtifactBytes => {
+                A::ConstructionRoot(C::SchemaMaxSingleArtifactBytes)
+            }
+            Self::ConstructionSchemaTotalArtifactBytes => {
+                A::ConstructionRoot(C::SchemaMaxTotalArtifactBytes)
+            }
+            Self::ConstructionSchemaNodes => A::ConstructionRoot(C::SchemaMaxNodes),
+            Self::ConstructionSchemaReferences => A::ConstructionRoot(C::SchemaMaxReferences),
+            Self::ConstructionRegistryRows => A::ConstructionRoot(C::RegistryMaxRows),
+            Self::ConstructionRegistrySingleMemberArtifactBytes => {
+                A::ConstructionRoot(C::RegistryMaxSingleMemberArtifactBytes)
+            }
+            Self::ConstructionCrossAuthorityChecks => {
+                A::ConstructionRoot(C::CrossAuthorityMaxChecks)
+            }
+            Self::ConstructionSchemaValidationWorkUnits => {
+                A::ConstructionRoot(C::SchemaMaxValidationWorkUnits)
+            }
+            Self::ConstructionRegistryValidationWorkUnits => {
+                A::ConstructionRoot(C::RegistryMaxValidationWorkUnits)
+            }
+            Self::SharedFindingOccurrences => {
+                A::policy(G::DiagnosticsShared, "maxFindingOccurrences")
+            }
+            Self::SharedFindings => A::policy(G::DiagnosticsShared, "maxFindings"),
+            Self::SharedEvaluationStatusEntries => {
+                A::policy(G::DiagnosticsShared, "maxEvaluationStatusEntries")
+            }
+            Self::SharedSuppressionCausesPerStatus => {
+                A::policy(G::DiagnosticsShared, "maxSuppressionCausesPerStatus")
+            }
+            Self::SharedSuppressionCauseOccurrences => {
+                A::policy(G::DiagnosticsShared, "maxSuppressionCauseOccurrences")
+            }
+            Self::SharedRecords => A::policy(G::DiagnosticsShared, "maxRecords"),
+            Self::SharedTotalCanonicalBytes => {
+                A::policy(G::DiagnosticsShared, "maxTotalCanonicalBytes")
+            }
+            Self::CapabilitySharedFindingOccurrences => {
+                A::comparable(G::DiagnosticsShared, "maxFindingOccurrences")
+            }
+            Self::CapabilitySharedFindings => A::comparable(G::DiagnosticsShared, "maxFindings"),
+            Self::CapabilitySharedEvaluationStatusEntries => {
+                A::comparable(G::DiagnosticsShared, "maxEvaluationStatusEntries")
+            }
+            Self::CapabilitySharedSuppressionCausesPerStatus => {
+                A::comparable(G::DiagnosticsShared, "maxSuppressionCausesPerStatus")
+            }
+            Self::CapabilitySharedSuppressionCauseOccurrences => {
+                A::comparable(G::DiagnosticsShared, "maxSuppressionCauseOccurrences")
+            }
+            Self::CapabilitySharedRecords => A::comparable(G::DiagnosticsShared, "maxRecords"),
+            Self::CapabilitySharedTotalCanonicalBytes => {
+                A::comparable(G::DiagnosticsShared, "maxTotalCanonicalBytes")
+            }
+            Self::SharedScopeSubjectOccurrences | Self::InvocationSubjectOccurrences => {
+                A::bootstrap(B::EvidenceMetadata, "maxSubjectOccurrences")
+            }
+            Self::SharedScopeTokenInputs | Self::InvocationTokenInputs => {
+                A::bootstrap(B::EvidenceMetadata, "maxTokenInputs")
+            }
+            Self::SharedScopeMetadataWorkUnits | Self::InvocationMetadataWorkUnits => {
+                A::bootstrap(B::EvidenceMetadata, "maxMetadataWorkUnits")
+            }
+            Self::EntryFindingOccurrences => {
+                A::comparable(G::DiagnosticsEntry, "maxFindingOccurrences")
+            }
+            Self::EntryFindings => A::comparable(G::DiagnosticsEntry, "maxFindings"),
+            Self::EntryRelatedEvidencePerOccurrenceGroup => {
+                A::comparable(G::DiagnosticsEntry, "maxRelatedEvidencePerOccurrenceGroup")
+            }
+            Self::EntryRelatedEvidenceOccurrences => {
+                A::comparable(G::DiagnosticsEntry, "maxRelatedEvidenceOccurrences")
+            }
+            Self::EntrySingleEvidenceBytes => {
+                A::comparable(G::DiagnosticsEntry, "maxSingleEvidenceBytes")
+            }
+            Self::EntryTotalEvidenceBytes => {
+                A::comparable(G::DiagnosticsEntry, "maxTotalEvidenceBytes")
+            }
+            Self::EntryEvaluationStatusEntries => {
+                A::comparable(G::DiagnosticsEntry, "maxEvaluationStatusEntries")
+            }
+            Self::EntrySuppressionCausesPerStatus => {
+                A::comparable(G::DiagnosticsEntry, "maxSuppressionCausesPerStatus")
+            }
+            Self::EntrySuppressionCauseOccurrences => {
+                A::comparable(G::DiagnosticsEntry, "maxSuppressionCauseOccurrences")
+            }
+            Self::EntryRecords => A::policy(G::DiagnosticsEntry, "maxRecords"),
+            Self::EntryTotalCanonicalBytes => {
+                A::policy(G::DiagnosticsEntry, "maxTotalCanonicalBytes")
+            }
+            Self::PolicyEntryFindingOccurrences => {
+                A::policy(G::DiagnosticsEntry, "maxFindingOccurrences")
+            }
+            Self::PolicyEntryFindings => A::policy(G::DiagnosticsEntry, "maxFindings"),
+            Self::PolicyEntryRelatedEvidencePerOccurrenceGroup => {
+                A::policy(G::DiagnosticsEntry, "maxRelatedEvidencePerOccurrenceGroup")
+            }
+            Self::PolicyEntryRelatedEvidenceOccurrences => {
+                A::policy(G::DiagnosticsEntry, "maxRelatedEvidenceOccurrences")
+            }
+            Self::PolicyEntrySingleEvidenceBytes => {
+                A::policy(G::DiagnosticsEntry, "maxSingleEvidenceBytes")
+            }
+            Self::PolicyEntryTotalEvidenceBytes => {
+                A::policy(G::DiagnosticsEntry, "maxTotalEvidenceBytes")
+            }
+            Self::PolicyEntryEvaluationStatusEntries => {
+                A::policy(G::DiagnosticsEntry, "maxEvaluationStatusEntries")
+            }
+            Self::CapabilityEntryRecords => A::comparable(G::DiagnosticsEntry, "maxRecords"),
+            Self::CapabilityEntryTotalCanonicalBytes => {
+                A::comparable(G::DiagnosticsEntry, "maxTotalCanonicalBytes")
+            }
+            Self::InvocationLogicalPathSegments => {
+                A::bootstrap(B::EvidenceMetadata, "maxLogicalPathSegments")
+            }
+            Self::InvocationLogicalPathCanonicalBytes => {
+                A::bootstrap(B::EvidenceMetadata, "maxLogicalPathCanonicalBytes")
+            }
+            Self::SnapshotNodes => A::bootstrap(B::Snapshot, "maxNodes"),
+            Self::SnapshotDepth => A::bootstrap(B::Snapshot, "maxDepth"),
+            Self::SnapshotCollectionEntries => A::bootstrap(B::Snapshot, "maxCollectionEntries"),
+            Self::SnapshotTotalStringBytes => A::bootstrap(B::Snapshot, "maxTotalStringBytes"),
+            Self::SnapshotSingleStringBytes => A::bootstrap(B::Snapshot, "maxSingleStringBytes"),
+            Self::SnapshotRejectedMarkers => A::bootstrap(B::Snapshot, "maxRejectedMarkers"),
+            Self::SnapshotEnvelopeCanonicalBytes => {
+                A::bootstrap(B::Snapshot, "maxEnvelopeCanonicalBytes")
+            }
+            Self::SnapshotTraversalUnits => A::bootstrap(B::Snapshot, "maxTraversalUnits"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
