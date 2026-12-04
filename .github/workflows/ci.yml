@@ -244,6 +244,10 @@ jobs:
         if: runner.os == 'Linux'
         run: vp run vectors:profile-view:check
 
+      - name: Validate the 015 Evidence record independent vectors
+        if: runner.os == 'Linux'
+        run: vp run vectors:evidence-records:check
+
   # The benchmark smokes build with the release and bench profiles, which
   # share nothing with the test builds, so they run beside the Test jobs
   # instead of after them. tools/messages-bench/rs is a workspace of its own

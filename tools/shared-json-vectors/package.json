@@ -10,6 +10,7 @@
     "check:case-schema": "node scripts/verify-case-schema.mjs",
     "check:construction": "node scripts/verify-construction.mjs",
     "check:envelope": "node scripts/verify-envelope.mjs",
+    "check:evidence-records": "node scripts/verify-evidence-records.mjs",
     "check:framing": "node scripts/verify-framing.mjs",
     "check:locale": "node scripts/verify-locale.mjs",
     "check:locale-corpus": "node scripts/verify-locale-corpus.mjs",

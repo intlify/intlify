@@ -33,7 +33,7 @@ vp run bench:config:smoke
 
 | File | Contents | Read by |
 | --- | --- | --- |
-| [`fixtures/evidence-records/vectors.json`](../evidence-records/vectors.json) | Frozen preimages and digests of both source-revision domains, the subject and evidence Redacted tokens, and the accounting view of each ordinary record kind | The source-revision, token, and accounting-view tests. No checker recomputes them (see below) |
+| [`fixtures/evidence-records/vectors.json`](../evidence-records/vectors.json) | Frozen preimages and digests of both source-revision domains, the subject and evidence Redacted tokens, and the accounting view of each ordinary record kind | The source-revision, token, and accounting-view tests, and the Node checker `vp run vectors:evidence-records:check` (see below) |
 | [`fixtures/snapshot/vectors.json`](../snapshot/vectors.json) | Programmatic Entry Snapshots with their framing `S` and digests | The Snapshot tests; `tools/shared-json-vectors` |
 | [`fixtures/profile-view/vectors.json`](../profile-view/vectors.json) | The profile views of checked profiles and their profile semantic digests | The profile view tests; `tools/shared-json-vectors` |
 | [`fixtures/framing/vectors.json`](../framing/vectors.json) | 015's record framing, the Resolver Construction Identity text, and the framing rejection vectors | The framing and identity tests; `tools/shared-json-vectors` |
@@ -45,13 +45,13 @@ vp run bench:config:smoke
 
 ### How the frozen Evidence vectors were derived
 
-Design 015 asks for frozen vectors computed by an independent implementation. Three of its six families have a Node checker that recomputes them in CI: the Snapshot framing `S` (`vp run vectors:snapshot:check`), the Profile Specification semantic digest (`vp run construction:check`), and the profile view and its digest (`vp run vectors:profile-view:check`). The three families in `fixtures/evidence-records/vectors.json` do not (plan 025 decision 352):
+Design 015 asks for frozen vectors computed by an independent implementation. Each of its six families has a Node checker that recomputes it in CI: the Snapshot framing `S` (`vp run vectors:snapshot:check`), the Profile Specification semantic digest (`vp run construction:check`), the profile view and its digest (`vp run vectors:profile-view:check`), and the three families in `fixtures/evidence-records/vectors.json` (`vp run vectors:evidence-records:check`):
 
 - the source revisions of both revision domains;
 - the subject and evidence Redacted tokens;
 - the accounting view of each ordinary record kind.
 
-A Python script that never reads this crate computed them. It writes `C` from 017's value framing, the field framing and token records from 015, and each accounting view from 015's rules. From the committed registries it reads only each row's strategy, owning scope, projection, severity, and blocking. It also reproduces the six digests the crate pinned before. For the accounting views, the resolver's output decided only which twelve records to freeze; the script wrote each view, and the tests compare the resolver's bytes with it. The script is not in the repository, and CI does not recompute these vectors. A checker that recomputes them is a candidate handoff to Phase 6.
+A Python script that never reads this crate computed them. It writes `C` from 017's value framing, the field framing and token records from 015, and each accounting view from 015's rules. From the committed registries it reads only each row's strategy, owning scope, projection, severity, and blocking. It also reproduces the six digests the crate pinned before. For the accounting views, the resolver's output decided only which twelve records to freeze; the script wrote each view, and the tests compare the resolver's bytes with it. The script is not in the repository. Phase 6 ported it to `tools/shared-json-vectors/scripts/verify-evidence-records.mjs`, which shares no code with this crate, reads the same fields of the same registries, and requires the committed vectors to be exactly what it computes.
 
 ## Completion conditions
 
@@ -390,7 +390,7 @@ Phase 6 builds on this phase:
 - The six Phase 6 rows above.
 - The benchmark registry, the case inventory, the common projection and report fixtures, and the deterministic integrity gates.
 - The traceability record of Conditional Obligation `015-AD-001`, and how the Suite Index classifies the future-specification condition that the Phase 2 fixtures leave deliberately uncovered (plan 022 decision 62, plan 025 decision 337).
-- A checker that recomputes the three vector families of `fixtures/evidence-records/vectors.json`, if Phase 6 wants CI to recompute them.
+- A checker that recomputes the three vector families of `fixtures/evidence-records/vectors.json`, which Phase 6 added (`vp run vectors:evidence-records:check`).
 - This matrix, as a starting point for the suite's cases.
 
 ## Deliberately not covered in Phase 5
