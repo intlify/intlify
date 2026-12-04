@@ -22,14 +22,26 @@
 //! and two that reach equal Materialized Resolution Input Sets share their
 //! Shared projection and Shared terminal state and, when both bundles are
 //! complete, their outcome, profile view, and bindings.
+//!
+//! An entry whose invocation materialized a value also replays its
+//! Materialized Resolution Input Set under the same resolver. The replay
+//! must give the entry's Resolver Construction Identity and the Shared
+//! projection and Shared terminal state of its expected outcome, a profile
+//! view and bindings exactly when that Shared result admits them, equal to
+//! the expected ones for a checked outcome. The same set replayed under
+//! another construction's identity must be refused as construction
+//! staleness.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
 use crate::boundary::invocation::{EntryInputs, InvocationInputs, SubmittedInvocation};
 use crate::boundary::locator::Locator;
 use crate::boundary::text::TextInput;
+use crate::construction::flow;
+use crate::construction::identity::{self, ConstructionIdentity};
 use crate::construction::registry::check::{kind_id, CheckRegistry, CheckRow, RecordKind};
 use crate::construction::resolver::ConstructedResolver;
 use crate::construction::root::ConstructionRoot;
@@ -37,6 +49,7 @@ use crate::locale::icu4x::Icu4xData;
 use crate::resolver::invocation::{OutcomeStorage, Resolver};
 use crate::resolver::materialized::MaterializedInputs;
 use crate::resolver::outcome::{Checked, Outcome};
+use crate::resolver::replay::{ConstructionStale, ReplayStorage};
 use crate::resolver::resolution_evidence::Projection;
 use crate::resolver::staleness::{self, Retained, Staleness};
 
@@ -77,11 +90,14 @@ pub(super) const ENTRY: [(&str, RecordKind); 7] = [
 
 /// What one entry of a Resolver Case resolves to: the outcome in the
 /// expected-outcome form, its Materialized Resolution Input Set once Phase 1
-/// materialized a value, and the Resolver Invocation Input Set
-/// the boundaries admitted, which staleness compares.
+/// materialized a value, what replaying that set gave when the entry was
+/// [`resolved_and_replayed`], in the form [`replayed`] writes, and the
+/// Resolver Invocation Input Set the boundaries admitted, which staleness
+/// compares.
 pub(crate) struct Resolved {
     pub(crate) outcome: Value,
     pub(crate) materialized: Option<MaterializedInputs<Icu4xData>>,
+    pub(crate) replay: Option<Value>,
     pub(crate) inputs: InvocationInputs<Icu4xData>,
 }
 
@@ -159,6 +175,35 @@ pub(crate) fn resolved(
     constructed: &ConstructedResolver,
     reference: &str,
 ) -> Result<Resolved, Unrunnable> {
+    resolve(common, entry, bodies, (constructed, reference), None)
+}
+
+/// Resolve one entry as [`resolved`] does, and replay its Materialized
+/// Resolution Input Set, once Phase 1 materialized one, under the resolver
+/// and under `other`, another construction's identity.
+///
+/// # Errors
+///
+/// Returns why the entry cannot run.
+pub(crate) fn resolved_and_replayed(
+    common: &Value,
+    entry: &Value,
+    bodies: &Bodies,
+    (constructed, reference): (&ConstructedResolver, &str),
+    other: ConstructionIdentity,
+) -> Result<Resolved, Unrunnable> {
+    resolve(common, entry, bodies, (constructed, reference), Some(other))
+}
+
+/// Resolve one entry, admitted as [`admissible`] admits it, and replay its
+/// set when `other` names another construction's identity.
+fn resolve(
+    common: &Value,
+    entry: &Value,
+    bodies: &Bodies,
+    (constructed, reference): (&ConstructedResolver, &str),
+    other: Option<ConstructionIdentity>,
+) -> Result<Resolved, Unrunnable> {
     admitted(
         common,
         entry,
@@ -173,13 +218,91 @@ pub(crate) fn resolved(
                     .map_err(|_| Unrunnable::Resolver)?;
                 (view(&resolution.outcome), resolution.materialized)
             };
+            let replay = materialized
+                .as_ref()
+                .zip(other)
+                .map(|(set, other)| replayed(resolver, set, &inputs, other));
             Ok(Resolved {
                 outcome,
                 materialized,
+                replay,
                 inputs,
             })
         },
     )
+}
+
+/// An identity that is not `constructed`'s: the identity of its
+/// construction with the Registry Package's declared revision changed.
+///
+/// # Panics
+///
+/// Panics when `constructed`'s own input does not construct, which only a
+/// defect of construction makes.
+pub(crate) fn other_construction(constructed: &ConstructedResolver) -> ConstructionIdentity {
+    let root = ConstructionRoot::built_in().expect("the built-in construction root verifies");
+    let mut admitted =
+        flow::construct(root, constructed.input()).expect("a resolver's own input constructs");
+    admitted
+        .registry_package
+        .declared
+        .revision
+        .push_str(".other");
+    identity::derive(root, &admitted)
+}
+
+/// What replaying `set`, the Materialized Resolution Input Set of `inputs`,
+/// gives: under `resolver`, its Resolver Construction Identity, Shared
+/// projection, Shared terminal state, and profile view and bindings, each
+/// null without one, or `construction-stale` when the resolver refuses the
+/// set; and under `other`, `construction-stale` when the resolver refuses
+/// the set again with that identity and `replayed` when it does not. A
+/// replay that a resolver bug stops is a `resolver-defect`.
+fn replayed(
+    resolver: &Resolver<'_>,
+    set: &MaterializedInputs<Icu4xData>,
+    inputs: &InvocationInputs<Icu4xData>,
+    other: ConstructionIdentity,
+) -> Value {
+    let replay = {
+        let mut storage = ReplayStorage::default();
+        match resolver.replay(set, &mut storage) {
+            Ok(Ok(replay)) => {
+                let profile = replay.profile.as_ref();
+                json!({
+                    "resolverConstructionIdentity": replay.identity.text(),
+                    "shared": projection(&replay.shared, &SHARED),
+                    "sharedTerminalStates": replay
+                        .shared
+                        .terminal
+                        .iter()
+                        .map(|terminal| terminal.state.clone())
+                        .collect::<Vec<_>>(),
+                    "profile": profile.map_or(Value::Null, |checked| {
+                        serde_json::to_value(&checked.profile).expect("a profile view serializes")
+                    }),
+                    "resolvedProfileArtifactBindings": profile.map_or(Value::Null, bindings),
+                })
+            }
+            Ok(Err(ConstructionStale)) => json!("construction-stale"),
+            Err(_) => json!("resolver-defect"),
+        }
+    };
+    let stale = MaterializedInputs::new(
+        other,
+        set.value().clone(),
+        set.selector().clone(),
+        Arc::clone(&inputs.common),
+    );
+    let under_other = {
+        let mut storage = ReplayStorage::default();
+        match resolver.replay(&stale, &mut storage) {
+            Ok(Ok(_)) => "replayed",
+            Ok(Err(ConstructionStale)) => "construction-stale",
+            Err(_) => "resolver-defect",
+        }
+    };
+    json!({ "replay": replay, "otherConstruction": under_other })
 }
 
 /// Whether each locator candidate of `entry` is admitted as it is given, and
@@ -396,6 +519,72 @@ fn cover(evidence: &Value) -> Vec<String> {
     violations
 }
 
+/// The replay outcome of an entry whose expected outcome is `expected` and
+/// whose replays gave `replayed`: what it expects, then what the replays
+/// did. Under the entry's resolver, the replay gives the expected outcome's
+/// Resolver Construction Identity, Shared projection, and Shared terminal
+/// state, and a profile view exactly when that Shared result admits one;
+/// for a checked outcome, also its profile view and bindings. Under another
+/// construction's identity, the resolver refuses the set as construction
+/// staleness.
+pub(crate) fn replay_outcome(expected: &Value, replayed: &Value) -> (Value, Value) {
+    let terminal = shared_terminal(expected);
+    let shared = &expected["resolutionEvidence"]["shared"];
+    let mut wants = json!({
+        "resolverConstructionIdentity": expected["resolverConstructionIdentity"],
+        "shared": shared,
+        "sharedTerminalStates": terminal,
+        "profileAdmitted": admits(shared, &terminal),
+    });
+    let replay = replayed["replay"].as_object();
+    let mut did = replay.map_or_else(
+        || replayed["replay"].clone(),
+        |replay| {
+            json!({
+                "resolverConstructionIdentity": replay["resolverConstructionIdentity"],
+                "shared": replay["shared"],
+                "sharedTerminalStates": replay["sharedTerminalStates"],
+                "profileAdmitted": !replay["profile"].is_null(),
+            })
+        },
+    );
+    if expected["outcome"] == "checked" {
+        for member in ["profile", "resolvedProfileArtifactBindings"] {
+            wants[member] = expected[member].clone();
+            if let Some(replay) = replay {
+                did[member] = replay[member].clone();
+            }
+        }
+    }
+    (
+        json!({ "replay": wants, "otherConstruction": "construction-stale" }),
+        json!({ "replay": did, "otherConstruction": replayed["otherConstruction"] }),
+    )
+}
+
+/// The Shared terminal states of `outcome`, in the expected-outcome form.
+fn shared_terminal(outcome: &Value) -> Vec<Value> {
+    outcome["resolutionEvidence"]["terminalStates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|state| state["domain"] == "shared")
+        .cloned()
+        .collect()
+}
+
+/// Whether the Shared result `shared`, with the Shared terminal states
+/// `terminal`, admits a profile view and bindings: the Shared domain is
+/// complete, every check it lists is evaluated, and none of its Findings
+/// blocks.
+fn admits(shared: &Value, terminal: &[Value]) -> bool {
+    let rows = |name: &str| shared[name].as_array().into_iter().flatten();
+    shared.is_object()
+        && terminal.is_empty()
+        && rows("evaluationStatus").all(|row| row["record"]["state"] == "evaluated")
+        && rows("findings").all(|row| row["record"]["blocking"] != true)
+}
+
 /// Whether paired entries' outcomes agree where 015 makes them agree: the
 /// Resolver Construction Identity always, and once both reached equal
 /// Materialized Resolution Input Sets (`materialized`), the Shared projection
@@ -405,15 +594,6 @@ pub(crate) fn paired(file: &Value, programmatic: &Value, materialized: bool) -> 
     fn evidence(outcome: &Value) -> &Value {
         &outcome["resolutionEvidence"]
     }
-    let shared_terminal = |outcome: &Value| {
-        evidence(outcome)["terminalStates"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|state| state["domain"] == "shared")
-            .cloned()
-            .collect::<Vec<_>>()
-    };
     let shared = evidence(file)["shared"] == evidence(programmatic)["shared"]
         && shared_terminal(file) == shared_terminal(programmatic);
     let complete = evidence(file)["complete"] == true && evidence(programmatic)["complete"] == true;
@@ -708,5 +888,156 @@ mod tests {
         identity["resolverConstructionIdentity"] = json!("rci0_b");
         assert!(!paired(&file, &identity, true));
         assert!(!paired(&file, &identity, false));
+    }
+
+    /// A Shared result admits a profile view and bindings only when it is
+    /// present and complete, every check it lists is evaluated, and no
+    /// Finding of it blocks; a Finding that does not block admits them.
+    #[test]
+    fn a_shared_result_admits_a_profile_when_complete_evaluated_and_unblocked() {
+        let status = |state: &str| json!({ "owner": null, "record": { "state": state } });
+        let finding = |blocking: bool| json!({ "owner": null, "record": { "blocking": blocking } });
+        let shared = |statuses: Vec<Value>, findings: Vec<Value>| json!({ "findings": findings, "evaluationStatus": statuses });
+        let complete = shared(vec![status("evaluated")], vec![finding(false)]);
+        assert!(admits(&complete, &[]));
+        assert!(!admits(&Value::Null, &[]));
+        assert!(!admits(&complete, &[json!({ "domain": "shared" })]));
+        let unevaluated = shared(vec![status("evaluated"), status("not-evaluated")], vec![]);
+        assert!(!admits(&unevaluated, &[]));
+        let blocking = shared(
+            vec![status("evaluated")],
+            vec![finding(false), finding(true)],
+        );
+        assert!(!admits(&blocking, &[]));
+    }
+
+    /// An expected outcome as the harness writes it, `checked` or not, with
+    /// one Shared status and the Shared `findings`.
+    fn expected_outcome(checked: bool, findings: &Value) -> Value {
+        json!({
+            "outcome": if checked { "checked" } else { "blocked" },
+            "resolverConstructionIdentity": "rci0_a",
+            "profile": if checked { json!({ "a": 1 }) } else { Value::Null },
+            "resolvedProfileArtifactBindings": if checked { json!([{ "key": 1 }]) } else { Value::Null },
+            "resolutionEvidence": {
+                "complete": checked,
+                "terminalStates": if checked { json!([]) } else { json!([{ "domain": "entry" }]) },
+                "shared": {
+                    "findings": findings,
+                    "evaluationStatus": [{ "owner": null, "record": { "state": "evaluated" } }]
+                },
+                "entry": { "findings": [] }
+            }
+        })
+    }
+
+    /// What replays give that reproduce `expected`'s Shared result, the
+    /// profile view `profile` and its bindings beside it.
+    fn replaying(expected: &Value, profile: &Value) -> Value {
+        json!({
+            "replay": {
+                "resolverConstructionIdentity": expected["resolverConstructionIdentity"],
+                "shared": expected["resolutionEvidence"]["shared"],
+                "sharedTerminalStates": [],
+                "profile": profile,
+                "resolvedProfileArtifactBindings":
+                    if profile.is_null() { Value::Null } else { json!([{ "key": 1 }]) },
+            },
+            "otherConstruction": "construction-stale",
+        })
+    }
+
+    /// A replay passes only when it gives the expected outcome's identity,
+    /// Shared projection, and Shared terminal state, a profile view exactly
+    /// when that Shared result admits one, for a checked outcome the
+    /// expected profile view and bindings, and the set under another
+    /// construction is refused as construction staleness. A blocked
+    /// outcome whose Shared result admits a profile, which only an Entry
+    /// Finding or bound blocked, leaves the profile's value unchecked.
+    #[test]
+    fn a_replay_passes_only_where_it_gives_what_its_expected_outcome_makes_it() {
+        let passes = |expected: &Value, replayed: &Value| {
+            let (wants, did) = replay_outcome(expected, replayed);
+            wants == did
+        };
+        let checked = expected_outcome(true, &json!([]));
+        let profile = checked["profile"].clone();
+        let replayed = replaying(&checked, &profile);
+        assert!(passes(&checked, &replayed));
+        let changes: [(&str, Value); 6] = [
+            ("/replay/resolverConstructionIdentity", json!("rci0_b")),
+            (
+                "/replay/shared/findings",
+                json!([{ "owner": null, "record": {} }]),
+            ),
+            (
+                "/replay/sharedTerminalStates",
+                json!([{ "domain": "shared" }]),
+            ),
+            ("/replay/profile", json!({ "a": 2 })),
+            ("/replay/resolvedProfileArtifactBindings", json!([])),
+            ("/otherConstruction", json!("replayed")),
+        ];
+        for (pointer, value) in changes {
+            let mut changed = replayed.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            assert!(!passes(&checked, &changed), "{pointer}");
+        }
+        assert!(!passes(&checked, &replaying(&checked, &Value::Null)));
+        for stopped in ["construction-stale", "resolver-defect"] {
+            let mut changed = replayed.clone();
+            changed["replay"] = json!(stopped);
+            assert!(!passes(&checked, &changed), "{stopped}");
+            let mut changed = replayed.clone();
+            changed["otherConstruction"] = json!(stopped);
+            assert_eq!(passes(&checked, &changed), stopped == "construction-stale");
+        }
+        let refused = expected_outcome(
+            false,
+            &json!([{ "owner": null, "record": { "blocking": true } }]),
+        );
+        assert!(passes(&refused, &replaying(&refused, &Value::Null)));
+        assert!(!passes(&refused, &replaying(&refused, &profile)));
+        let entry_only = expected_outcome(false, &json!([]));
+        assert!(passes(
+            &entry_only,
+            &replaying(&entry_only, &json!({ "b": 3 }))
+        ));
+        assert!(!passes(&entry_only, &replaying(&entry_only, &Value::Null)));
+    }
+
+    /// An entry that materializes replays its set under its resolver to its
+    /// own identity, Shared result, and profile, and under another
+    /// construction's identity, which is not the resolver's, the resolver
+    /// refuses the set; an entry resolved without the replay has the same
+    /// outcome and no replay.
+    #[test]
+    fn an_entry_replays_its_set_and_another_construction_refuses_it() {
+        use crate::conformance::resolver_cases::{data_files, Storefront};
+        use crate::construction::resolver::committed;
+        let constructed = committed();
+        let root = ConstructionRoot::built_in().unwrap();
+        let reference = constructed.identity(root).text();
+        let other = other_construction(constructed);
+        assert_ne!(other, constructed.identity(root));
+        let storefront = Storefront::new();
+        let common = storefront.common(constructed);
+        let bodies: Bodies = data_files()
+            .into_iter()
+            .map(|(path, bytes)| (path, bytes.to_vec()))
+            .collect();
+        for entry in [storefront.file(), storefront.programmatic()] {
+            let at = (constructed, reference.as_str());
+            let replayed = resolved_and_replayed(&common, &entry, &bodies, at, other).unwrap();
+            let replay = replayed.replay.as_ref().unwrap();
+            assert_eq!(replay["otherConstruction"], "construction-stale");
+            assert_eq!(replay["replay"]["resolverConstructionIdentity"], reference);
+            let (expected, actual) = replay_outcome(&replayed.outcome, replay);
+            assert_eq!(expected, actual);
+            assert_eq!(actual["replay"]["profileAdmitted"], true);
+            let resolved = resolved(&common, &entry, &bodies, constructed, &reference).unwrap();
+            assert!(resolved.replay.is_none());
+            assert_eq!(resolved.outcome, replayed.outcome);
+        }
     }
 }
