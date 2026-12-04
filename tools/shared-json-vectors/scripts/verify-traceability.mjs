@@ -328,7 +328,9 @@ const obligations = new Map(
 )
 // The benchmark's pairs and cases, each with the tests and commands its
 // document names.
-const benchmark = benchmarkSubjects(read(BENCHMARK_DOCUMENT).value)
+const benchmark = benchmarkSubjects(
+  read(process.env.BENCHMARK_TRACEABILITY_DOCUMENT ?? BENCHMARK_DOCUMENT).value
+)
 benchmark.problems.forEach(problem => fail(`${BENCHMARK_DOCUMENT}: ${problem}`))
 for (const [id, evidence] of benchmark.pairs) {
   expect('benchmark-pair', id, evidence)
@@ -338,7 +340,7 @@ for (const [id, evidence] of benchmark.cases) {
 }
 
 // The report.
-const report = read('traceability-v0.json').value
+const report = read(process.env.TRACEABILITY_REPORT ?? 'traceability-v0.json').value
 const seen = new Map(KINDS.map(kind => [kind, new Map()]))
 for (const record of report.records ?? []) {
   const { kind, id } = record.subject ?? {}

@@ -974,6 +974,40 @@ mod tests {
         }
     }
 
+    /// A bound only compared is one the capability sets, whose value its
+    /// minimum and the policy's are compared with, as each of its locale
+    /// resolution and target grouping bounds is, since those groups run
+    /// under the confirmed policy's bounds alone; and only the capability's
+    /// `bootstrapOnly` work lies outside every component interval.
+    #[test]
+    fn each_reason_kind_belongs_to_the_bounds_its_definition_names() {
+        for entry in &REGISTRY {
+            let kind = match entry.registration {
+                Registration::NotApplicable(reason) => Some(reason.kind),
+                Registration::Applies { .. } => None,
+            };
+            if let AuthorityBound::PolicyComparable(id) = entry.bound {
+                if matches!(id.group, Group::LocaleResolution | Group::TargetGrouping) {
+                    assert_eq!(kind, Some(ReasonKind::ComparedOnly), "{entry:?}");
+                }
+            }
+            let authority = entry.bound.authority();
+            match kind {
+                Some(ReasonKind::ComparedOnly) => assert!(
+                    matches!(
+                        authority,
+                        Authority::PolicyComparable | Authority::BootstrapOnly
+                    ),
+                    "{entry:?}"
+                ),
+                Some(ReasonKind::OutsideComponents) => {
+                    assert_eq!(authority, Authority::BootstrapOnly, "{entry:?}");
+                }
+                _ => {}
+            }
+        }
+    }
+
     #[test]
     fn every_reason_is_of_its_kind_and_says_what_happens() {
         let said = |reason: Reason| !reason.text.trim().is_empty();

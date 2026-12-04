@@ -1286,6 +1286,55 @@ fn the_target_map_bound_counts_every_roles_targets_at_its_exact_value_and_first_
     );
 }
 
+/// A target whose Target ID is at the bound's value is within the bound, so
+/// its spellings are among those canonicalized, and one byte over it holds
+/// them back: locale policy resolution's work agrees with either.
+#[test]
+fn the_work_holds_back_a_target_s_spellings_only_past_the_target_id_bound() {
+    use crate::benchmark::locale_resolution::{resolve, Canonicalizers};
+    use crate::benchmark::operation::{observer, Prepared};
+    use crate::benchmark::work::LogicalWork;
+    use crate::input_limits::Bound;
+    use crate::resolver::limits::ConfirmedPolicy;
+
+    // `browser`, the longer Target ID, is seven bytes.
+    for (bound, blocked) in [(7, false), (6, true)] {
+        let mut candidate = prepare(&case(R::EveryRole)).unwrap();
+        let output = {
+            let Prepared::LocalePolicyResolution(prepared) = &mut candidate.prepared else {
+                unreachable!()
+            };
+            let mut limits = prepared.policy.limits().clone();
+            limits.target_grouping.max_target_id_bytes = Bound::new(bound).unwrap();
+            prepared.policy = ConfirmedPolicy::fixture_owned(limits);
+            let fields = prepared.fields().unwrap();
+            let file = prepared.file.file();
+            let observer = observer(&prepared.analysis, &file, &prepared.selected).unwrap();
+            let Canonicalizers::Finite(core) = &prepared.canonicalizer else {
+                unreachable!()
+            };
+            Output::LocalePolicyResolution(resolve(
+                &prepared.policy,
+                &prepared.inputs,
+                core.as_ref(),
+                (&fields, &observer),
+            ))
+        };
+        let Output::LocalePolicyResolution(resolved) = &output else {
+            unreachable!()
+        };
+        assert_eq!(
+            resolved.evaluation.issues().next().is_some(),
+            blocked,
+            "{bound}"
+        );
+        assert!(
+            LogicalWork::observe(&candidate.prepared, &output).is_ok(),
+            "{bound}"
+        );
+    }
+}
+
 /// Each ICU4X scale grows one Phase 8 dimension and resolves it whole at the
 /// other recipes' Phase 7 capacity, through either engine.
 #[test]

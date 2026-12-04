@@ -425,6 +425,17 @@ mod tests {
     }
 
     #[test]
+    fn plans_issued_the_ordinary_way_draw_fresh_identities() {
+        let issue = || IssuedRunPlan::issue(issuance(vec![projection("one")])).unwrap();
+        let (first, second) = (issue(), issue());
+        assert_ne!(first.document().identity(), second.document().identity());
+        assert_ne!(
+            first.document().body.measurement_run,
+            second.document().body.measurement_run
+        );
+    }
+
+    #[test]
     fn two_cases_that_measure_the_same_work_cannot_both_be_planned() {
         assert_eq!(
             IssuedRunPlan::issue(issuance(vec![projection("one"), projection("one")])).map(|_| ()),

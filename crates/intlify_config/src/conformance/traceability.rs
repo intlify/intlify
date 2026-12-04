@@ -1066,6 +1066,8 @@ mod tests {
             ("/cases/0/pairs", json!([])),
             ("/cases/0/pairs", json!(["phase/unlisted"])),
             ("/cases/0/evidence", json!("test")),
+            ("/cases/0/extra", json!(true)),
+            ("/cases/0/pairs", json!(["phase/cost", "phase/unlisted"])),
         ] {
             let mut changed = document.clone();
             let (parent, name) = pointer.rsplit_once('/').unwrap();

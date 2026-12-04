@@ -105,6 +105,7 @@ test('refuses a case out of its form, repeated, or of a pair not listed', () => 
     doc => delete doc.cases[0].pairs,
     doc => (doc.cases[0].pairs = []),
     doc => (doc.cases[0].pairs = ['phase_one/unlisted']),
+    doc => (doc.cases[1].pairs = ['phase_one/cost_one', 'phase_one/unlisted']),
     doc => doc.cases.push(structuredClone(doc.cases[1]))
   ]) {
     expect(problemsAfter(change).length, String(change)).toBeGreaterThan(0)
@@ -117,6 +118,7 @@ test('refuses evidence that is empty, repeated, out of byte order, of no form, o
     doc => (doc.pairs[0].evidence = [duration, duration]),
     doc => doc.pairs[0].evidence.reverse(),
     doc => (doc.pairs[0].evidence = [duration, 'not a test path']),
+    doc => (doc.pairs[0].evidence = [duration, 'owner']),
     doc => (doc.cases[1].evidence = ['owner::module::tests::every_case_is_verified']),
     doc => (doc.cases[1].evidence = 'owner::module::tests::every_case_is_verified')
   ]) {
@@ -131,6 +133,17 @@ test('refuses a pair that measures no case', () => {
       doc.cases[0].evidence = [duration, 'owner::module::tests::every_case_is_verified']
     })
   ).toEqual(['pair phase_two/cost_two: measures no case'])
+})
+
+test('orders evidence by its UTF-8 bytes, not by locale', () => {
+  const paths = [
+    'owner::module::tests::the_pair_is_verified',
+    'owner::module_tests::the_pair_is_verified'
+  ]
+  expect(problemsAfter(doc => (doc.pairs[0].evidence = [duration, ...paths]))).toEqual([])
+  expect(
+    problemsAfter(doc => (doc.pairs[0].evidence = [duration, ...paths.toReversed()])).length
+  ).toBeGreaterThan(0)
 })
 
 test('reads the committed document without a problem', () => {

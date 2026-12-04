@@ -450,6 +450,14 @@ pub(super) mod tests {
         assert_eq!(named.len(), 93);
     }
 
+    /// A comment between the test attribute and the function keeps the
+    /// function a test, and an ignored one stays ignored.
+    #[test]
+    fn a_comment_between_the_attribute_and_the_function_keeps_the_test() {
+        let text = "#[test]\n// Why it holds.\nfn kept() {}\n\n/// Writes.\n#[test]\n#[ignore = \"writes\"]\nfn ignored() {}\n";
+        assert_eq!(tests_in(text), BTreeSet::from([(Vec::new(), "kept")]));
+    }
+
     /// The reading finds a test only where its path says, and only a
     /// function marked as a test.
     #[test]

@@ -556,6 +556,41 @@ fn each_authority_edge_holds_at_its_count_and_is_the_first_bound_one_under() {
     }
 }
 
+/// The file a Phase 4 case resolves is admitted under the capability's
+/// bounds, as entry admission admits it before any policy: past the policy's
+/// Profile ID bound, the recheck's Finding still observes the declared ID
+/// `app` at its exact pointer, since the capability's bound classifies the
+/// key non-secret; the policy's would redact it.
+#[test]
+fn the_profile_id_recheck_observes_the_id_the_capability_admits() {
+    use crate::resolver::evaluation::Subject;
+
+    let candidate = prepare(&edge(
+        LimitKind::RecheckProfileIdBytes,
+        LimitEdge::FirstOver,
+    ))
+    .unwrap();
+    let Output::ResourcePolicy(over) = &candidate.output else {
+        unreachable!()
+    };
+    let observed = over
+        .evaluation
+        .occurrence_candidates()
+        .iter()
+        .find(|candidate| {
+            matches!(
+                &candidate.finding.unit().subject,
+                Subject::ResourcePolicy(PolicySubject::ProfileId(_))
+            )
+        })
+        .unwrap();
+    let primary = format!("{:?}", observed.primary);
+    assert!(
+        primary.contains("ExactJsonPointer(\"/profiles/app\")"),
+        "{primary}"
+    );
+}
+
 #[test]
 fn the_inputs_hand_phase_4_what_the_earlier_phases_measured() {
     use std::sync::Arc;

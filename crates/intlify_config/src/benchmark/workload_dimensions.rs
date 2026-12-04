@@ -281,6 +281,50 @@ mod tests {
         assert_eq!(named, 23);
     }
 
+    /// Each state a dimension names is the one the dimension's name says.
+    #[test]
+    fn each_named_state_is_the_one_its_dimension_says() {
+        let mut named = 0;
+        for dimension in &DIMENSIONS {
+            let Applicability::Applies(carriers) = dimension.applicability else {
+                continue;
+            };
+            for carrier in carriers {
+                if let Carrier::State(_, value) = carrier {
+                    assert!(dimension.name.contains(value), "{dimension:?}");
+                    named += 1;
+                }
+            }
+        }
+        assert_eq!(named, 5);
+    }
+
+    /// The Unicode-heavy input dimension names files that are mostly
+    /// non-ASCII bytes.
+    #[test]
+    fn the_unicode_heavy_dimension_names_files_mostly_of_non_ascii_bytes() {
+        let registry = Registry::load().expect("the Workload Profile is admitted");
+        let dimension = DIMENSIONS
+            .iter()
+            .find(|dimension| dimension.name == "unicode-heavy-input")
+            .unwrap();
+        let Applicability::Applies(carriers) = dimension.applicability else {
+            panic!("{dimension:?}");
+        };
+        for carrier in carriers {
+            let Carrier::Case(id) = carrier else {
+                panic!("{carrier:?}");
+            };
+            let case = registry
+                .declarations()
+                .find(|case| case.id() == *id)
+                .unwrap();
+            let source = case.fixture.source();
+            let non_ascii = source.iter().filter(|byte| !byte.is_ascii()).count();
+            assert!(non_ascii * 2 > source.len(), "{id}");
+        }
+    }
+
     #[test]
     fn each_named_state_is_one_the_profile_declares() {
         let registry = Registry::load().expect("the Workload Profile is admitted");
