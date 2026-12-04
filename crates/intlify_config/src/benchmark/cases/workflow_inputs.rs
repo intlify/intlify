@@ -218,7 +218,7 @@ pub(in crate::benchmark) fn submission(
         payloads,
         members: members.collect::<Result<_, _>>().ok()?,
         verification,
-        capability: capability(limits),
+        capability: capability(recipe.capability_limits()),
         assertion,
         entry: RawEntry::File {
             revision: file_source_revision(&file),

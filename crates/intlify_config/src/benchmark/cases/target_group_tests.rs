@@ -58,18 +58,18 @@ fn of_target(id: &str, check: Check) -> Unit {
 }
 
 #[test]
-fn target_group_cases_keep_the_252_rows_and_append_after_them() {
+fn target_group_cases_keep_the_254_rows_and_append_after_them() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
-    assert!(cases[..252]
+    assert_eq!(cases.len(), 570);
+    assert!(cases[..254]
         .iter()
         .all(|case| case.operation != Operation::TargetAndGroupResolution));
-    assert!(cases[252..281].iter().all(|case| {
+    assert!(cases[254..281].iter().all(|case| {
         case.operation == Operation::TargetAndGroupResolution && case.selector == Selector::App
     }));
-    // Every recipe once, in its order, and then the twelve edges.
+    // Every recipe once, in its order, and then the ten edges.
     assert_eq!(
-        cases[252..269]
+        cases[254..271]
             .iter()
             .map(|case| (case.fixture, case.limit))
             .collect::<Vec<_>>(),
@@ -78,8 +78,14 @@ fn target_group_cases_keep_the_252_rows_and_append_after_them() {
             .map(|recipe| (Recipe::TargetAndGroup(recipe), None))
             .collect::<Vec<_>>()
     );
-    assert!(cases[269..281].iter().all(|case| case.limit.is_some()));
-    for declaration in &cases[252..281] {
+    assert!(cases[271..281].iter().all(|case| case.limit.is_some()));
+    // The target map's bound is Phase 7's alone, so its edges are locale
+    // policy resolution's.
+    assert!(cases
+        .iter()
+        .filter(|case| matches!(case.limit, Some((LimitKind::TargetProfiles, _))))
+        .all(|case| case.operation == Operation::LocalePolicyResolution));
+    for declaration in &cases[254..281] {
         // The case's source is the configuration, and the members are what
         // preparation read.
         let Recipe::TargetAndGroup(recipe) = declaration.fixture else {
@@ -450,7 +456,7 @@ fn each_bound_holds_at_its_count_and_one_less_blocks_its_unit() {
     }
 }
 
-/// The two target bounds are Phase 7's, which runs before the interval: at
+/// The Target ID bound is Phase 7's too, which runs before the interval: at
 /// the exact count nothing waits, and one less leaves each check of an
 /// over-bound target waiting on Phase 7's unit, with nothing blocked in the
 /// interval itself but an over-bound Target ID's member, whose bytes Phase 12
@@ -458,7 +464,7 @@ fn each_bound_holds_at_its_count_and_one_less_blocks_its_unit() {
 /// Target Profile reference waiting on the same unit, so the target retains
 /// no Target Profile.
 #[test]
-fn the_target_bounds_are_phase_7_s_and_one_less_leaves_their_targets_waiting() {
+fn the_target_id_bound_is_phase_7_s_too_and_one_less_leaves_its_target_waiting() {
     use crate::resolver::locales::{unit as locale_unit, LocaleSubject};
 
     let checks = [
@@ -466,96 +472,74 @@ fn the_target_bounds_are_phase_7_s_and_one_less_leaves_their_targets_waiting() {
         Check::SupportedDefault,
         Check::DirectedLocales,
     ];
-    for (limit, cause, waiting, checked, blocked) in [
-        (
-            LimitKind::TargetProfiles,
-            locale_unit(LocaleSubject::TargetProfiles, Check::WithinBound),
-            vec!["browser", "ssr"],
-            vec![],
-            vec![],
-        ),
-        // `browser` is seven bytes, `ssr` three.
-        (
-            LimitKind::TargetIdBytes,
-            locale_unit(
-                LocaleSubject::TargetId(target("browser")),
+    // `browser` is seven bytes, `ssr` three.
+    let cause = locale_unit(
+        LocaleSubject::TargetId(target("browser")),
+        Check::WithinBound,
+    );
+    let held = resolved(&edge(LimitKind::TargetIdBytes, LimitEdge::Exact));
+    assert!(held.evaluation.issues().next().is_none());
+    assert!(held
+        .evaluation
+        .statuses()
+        .all(|(_, status)| *status == Status::Evaluated));
+    let over = resolved(&edge(LimitKind::TargetIdBytes, LimitEdge::FirstOver));
+    assert_eq!(
+        issues(&over),
+        [(
+            group_unit(
+                GroupSubject::Member(group("web"), target("browser")),
                 Check::WithinBound,
             ),
-            vec!["browser"],
-            vec!["ssr"],
-            vec![(
-                group_unit(
-                    GroupSubject::Member(group("web"), target("browser")),
-                    Check::WithinBound,
-                ),
-                Code::ResourceLimitExceeded,
-                None,
-            )],
-        ),
-    ] {
-        let held = resolved(&edge(limit, LimitEdge::Exact));
-        assert!(held.evaluation.issues().next().is_none(), "{limit:?}");
-        assert!(held
-            .evaluation
-            .statuses()
-            .all(|(_, status)| *status == Status::Evaluated));
-        let over = resolved(&edge(limit, LimitEdge::FirstOver));
-        assert_eq!(issues(&over), blocked, "{limit:?}");
-        let profiles = |resolved: &Resolved| {
-            let Ok(Ok(retained)) = &resolved.result else {
-                panic!("{limit:?}: no targets");
-            };
-            retained
-                .targets
-                .iter()
-                .map(|target| {
-                    let units = target.profile.as_ref().err().map(|causes| {
-                        causes
-                            .keys()
-                            .map(|key| key.unit().clone())
-                            .collect::<Vec<_>>()
-                    });
-                    (target.id.clone(), units)
-                })
-                .collect::<Vec<_>>()
+            Code::ResourceLimitExceeded,
+            None,
+        )]
+    );
+    let profiles = |resolved: &Resolved| {
+        let Ok(Ok(retained)) = &resolved.result else {
+            panic!("no targets");
         };
-        assert!(
-            profiles(&held).iter().all(|(_, units)| units.is_none()),
-            "{limit:?}"
-        );
-        for (id, units) in profiles(&over) {
-            assert_eq!(
-                units,
-                waiting.contains(&id.as_str()).then(|| vec![cause.clone()]),
-                "{limit:?} {id}"
-            );
-        }
-        for id in waiting {
-            for check in checks {
-                let Some(Status::NotEvaluated(causes)) =
-                    over.evaluation.status(&of_target(id, check))
-                else {
-                    panic!("{limit:?} {id} {check:?} is checked");
-                };
-                assert_eq!(
+        retained
+            .targets
+            .iter()
+            .map(|target| {
+                let units = target.profile.as_ref().err().map(|causes| {
                     causes
                         .keys()
-                        .map(|key| (key.unit().clone(), key.code()))
-                        .collect::<Vec<_>>(),
-                    [(cause.clone(), Code::ResourceLimitExceeded)],
-                    "{limit:?} {id} {check:?}"
-                );
-            }
-        }
-        for id in checked {
-            for check in checks {
-                assert_eq!(
-                    over.evaluation.status(&of_target(id, check)),
-                    Some(&Status::Evaluated),
-                    "{limit:?} {id} {check:?}"
-                );
-            }
-        }
+                        .map(|key| key.unit().clone())
+                        .collect::<Vec<_>>()
+                });
+                (target.id.clone(), units)
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(profiles(&held).iter().all(|(_, units)| units.is_none()));
+    for (id, units) in profiles(&over) {
+        assert_eq!(
+            units,
+            (id.as_str() == "browser").then(|| vec![cause.clone()]),
+            "{id}"
+        );
+    }
+    for check in checks {
+        let Some(Status::NotEvaluated(causes)) =
+            over.evaluation.status(&of_target("browser", check))
+        else {
+            panic!("browser {check:?} is checked");
+        };
+        assert_eq!(
+            causes
+                .keys()
+                .map(|key| (key.unit().clone(), key.code()))
+                .collect::<Vec<_>>(),
+            [(cause.clone(), Code::ResourceLimitExceeded)],
+            "browser {check:?}"
+        );
+        assert_eq!(
+            over.evaluation.status(&of_target("ssr", check)),
+            Some(&Status::Evaluated),
+            "ssr {check:?}"
+        );
     }
 }
 
@@ -590,7 +574,7 @@ fn every_other_case_has_its_own_shared_domain() {
         );
         seen.push(observation.shared);
     }
-    assert_eq!(seen.len(), 16 + 6);
+    assert_eq!(seen.len(), 16 + 5);
 }
 
 #[test]
@@ -651,14 +635,6 @@ fn the_work_counts_the_bounds_units_and_what_resolved() {
         (
             case(R::MemberDuplicate),
             ["2", "7", "1", "3", "3", "3", "18", "0", "1", "2", "0"],
-        ),
-        // Each target's three checks wait on the map's bound, which Phase 7
-        // found before the interval, and so do whether each of the group's
-        // two members names a Target ID and each target's place; nothing in
-        // the interval is blocked.
-        (
-            edge(LimitKind::TargetProfiles, LimitEdge::FirstOver),
-            ["2", "7", "1", "3", "2", "2", "18", "10", "0", "0", "0"],
         ),
     ] {
         let work = work(&declaration);

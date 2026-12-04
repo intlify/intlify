@@ -99,7 +99,7 @@ fn issues(resolved: &Resolved) -> Vec<(String, Code)> {
 #[test]
 fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 570);
     let resolution = |cases: &[Declaration]| {
         cases
             .iter()
@@ -117,9 +117,10 @@ fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
         .iter()
         .all(|case| case.operation != Operation::LocalePolicyResolution));
     // Phase 8's workloads follow the Phase 9 rows: the finite recipes, the
-    // eight bounds' edges on every role, and the ICU4X scales.
-    assert!(resolution(&cases[213..252]));
-    assert!(cases[244..252].iter().all(|case| matches!(
+    // eight bounds' edges on every role and the target map's, and the ICU4X
+    // scales.
+    assert!(resolution(&cases[213..254]));
+    assert!(cases[246..254].iter().all(|case| matches!(
         case.fixture,
         Recipe::Icu4xLocalePolicyResolution { input, .. }
             if R::POLICY_ICU4X.contains(&input)
@@ -129,8 +130,8 @@ fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
         (&cases[141..150], 2),
         (&cases[150..160], 0),
         (&cases[213..228], 0),
-        (&cases[228..244], 16),
-        (&cases[244..252], 0),
+        (&cases[228..246], 18),
+        (&cases[246..254], 0),
     ] {
         assert_eq!(
             rows.iter().filter(|case| case.limit.is_some()).count(),
@@ -1254,6 +1255,35 @@ fn phase_8_bounds_count_every_role_at_their_exact_values_and_first_over() {
             );
         }
     }
+}
+
+/// The policy's `maxTargetProfiles` counts every role's two targets in
+/// Phase 7, inside the interval: at that count nothing is blocked, and one
+/// under it blocks only the target map's unit, with the bound, its value, and
+/// the total.
+#[test]
+fn the_target_map_bound_counts_every_roles_targets_at_its_exact_value_and_first_over() {
+    let edge = |edge| {
+        declarations()
+            .into_iter()
+            .find(|case| case.limit == Some((LimitKind::TargetProfiles, edge)))
+            .unwrap()
+    };
+    let exact = edge(LimitEdge::Exact);
+    assert_eq!(exact.operation, Operation::LocalePolicyResolution);
+    assert_eq!(exact.fixture, Recipe::LocalePolicyResolution(R::EveryRole));
+    assert!(resolved(&exact).evaluation.issues().next().is_none());
+    let over = resolved(&edge(LimitEdge::FirstOver));
+    assert_eq!(
+        issues(&over),
+        [("targets".to_owned(), Code::ResourceLimitExceeded)]
+    );
+    let issue = over.evaluation.issues().next().unwrap();
+    let exceeded = over.evaluation.limit(issue).unwrap();
+    assert_eq!(
+        (exceeded.bound.name, exceeded.limit.get(), exceeded.actual),
+        ("maxTargetProfiles", 1, Actual::Exact(2))
+    );
 }
 
 /// Each ICU4X scale grows one Phase 8 dimension and resolves it whole at the

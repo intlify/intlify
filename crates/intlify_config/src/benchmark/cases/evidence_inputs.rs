@@ -18,15 +18,17 @@ use crate::artifacts::content::sample;
 use crate::artifacts::envelope::{envelope_of, ArtifactKind};
 use crate::benchmark::work::WorkKind;
 use crate::input_limits::Bound;
+use crate::locale::VersionedIdentity;
 use crate::profile_fixtures::complete_config;
 use crate::resolver::capability::EvidenceMetadataLimits;
 use crate::resolver::evaluation::ExhaustedBound;
 use crate::resolver::evidence_metadata::fixtures::{unbounded, with};
 use crate::resolver::evidence_metadata::MetadataBound;
 use crate::resolver::limits::{BoundId, Group, ResolutionLimits};
+use crate::resolver::specification::SpecificationInput;
 
 use super::policy_inputs::{capacity, reference_value, selected_policy, tuple_of};
-use super::LimitKind;
+use super::{LimitEdge, LimitKind};
 
 /// Each bound the Shared projection stage counts itself, and the recipe
 /// whose count of it is at least 2, so that its first-over edge is a bound:
@@ -131,12 +133,103 @@ pub(in crate::benchmark) const ENTRY_EDGES: [(LimitKind, EvidenceRecipe); 16] = 
     ),
 ];
 
+/// The edges of each diagnostic bound of the Entry domain that only the
+/// selected policy governs in its case, on a recipe whose policy Phase 4
+/// admits, which then recounts every slice the capability committed before:
+/// the occurrences and Evidence of the blocked recipe's Findings after
+/// materialization; the relations of the selector's Finding past the
+/// policy's Profile ID bound; the one Finding an unsupported specification
+/// assertion leaves beside an admitted policy, which has no first-over edge,
+/// since no admitted policy follows two Entry Findings; and the example's
+/// statuses, every one before the admission, whose exact edge both
+/// authorities share in the rows above, so that only their first-over edge
+/// is the policy's alone. The capability keeps room for every count.
+pub(in crate::benchmark) const POLICY_ENTRY_EDGES: [(LimitKind, EvidenceRecipe, &[LimitEdge]); 7] = {
+    use EvidenceRecipe as R;
+    use LimitKind as K;
+    const BOTH: &[LimitEdge] = &[LimitEdge::Exact, LimitEdge::FirstOver];
+    [
+        (K::PolicyEntryFindingOccurrences, R::Blocked, BOTH),
+        (
+            K::PolicyEntryFindings,
+            R::UnsupportedProfileRevision,
+            &[LimitEdge::Exact],
+        ),
+        (
+            K::PolicyEntryRelatedEvidencePerOccurrenceGroup,
+            R::SelectorPastPolicy,
+            BOTH,
+        ),
+        (
+            K::PolicyEntryRelatedEvidenceOccurrences,
+            R::SelectorPastPolicy,
+            BOTH,
+        ),
+        (K::PolicyEntrySingleEvidenceBytes, R::Blocked, BOTH),
+        (K::PolicyEntryTotalEvidenceBytes, R::Blocked, BOTH),
+        (
+            K::PolicyEntryEvaluationStatusEntries,
+            R::Storefront,
+            &[LimitEdge::FirstOver],
+        ),
+    ]
+};
+
+/// The edges of each diagnostic bound of the Entry domain that only the
+/// capability governs in its case, on the inadmissible recipe, which has no
+/// value and so no policy.
+pub(in crate::benchmark) const CAPABILITY_ENTRY_EDGES: [(LimitKind, EvidenceRecipe, &[LimitEdge]);
+    2] = [
+    (
+        LimitKind::CapabilityEntryRecords,
+        EvidenceRecipe::Inadmissible,
+        &[LimitEdge::Exact, LimitEdge::FirstOver],
+    ),
+    (
+        LimitKind::CapabilityEntryTotalCanonicalBytes,
+        EvidenceRecipe::Inadmissible,
+        &[LimitEdge::Exact, LimitEdge::FirstOver],
+    ),
+];
+
+/// Each diagnostic bound of the Shared domain on the recipe whose value
+/// admits no policy, so that only the capability governs every slice.
+pub(in crate::benchmark) const CAPABILITY_SHARED_EDGES: [(LimitKind, EvidenceRecipe); 7] = [
+    (
+        LimitKind::CapabilitySharedFindingOccurrences,
+        EvidenceRecipe::NoPolicy,
+    ),
+    (
+        LimitKind::CapabilitySharedFindings,
+        EvidenceRecipe::NoPolicy,
+    ),
+    (
+        LimitKind::CapabilitySharedEvaluationStatusEntries,
+        EvidenceRecipe::NoPolicy,
+    ),
+    (
+        LimitKind::CapabilitySharedSuppressionCausesPerStatus,
+        EvidenceRecipe::NoPolicy,
+    ),
+    (
+        LimitKind::CapabilitySharedSuppressionCauseOccurrences,
+        EvidenceRecipe::NoPolicy,
+    ),
+    (LimitKind::CapabilitySharedRecords, EvidenceRecipe::NoPolicy),
+    (
+        LimitKind::CapabilitySharedTotalCanonicalBytes,
+        EvidenceRecipe::NoPolicy,
+    ),
+];
+
 /// A bound an Evidence projection stage counts: one of a diagnostic domain's,
-/// which both the capability and the selected policy set, or one of the
+/// which both the capability and the selected policy set, or only the policy
+/// while the capability keeps room for every count; or one of the
 /// `evidenceMetadata` counts, which only the capability sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::benchmark) enum EvidenceBound {
     Diagnostic(Group, &'static str),
+    PolicyDiagnostic(Group, &'static str),
     Metadata(MetadataBound),
 }
 
@@ -145,26 +238,64 @@ impl EvidenceBound {
     pub(in crate::benchmark) fn of(kind: LimitKind) -> Option<(Self, WorkKind)> {
         let shared = |name| Self::Diagnostic(Group::DiagnosticsShared, name);
         let entry = |name| Self::Diagnostic(Group::DiagnosticsEntry, name);
+        let policy = |name| Self::PolicyDiagnostic(Group::DiagnosticsEntry, name);
         Some(match kind {
-            LimitKind::SharedFindingOccurrences => (
-                shared("maxFindingOccurrences"),
-                WorkKind::SharedEvidenceFindingCandidates,
+            LimitKind::PolicyEntryFindingOccurrences => (
+                policy("maxFindingOccurrences"),
+                WorkKind::EntryEvidenceFindingCandidates,
             ),
-            LimitKind::SharedFindings => (shared("maxFindings"), WorkKind::SharedEvidenceFindings),
-            LimitKind::SharedEvaluationStatusEntries => (
+            LimitKind::PolicyEntryFindings => {
+                (policy("maxFindings"), WorkKind::EntryEvidenceFindings)
+            }
+            LimitKind::PolicyEntryRelatedEvidencePerOccurrenceGroup => (
+                policy("maxRelatedEvidencePerOccurrenceGroup"),
+                WorkKind::EntryEvidenceMaximumRelatedEvidencePerOccurrenceGroup,
+            ),
+            LimitKind::PolicyEntryRelatedEvidenceOccurrences => (
+                policy("maxRelatedEvidenceOccurrences"),
+                WorkKind::EntryEvidenceRelatedEvidenceOccurrences,
+            ),
+            LimitKind::PolicyEntrySingleEvidenceBytes => (
+                policy("maxSingleEvidenceBytes"),
+                WorkKind::EntryEvidenceMaximumSingleEvidenceBytes,
+            ),
+            LimitKind::PolicyEntryTotalEvidenceBytes => (
+                policy("maxTotalEvidenceBytes"),
+                WorkKind::EntryEvidenceTotalEvidenceBytes,
+            ),
+            LimitKind::PolicyEntryEvaluationStatusEntries => (
+                policy("maxEvaluationStatusEntries"),
+                WorkKind::EntryEvidenceEvaluationStatuses,
+            ),
+            LimitKind::SharedFindingOccurrences | LimitKind::CapabilitySharedFindingOccurrences => {
+                (
+                    shared("maxFindingOccurrences"),
+                    WorkKind::SharedEvidenceFindingCandidates,
+                )
+            }
+            LimitKind::SharedFindings | LimitKind::CapabilitySharedFindings => {
+                (shared("maxFindings"), WorkKind::SharedEvidenceFindings)
+            }
+            LimitKind::SharedEvaluationStatusEntries
+            | LimitKind::CapabilitySharedEvaluationStatusEntries => (
                 shared("maxEvaluationStatusEntries"),
                 WorkKind::SharedEvidenceEvaluationStatuses,
             ),
-            LimitKind::SharedSuppressionCausesPerStatus => (
+            LimitKind::SharedSuppressionCausesPerStatus
+            | LimitKind::CapabilitySharedSuppressionCausesPerStatus => (
                 shared("maxSuppressionCausesPerStatus"),
                 WorkKind::SharedEvidenceMaximumCausesPerStatus,
             ),
-            LimitKind::SharedSuppressionCauseOccurrences => (
+            LimitKind::SharedSuppressionCauseOccurrences
+            | LimitKind::CapabilitySharedSuppressionCauseOccurrences => (
                 shared("maxSuppressionCauseOccurrences"),
                 WorkKind::SharedEvidenceCauseOccurrences,
             ),
-            LimitKind::SharedRecords => (shared("maxRecords"), WorkKind::SharedEvidenceRecords),
-            LimitKind::SharedTotalCanonicalBytes => (
+            LimitKind::SharedRecords | LimitKind::CapabilitySharedRecords => {
+                (shared("maxRecords"), WorkKind::SharedEvidenceRecords)
+            }
+            LimitKind::SharedTotalCanonicalBytes
+            | LimitKind::CapabilitySharedTotalCanonicalBytes => (
                 shared("maxTotalCanonicalBytes"),
                 WorkKind::SharedEvidenceCanonicalBytes,
             ),
@@ -213,11 +344,15 @@ impl EvidenceBound {
                 entry("maxSuppressionCauseOccurrences"),
                 WorkKind::EntryEvidenceCauseOccurrences,
             ),
-            LimitKind::EntryRecords => (entry("maxRecords"), WorkKind::EntryEvidenceRecords),
-            LimitKind::EntryTotalCanonicalBytes => (
-                entry("maxTotalCanonicalBytes"),
-                WorkKind::EntryEvidenceCanonicalBytes,
-            ),
+            LimitKind::EntryRecords | LimitKind::CapabilityEntryRecords => {
+                (entry("maxRecords"), WorkKind::EntryEvidenceRecords)
+            }
+            LimitKind::EntryTotalCanonicalBytes | LimitKind::CapabilityEntryTotalCanonicalBytes => {
+                (
+                    entry("maxTotalCanonicalBytes"),
+                    WorkKind::EntryEvidenceCanonicalBytes,
+                )
+            }
             LimitKind::InvocationLogicalPathSegments => (
                 Self::Metadata(MetadataBound::LogicalPathSegments),
                 WorkKind::EntryEvidenceMaximumLogicalPathSegments,
@@ -245,36 +380,45 @@ impl EvidenceBound {
     /// The bound an exhausted domain's terminal Finding names.
     pub(in crate::benchmark) fn exhausted(self) -> ExhaustedBound {
         match self {
-            Self::Diagnostic(group, name) => ExhaustedBound::Domain(BoundId { group, name }),
+            Self::Diagnostic(group, name) | Self::PolicyDiagnostic(group, name) => {
+                ExhaustedBound::Domain(BoundId { group, name })
+            }
             Self::Metadata(bound) => ExhaustedBound::Capability(bound.id()),
         }
     }
 
-    /// `recipe`'s bounds, the capability's and the policy's, and the
-    /// capability's `evidenceMetadata` bounds, with this bound at `limit`.
+    /// `recipe`'s bounds with this bound at `limit`: the capability's, the
+    /// selected policy's, and the capability's `evidenceMetadata` bounds.
     pub(in crate::benchmark) fn limits(
         self,
         recipe: EvidenceRecipe,
         limit: Bound,
-    ) -> (ResolutionLimits, EvidenceMetadataLimits) {
-        let limits = recipe.limits();
+    ) -> (ResolutionLimits, ResolutionLimits, EvidenceMetadataLimits) {
+        let at = |limits: ResolutionLimits, group: Group, name: &str| {
+            let bounds = limits.bounds();
+            ResolutionLimits::from_bounds(|id| {
+                if id.group == group && id.name == name {
+                    Some(limit)
+                } else {
+                    bounds
+                        .iter()
+                        .find(|(bound, _)| *bound == id)
+                        .map(|&(_, value)| value)
+                }
+            })
+            .expect("every bound of the limits is set")
+        };
+        let (capability, policy) = (recipe.capability_limits(), recipe.limits());
         match self {
-            Self::Diagnostic(group, name) => {
-                let bounds = limits.bounds();
-                let limits = ResolutionLimits::from_bounds(|id| {
-                    if id.group == group && id.name == name {
-                        Some(limit)
-                    } else {
-                        bounds
-                            .iter()
-                            .find(|(bound, _)| *bound == id)
-                            .map(|&(_, value)| value)
-                    }
-                })
-                .expect("every bound of the limits is set");
-                (limits, unbounded())
+            Self::Diagnostic(group, name) => (
+                at(capability, group, name),
+                at(policy, group, name),
+                unbounded(),
+            ),
+            Self::PolicyDiagnostic(group, name) => {
+                (capability, at(policy, group, name), unbounded())
             }
-            Self::Metadata(bound) => (limits, with(bound, limit.get())),
+            Self::Metadata(bound) => (capability, policy, with(bound, limit.get())),
         }
     }
 }
@@ -307,6 +451,22 @@ pub(in crate::benchmark) enum EvidenceRecipe {
     /// the string that is no JSON-compatible value, and the statuses that
     /// wait on both name both as causes; no value (plan 025 decision #264).
     Inadmissible,
+    /// The example under a selected policy whose `maxProfileIdBytes` is
+    /// below `app`, which the capability admits: Phase 4 admits the policy,
+    /// and its rechecks of the declared Profile ID and of the selector each
+    /// find a Finding, the selector's observed beside the declarations and
+    /// the policy; the policy is not confirmed, so no later phase runs.
+    SelectorPastPolicy,
+    /// The example asserting another revision of the project profile
+    /// specification than the one supported: one Entry Finding, which
+    /// leaves the configuration to resolve and the policy to be admitted.
+    UnsupportedProfileRevision,
+    /// The example with an `approval` value that is no reference and a
+    /// `resourceLimits` reference naming a policy no member is: a Finding of
+    /// structural admission and Phase 4's before any policy is admitted, and
+    /// statuses that wait on both name both as causes. No policy is
+    /// admitted, so the capability alone governs every slice.
+    NoPolicy,
 }
 
 /// A configuration and the members submitted with it, in submission order.
@@ -392,17 +552,20 @@ impl EvidenceRecipe {
         self == Self::Storefront
     }
 
-    /// The bounds both the capability and the selected policy set for this
-    /// recipe: [`limits`], but `Truncated`'s Shared `maxRecords`.
+    /// The bounds the selected policy sets for this recipe: [`limits`], but
+    /// `Truncated`'s Shared `maxRecords` and `SelectorPastPolicy`'s
+    /// `maxProfileIdBytes`, one byte under `app`.
     pub(in crate::benchmark) fn limits(self) -> ResolutionLimits {
         let limits = limits();
-        if self != Self::Truncated {
-            return limits;
-        }
+        let (group, name, value) = match self {
+            Self::Truncated => (Group::DiagnosticsShared, "maxRecords", TRUNCATED),
+            Self::SelectorPastPolicy => (Group::ConfigurationInput, "maxProfileIdBytes", 2),
+            _ => return limits,
+        };
         let bounds = limits.bounds();
         ResolutionLimits::from_bounds(|id| {
-            if id.group == Group::DiagnosticsShared && id.name == "maxRecords" {
-                Bound::new(TRUNCATED)
+            if id.group == group && id.name == name {
+                Bound::new(value)
             } else {
                 bounds
                     .iter()
@@ -411,6 +574,37 @@ impl EvidenceRecipe {
             }
         })
         .expect("every bound of the limits is set")
+    }
+
+    /// The bounds the capability sets for this recipe: the selected
+    /// policy's, but `SelectorPastPolicy`'s, which are [`limits`], so that
+    /// the capability admits the selector the policy does not.
+    pub(in crate::benchmark) fn capability_limits(self) -> ResolutionLimits {
+        if self == Self::SelectorPastPolicy {
+            limits()
+        } else {
+            self.limits()
+        }
+    }
+
+    /// The Profile Resolution Specification Input of this recipe's
+    /// invocation: every slot asserting what the resolver supports, but
+    /// `UnsupportedProfileRevision`'s project profile, which asserts another
+    /// revision.
+    pub(in crate::benchmark) fn specifications(
+        self,
+    ) -> SpecificationInput<crate::benchmark::evidence::Id> {
+        let mut specifications = crate::benchmark::evidence::specifications();
+        if self == Self::UnsupportedProfileRevision {
+            specifications.project_profile =
+                specifications
+                    .project_profile
+                    .map(|supported| VersionedIdentity {
+                        revision: "1",
+                        ..supported
+                    });
+        }
+        specifications
     }
 
     /// The configuration file of this recipe under `limits`.
@@ -429,7 +623,13 @@ impl EvidenceRecipe {
                     .replacen(r#""ja""#, r#""\ud800""#, 1)
                     .into_bytes();
             }
-            Self::Storefront | Self::Blocked | Self::Dense | Self::Truncated => {}
+            Self::Storefront
+            | Self::Blocked
+            | Self::Dense
+            | Self::Truncated
+            | Self::SelectorPastPolicy
+            | Self::UnsupportedProfileRevision
+            | Self::NoPolicy => {}
         }
         source
     }
@@ -459,7 +659,16 @@ impl EvidenceRecipe {
             members.push(member);
         }
         match self {
-            Self::Storefront | Self::Malformed | Self::Truncated | Self::Inadmissible => {}
+            Self::Storefront
+            | Self::Malformed
+            | Self::Truncated
+            | Self::Inadmissible
+            | Self::SelectorPastPolicy
+            | Self::UnsupportedProfileRevision => {}
+            Self::NoPolicy => {
+                app["policies"]["approval"] = json!("not-a-reference");
+                app["policies"]["resourceLimits"]["identity"] = json!("storefront-missing-limits");
+            }
             Self::Blocked => {
                 app.as_object_mut()
                     .expect("the example's declaration is an object")
@@ -571,6 +780,75 @@ mod tests {
         assert_eq!(restored, example);
     }
 
+    /// Each recipe only an authority's edges run on changes only what it
+    /// names. The selector-past-policy recipe's file and members are the
+    /// example's under its policy's bounds, which set `maxProfileIdBytes`
+    /// one byte under `app`'s three while the capability's are the others'.
+    /// The unsupported revision's are the example's, its project profile
+    /// asserting another revision. The no-policy recipe's file is the
+    /// example's with its `approval` value no reference and its
+    /// `resourceLimits` reference naming another identity, which no member
+    /// has.
+    #[test]
+    fn each_authority_recipe_changes_only_what_it_names() {
+        use EvidenceRecipe as R;
+
+        let base = limits();
+        let example = R::Storefront.fixture(&base);
+        let policy = R::SelectorPastPolicy.limits();
+        assert_eq!(R::SelectorPastPolicy.capability_limits(), base);
+        let differ = policy
+            .bounds()
+            .into_iter()
+            .filter(|bound| !base.bounds().contains(bound))
+            .map(|(id, value)| (id.group, id.name, value.get()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            differ,
+            [(Group::ConfigurationInput, "maxProfileIdBytes", 2)]
+        );
+        let past = R::SelectorPastPolicy.fixture(&policy);
+        let under = R::Storefront.fixture(&policy);
+        assert_eq!(past.config, under.config);
+        assert_eq!(past.members, under.members);
+        for recipe in [R::UnsupportedProfileRevision, R::NoPolicy] {
+            assert_eq!(recipe.limits(), base, "{recipe:?}");
+            assert_eq!(recipe.capability_limits(), base, "{recipe:?}");
+            assert_eq!(recipe.fixture(&base).members, example.members, "{recipe:?}");
+        }
+        assert_eq!(
+            R::UnsupportedProfileRevision.fixture(&base).config,
+            example.config
+        );
+        let mut asserted = R::UnsupportedProfileRevision.specifications();
+        let supported = R::Storefront.specifications();
+        let profile = asserted.project_profile.take().unwrap();
+        assert_eq!(profile.revision, "1");
+        assert_ne!(supported.project_profile.as_ref().unwrap().revision, "1");
+        assert_eq!(
+            profile.identity,
+            supported.project_profile.as_ref().unwrap().identity
+        );
+        asserted
+            .project_profile
+            .clone_from(&supported.project_profile);
+        assert_eq!(asserted, supported);
+        let config = R::NoPolicy.fixture(&base).config;
+        let policies = &config["profiles"]["app"]["policies"];
+        assert_eq!(policies["approval"], json!("not-a-reference"));
+        let named = &policies["resourceLimits"]["identity"];
+        assert!(example
+            .members
+            .iter()
+            .all(|member| member["body"]["identity"] != *named));
+        let mut restored = config.clone();
+        let app = &mut restored["profiles"]["app"];
+        app["policies"]["approval"] =
+            example.config["profiles"]["app"]["policies"]["approval"].clone();
+        app["policies"]["resourceLimits"]["identity"] = json!("storefront-limits");
+        assert_eq!(restored, example.config);
+    }
+
     /// The input context of either stage refuses a candidate bound to
     /// another input: another recipe kind, another selector even with its
     /// own selector input, another selector input, another recipe's
@@ -654,6 +932,40 @@ mod tests {
                 "{operation:?} change {change}"
             );
         }
+    }
+
+    /// At an edge whose bound only the selected policy sets, the file is the
+    /// recipe's under the bounds of the policy the collection submits
+    /// first: the recipe's file under the capability's bounds, whose
+    /// reference names another policy, is not the case's input.
+    #[test]
+    fn an_edges_file_names_the_policy_the_collection_submits_first() {
+        use std::sync::Arc;
+
+        use crate::benchmark::cases::context::{observe, ContextFailure};
+        use crate::benchmark::cases::prepare::prepare;
+        use crate::benchmark::cases::{declarations, Recipe};
+        use crate::benchmark::operation::Prepared;
+
+        let declaration = declarations()
+            .into_iter()
+            .find(|case| {
+                case.fixture == Recipe::Evidence(EvidenceRecipe::Blocked)
+                    && case.limit
+                        == Some((LimitKind::PolicyEntryFindingOccurrences, LimitEdge::Exact))
+            })
+            .unwrap();
+        let mut candidate = prepare(&declaration).unwrap();
+        assert!(observe(&candidate).is_ok());
+        let Prepared::EntryEvidence(prepared) = &mut candidate.prepared else {
+            unreachable!()
+        };
+        let capability = prepared.capability.policy_comparable().clone();
+        prepared.source = Arc::from(EvidenceRecipe::Blocked.source(&capability));
+        assert_eq!(
+            observe(&candidate),
+            Err(ContextFailure::EvidenceInputMismatch)
+        );
     }
 
     /// The input context of each stage binds what the resolver supports in
@@ -808,7 +1120,7 @@ mod tests {
     /// its name, written apart from [`EvidenceBound::of`], which the edges'
     /// preparation reads, so that two bounds counting alike cannot trade
     /// places unseen (plan 025 decision #295).
-    const COUNTED: [(LimitKind, WorkKind, &str); 26] = [
+    const COUNTED: [(LimitKind, WorkKind, &str); 42] = [
         (
             LimitKind::SharedFindingOccurrences,
             WorkKind::SharedEvidenceFindingCandidates,
@@ -939,6 +1251,86 @@ mod tests {
             WorkKind::EntryEvidenceMetadataWorkUnits,
             "evidenceMetadata.maxMetadataWorkUnits",
         ),
+        (
+            LimitKind::CapabilitySharedFindingOccurrences,
+            WorkKind::SharedEvidenceFindingCandidates,
+            "diagnostics.shared.maxFindingOccurrences",
+        ),
+        (
+            LimitKind::CapabilitySharedFindings,
+            WorkKind::SharedEvidenceFindings,
+            "diagnostics.shared.maxFindings",
+        ),
+        (
+            LimitKind::CapabilitySharedEvaluationStatusEntries,
+            WorkKind::SharedEvidenceEvaluationStatuses,
+            "diagnostics.shared.maxEvaluationStatusEntries",
+        ),
+        (
+            LimitKind::CapabilitySharedSuppressionCausesPerStatus,
+            WorkKind::SharedEvidenceMaximumCausesPerStatus,
+            "diagnostics.shared.maxSuppressionCausesPerStatus",
+        ),
+        (
+            LimitKind::CapabilitySharedSuppressionCauseOccurrences,
+            WorkKind::SharedEvidenceCauseOccurrences,
+            "diagnostics.shared.maxSuppressionCauseOccurrences",
+        ),
+        (
+            LimitKind::CapabilitySharedRecords,
+            WorkKind::SharedEvidenceRecords,
+            "diagnostics.shared.maxRecords",
+        ),
+        (
+            LimitKind::CapabilitySharedTotalCanonicalBytes,
+            WorkKind::SharedEvidenceCanonicalBytes,
+            "diagnostics.shared.maxTotalCanonicalBytes",
+        ),
+        (
+            LimitKind::PolicyEntryFindingOccurrences,
+            WorkKind::EntryEvidenceFindingCandidates,
+            "diagnostics.entry.maxFindingOccurrences",
+        ),
+        (
+            LimitKind::PolicyEntryFindings,
+            WorkKind::EntryEvidenceFindings,
+            "diagnostics.entry.maxFindings",
+        ),
+        (
+            LimitKind::PolicyEntryRelatedEvidencePerOccurrenceGroup,
+            WorkKind::EntryEvidenceMaximumRelatedEvidencePerOccurrenceGroup,
+            "diagnostics.entry.maxRelatedEvidencePerOccurrenceGroup",
+        ),
+        (
+            LimitKind::PolicyEntryRelatedEvidenceOccurrences,
+            WorkKind::EntryEvidenceRelatedEvidenceOccurrences,
+            "diagnostics.entry.maxRelatedEvidenceOccurrences",
+        ),
+        (
+            LimitKind::PolicyEntrySingleEvidenceBytes,
+            WorkKind::EntryEvidenceMaximumSingleEvidenceBytes,
+            "diagnostics.entry.maxSingleEvidenceBytes",
+        ),
+        (
+            LimitKind::PolicyEntryTotalEvidenceBytes,
+            WorkKind::EntryEvidenceTotalEvidenceBytes,
+            "diagnostics.entry.maxTotalEvidenceBytes",
+        ),
+        (
+            LimitKind::PolicyEntryEvaluationStatusEntries,
+            WorkKind::EntryEvidenceEvaluationStatuses,
+            "diagnostics.entry.maxEvaluationStatusEntries",
+        ),
+        (
+            LimitKind::CapabilityEntryRecords,
+            WorkKind::EntryEvidenceRecords,
+            "diagnostics.entry.maxRecords",
+        ),
+        (
+            LimitKind::CapabilityEntryTotalCanonicalBytes,
+            WorkKind::EntryEvidenceCanonicalBytes,
+            "diagnostics.entry.maxTotalCanonicalBytes",
+        ),
     ];
 
     /// The group's path and the name of the bound that exhausted a domain.
@@ -1012,6 +1404,9 @@ mod tests {
                         .into_iter()
                         .find(|(id, _)| *id == metadata.id())
                         .map(|(_, value)| value),
+                    EvidenceBound::PolicyDiagnostic(..) => {
+                        unreachable!("these edges set the capability's bound")
+                    }
                 };
                 assert_eq!(set.unwrap().get(), limit, "{kind:?} {edge:?}");
                 let expected = (edge == LimitEdge::FirstOver).then(|| bound.exhausted());
@@ -1064,6 +1459,154 @@ mod tests {
                 retained.exhausted.as_ref().map(|(_, bound)| *bound)
             },
         );
+    }
+
+    /// The bounds the selected policy of `prepared`, the member the
+    /// collection submits first, sets.
+    fn submitted_policy(
+        prepared: &crate::benchmark::evidence::PreparedEvidence,
+    ) -> ResolutionLimits {
+        let selected = &prepared.collection.members()[0];
+        ResolutionLimits::read(
+            &selected.value()["body"]["content"][crate::resolver::limits::SECTION],
+        )
+        .unwrap()
+    }
+
+    /// The value `limits` sets for the diagnostic bound `name` of `group`.
+    fn value_of(limits: &ResolutionLimits, group: Group, name: &str) -> u64 {
+        limits
+            .bounds()
+            .into_iter()
+            .find(|(id, _)| id.group == group && id.name == name)
+            .map(|(_, value)| value.get())
+            .unwrap()
+    }
+
+    /// Whether Phase 4 admitted a policy in `prepared`'s invocation, whose
+    /// bounds then govern each diagnostic domain from its admission on.
+    fn admits_a_policy(prepared: &crate::benchmark::evidence::PreparedEvidence) -> bool {
+        use crate::resolver::evaluation::Evaluation;
+
+        let invocation = prepared.invocation();
+        let mut evaluation = Evaluation::default();
+        let mut set = None;
+        let invoked = prepared
+            .invoke(&mut evaluation, &invocation, &mut set)
+            .unwrap();
+        invoked
+            .state
+            .as_ref()
+            .is_ok_and(|state| state.policy.diagnostics.is_some())
+    }
+
+    /// Each edge of a diagnostic bound one authority alone governs sits on
+    /// its recipe at the count the recipe's unbounded stage reports in its
+    /// logical work, or one under it, and only the first-over edge's domain
+    /// is exhausted, naming the bound. A policy's edge sets the bound in the
+    /// selected policy alone, which Phase 4 admits, while the capability
+    /// keeps room for every count, so only the policy's recount can exhaust
+    /// the domain; a capability's edge sets it in the capability, in an
+    /// invocation that admits no policy. What counts the bound and the bound
+    /// itself are the ones [`COUNTED`] writes.
+    #[test]
+    fn each_authority_edge_sits_at_its_count_and_one_under() {
+        use crate::benchmark::cases::prepare::{evidence_inputs, prepare};
+        use crate::benchmark::cases::{declarations, Recipe, Selector};
+        use crate::benchmark::operation::{Operation, Output, Prepared};
+        use crate::benchmark::work::LogicalWork;
+
+        let entry = POLICY_ENTRY_EDGES
+            .into_iter()
+            .chain(CAPABILITY_ENTRY_EDGES)
+            .map(|(kind, recipe, edges)| (Operation::EntryEvidence, kind, recipe, edges));
+        let both: &[LimitEdge] = &[LimitEdge::Exact, LimitEdge::FirstOver];
+        let shared = CAPABILITY_SHARED_EDGES
+            .into_iter()
+            .map(|(kind, recipe)| (Operation::SharedEvidence, kind, recipe, both));
+        let mut edges = 0;
+        for (operation, kind, recipe, declared) in entry.chain(shared) {
+            let (bound, work) = EvidenceBound::of(kind).unwrap();
+            let &(_, counts, named) = COUNTED
+                .iter()
+                .find(|(written, ..)| *written == kind)
+                .unwrap_or_else(|| panic!("{kind:?} is not written"));
+            assert_eq!(work, counts, "{kind:?}");
+            assert_eq!(path(bound.exhausted()), named, "{kind:?}");
+            let own = (recipe.capability_limits(), recipe.limits());
+            let baseline = evidence_inputs(recipe, Selector::App, own, unbounded()).unwrap();
+            let (prepared, output) = if operation == Operation::EntryEvidence {
+                let resolved = baseline.resolve_entry().unwrap();
+                (
+                    Prepared::EntryEvidence(Box::new(baseline)),
+                    Output::EntryEvidence(resolved),
+                )
+            } else {
+                let resolved = baseline.resolve_shared().unwrap();
+                (
+                    Prepared::SharedEvidence(Box::new(baseline)),
+                    Output::SharedEvidence(resolved),
+                )
+            };
+            let counted = LogicalWork::observe(&prepared, &output)
+                .unwrap()
+                .exact(work)
+                .unwrap();
+            for &edge in declared {
+                edges += 1;
+                let limit = match edge {
+                    LimitEdge::Exact => counted,
+                    LimitEdge::FirstOver => counted - 1,
+                };
+                let declaration = declarations()
+                    .into_iter()
+                    .find(|case| {
+                        case.operation == operation
+                            && case.fixture == Recipe::Evidence(recipe)
+                            && case.limit == Some((kind, edge))
+                    })
+                    .unwrap();
+                let candidate = prepare(&declaration)
+                    .unwrap_or_else(|error| panic!("{kind:?} {edge:?}: {error:?}"));
+                let (Prepared::SharedEvidence(prepared) | Prepared::EntryEvidence(prepared)) =
+                    &candidate.prepared
+                else {
+                    unreachable!()
+                };
+                let capability = prepared.capability.policy_comparable();
+                let policy = submitted_policy(prepared);
+                let (EvidenceBound::Diagnostic(group, name)
+                | EvidenceBound::PolicyDiagnostic(group, name)) = bound
+                else {
+                    panic!("{kind:?} is no diagnostic bound")
+                };
+                let governs = admits_a_policy(prepared);
+                if matches!(bound, EvidenceBound::PolicyDiagnostic(..)) {
+                    assert_eq!(value_of(capability, group, name), ROOM, "{kind:?} {edge:?}");
+                    assert_eq!(value_of(&policy, group, name), limit, "{kind:?} {edge:?}");
+                    assert!(governs, "{kind:?} {edge:?}");
+                } else {
+                    assert_eq!(
+                        value_of(capability, group, name),
+                        limit,
+                        "{kind:?} {edge:?}"
+                    );
+                    assert!(!governs, "{kind:?} {edge:?}");
+                }
+                let retained = match &candidate.output {
+                    Output::EntryEvidence(resolved) => resolved.result.as_ref().unwrap(),
+                    Output::SharedEvidence(resolved) => resolved.result.as_ref().unwrap(),
+                    _ => unreachable!(),
+                };
+                let expected = (edge == LimitEdge::FirstOver).then(|| bound.exhausted());
+                assert_eq!(
+                    retained.exhausted.as_ref().map(|(_, bound)| *bound),
+                    expected,
+                    "{kind:?} {edge:?}"
+                );
+            }
+        }
+        assert_eq!(edges, 30);
     }
 
     /// The inadmissible file is the example's with its project default three

@@ -26,7 +26,7 @@ fn limits() -> StructuralLimits {
 #[test]
 fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 570);
     assert_eq!(cases, declarations());
     let mut identities = BTreeSet::new();
     for case in &cases {
@@ -82,6 +82,7 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
             LimitKind::HydrationRelations,
             LimitKind::HydrationEndpointBytes,
         ])
+        .chain(super::policy_inputs::EDGES.map(|(limit, _)| limit))
     {
         // Phase 7 counts its occurrences over two recipes: the project's
         // locales, and every occurrence role.
@@ -482,20 +483,8 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                             assert_eq!(actual, exceeded.limit.get() + 1);
                         }
                     }
-                    // The target map's bound is Phase 7's, which runs before
-                    // the interval: nothing in it is blocked, and what needs
-                    // the targets waits. A Target ID key's bytes are Phase
-                    // 7's too, but Phase 12 checks each member's own, below.
-                    Output::TargetAndGroup(resolved)
-                        if matches!(kind, LimitKind::TargetProfiles) =>
-                    {
-                        let evaluation = &resolved.evaluation;
-                        assert_eq!(evaluation.issues().count(), 0);
-                        assert!(evaluation.statuses().any(|(_, status)| matches!(
-                            status,
-                            crate::resolver::evaluation::Status::NotEvaluated(_)
-                        )));
-                    }
+                    // A Target ID key's bytes are Phase 7's, but Phase 12
+                    // checks each member's own.
                     Output::TargetAndGroup(resolved) => {
                         // Only the bound itself, one past its value.
                         let evaluation = &resolved.evaluation;
@@ -526,18 +515,27 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert_eq!(exceeded.actual, expected);
                     }
                     Output::ResourcePolicy(resolved) => {
-                        // Only the bound itself, one past its value; the
-                        // selector keeps only that smallest witness.
+                        // Only the bound itself, one past its value, under
+                        // the capability or the policy, or the bootstrap's
+                        // work past its bound; a key that stands for several
+                        // values keeps only that smallest witness.
                         use crate::resolver::evaluation::Actual;
 
                         let evaluation = &resolved.evaluation;
                         assert!(evaluation.issues().next().is_some());
                         for issue in evaluation.issues() {
-                            let exceeded = evaluation.limit(issue).unwrap();
+                            let (limit, actual) = match (
+                                evaluation.limit(issue),
+                                evaluation.bootstrap_limit(issue),
+                            ) {
+                                (Some(exceeded), _) => (exceeded.limit, exceeded.actual),
+                                (None, Some(exceeded)) => (exceeded.limit, exceeded.actual),
+                                (None, None) => panic!("{declaration:?} {issue:?}"),
+                            };
                             assert!(matches!(
-                                exceeded.actual,
+                                actual,
                                 Actual::Exact(actual) | Actual::AtLeast(actual)
-                                    if actual == exceeded.limit.get() + 1
+                                    if actual == limit.get() + 1
                             ));
                         }
                     }
@@ -590,7 +588,7 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
             }
         }
     }
-    assert_eq!(edges, 169);
+    assert_eq!(edges, 249);
 }
 
 #[test]
@@ -682,5 +680,5 @@ fn every_declared_case_is_admitted_against_fixed_input_result_and_work_expectati
                 .matches_expected(fixture.expected_work())
         );
     }
-    assert_eq!(contexts.len(), 490);
+    assert_eq!(contexts.len(), 570);
 }

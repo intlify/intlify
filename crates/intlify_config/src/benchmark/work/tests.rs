@@ -1063,6 +1063,9 @@ fn the_shared_evidence_work_counts_what_the_stage_committed() {
             R::Malformed | R::Truncated | R::Inadmissible => {
                 unreachable!("only the valued recipes the Shared bounds hold have a stage case")
             }
+            R::SelectorPastPolicy | R::UnsupportedProfileRevision | R::NoPolicy => {
+                unreachable!("only an edge's case runs an authority's recipe")
+            }
         }
     }
 }
@@ -1247,6 +1250,9 @@ fn the_entry_evidence_work_counts_what_the_stage_committed() {
                 );
             }
             R::Truncated => unreachable!("only the Shared domain's bound exhausts it"),
+            R::SelectorPastPolicy | R::UnsupportedProfileRevision | R::NoPolicy => {
+                unreachable!("only an edge's case runs an authority's recipe")
+            }
             R::Inadmissible => {
                 // Two Entry Findings, the duplicates related, and the
                 // statuses that wait on both name both as causes.
@@ -1428,6 +1434,9 @@ fn the_outcome_finalization_work_counts_the_records_and_the_reserve() {
             R::Storefront | R::Blocked | R::Dense => {
                 assert!(shared > 100);
                 assert!(terminals.is_empty(), "{recipe:?}");
+            }
+            R::SelectorPastPolicy | R::UnsupportedProfileRevision | R::NoPolicy => {
+                unreachable!("only an edge's case runs an authority's recipe")
             }
         }
     }

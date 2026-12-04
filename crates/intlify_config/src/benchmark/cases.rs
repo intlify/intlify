@@ -74,6 +74,31 @@ pub(super) enum LimitKind {
     BootstrapArtifacts,
     RecheckArtifacts,
     RecheckProfileIdBytes,
+    BootstrapPolicyArtifacts,
+    BootstrapTargetProfileArtifacts,
+    BootstrapArtifactReferences,
+    BootstrapSingleArtifactCanonicalBytes,
+    BootstrapTotalArtifactCanonicalBytes,
+    BootstrapSingleReferenceCanonicalBytes,
+    BootstrapTotalReferenceCanonicalBytes,
+    ArtifactBootstrapEnvelopeDepth,
+    ArtifactBootstrapDecodedAllocationBytes,
+    ArtifactBootstrapMetadataScanUnits,
+    ArtifactBootstrapValidationWorkUnits,
+    RecheckNodes,
+    RecheckDepth,
+    RecheckCollectionEntries,
+    RecheckTotalStringBytes,
+    RecheckSingleStringBytes,
+    RecheckProfiles,
+    RecheckStructuralUnits,
+    RecheckPolicyArtifacts,
+    RecheckTargetProfileArtifacts,
+    RecheckArtifactReferences,
+    RecheckSingleArtifactCanonicalBytes,
+    RecheckTotalArtifactCanonicalBytes,
+    RecheckSingleReferenceCanonicalBytes,
+    RecheckTotalReferenceCanonicalBytes,
     TargetProfiles,
     TargetIdBytes,
     DeploymentGroups,
@@ -104,6 +129,13 @@ pub(super) enum LimitKind {
     SharedSuppressionCauseOccurrences,
     SharedRecords,
     SharedTotalCanonicalBytes,
+    CapabilitySharedFindingOccurrences,
+    CapabilitySharedFindings,
+    CapabilitySharedEvaluationStatusEntries,
+    CapabilitySharedSuppressionCausesPerStatus,
+    CapabilitySharedSuppressionCauseOccurrences,
+    CapabilitySharedRecords,
+    CapabilitySharedTotalCanonicalBytes,
     SharedScopeSubjectOccurrences,
     SharedScopeTokenInputs,
     SharedScopeMetadataWorkUnits,
@@ -118,6 +150,15 @@ pub(super) enum LimitKind {
     EntrySuppressionCauseOccurrences,
     EntryRecords,
     EntryTotalCanonicalBytes,
+    PolicyEntryFindingOccurrences,
+    PolicyEntryFindings,
+    PolicyEntryRelatedEvidencePerOccurrenceGroup,
+    PolicyEntryRelatedEvidenceOccurrences,
+    PolicyEntrySingleEvidenceBytes,
+    PolicyEntryTotalEvidenceBytes,
+    PolicyEntryEvaluationStatusEntries,
+    CapabilityEntryRecords,
+    CapabilityEntryTotalCanonicalBytes,
     InvocationLogicalPathSegments,
     InvocationLogicalPathCanonicalBytes,
     InvocationSubjectOccurrences,
@@ -701,7 +742,9 @@ pub(super) fn declarations() -> Vec<Declaration> {
     }
     // Append Phase 8's workloads without changing any of the 213 rows: each
     // finite recipe, the exact and first-over edges of Phase 8's eight bounds
-    // on every role, and each scale through either ICU4X engine.
+    // on every role, and of the policy's `maxTargetProfiles`, which Phase 7
+    // counts over the targets of every role's declaration, and each scale
+    // through either ICU4X engine.
     let every = LocalePolicyResolutionRecipe::EveryRole;
     resolution_cases(
         &mut cases,
@@ -721,6 +764,7 @@ pub(super) fn declarations() -> Vec<Declaration> {
             ),
             (LimitKind::ResolutionCoverageDecisionCells, every),
             (LimitKind::ResolutionCoverageRuleCellComparisons, every),
+            (LimitKind::TargetProfiles, every),
         ],
     );
     for input in LocalePolicyResolutionRecipe::POLICY_ICU4X {
@@ -733,8 +777,8 @@ pub(super) fn declarations() -> Vec<Declaration> {
             ));
         }
     }
-    // Append 015 Phases 11 and 12 without changing any of the 252 rows: every
-    // recipe, then the exact and first-over edges of their six bounds.
+    // Append 015 Phases 11 and 12 after the 254 rows: every recipe, then the
+    // exact and first-over edges of the five bounds their interval counts.
     let expected = |completes| {
         if completes {
             ExpectedKind::TargetAndGroupResolutionComplete
@@ -751,7 +795,6 @@ pub(super) fn declarations() -> Vec<Declaration> {
         ));
     }
     for (limit, recipe) in [
-        (LimitKind::TargetProfiles, TargetAndGroupRecipe::Storefront),
         (LimitKind::TargetIdBytes, TargetAndGroupRecipe::Storefront),
         (
             LimitKind::DeploymentGroups,
@@ -1071,6 +1114,67 @@ pub(super) fn declarations() -> Vec<Declaration> {
                 ExpectedKind::ReplaySharedOnly
             },
         ));
+    }
+    // Then, without changing any of those 490 rows, the edges of each bound
+    // the rows above leave without them, at the interval that counts it:
+    // Phase 4's, under the capability before any policy is admitted and
+    // under the admitted policy's rechecks; the Entry projection stage's
+    // under the selected policy, which recounts the domain once Phase 4
+    // admits it, and under the capability alone; and the Shared projection
+    // stage's under the capability alone, with no policy admitted.
+    let expected = |confirms| {
+        if confirms {
+            ExpectedKind::ResourcePolicyConfirmed
+        } else {
+            ExpectedKind::ResourcePolicyBlocked
+        }
+    };
+    for (limit, recipe) in policy_inputs::EDGES {
+        for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
+            let mut case = declaration(
+                Operation::ResourcePolicyBootstrap,
+                Recipe::ResourcePolicy(recipe),
+                Selector::App,
+                expected(edge == LimitEdge::Exact),
+            );
+            case.limit = Some((limit, edge));
+            cases.push(case);
+        }
+    }
+    let entry_edges = evidence_inputs::POLICY_ENTRY_EDGES
+        .into_iter()
+        .chain(evidence_inputs::CAPABILITY_ENTRY_EDGES);
+    for (limit, recipe, edges) in entry_edges {
+        for &edge in edges {
+            let mut case = declaration(
+                Operation::EntryEvidence,
+                Recipe::Evidence(recipe),
+                Selector::App,
+                if edge == LimitEdge::Exact {
+                    ExpectedKind::EntryEvidenceComplete
+                } else {
+                    ExpectedKind::EntryEvidenceExhausted
+                },
+            );
+            case.limit = Some((limit, edge));
+            cases.push(case);
+        }
+    }
+    for (limit, recipe) in evidence_inputs::CAPABILITY_SHARED_EDGES {
+        for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
+            let mut case = declaration(
+                Operation::SharedEvidence,
+                Recipe::Evidence(recipe),
+                Selector::App,
+                if edge == LimitEdge::Exact {
+                    ExpectedKind::SharedEvidenceComplete
+                } else {
+                    ExpectedKind::SharedEvidenceExhausted
+                },
+            );
+            case.limit = Some((limit, edge));
+            cases.push(case);
+        }
     }
     cases
 }

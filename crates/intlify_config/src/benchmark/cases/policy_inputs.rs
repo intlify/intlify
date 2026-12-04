@@ -10,13 +10,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::artifacts::envelope::{envelope_of, sealed, ArtifactKind, ExactTuple, FormalMember};
+use crate::boundary::capability::ImplementationCapability;
 use crate::input_limits::Bound;
 use crate::profile_fixtures::minimal_config;
+use crate::resolver::bootstrap::work::WorkBound;
+use crate::resolver::capability::ArtifactBootstrapLimits;
 use crate::resolver::limits::{
-    fixture_limits, ArtifactAdmissionLimits, ConfigurationInputLimits, ResolutionLimits, SECTION,
+    fixture_limits, ArtifactAdmissionLimits, BoundId, ConfigurationInputLimits, Group,
+    ResolutionLimits, SECTION,
 };
 
 use super::prepare::fixture_capacity;
+use super::LimitKind;
 
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
@@ -43,6 +48,10 @@ pub(in crate::benchmark) enum ResourcePolicyRecipe {
     IdentityMismatch,
     NotFound,
     CapabilityIncompatible,
+    // The selected policy alone, with a second declaration beside the
+    // selected one: the only recipe with more than one declaration, which a
+    // `maxProfiles` edge needs.
+    TwoProfiles,
 }
 
 /// A configuration and the members submitted with it, in submission order.
@@ -93,6 +102,7 @@ impl ResourcePolicyRecipe {
                 | Self::MixedReordered
                 | Self::ManyArtifacts
                 | Self::RepeatedBodies
+                | Self::TwoProfiles
         )
     }
 
@@ -109,7 +119,7 @@ impl ResourcePolicyRecipe {
         let chosen = selected_policy(&limits);
         let mut reference = reference_value(&tuple_of(&chosen));
         let members = match self {
-            Self::PolicyOnly | Self::CapabilityIncompatible => vec![chosen],
+            Self::PolicyOnly | Self::CapabilityIncompatible | Self::TwoProfiles => vec![chosen],
             Self::Mixed => mixed(chosen),
             Self::MixedReordered => mixed(chosen).into_iter().rev().collect(),
             Self::ManyArtifacts => std::iter::once(chosen)
@@ -183,7 +193,202 @@ impl ResourcePolicyRecipe {
         };
         let mut config = minimal_config();
         config["profiles"]["app"]["policies"]["resourceLimits"] = reference;
+        if self == Self::TwoProfiles {
+            config["profiles"]["app-1"] = config["profiles"]["app"].clone();
+        }
         PolicyFixture { config, members }
+    }
+}
+
+/// Each Phase 4 bound whose edges the first Phase 4 rows leave out, and the
+/// recipe whose count of it is at least 2, authority by authority and each
+/// in its table's order: the capability's `artifactAdmission` bounds, its
+/// `artifactBootstrap` bounds, and the admitted policy's rechecks of the
+/// `configurationInput` and `artifactAdmission` bounds. Each count is the
+/// recipe's own: `Mixed`'s two Policy kinds and its three members' bytes,
+/// `ManyArtifacts`' 63 Target Profiles, `TwoProfiles`' two declarations, and
+/// otherwise the selected policy's or its configuration's.
+pub(in crate::benchmark) const EDGES: [(LimitKind, ResourcePolicyRecipe); 25] = {
+    use LimitKind as K;
+    use ResourcePolicyRecipe as R;
+    [
+        (K::BootstrapPolicyArtifacts, R::Mixed),
+        (K::BootstrapTargetProfileArtifacts, R::ManyArtifacts),
+        (K::BootstrapArtifactReferences, R::PolicyOnly),
+        (K::BootstrapSingleArtifactCanonicalBytes, R::Mixed),
+        (K::BootstrapTotalArtifactCanonicalBytes, R::Mixed),
+        (K::BootstrapSingleReferenceCanonicalBytes, R::PolicyOnly),
+        (K::BootstrapTotalReferenceCanonicalBytes, R::PolicyOnly),
+        (K::ArtifactBootstrapEnvelopeDepth, R::PolicyOnly),
+        (K::ArtifactBootstrapDecodedAllocationBytes, R::PolicyOnly),
+        (K::ArtifactBootstrapMetadataScanUnits, R::PolicyOnly),
+        (K::ArtifactBootstrapValidationWorkUnits, R::PolicyOnly),
+        (K::RecheckNodes, R::PolicyOnly),
+        (K::RecheckDepth, R::PolicyOnly),
+        (K::RecheckCollectionEntries, R::PolicyOnly),
+        (K::RecheckTotalStringBytes, R::PolicyOnly),
+        (K::RecheckSingleStringBytes, R::PolicyOnly),
+        (K::RecheckProfiles, R::TwoProfiles),
+        (K::RecheckStructuralUnits, R::PolicyOnly),
+        (K::RecheckPolicyArtifacts, R::Mixed),
+        (K::RecheckTargetProfileArtifacts, R::ManyArtifacts),
+        (K::RecheckArtifactReferences, R::PolicyOnly),
+        (K::RecheckSingleArtifactCanonicalBytes, R::Mixed),
+        (K::RecheckTotalArtifactCanonicalBytes, R::Mixed),
+        (K::RecheckSingleReferenceCanonicalBytes, R::PolicyOnly),
+        (K::RecheckTotalReferenceCanonicalBytes, R::PolicyOnly),
+    ]
+};
+
+/// Where a Phase 4 edge's bound is: one of the capability's `artifactAdmission`
+/// bounds, which Phase 4 counts before any policy is admitted and a
+/// compatible policy needs no more of, so the selected policy sets the same
+/// value; one of its `artifactBootstrap` bounds, which no policy has; or one
+/// the admitted policy rechecks under, the capability keeping its capacity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::benchmark) enum PolicyBound {
+    Capability(BoundId),
+    Bootstrap(WorkBound),
+    Recheck(BoundId),
+}
+
+impl PolicyBound {
+    /// The bound a Phase 4 `kind` names.
+    pub(in crate::benchmark) const fn of(kind: LimitKind) -> Option<Self> {
+        use LimitKind as K;
+
+        const fn artifact(name: &'static str) -> BoundId {
+            BoundId {
+                group: Group::ArtifactAdmission,
+                name,
+            }
+        }
+        const fn configuration(name: &'static str) -> BoundId {
+            BoundId {
+                group: Group::ConfigurationInput,
+                name,
+            }
+        }
+        Some(match kind {
+            K::BootstrapArtifacts => Self::Capability(artifact("maxArtifacts")),
+            K::BootstrapPolicyArtifacts => Self::Capability(artifact("maxPolicyArtifacts")),
+            K::BootstrapTargetProfileArtifacts => {
+                Self::Capability(artifact("maxTargetProfileArtifacts"))
+            }
+            K::BootstrapArtifactReferences => Self::Capability(artifact("maxArtifactReferences")),
+            K::BootstrapSingleArtifactCanonicalBytes => {
+                Self::Capability(artifact("maxSingleArtifactCanonicalBytes"))
+            }
+            K::BootstrapTotalArtifactCanonicalBytes => {
+                Self::Capability(artifact("maxTotalArtifactCanonicalBytes"))
+            }
+            K::BootstrapSingleReferenceCanonicalBytes => {
+                Self::Capability(artifact("maxSingleReferenceCanonicalBytes"))
+            }
+            K::BootstrapTotalReferenceCanonicalBytes => {
+                Self::Capability(artifact("maxTotalReferenceCanonicalBytes"))
+            }
+            K::ArtifactBootstrapEnvelopeDepth => Self::Bootstrap(WorkBound::EnvelopeDepth),
+            K::ArtifactBootstrapDecodedAllocationBytes => {
+                Self::Bootstrap(WorkBound::DecodedAllocation)
+            }
+            K::ArtifactBootstrapMetadataScanUnits => Self::Bootstrap(WorkBound::MetadataScan),
+            K::ArtifactBootstrapValidationWorkUnits => Self::Bootstrap(WorkBound::ValidationWork),
+            K::RecheckNodes => Self::Recheck(configuration("maxNodes")),
+            K::RecheckDepth => Self::Recheck(configuration("maxDepth")),
+            K::RecheckCollectionEntries => Self::Recheck(configuration("maxCollectionEntries")),
+            K::RecheckTotalStringBytes => Self::Recheck(configuration("maxTotalStringBytes")),
+            K::RecheckSingleStringBytes => Self::Recheck(configuration("maxSingleStringBytes")),
+            K::RecheckProfiles => Self::Recheck(configuration("maxProfiles")),
+            K::RecheckProfileIdBytes => Self::Recheck(configuration("maxProfileIdBytes")),
+            K::RecheckStructuralUnits => Self::Recheck(configuration("maxStructuralAnalysisUnits")),
+            K::RecheckArtifacts => Self::Recheck(artifact("maxArtifacts")),
+            K::RecheckPolicyArtifacts => Self::Recheck(artifact("maxPolicyArtifacts")),
+            K::RecheckTargetProfileArtifacts => {
+                Self::Recheck(artifact("maxTargetProfileArtifacts"))
+            }
+            K::RecheckArtifactReferences => Self::Recheck(artifact("maxArtifactReferences")),
+            K::RecheckSingleArtifactCanonicalBytes => {
+                Self::Recheck(artifact("maxSingleArtifactCanonicalBytes"))
+            }
+            K::RecheckTotalArtifactCanonicalBytes => {
+                Self::Recheck(artifact("maxTotalArtifactCanonicalBytes"))
+            }
+            K::RecheckSingleReferenceCanonicalBytes => {
+                Self::Recheck(artifact("maxSingleReferenceCanonicalBytes"))
+            }
+            K::RecheckTotalReferenceCanonicalBytes => {
+                Self::Recheck(artifact("maxTotalReferenceCanonicalBytes"))
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The bounds a Phase 4 case runs under: the capability's `policyComparable`
+/// and `artifactBootstrap` bounds, and the selected policy's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::benchmark) struct PolicyBounds {
+    pub(in crate::benchmark) capability: ResolutionLimits,
+    pub(in crate::benchmark) bootstrap: ArtifactBootstrapLimits,
+    pub(in crate::benchmark) policy: ResolutionLimits,
+}
+
+impl PolicyBounds {
+    /// The cases' capacity: [`capacity`] for the capability and the selected
+    /// policy alike, and the `artifactBootstrap` bounds a fixture-owned
+    /// capability states.
+    pub(in crate::benchmark) fn capacity() -> Self {
+        let limits = capacity();
+        Self {
+            bootstrap: ImplementationCapability::fixture_owned(limits.clone())
+                .bootstrap_only()
+                .artifact_bootstrap,
+            capability: limits.clone(),
+            policy: limits,
+        }
+    }
+
+    /// These bounds with `bound` at `value`, wherever it is set.
+    pub(in crate::benchmark) fn with(&self, bound: PolicyBound, value: Bound) -> Self {
+        let set = |limits: &ResolutionLimits, id: BoundId| {
+            let bounds = limits.bounds();
+            ResolutionLimits::from_bounds(|each| {
+                if each == id {
+                    Some(value)
+                } else {
+                    bounds
+                        .iter()
+                        .find(|(bound, _)| *bound == each)
+                        .map(|&(_, value)| value)
+                }
+            })
+            .expect("every bound of the limits is set")
+        };
+        let mut bounds = self.clone();
+        match bound {
+            PolicyBound::Capability(id) => {
+                bounds.capability = set(&self.capability, id);
+                bounds.policy = set(&self.policy, id);
+            }
+            PolicyBound::Bootstrap(work) => {
+                let limits = &mut bounds.bootstrap;
+                match work {
+                    WorkBound::EnvelopeDepth => limits.max_envelope_depth = value,
+                    WorkBound::DecodedAllocation => limits.max_decoded_allocation_bytes = value,
+                    WorkBound::MetadataScan => limits.max_metadata_scan_units = value,
+                    WorkBound::ValidationWork => limits.max_validation_work_units = value,
+                }
+            }
+            PolicyBound::Recheck(id) => bounds.policy = set(&self.policy, id),
+        }
+        bounds
+    }
+
+    /// The capability these bounds state.
+    pub(in crate::benchmark) fn capability(&self) -> ImplementationCapability {
+        ImplementationCapability::fixture_owned(self.capability.clone())
+            .with_artifact_bootstrap(self.bootstrap)
     }
 }
 
