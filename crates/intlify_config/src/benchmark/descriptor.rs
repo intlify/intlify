@@ -39,7 +39,9 @@ pub(super) struct Boundary {
 /// out. An interval that runs one whole resolver stage names the stage's
 /// work and the stages run before it, on the evaluation of the repetition's
 /// own; authoring-model construction names the whole-root admission its
-/// preparation ran. Every other interval is one preserved core invocation.
+/// preparation ran; canonicalization names the sequence it canonicalizes,
+/// which locale resolution recorded in preparation. Every other interval is
+/// one preserved core invocation.
 const fn markers(operation: Operation) -> (&'static [&'static str], Option<&'static str>) {
     match operation {
         Operation::StructuralAnalysis => (
@@ -71,6 +73,15 @@ const fn markers(operation: Operation) -> (&'static [&'static str], Option<&'sta
                 "complete-authoring-model-black-box",
             ],
             Some("whole-root-structural-admission-in-preparation"),
+        ),
+        Operation::LocaleCanonicalization => (
+            &[
+                "canonicalization-of-the-recorded-spelling-sequence",
+                "each-spelling-in-the-order-locale-resolution-hands-it-over",
+                "identifier-bound-then-provider-canonicalization",
+                "canonicalization-sequence-black-box",
+            ],
+            Some("locale-resolution-recording-its-spellings-in-preparation"),
         ),
         _ => (
             &[
@@ -107,14 +118,15 @@ impl Boundary {
             phase: operation.phase().into(),
             cost: operation.cost().into(),
             metric: "wall_duration".into(),
-            occurrence_policy: "single".into(),
+            occurrence_policy: occurrence_policy(operation).into(),
             first_included_marker: included.first().copied().unwrap_or_default().into(),
             final_included_marker: included.last().copied().unwrap_or_default().into(),
             included_markers: strings(included),
             excluded_markers: strings(&excluded),
-            // Only an end-to-end boundary declares an overlap: no component
-            // names a parent, and no profiler span is active in this profile.
-            direct_parents: Vec::new(),
+            // A component names the boundary it nests in, which names it in
+            // turn, and an end-to-end boundary names the components it
+            // includes; no profiler span is active in this profile.
+            direct_parents: parents(operation),
             direct_children: children(operation),
         }
     }
@@ -668,10 +680,36 @@ impl Descriptors {
     }
 }
 
+/// How a repetition's interval covers the operation: one invocation, or
+/// for canonicalization one interval over the whole sequence of spellings,
+/// in the order locale resolution hands them over.
+const fn occurrence_policy(operation: Operation) -> &'static str {
+    match operation {
+        Operation::LocaleCanonicalization => "sequential-aggregate",
+        _ => "single",
+    }
+}
+
+/// The boundary a component nests in, where the registry declares it:
+/// canonicalization, which runs inside locale resolution, nests in locale
+/// policy resolution, which measures locale resolution whole. No other
+/// component names a parent.
+fn parents(operation: Operation) -> Vec<String> {
+    match operation {
+        Operation::LocaleCanonicalization => {
+            vec![Operation::LocalePolicyResolution.boundary().into()]
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The finite provider's facts, for a case canonicalizing through it.
 fn finite(prepared: &Prepared) -> Option<InputFacts> {
     match prepared {
-        Prepared::Locale { core, .. } => Some(InputFacts::observe(core)),
+        Prepared::Canonicalization(prepared) => prepared
+            .locales
+            .finite()
+            .map(|core| InputFacts::observe(core)),
         Prepared::LocalePolicyResolution(prepared) => {
             prepared.finite().map(|core| InputFacts::observe(core))
         }
@@ -683,7 +721,9 @@ fn finite(prepared: &Prepared) -> Option<InputFacts> {
 /// ICU4X provider.
 fn admitted(prepared: &Prepared) -> Option<AdmittedInputFacts> {
     match prepared {
-        Prepared::Icu4xLocale { engine, .. } => Some(AdmittedInputFacts::observe(engine)),
+        Prepared::Canonicalization(prepared) => {
+            prepared.locales.icu4x().map(AdmittedInputFacts::observe)
+        }
         Prepared::LocalePolicyResolution(prepared) => {
             prepared.icu4x().map(AdmittedInputFacts::observe)
         }
@@ -782,19 +822,19 @@ fn outcome_finalization(prepared: &Prepared) -> Option<super::evidence::InputFac
     }
 }
 
-/// The component boundaries an end-to-end interval includes, and so may
-/// overlap: the one of each phase an invocation runs, from Phase 1's
-/// materialization of its entry, a file's or a Snapshot's, through outcome
-/// finalization. Construction and its identity precede every invocation,
-/// and none builds an authoring model. A replay's interval includes those
-/// from structural analysis through the Shared projection stage: it admits
-/// no entry, and builds neither the Entry projection nor an outcome
-/// (plan 025 decision #316).
+/// The boundaries a boundary includes directly. An end-to-end interval
+/// includes, and so may overlap, the component boundary of each stage an
+/// invocation runs, from the materialization of its entry, a file's or a
+/// Snapshot's, through outcome finalization. Construction and its identity
+/// precede every invocation, and none builds an authoring model. A replay's
+/// interval includes those from structural admission through the Shared
+/// projection stage: it admits no entry, and builds neither the Entry
+/// projection nor an outcome. Canonicalization nests in locale policy
+/// resolution, whose boundary names it, so an end-to-end one does not.
 fn children(operation: Operation) -> Vec<String> {
-    const INVOKED: [Operation; 12] = [
+    const INVOKED: [Operation; 11] = [
         Operation::StructuralAnalysis,
         Operation::ProfileSelection,
-        Operation::LocaleCanonicalization,
         Operation::LocalePolicyResolution,
         Operation::ResourcePolicyBootstrap,
         Operation::ArtifactCollectionAdmission,
@@ -806,6 +846,9 @@ fn children(operation: Operation) -> Vec<String> {
         Operation::OutcomeFinalization,
     ];
     let entry = match operation {
+        Operation::LocalePolicyResolution => {
+            return vec![Operation::LocaleCanonicalization.boundary().into()];
+        }
         Operation::FileEntryCompleteWorkflow => Operation::FileMaterialization,
         Operation::ProgrammaticEntryCompleteWorkflow => Operation::ProgrammaticSnapshotAdmission,
         Operation::MaterializedReresolution => {

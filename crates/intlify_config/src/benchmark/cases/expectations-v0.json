@@ -11080,21 +11080,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "language"
+          "locale-canonicalization": "minimal"
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "1ea36ef8efbdcf6791fe311bbe28b72910f8743f00da1403a51867c939413d7a",
+      "inputContext": "a6e2cb4e698efc3aac362441539ac9438451034f851e2131eb47d6bd6d84dbab",
       "result": {
-        "shared": "07a5e62af89ef16f8d1adb9fb9c4f09e63cd0340fd3c55a24d91a77c60775287",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
+        "shared": "cc665b36ab86fb2b34598d410b941d38fa349b1e20ffec7b0d1b013a83ee6fa3",
+        "entry": "b79dff2a9482194db409ae0c77e22f5f8cbd5da6cf0bc1aaddffee7166daf9d7"
       },
-      "logicalWork": "b07b686a2ed111db3bc5fec467aabac46795e0185a3fba689902094428d54924",
+      "logicalWork": "5b0e89b3e72f34f281c0c1203b36b1fda76a4b542a2206184d8c6872bb6ee99a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -11104,44 +11104,534 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
             "kind": "raw-locale-identifier-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "multi"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "157dffb1424d0a8e9a63e7452c0f6bf1154ca6b52c0b51ccb699a58fa8b5b7c5",
+      "result": {
+        "shared": "a9bff2dbcb464dce473e24b6371a0e155cdcde59cd6f6cff72006a9f8d5a9b8e",
+        "entry": "f3f49c4173c84139c912d9879d6c84c52d10ebfc0c5b6ceb286d756fb3d47053"
+      },
+      "logicalWork": "e31fe10a868ba317e1d40305481a1f717bae1f8bcc2463a3b88641ba132b8f0a",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "reordered"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "0fb1b76b639b5684bdaf5301dc16043edc22ba859680258f061dfb09b7ff4a82",
+      "result": {
+        "shared": "a9bff2dbcb464dce473e24b6371a0e155cdcde59cd6f6cff72006a9f8d5a9b8e",
+        "entry": "362eabd14fad033ed5149732c6f0e1da97ecaa35783c0eae352be7db60b850d4"
+      },
+      "logicalWork": "e31fe10a868ba317e1d40305481a1f717bae1f8bcc2463a3b88641ba132b8f0a",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "aliased"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "fcb62a4aaad39e660daa5e95488c9425c9e8061c723435e8ec7e8ac23c7fc86e",
+      "result": {
+        "shared": "a9bff2dbcb464dce473e24b6371a0e155cdcde59cd6f6cff72006a9f8d5a9b8e",
+        "entry": "71eaba3339c6fd91ce54eddcfdf6c38f4ae8df973c5ce388d11e1516661562df"
+      },
+      "logicalWork": "0a3bb229ee9b15494e8a1c962db69ab7f39cb2568156a1482106213994755fe2",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "23"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "expanded-alias"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "d6e561a98a5655e5ffe8a02f199e39ec67677aa4ded0eef5dfa6ad1e9aa4acf7",
+      "result": {
+        "shared": "30820bba82287637c9b455b7dbc4f75d4d958683d54d51d0c8e0f90ee942068b",
+        "entry": "36fc09fe86f5a5531e8c7192ea4ed94321a4d6745d9f32630b5c683a8e3ce507"
+      },
+      "logicalWork": "5610550d27fffb46f116545d19c73943370ffa707e58118ffa7ea35d42d3844d",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "46"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "46"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "expanding-alias"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "11d1405784c17e4daec3c71ce22dc184296daa1345e27d7dc0f32bdeb846891e",
+      "result": {
+        "shared": "30820bba82287637c9b455b7dbc4f75d4d958683d54d51d0c8e0f90ee942068b",
+        "entry": "1e06fe41211a715fe41b4155deba9e46ca9a07547da1adc06608732075f291f7"
+      },
+      "logicalWork": "473bb60587de54d8ede729aa418f778e9089f19d98707ad36cb02495b55f6d22",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "36"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "46"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "2"
             }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "canonical-extensions"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "c467e7ef2b5b1db65a02e0ac856adaec06d0b1d49edb9b457ac3f38e278fe972",
+      "result": {
+        "shared": "5210271ffd87733a7bad687f1b2e55e9d161fca87d50e46104945d8c69a258f5",
+        "entry": "f6d709c06f518bb0a046b6eea532cc2340ed316e31bed29b9f01b9bb463ed44d"
+      },
+      "logicalWork": "085e791247b97a0c5884bfc72c5fdbc45547509cba68274b8110fdc55a7a3177",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "48"
+            }
           },
           {
             "kind": "canonical-locale-identifier-bytes",
             "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "48"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "extension-ordering"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
+      },
+      "inputContext": "5890f1b49dc55f3bc0b94413f282387200a27ebb001c1f2dfb6300d49bf2f202",
+      "result": {
+        "shared": "5210271ffd87733a7bad687f1b2e55e9d161fca87d50e46104945d8c69a258f5",
+        "entry": "a1c3d9455b80be2811b9026b2c5e7898c7289349afa0d5d8fd374c557f6fd27e"
+      },
+      "logicalWork": "148ea8308412dfae2ba6f8b18c26619270b850f938879d658d622fcf869207f4",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "48"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "48"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "2"
             }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
           }
         ]
       }
@@ -11150,21 +11640,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "region"
+          "locale-canonicalization": "every-fixture-locale"
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "0377e573f44daccc9d79c64e7d6d33fb1666fc478c7a79a5c176ee58dcd90a87",
+      "inputContext": "901c4a751e75ec8353e7796efce50f876660b3e0607f6250a452700a76c7bdb1",
       "result": {
-        "shared": "93748875c35be0ce33b01d5328ad8e61f02c79dc2c3d20516ebb90183171d982",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
+        "shared": "058d5591f8a6dc6e802fa146edecc37d72d709ea8dc2a3cd53371cc5ef4b9fbd",
+        "entry": "c80ecb6a05e06a419a57194055ddb9b27ea2eb548b4f240a87b66ed56b083e49"
       },
-      "logicalWork": "7c4426b2048cf1c4e4b931623ee237c0eaf0b709910dab42dbcda1f866bcddc9",
+      "logicalWork": "aaaa6ccc7916c4ae3ea7a9ac1310a692d45e819daedc28b8468a8c9ccc779791",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -11174,7 +11664,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "27"
             }
           },
           {
@@ -11183,7 +11673,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "204"
             }
           },
           {
@@ -11192,7 +11682,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "204"
             }
           },
           {
@@ -11201,7 +11691,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "27"
             }
           },
           {
@@ -11220,21 +11710,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "casing"
+          "locale-canonicalization": "every-role"
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "0ec92426902a6dc744398c0bc7589f48d8cc9b5c06e54d170abb69d1ce26a7a4",
+      "inputContext": "2f0e09bda5e9926c01eb7c73307cc805b99c2b7f0dfbb3d919d7a85c25bca4a5",
       "result": {
-        "shared": "93748875c35be0ce33b01d5328ad8e61f02c79dc2c3d20516ebb90183171d982",
-        "entry": "6381d8de68d16d1e5c957fea4ed8d5848f78e11a8f9243686678a008ad02e9ef"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "c3a1cd477f47faecdadef1fa49699a6e5a7e11dad4e2dd556f593f803e324e72"
       },
-      "logicalWork": "c916b0900e93745a639e6710bbd2069a82e15c560a2e3d1385ed36971ac1baf0",
+      "logicalWork": "504cf2d9d7b35d1a249ce879629aa156b4bd27e511dfd025f2a2b4178ce44246",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -11244,7 +11734,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -11253,7 +11743,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -11262,7 +11752,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -11271,7 +11761,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -11280,7 +11770,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "0"
             }
           }
         ]
@@ -11290,21 +11780,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "alias"
+          "locale-canonicalization": "every-role-aliased"
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "e0418d8ea75f78619806e2bebf3c183d4839d95a60157d635ff9545e1da4e600",
+      "inputContext": "837a8c5292091585a7f266e4b8c2c3d83fb82ab40cbac5c4431b80cd27a15571",
       "result": {
-        "shared": "fd913e0ccc16662959d493e92e8a4bce41d1b5d0457b5ae9d0e7fbafa077068e",
-        "entry": "37b5ad33da489146ca924ffd81668bb30eaa29286211b090ac443cb6e27a5fff"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "a1e9e9411a0be460bc6250f4df25c6ece0cca95803a56292430344b659cccff4"
       },
-      "logicalWork": "c916b0900e93745a639e6710bbd2069a82e15c560a2e3d1385ed36971ac1baf0",
+      "logicalWork": "b08e2e4688f5b80a3ccf4b1c48a185c7424bbd9a8cb28e0d27a7b51d88f7da4a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -11314,7 +11804,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -11323,7 +11813,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -11332,7 +11822,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -11341,628 +11831,68 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
             "kind": "locale-correction-suggestions",
             "unit": "correction-suggestion",
             "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "canonical-alias"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-canonicalized"
-      },
-      "inputContext": "626205c6e3fa539d11c699c605b066765509f0793d3ba7d8a74256af945c8ed7",
-      "result": {
-        "shared": "fd913e0ccc16662959d493e92e8a4bce41d1b5d0457b5ae9d0e7fbafa077068e",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
-      },
-      "logicalWork": "7c4426b2048cf1c4e4b931623ee237c0eaf0b709910dab42dbcda1f866bcddc9",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "5"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "5"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "extension-ordering"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-canonicalized"
-      },
-      "inputContext": "b48baf66dcc5f757cc021e311660d4353393e2267945031b37ab91225520f90b",
-      "result": {
-        "shared": "1694a6f2715353d9d2cb18d1e131f3cc14e5206c9ebd8d3119f076bb8f95fedc",
-        "entry": "9d702af8d3fbb6032a01b6e4783ece7e7706553a27139f27df624a5c4a6eb7c1"
-      },
-      "logicalWork": "9cc4d7929a2e1ec03eb661f9a888d8815ce31c2e0194457089c2688b794ef5f5",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "23"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "23"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "canonical-extensions"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-canonicalized"
-      },
-      "inputContext": "1dac1001dc1a2fcc315e47728647f09a3dd5726893327e79e8ec261e4e957a69",
-      "result": {
-        "shared": "1694a6f2715353d9d2cb18d1e131f3cc14e5206c9ebd8d3119f076bb8f95fedc",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
-      },
-      "logicalWork": "f6f4aba338e326ba0d9554b2fe45ec5338f3a3c9a6eaf0c39cf13f220af98c44",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "23"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "23"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "expanding-alias"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-canonicalized"
-      },
-      "inputContext": "eb6b296cb1e2cb85ce0d00af78849d27ad21ce084816f0899fd7360723609fce",
-      "result": {
-        "shared": "338101ee4bb7a2264dbcb128940e174ef6334e93b2fba2263925b3c4d604473a",
-        "entry": "7e1326704deaa07e27467fe6cfd40bef7c9a667199dfce5f275102259ff0f2a8"
-      },
-      "logicalWork": "449e7423fc686e2a835b3dad017df4bcbb1c7704c402008ba58f21931a0e7c9b",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "17"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "22"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "canonical-expanded-alias"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-canonicalized"
-      },
-      "inputContext": "21fb24de26655a001971e7a7123d72d1fcf105ed0bae83f4e1d80e88dee3afe8",
-      "result": {
-        "shared": "338101ee4bb7a2264dbcb128940e174ef6334e93b2fba2263925b3c4d604473a",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
-      },
-      "logicalWork": "45983dc2714857f0319a2a37be284d780e9683249cd73846a462d01aa7c42ce3",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "22"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "22"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "invalid-legacy"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
-      },
-      "inputContext": "82f4d66cbaeaed0fcedb64a961f4c761f2b0c57f1680818f44b68aac1539c7ed",
-      "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
-      },
-      "logicalWork": "9aa1ef29cafae650eba0a24ca284edfd509d1a6fd9debfe33106bed35a1d9314",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "5"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "invalid-validity"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
-      },
-      "inputContext": "09719a3fbad1d85bcad1f7213c101668ce1c145325d2a7019d558c4942db1e88",
-      "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
-      },
-      "logicalWork": "c4b7951b8ce67b3c75f317717fed0665c5e03af6629e4c6674c50b0b41e97aa7",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "2"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "invalid-extension"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
-      },
-      "inputContext": "280b3484c328edc7b3d04bfb052498f25165b8d0e749621cd577396f33fee0b4",
-      "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
-      },
-      "logicalWork": "c17f1be977410ff255e5f07121a275546871a30e2fe648d61bfac8b4c2af40ff",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "14"
-            }
-          },
-          {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
-            }
-          },
-          {
-            "kind": "retained-canonical-locale-values",
-            "unit": "canonical-locale-value",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "locale-correction-suggestions",
-            "unit": "correction-suggestion",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "declaration": {
-        "operation": "locale-canonicalization",
-        "fixture": {
-          "locale": "invalid-private"
-        },
-        "fixtureRevision": "0",
-        "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
-      },
-      "inputContext": "98046b4032acf2112458ec91c9cc551027ffbc5b98f06e5ead3752d64ce6c4fc",
-      "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
-      },
-      "logicalWork": "4c172641355fadd4bee3ddd69c1d7cb64877571aa5bc0ea6cdcd90a13cd80ead",
-      "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
-        "profileRevision": "0",
-        "operation": "locale-canonicalization",
-        "facts": [
-          {
-            "kind": "locale-occurrences",
-            "unit": "locale-occurrence",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "raw-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "10"
             }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "every-role-invalid"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-rejected"
+      },
+      "inputContext": "eaac51e1d23b13114e7b4348d97da334b16347e7a9f8019078389377d6f1097e",
+      "result": {
+        "shared": "3969d520ebeee4caa4e79931589419ac12784df0b49a8c60912959c4f78c0765",
+        "entry": "71322f0e5ea5da97630d05d5ac20d1f2fa27dfd1b2e624b8e56a27de99c7626a"
+      },
+      "logicalWork": "c78a78a2842fd13e3797abb116f322b2871a35fd08c6dea2da90fd7f0f684987",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "16"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "57"
+            }
           },
           {
             "kind": "canonical-locale-identifier-bytes",
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "28"
             }
           },
           {
@@ -11971,7 +11901,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "11"
             }
           },
           {
@@ -11990,21 +11920,91 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "region"
+          "locale-canonicalization": "invalid-forms"
+        },
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "app",
+        "expectedKind": "locale-rejected"
+      },
+      "inputContext": "b2eebd7b2e712468a3c46ffd50e8b2477ce92b38e50b3deddde433dbe6935f6e",
+      "result": {
+        "shared": "190471286ce67f92c1bce26125f5b29327a50d05539fc6f441ee527ecdd1f3fc",
+        "entry": "a4c028c11a46081f2ae989f4244e1322aace04c34527bf83e47dfebad82c6d9a"
+      },
+      "logicalWork": "59fb8dec9349ac5566b693a489ad8306239ac016cb2e76bce50a5ce89f5a71ea",
+      "work": {
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
+        "profileRevision": "0",
+        "operation": "locale-canonicalization",
+        "facts": [
+          {
+            "kind": "locale-occurrences",
+            "unit": "locale-occurrence",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "raw-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "35"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "4"
+            }
+          },
+          {
+            "kind": "retained-canonical-locale-values",
+            "unit": "canonical-locale-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "locale-correction-suggestions",
+            "unit": "correction-suggestion",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "locale-canonicalization",
+        "fixture": {
+          "locale-canonicalization": "minimal"
         },
         "fixtureRevision": "0",
         "limit": ["locale-raw-identifier-bytes", "exact"],
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "e99aa480b618a5b0be053f10e47987a281205e9fb9ebc22c248b884a63b5f189",
+      "inputContext": "35fb3afb5c69e3bd4bbe509a10d6eed6fc1a3862c6b551bf85de58dbbf09a836",
       "result": {
-        "shared": "93748875c35be0ce33b01d5328ad8e61f02c79dc2c3d20516ebb90183171d982",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
+        "shared": "cc665b36ab86fb2b34598d410b941d38fa349b1e20ffec7b0d1b013a83ee6fa3",
+        "entry": "b79dff2a9482194db409ae0c77e22f5f8cbd5da6cf0bc1aaddffee7166daf9d7"
       },
-      "logicalWork": "7c4426b2048cf1c4e4b931623ee237c0eaf0b709910dab42dbcda1f866bcddc9",
+      "logicalWork": "5b0e89b3e72f34f281c0c1203b36b1fda76a4b542a2206184d8c6872bb6ee99a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -12014,7 +12014,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12023,7 +12023,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "6"
             }
           },
           {
@@ -12032,7 +12032,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "6"
             }
           },
           {
@@ -12041,7 +12041,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12060,21 +12060,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "region"
+          "locale-canonicalization": "minimal"
         },
         "fixtureRevision": "0",
         "limit": ["locale-raw-identifier-bytes", "first-over"],
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "8dd32be4c213fb1fcc53cb4913f3cc08155a0fc06a3d178207078e6754300d6e",
+      "inputContext": "0eedcb68923e8d8f51b2efa5f9e0dc30a91ca1c0905aea09f9c24419f12b0a09",
       "result": {
-        "shared": "d03cd3f5eca10b33faeaa1bc863cb4f37942fada0d92cfe1ea60de0eacaf6d92",
-        "entry": null
+        "shared": "4dd3f63277136574931441236f1d80d9b346a77c4fcca49ab5e0c74a28b8e966",
+        "entry": "a5d9e62a1f9730b917e9fdc2d6675753adadefef6077ddf9769263178941b8db"
       },
-      "logicalWork": "9aa1ef29cafae650eba0a24ca284edfd509d1a6fd9debfe33106bed35a1d9314",
+      "logicalWork": "153eb98daf2ece731867104efff12479e17f36f6757c155c68fcc46ce94814fb",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -12084,7 +12084,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12093,7 +12093,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "6"
             }
           },
           {
@@ -12101,8 +12101,8 @@
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "0"
             }
           },
           {
@@ -12130,21 +12130,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "expanding-alias"
+          "locale-canonicalization": "expanding-alias"
         },
         "fixtureRevision": "0",
         "limit": ["locale-canonical-identifier-bytes", "exact"],
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "f232e9a21187f3debe9dc09262bfb9c8cc5e2ee00be33e128d7c60e300124e8b",
+      "inputContext": "98ce6ec628e52a333f1c80cc4ee09559be01ee14f40a12f18ac34c15f83356df",
       "result": {
-        "shared": "338101ee4bb7a2264dbcb128940e174ef6334e93b2fba2263925b3c4d604473a",
-        "entry": "7e1326704deaa07e27467fe6cfd40bef7c9a667199dfce5f275102259ff0f2a8"
+        "shared": "30820bba82287637c9b455b7dbc4f75d4d958683d54d51d0c8e0f90ee942068b",
+        "entry": "1e06fe41211a715fe41b4155deba9e46ca9a07547da1adc06608732075f291f7"
       },
-      "logicalWork": "449e7423fc686e2a835b3dad017df4bcbb1c7704c402008ba58f21931a0e7c9b",
+      "logicalWork": "473bb60587de54d8ede729aa418f778e9089f19d98707ad36cb02495b55f6d22",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -12154,7 +12154,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12163,7 +12163,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "17"
+              "value": "36"
             }
           },
           {
@@ -12172,7 +12172,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "46"
             }
           },
           {
@@ -12181,7 +12181,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12190,7 +12190,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           }
         ]
@@ -12200,21 +12200,21 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "locale": "expanding-alias"
+          "locale-canonicalization": "expanding-alias"
         },
         "fixtureRevision": "0",
         "limit": ["locale-canonical-identifier-bytes", "first-over"],
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "bf507099a6c2532a4f7b2e8bd08b50107e0bf14f7531eb98ee271b1091ef6ad4",
+      "inputContext": "1fb61f45cf35dd0eafed14d06953e110c45ea6e37bcddae2b750609b2b297103",
       "result": {
-        "shared": "07dad779dd6dec9fd5352ef6c5017f4d1d43d62a6dd89e6b3a70342ad92862ef",
-        "entry": null
+        "shared": "0f13ba7f6608b305e3282428c67dda3322f319d5002d8a4bbd5d939902910d9c",
+        "entry": "e1d7f90a70e9986b25a919fee84cba187c36b00ea749c8d187dba17e4f774582"
       },
-      "logicalWork": "bac0d251f56698d7ae1ae3adfe90cf37770defa703aa4b564ded931daa6a6a96",
+      "logicalWork": "82295ae1dd0ea7f21d73167b92d41c8d99e51f49ee63844f0b3c689d71d88663",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -12224,7 +12224,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -12233,7 +12233,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "17"
+              "value": "36"
             }
           },
           {
@@ -12242,7 +12242,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "2"
             }
           },
           {
@@ -12251,7 +12251,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -12279,10 +12279,10 @@
       },
       "inputContext": "33dc006613c29d4d6c902854b8088cf5220de9ed13f678710815b93435c4d760",
       "result": {
-        "shared": "5958fe17f3c6afa88a60451a4449ba8f25b4493a3d0e8d4a262bc11f9594a2b0",
+        "shared": "dfe16175bae41518f94580f04059f5483c2a3cbcf5deb0154672ec6cdd3fcd3c",
         "entry": "fbb8fbceca90c296037d3c363708bb9403bef3153da56d0a9cd22cfe541e02a4"
       },
-      "logicalWork": "2e684b1c9b34de32dea5ce7b61ee98a29855a7fcfa1e0a98f39eb4232028ffe2",
+      "logicalWork": "6eeb4de127d011c90d206a813ddbef56fa4991a0e91031d8845f91f0e85707b5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -12330,7 +12330,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -12448,10 +12448,10 @@
       },
       "inputContext": "cfe82b6b3a0e7438616c6436d0caa568029fdda35b77df84a850859bb84d1332",
       "result": {
-        "shared": "5ce487f766a243bbac1b7be8dfec435d2fe3bce5b6365067cc5d5b2360507920",
+        "shared": "b7ab4a8cf9c73fc45df32396091b8d6258b4cf9f5d13fe00a79bf8e74995dcbd",
         "entry": "0c48b5879db8310451106adea9c476bf6623409eae44f32f5f454f3b24cd95d8"
       },
-      "logicalWork": "681474097ab91517981d4980ab2654ecd0660ef7c75b297e4bf024b491386a00",
+      "logicalWork": "eeb7dc4741fc95767908442acfacc3b4430acdff3f9fb3d57602eec6a285baa5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -12499,7 +12499,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "26"
             }
           },
           {
@@ -12617,10 +12617,10 @@
       },
       "inputContext": "851c63755a4b996d19242c88ea02d3c85ef9264ecfaf433fb6c136db76d66dd1",
       "result": {
-        "shared": "7a4738866f30e29421e27e1337b82109dc04692c07f16393f8aadeaa618102d6",
+        "shared": "420771ebc5517ff60d9c4dab0189074c36163a22c1820ff42d44d25a8f68e56d",
         "entry": "0c48b5879db8310451106adea9c476bf6623409eae44f32f5f454f3b24cd95d8"
       },
-      "logicalWork": "229860784f6156067b4769f6ccc35f5605d4e7d7da3369125fb942a0f6c458ad",
+      "logicalWork": "bddb60ff48ec073816a0cce9a02d68fa2109c2fa24eb38ba20206e517a3a60e1",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -12668,7 +12668,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "26"
             }
           },
           {
@@ -12786,10 +12786,10 @@
       },
       "inputContext": "69c4349e97d1abdc60c4bd32c9e786e081db23fd582da489b2367b0910429ed0",
       "result": {
-        "shared": "16ba5cc67f594c3e0cf0f407038f3cbea8c28723d5dbdc5f662559480d5e706a",
+        "shared": "cecc5c16406eea8f27177dadaee265ae82a021e3d24d9826ba21e0aaa7196ac4",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "5f4a04fd10d29d60ffa99051a0b0cb2315afcdc4574ef8bc4bec07c22a0aeba4",
+      "logicalWork": "ea2b4e578c076a38c64a9c39bf0efd54d5e74f637b43794022a979e9a2807444",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -12837,7 +12837,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -12955,10 +12955,10 @@
       },
       "inputContext": "473b246f5f29bc0ed861b578e89bd46de0cafb5299d563f9a1eb0696d1f4699a",
       "result": {
-        "shared": "16ba5cc67f594c3e0cf0f407038f3cbea8c28723d5dbdc5f662559480d5e706a",
+        "shared": "cecc5c16406eea8f27177dadaee265ae82a021e3d24d9826ba21e0aaa7196ac4",
         "entry": "2b73f54cbd5c818c4a19e0d85eb29bcb218d1de1e33217d92fcda9567233f597"
       },
-      "logicalWork": "5f4a04fd10d29d60ffa99051a0b0cb2315afcdc4574ef8bc4bec07c22a0aeba4",
+      "logicalWork": "ea2b4e578c076a38c64a9c39bf0efd54d5e74f637b43794022a979e9a2807444",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13006,7 +13006,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -13124,10 +13124,10 @@
       },
       "inputContext": "f1426ddeff6821e347e0c1f93a96351d45968910ad2f3e627531058b1623a554",
       "result": {
-        "shared": "23ba4bdf732f80c5807dcb989c4b3b1fb317a385b79ddd0f7cebdd1a6a2350cf",
+        "shared": "2e9569f2648a837dc9958da6d646f3c9e629dcf6c69837c6861d3c4c2ab8b854",
         "entry": "ce48e3f98d80290bf8a93a500a6a9f6f1cc9e35ff6dfadfc5b63b80e4ce6489d"
       },
-      "logicalWork": "8e7136968acd43265cb8804dc424a7f6db0e1d8247c799013334d5e64c88e70a",
+      "logicalWork": "ca0367fa825d5910589ae6d920658d62263fb90180940b6f6796532e38bdfb1e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13175,7 +13175,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -13293,10 +13293,10 @@
       },
       "inputContext": "cd84c5f58cbef09b855c5d5fcbfe65cea36aeab4b47eb53b49deb69a22272051",
       "result": {
-        "shared": "bbbc65e7dbfd93495f8194c1f53e61d411b47651256ffca0809be5f28b061b67",
+        "shared": "51902599f29dc5ff4e89fa85d0cef980360773fb8ecc23076467cbb7e610a81d",
         "entry": "594a593d420a77df8d96ec0e09e9086f427fd544129ebd3fc0053c5ec13ab012"
       },
-      "logicalWork": "b5cc333d5e47ce4062f382f530b18b471aad5d0c65fa906f57b07aff5533b1b9",
+      "logicalWork": "ed92bb496e7fb60e1b71e9e6a9d9959214af869ee240deb9fad1714ce89d3e79",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13344,7 +13344,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "27"
+              "value": "31"
             }
           },
           {
@@ -13462,10 +13462,10 @@
       },
       "inputContext": "9d90ba9428fd175dbd3d36bd9583aee9ebc6c7fe1248aa8ee14e7ac8d74fafa4",
       "result": {
-        "shared": "b6b3fb13d78b5fb82b7674051b11693fe01823999d60e17c4432457f0156f0f5",
+        "shared": "f1cfeb6c5255fa3e015c500fd0deb03246e140962ad170e4e26e0861c99cd23c",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "16484bc7830dcc72b55911d67c1fa055126fc71aa159ae053d41c577af60f92f",
+      "logicalWork": "f8184ec11039762b94bf1edca3a28704a10ecc47a913de9309280886a49c8a0d",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13513,7 +13513,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -13631,10 +13631,10 @@
       },
       "inputContext": "6eeee4c50dffe90b3272ac4cef5aaeaa2ef7bc1e5264d4af01d002498ce2fb2e",
       "result": {
-        "shared": "e5a60721e92d081a38a43cd4b19d9bf3cd677cfc8c2b991c2068c5cf4b4e6fe3",
+        "shared": "e7b0c09243de9210f7dde0c1b4d06a733444148e48c370ff21d057d3719ef1f1",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "5f4a04fd10d29d60ffa99051a0b0cb2315afcdc4574ef8bc4bec07c22a0aeba4",
+      "logicalWork": "ea2b4e578c076a38c64a9c39bf0efd54d5e74f637b43794022a979e9a2807444",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13682,7 +13682,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -13800,10 +13800,10 @@
       },
       "inputContext": "3e12e0dc2d4e65a0c3b4675e3dff6bd216627a3a552d5748578900628333acf5",
       "result": {
-        "shared": "f46c593908fc13b5ed12cadb27ca50f015f8edbcca903221f1e2bbc4fcd35f24",
+        "shared": "a17c4d4f06308d5a7b0c42a554e3155a16f6ab5e7f43fc98fa5c7c3824fc9d38",
         "entry": "128ed70bc6476aaf0629d8bb9effe3295e97091e8bd80e3459d34212cfe1f9cf"
       },
-      "logicalWork": "11530da52c8c446e59f55617e46f6023cce6b1b4c0daec893d90c64bcd211f86",
+      "logicalWork": "5808c7a67fd96afd79d960185cb2e41c7a0eaa447365272eac7f631364b19492",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -13851,7 +13851,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "36"
+              "value": "40"
             }
           },
           {
@@ -13969,10 +13969,10 @@
       },
       "inputContext": "ca16680c217a96476f465581696a1a2c479283ef6ef9c1dfe2a51f355865f871",
       "result": {
-        "shared": "f9c5ce210a7fc648030b516df085ed1faa97f853e3b09008b127a9f0a9990f87",
+        "shared": "41cd78db92bd30d4a2c7355e8110f9e8e3c78f078f2265df67220e066638368d",
         "entry": "5a34f4c6124853c42011cfd381987a6463e13afe03b16e89b7b3c0e67f9cab70"
       },
-      "logicalWork": "68e0859d384873670f351074898b9c36dc4d48ee9233dbd066824142a29a952d",
+      "logicalWork": "2a71f4a768e582ca7515edef1cad07dfd172f40d762d7c5c87c0936d7a7f3d16",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14020,7 +14020,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -14029,7 +14029,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -14138,10 +14138,10 @@
       },
       "inputContext": "27f61d6160a1059646978dc7c32e91c04fe07084279d9069219ee1d5c463e367",
       "result": {
-        "shared": "5a0e71ea2be6e9fb00787ce308eaae38f6c5bde0fb78e6e7d22c40c3f416d8d9",
+        "shared": "ca8b192acaeea7868a8f2ba13cb165139b2260f92a477f4dbe71275d29ba0464",
         "entry": "08d6921ef4601a8789e496d9a8827dd128d2432e79c87adeebab6ec296c3168a"
       },
-      "logicalWork": "1c125427888357ce1e937411ef9e3064f54085d47833636743c31b36f59d492c",
+      "logicalWork": "182186fba03add274f9e090cd4e905664f1f087c6af5adab1435e65ac965b696",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14189,7 +14189,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -14198,7 +14198,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -14307,10 +14307,10 @@
       },
       "inputContext": "2406999cfd45c239f87fb708b1ced36bb2ac3e638c340620ea2311886ddba61a",
       "result": {
-        "shared": "01b933ee1df1ff48ee912896c20e5c033a819a635aa3ef43f158676b01a4a15c",
+        "shared": "1da131354fbe5d8566d47027ddca0de3a55cfb8a0081119af40f8b155764121b",
         "entry": "ee0a42f95c9c8ce85e90f98c21bcb82dbdf06d611fa75b277ee504d4e98752c3"
       },
-      "logicalWork": "d5114502973daaf0c7bc4b9b7600b6003997e9db04c5b42282de0d976706cb4f",
+      "logicalWork": "30408f995a30e49364f862e3bbd8f8cab77b1f1d906bc93939e4ad0049194d11",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14358,7 +14358,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "32"
+              "value": "36"
             }
           },
           {
@@ -14367,7 +14367,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -14476,10 +14476,10 @@
       },
       "inputContext": "f3cc7a8b5b0ff67a00be4062687e3d96676d592e07254306d27383b7def38a97",
       "result": {
-        "shared": "09dc78be51f115bf288cd98ce4d29a469c4c376154d12410b3a4cfca7bc7328b",
+        "shared": "5d0b83751228c153e96356c3b0710e4f266095d0698dfd3fa3f0ad861de6dd19",
         "entry": "8045256277ed716cca13c14735468ba28680906df65e2a7a4c3ad1d09f80456a"
       },
-      "logicalWork": "f049d609bd656a0b7e12cf40b96ee91a30b5afd28fffc9b07f3c268e4bb19236",
+      "logicalWork": "ff4fb3e0a70035a5a225e00c9892eb515abdef874f047a0f99908b2d78cf1aa1",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14527,7 +14527,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -14536,7 +14536,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -14645,10 +14645,10 @@
       },
       "inputContext": "3c63f50d2a19542eadcecd1e312461dec85a3579f4214528205d0832ed2de3db",
       "result": {
-        "shared": "7a11504bcdd12be658f1d10f0f940530586a642c24361b3ed2079af241c42699",
+        "shared": "5372484bf780264d855305ec07f5ca5c47dcb3881075dcfaa656be57c42e7d15",
         "entry": "0c48b5879db8310451106adea9c476bf6623409eae44f32f5f454f3b24cd95d8"
       },
-      "logicalWork": "d29d0feeb75b55556f1e708fde643faf9f7747ca8aa3199efcd4909059c1a9d8",
+      "logicalWork": "20a87adb66c23556459dc6f3f75d5264ef10c94ff09e9134be2dbcae89dac90e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14696,7 +14696,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "26"
             }
           },
           {
@@ -14705,7 +14705,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -14814,10 +14814,10 @@
       },
       "inputContext": "e703bb8ff407ad15927c4395e951301f12384810e8e503f5abc5862d4ce0e38e",
       "result": {
-        "shared": "e03b5b8d55f43faf549e8b362b0715608caa7d1d618b736a0658721c60c5b7d4",
+        "shared": "344157fcccffb1a4dc5b7738c1f44e937fba7b9d14bd9e6a90b8a08207f62c90",
         "entry": "c46447b29f8131b1761e7bc369d8e64fe9c1c961c61b4bae840e2d38712ea543"
       },
-      "logicalWork": "6ad36c8761f78e7286fc7733735a05b6b44b2c10e3584c0ffff1839ba7f92448",
+      "logicalWork": "532f2b2ffc5eaccaf644e110c822eedb2bbd44c20561a6c6ea4bf536c60e220b",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -14865,7 +14865,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "18"
+              "value": "22"
             }
           },
           {
@@ -14874,7 +14874,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "6"
+              "value": "8"
             }
           },
           {
@@ -14983,10 +14983,10 @@
       },
       "inputContext": "3b47437eba0121e0f003e78a6f7a143b25925b858aceeaec8b4d88168d9d2007",
       "result": {
-        "shared": "e9c5052ebfd5644220d8e03921e4d037d7e41a34ff1274f326cb74ea38a13466",
+        "shared": "533577042ee073fe82f255904853adf7cb9b264348d02a079945c3c213797646",
         "entry": "fbb8fbceca90c296037d3c363708bb9403bef3153da56d0a9cd22cfe541e02a4"
       },
-      "logicalWork": "9ec840e0c762bbdc50045489d4f32bac34471f348ef3e7aea11cc9ed6ba54eff",
+      "logicalWork": "b0221e79768a6f341d0b5943cfd7275b4f662a5f33dfd9430309333ecc08c80a",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15034,7 +15034,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -15043,7 +15043,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           },
           {
@@ -15152,10 +15152,10 @@
       },
       "inputContext": "f928efae8df6cc8d1b4a0328e3bc5b554a717741d076ca30ad7229fffe523531",
       "result": {
-        "shared": "babdbccfb3c0fd8194472ffdb74b623f2cb52eb525daebba69a01431c2ba8d58",
+        "shared": "73adade6568f65a8ebffcf85865c3ee5b41adf0c68e64d59aceaadf9d5b5f680",
         "entry": "34718d901983d79e26749baa57900f83fca90cf04270c5a04d01cef4eff4e1b0"
       },
-      "logicalWork": "1ccfe3dece7793810254960da72135aaa9af5b0e6190c422592f4a862a29e020",
+      "logicalWork": "6c62d15065aa48aefbb676ff694877102392e77cbaefccca3cc77db29d4456ed",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15203,7 +15203,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -15212,7 +15212,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "7"
             }
           },
           {
@@ -15321,10 +15321,10 @@
       },
       "inputContext": "bf8c6c11f9746905817d45f525518aba1da0f6ccc5bad418416b475869cf494b",
       "result": {
-        "shared": "e7c46ff301f942c23456b7e5b665dff034e3ededb51da004249aff32a8d6342d",
+        "shared": "52aa4c450768fb3e547faf23b161a927f02c1e2a48030ca50522536a3879b6d2",
         "entry": "fbb8fbceca90c296037d3c363708bb9403bef3153da56d0a9cd22cfe541e02a4"
       },
-      "logicalWork": "d61294266e27942f07237857d61ec3da9acda3aac4610e4c9f15b14345caddf8",
+      "logicalWork": "906d56cce1181628529a98cfa258cc64b518042c6dd8d8e3b673fab22fb5e397",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15372,7 +15372,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -15381,7 +15381,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -15490,10 +15490,10 @@
       },
       "inputContext": "60590bb4d4579d1fc55160824f3cf25c379b62b284412e2726699c77371f0b99",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15541,7 +15541,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -15659,10 +15659,10 @@
       },
       "inputContext": "bf55f2cecd37d9357b3f542ce61f51d122653bee543aa97d94f47fb70d1c9e72",
       "result": {
-        "shared": "5958fe17f3c6afa88a60451a4449ba8f25b4493a3d0e8d4a262bc11f9594a2b0",
+        "shared": "dfe16175bae41518f94580f04059f5483c2a3cbcf5deb0154672ec6cdd3fcd3c",
         "entry": "fbb8fbceca90c296037d3c363708bb9403bef3153da56d0a9cd22cfe541e02a4"
       },
-      "logicalWork": "2e684b1c9b34de32dea5ce7b61ee98a29855a7fcfa1e0a98f39eb4232028ffe2",
+      "logicalWork": "6eeb4de127d011c90d206a813ddbef56fa4991a0e91031d8845f91f0e85707b5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15710,7 +15710,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -15828,10 +15828,10 @@
       },
       "inputContext": "e70890ba713eab008a537cdb0337f5037843ff25d29b7d8e97413a0b4eb26bbd",
       "result": {
-        "shared": "01b933ee1df1ff48ee912896c20e5c033a819a635aa3ef43f158676b01a4a15c",
+        "shared": "1da131354fbe5d8566d47027ddca0de3a55cfb8a0081119af40f8b155764121b",
         "entry": "c7c76fda3ed4135561239e45624ecc8a79468594b1810fa8fa8ec5ecda908eb5"
       },
-      "logicalWork": "d5114502973daaf0c7bc4b9b7600b6003997e9db04c5b42282de0d976706cb4f",
+      "logicalWork": "30408f995a30e49364f862e3bbd8f8cab77b1f1d906bc93939e4ad0049194d11",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -15879,7 +15879,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "32"
+              "value": "36"
             }
           },
           {
@@ -15888,7 +15888,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -15997,10 +15997,10 @@
       },
       "inputContext": "32828dbedd75be9265d5af9615ea816cedb490cb965476e68505bc20265548d3",
       "result": {
-        "shared": "babdbccfb3c0fd8194472ffdb74b623f2cb52eb525daebba69a01431c2ba8d58",
+        "shared": "73adade6568f65a8ebffcf85865c3ee5b41adf0c68e64d59aceaadf9d5b5f680",
         "entry": "9ec3f978e64b9db0f2f6984411e3e7fe4ee001509364fc7b8325a92547e3dce6"
       },
-      "logicalWork": "1ccfe3dece7793810254960da72135aaa9af5b0e6190c422592f4a862a29e020",
+      "logicalWork": "6c62d15065aa48aefbb676ff694877102392e77cbaefccca3cc77db29d4456ed",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16048,7 +16048,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -16057,7 +16057,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "7"
             }
           },
           {
@@ -16166,10 +16166,10 @@
       },
       "inputContext": "df2b7d6a48e55a9163ccbabfab97bdab53727db5d2d72af14044bf3c0d504b29",
       "result": {
-        "shared": "c228cbd290010fcb176a7c4c9ea94c203c09d9c65b70f667da00a5d44f86fd65",
+        "shared": "445c702588eca965740bcd27d92acde1afef69c05d1adb7365da7caba17a8177",
         "entry": "7ce1fe08179a2a3dac5d95229f8c7f093ce2b8be28c615e236be842f2f09249a"
       },
-      "logicalWork": "bfb0b39f067349cf700f58c1700a0b5ddeffb96985a4d71d2c4e6266722fdc39",
+      "logicalWork": "ed1302570b5498839aadc7a313356f531a4b2c090f2973ba60b890f46a1a72c5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16217,7 +16217,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -16335,10 +16335,10 @@
       },
       "inputContext": "696c7bbf249e17778c0daa514aafaf81dca3c12460245ea39d4f04df00e5680d",
       "result": {
-        "shared": "b0b0fdb5eb2c4dd2feb65a59816b4322404703d9fca7555dc0b3c02e45d8cca0",
+        "shared": "24e8952dd5b4f80f8a2788d1c9dd33918c3e17d2b30e29e5de48e239afef49c4",
         "entry": "3183055f2a50142633e2fc4a3c60607600ecaa7953af25d117dc648c1a3897f7"
       },
-      "logicalWork": "f147c0e216e6fadc0ebca1cdb088a9080ffe527e261c9743f0db20330226cd4c",
+      "logicalWork": "602ebc7b38daf1ee37c9cd3480dec8c07aae84388a56a25da70b94dcf1d8686a",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16386,7 +16386,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -16504,10 +16504,10 @@
       },
       "inputContext": "d1774ad81bb56f54e490bdaa2cabfd69e96df0621a45538e117eeeb657f48e9b",
       "result": {
-        "shared": "16ba5cc67f594c3e0cf0f407038f3cbea8c28723d5dbdc5f662559480d5e706a",
+        "shared": "cecc5c16406eea8f27177dadaee265ae82a021e3d24d9826ba21e0aaa7196ac4",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "5f4a04fd10d29d60ffa99051a0b0cb2315afcdc4574ef8bc4bec07c22a0aeba4",
+      "logicalWork": "ea2b4e578c076a38c64a9c39bf0efd54d5e74f637b43794022a979e9a2807444",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16555,7 +16555,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -16673,10 +16673,10 @@
       },
       "inputContext": "2071baa68f383c3794b0b8251a1ffcf910e063d7163ab59f72c66ec9ad241c1f",
       "result": {
-        "shared": "0f6944a862311745f35bb2401974ba1bb3deb65973364bbca3fc1d0c6dff6e42",
+        "shared": "8a63aaf9d55f4d00349e4c24f2e9b3073e6b7d1b46dd1c829abddd708191a717",
         "entry": "7c213f6e0d5ee2ced5380a5c44d6d268e98ecdba95cd4c63e933605e5ddc2025"
       },
-      "logicalWork": "a6a3b61e3ca4753e9fe7e4ce9d3d8b7fb5d0243724e18e9d29e7d03e94e3d56f",
+      "logicalWork": "4dc1e15230dffe15ece319421bc1e629f8ecb9ebe2c42414346c088877201c9c",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16724,7 +16724,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "19"
+              "value": "23"
             }
           },
           {
@@ -16733,7 +16733,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "11"
+              "value": "13"
             }
           },
           {
@@ -16842,10 +16842,10 @@
       },
       "inputContext": "dc653d9b468964ea91680f456d81fd6de768f22f46f00e9e908c4b202375b700",
       "result": {
-        "shared": "16ba5cc67f594c3e0cf0f407038f3cbea8c28723d5dbdc5f662559480d5e706a",
+        "shared": "cecc5c16406eea8f27177dadaee265ae82a021e3d24d9826ba21e0aaa7196ac4",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "5f4a04fd10d29d60ffa99051a0b0cb2315afcdc4574ef8bc4bec07c22a0aeba4",
+      "logicalWork": "ea2b4e578c076a38c64a9c39bf0efd54d5e74f637b43794022a979e9a2807444",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -16893,7 +16893,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -17011,10 +17011,10 @@
       },
       "inputContext": "34943511b4bbb63f93de591acb0594908eefef96d6260f14d27eb0fae69024d7",
       "result": {
-        "shared": "d432942720e830065aff72ca377989e6a9525c20baed4e569c8d501446c09736",
+        "shared": "da48380f901165886a3d02078c8071cb2c397324c06c19a99dbc514bc06eee12",
         "entry": "e80b8e5f493eec48a9810f39701bd25e2348f37b26f305172e340ec3b030f15d"
       },
-      "logicalWork": "554606755a3418e97ffaef184b7f11cf3bf8d185dbbe081d24d9eab34ee88781",
+      "logicalWork": "190b5271a4c621e1cb0c2123b427ea1bc4b43d8c94c9e2c4c5c953ef8e521c2c",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -17062,7 +17062,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "37"
+              "value": "41"
             }
           },
           {
@@ -17071,7 +17071,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -17180,10 +17180,10 @@
       },
       "inputContext": "88b870a82a40aa21d2d67a4aacde6c90a9b160e57c02305202e10e2a96e75eaf",
       "result": {
-        "shared": "5958fe17f3c6afa88a60451a4449ba8f25b4493a3d0e8d4a262bc11f9594a2b0",
+        "shared": "dfe16175bae41518f94580f04059f5483c2a3cbcf5deb0154672ec6cdd3fcd3c",
         "entry": "fbb8fbceca90c296037d3c363708bb9403bef3153da56d0a9cd22cfe541e02a4"
       },
-      "logicalWork": "2e684b1c9b34de32dea5ce7b61ee98a29855a7fcfa1e0a98f39eb4232028ffe2",
+      "logicalWork": "6eeb4de127d011c90d206a813ddbef56fa4991a0e91031d8845f91f0e85707b5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -17231,7 +17231,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -17349,10 +17349,10 @@
       },
       "inputContext": "a93736ddae593fa84a70365929c5ab53ea47976ecf0faa6e2eed22b1ac4d84d1",
       "result": {
-        "shared": "7e78b1a803f69c0a1081986140408becf55b94ae4d4ea21b2e0be21594ba48cf",
+        "shared": "beef94cf0a5c7b9c96e44c39451e9429394f8eaaa4049a45cd7db65865c6e089",
         "entry": "bd194289532ea68a74a61821094f09003eadfea186d9e92a31d5b7aae3a47c0f"
       },
-      "logicalWork": "9d0968d44cff572738406f87fdd2a770bd2bc4974627b4931f36a344c696ebfb",
+      "logicalWork": "cea422106c68c87abe04816e938c7881166858223cd54a60b72c0643a3edb20d",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -17400,7 +17400,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "18"
+              "value": "22"
             }
           },
           {
@@ -17409,7 +17409,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "7"
+              "value": "9"
             }
           },
           {
@@ -17518,10 +17518,10 @@
       },
       "inputContext": "4d5a7bdade5059d31abdfb4b616dc212b9bbe39d85acb843d4b5673e95f18d1d",
       "result": {
-        "shared": "c228cbd290010fcb176a7c4c9ea94c203c09d9c65b70f667da00a5d44f86fd65",
+        "shared": "445c702588eca965740bcd27d92acde1afef69c05d1adb7365da7caba17a8177",
         "entry": "7ce1fe08179a2a3dac5d95229f8c7f093ce2b8be28c615e236be842f2f09249a"
       },
-      "logicalWork": "bfb0b39f067349cf700f58c1700a0b5ddeffb96985a4d71d2c4e6266722fdc39",
+      "logicalWork": "ed1302570b5498839aadc7a313356f531a4b2c090f2973ba60b890f46a1a72c5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -17569,7 +17569,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "21"
+              "value": "25"
             }
           },
           {
@@ -17687,10 +17687,10 @@
       },
       "inputContext": "405a5dab68a9c0aa1230b6307323e0042da5e7af69078379234e5e5898108245",
       "result": {
-        "shared": "96e2108571e2f759daeede2833985dc02d75b8d6ae7d9318551932af25768f67",
+        "shared": "5cb30d6a9a041583b7dea686a28ec2d62c4a0c278babd2adee6fb8fb1bc2c518",
         "entry": "f8b5aa7333ca4232d089ab55759b9c1acef04a93ac8cff80d6857f40ce315dcb"
       },
-      "logicalWork": "3f59a73f54d4522a91a539646c902c44e0376f72ef547794526498a1a2825bf7",
+      "logicalWork": "b5416028d82b89d4ff3d9772ce6a6fff1401f6d2c17bbbbea4988a61e84e339d",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -17738,7 +17738,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "18"
+              "value": "22"
             }
           },
           {
@@ -17747,7 +17747,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "6"
+              "value": "8"
             }
           },
           {
@@ -17847,24 +17847,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "small",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "10476496ec4897d3196ab3d341c1353c22cb0a3e3ae08e8296fa1038bb67591b",
+      "inputContext": "26d3a8b55de5796419eb9e5b062102b51741e9e9856d254a81feaa27dd6eb081",
       "result": {
-        "shared": "93748875c35be0ce33b01d5328ad8e61f02c79dc2c3d20516ebb90183171d982",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "c3a1cd477f47faecdadef1fa49699a6e5a7e11dad4e2dd556f593f803e324e72"
       },
-      "logicalWork": "7c4426b2048cf1c4e4b931623ee237c0eaf0b709910dab42dbcda1f866bcddc9",
+      "logicalWork": "504cf2d9d7b35d1a249ce879629aa156b4bd27e511dfd025f2a2b4178ce44246",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -17874,7 +17874,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -17883,7 +17883,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -17892,7 +17892,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -17901,7 +17901,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -17920,24 +17920,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "small",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "5e432aea9b694f3cb49cc8446a656f2e24f57524573191b4981637dfef2f7fb6",
+      "inputContext": "b8ed7bc2829f3057b76bc07c616a072fc8cebd15c657db66ea6df5cf62fcd088",
       "result": {
-        "shared": "93748875c35be0ce33b01d5328ad8e61f02c79dc2c3d20516ebb90183171d982",
-        "entry": "efdee3b28783127e28b4866c37c2515b1afd00c3501260d81f3c07ed279231c3"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "c3a1cd477f47faecdadef1fa49699a6e5a7e11dad4e2dd556f593f803e324e72"
       },
-      "logicalWork": "7c4426b2048cf1c4e4b931623ee237c0eaf0b709910dab42dbcda1f866bcddc9",
+      "logicalWork": "504cf2d9d7b35d1a249ce879629aa156b4bd27e511dfd025f2a2b4178ce44246",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -17947,7 +17947,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -17956,7 +17956,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -17965,7 +17965,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -17974,7 +17974,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -17993,24 +17993,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "alias",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role-aliased",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "be9e2feeae23196e2d92d52a7bc4ff0af3b5018e09bc712f36af604948213a9b",
+      "inputContext": "b3a5cccea434842313951fd96ec01c5e537c75f58a5bb49f27fb64dcadfa2a8c",
       "result": {
-        "shared": "fd913e0ccc16662959d493e92e8a4bce41d1b5d0457b5ae9d0e7fbafa077068e",
-        "entry": "37b5ad33da489146ca924ffd81668bb30eaa29286211b090ac443cb6e27a5fff"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "a1e9e9411a0be460bc6250f4df25c6ece0cca95803a56292430344b659cccff4"
       },
-      "logicalWork": "c916b0900e93745a639e6710bbd2069a82e15c560a2e3d1385ed36971ac1baf0",
+      "logicalWork": "b08e2e4688f5b80a3ccf4b1c48a185c7424bbd9a8cb28e0d27a7b51d88f7da4a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18020,7 +18020,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18029,7 +18029,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -18038,7 +18038,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -18047,7 +18047,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18056,7 +18056,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "10"
             }
           }
         ]
@@ -18066,24 +18066,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "alias",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role-aliased",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "b0364d6acde1e11c013ad5414e710c0faf66af4981d897c764d1e44116719444",
+      "inputContext": "7aab609bb0a515449ee07f35fa2cedb28fbbac2459cbc0e096cae1f641e6dc34",
       "result": {
-        "shared": "fd913e0ccc16662959d493e92e8a4bce41d1b5d0457b5ae9d0e7fbafa077068e",
-        "entry": "37b5ad33da489146ca924ffd81668bb30eaa29286211b090ac443cb6e27a5fff"
+        "shared": "d1947302f2bd328347519d82621301e37b4ae760f5aad312838aca9242b17c37",
+        "entry": "a1e9e9411a0be460bc6250f4df25c6ece0cca95803a56292430344b659cccff4"
       },
-      "logicalWork": "c916b0900e93745a639e6710bbd2069a82e15c560a2e3d1385ed36971ac1baf0",
+      "logicalWork": "b08e2e4688f5b80a3ccf4b1c48a185c7424bbd9a8cb28e0d27a7b51d88f7da4a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18093,7 +18093,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18102,7 +18102,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -18111,7 +18111,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "44"
             }
           },
           {
@@ -18120,7 +18120,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18129,7 +18129,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "10"
             }
           }
         ]
@@ -18139,24 +18139,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "correction",
+          "icu4x-locale-canonicalization": {
+            "input": "expanding-alias",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "d6d17d37db239641c79ab84451d5a01580cc8c3cc2f608a73f6ea5a8c9102f9a",
+      "inputContext": "ad12952b41c3e17dfb071ffb468aa128184134a745c33de7d3cc9e8bdfb3ace4",
       "result": {
-        "shared": "338101ee4bb7a2264dbcb128940e174ef6334e93b2fba2263925b3c4d604473a",
-        "entry": "7e1326704deaa07e27467fe6cfd40bef7c9a667199dfce5f275102259ff0f2a8"
+        "shared": "30820bba82287637c9b455b7dbc4f75d4d958683d54d51d0c8e0f90ee942068b",
+        "entry": "1e06fe41211a715fe41b4155deba9e46ca9a07547da1adc06608732075f291f7"
       },
-      "logicalWork": "449e7423fc686e2a835b3dad017df4bcbb1c7704c402008ba58f21931a0e7c9b",
+      "logicalWork": "473bb60587de54d8ede729aa418f778e9089f19d98707ad36cb02495b55f6d22",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18166,7 +18166,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18175,7 +18175,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "17"
+              "value": "36"
             }
           },
           {
@@ -18184,7 +18184,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "46"
             }
           },
           {
@@ -18193,7 +18193,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18202,7 +18202,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           }
         ]
@@ -18212,24 +18212,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "correction",
+          "icu4x-locale-canonicalization": {
+            "input": "expanding-alias",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "863404ff4d144ebced103da976d47a27117c446afaf486922f1855f4c54c27de",
+      "inputContext": "18bada1bbe18fcebe607cece9cface3c503314d8a90e9cbc54f89ef920e66631",
       "result": {
-        "shared": "338101ee4bb7a2264dbcb128940e174ef6334e93b2fba2263925b3c4d604473a",
-        "entry": "7e1326704deaa07e27467fe6cfd40bef7c9a667199dfce5f275102259ff0f2a8"
+        "shared": "30820bba82287637c9b455b7dbc4f75d4d958683d54d51d0c8e0f90ee942068b",
+        "entry": "1e06fe41211a715fe41b4155deba9e46ca9a07547da1adc06608732075f291f7"
       },
-      "logicalWork": "449e7423fc686e2a835b3dad017df4bcbb1c7704c402008ba58f21931a0e7c9b",
+      "logicalWork": "473bb60587de54d8ede729aa418f778e9089f19d98707ad36cb02495b55f6d22",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18239,7 +18239,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18248,7 +18248,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "17"
+              "value": "36"
             }
           },
           {
@@ -18257,7 +18257,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "22"
+              "value": "46"
             }
           },
           {
@@ -18266,7 +18266,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18275,7 +18275,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           }
         ]
@@ -18285,24 +18285,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "scaled",
+          "icu4x-locale-canonicalization": {
+            "input": "scaled-identifier",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "f7a79a4ff1554a93929a8d02bf4045418deacf13e3bd27aa7bd8a34c0a5c726a",
+      "inputContext": "6e6a9e841c8dc767d62be8332a95cd4eaa2a1384fc8aa7b16a735a04a97df5b5",
       "result": {
-        "shared": "60c4601ac4199b79f7566645b05fdd85b78e3147fbe80a06539aeb42021300e1",
-        "entry": "419458a7a5887277d5f71d13317137ede3840a01c744730cbdf3e0bef711ddf5"
+        "shared": "41772c62561e84ecbd59e58dcdc3e50fe43fd5cf65ab78df24226101817bbff9",
+        "entry": "30394b30580213846e54210f04c3bf573014fa1bcea92807ebe6eb142a36732b"
       },
-      "logicalWork": "55cabadf35914c3d611703a1c8eb04c27b527a73e95badf395ebd7e4f91ff1ec",
+      "logicalWork": "49edc5cc2813f553803da25f98112644b2bd9d2b6de97ee44b29582073f67505",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18312,7 +18312,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18321,7 +18321,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "210"
             }
           },
           {
@@ -18330,7 +18330,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "210"
             }
           },
           {
@@ -18339,7 +18339,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18348,7 +18348,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           }
         ]
@@ -18358,24 +18358,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "scaled",
+          "icu4x-locale-canonicalization": {
+            "input": "scaled-identifier",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "315f1bdba15f469b0ce5c175dce356f0c899fce983640ba3f1df06ad63b05e5d",
+      "inputContext": "a348c4da1f1851bf8ca5ebffd9e47a6aed6036069cbd0dff77f02231f055abd8",
       "result": {
-        "shared": "60c4601ac4199b79f7566645b05fdd85b78e3147fbe80a06539aeb42021300e1",
-        "entry": "419458a7a5887277d5f71d13317137ede3840a01c744730cbdf3e0bef711ddf5"
+        "shared": "41772c62561e84ecbd59e58dcdc3e50fe43fd5cf65ab78df24226101817bbff9",
+        "entry": "30394b30580213846e54210f04c3bf573014fa1bcea92807ebe6eb142a36732b"
       },
-      "logicalWork": "55cabadf35914c3d611703a1c8eb04c27b527a73e95badf395ebd7e4f91ff1ec",
+      "logicalWork": "49edc5cc2813f553803da25f98112644b2bd9d2b6de97ee44b29582073f67505",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18385,7 +18385,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18394,7 +18394,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "210"
             }
           },
           {
@@ -18403,7 +18403,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "210"
             }
           },
           {
@@ -18412,7 +18412,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
@@ -18421,7 +18421,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           }
         ]
@@ -18431,24 +18431,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "invalid-syntax",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role-invalid",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "63b0c21349dc1118571cec09b4f768a87a384cd803a648aa588ee66924140ba1",
+      "inputContext": "72a2c9d4992932368b5d2ef65fc022d989295eb6ddfd495129cc6298d29d9115",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "3969d520ebeee4caa4e79931589419ac12784df0b49a8c60912959c4f78c0765",
+        "entry": "71322f0e5ea5da97630d05d5ac20d1f2fa27dfd1b2e624b8e56a27de99c7626a"
       },
-      "logicalWork": "9aa1ef29cafae650eba0a24ca284edfd509d1a6fd9debfe33106bed35a1d9314",
+      "logicalWork": "c78a78a2842fd13e3797abb116f322b2871a35fd08c6dea2da90fd7f0f684987",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18458,7 +18458,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18467,7 +18467,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "57"
             }
           },
           {
@@ -18475,8 +18475,8 @@
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "28"
             }
           },
           {
@@ -18485,7 +18485,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "11"
             }
           },
           {
@@ -18504,24 +18504,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "invalid-syntax",
+          "icu4x-locale-canonicalization": {
+            "input": "every-role-invalid",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "57e710e81c1f29f0809e1590fefd43b19e34eaebb11ea0659aa4c836fb212ebe",
+      "inputContext": "e114a3500d79165bf04d074987cd69eaf904ac35768179ac96907d03b1506954",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "3969d520ebeee4caa4e79931589419ac12784df0b49a8c60912959c4f78c0765",
+        "entry": "71322f0e5ea5da97630d05d5ac20d1f2fa27dfd1b2e624b8e56a27de99c7626a"
       },
-      "logicalWork": "9aa1ef29cafae650eba0a24ca284edfd509d1a6fd9debfe33106bed35a1d9314",
+      "logicalWork": "c78a78a2842fd13e3797abb116f322b2871a35fd08c6dea2da90fd7f0f684987",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18531,7 +18531,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "16"
             }
           },
           {
@@ -18540,7 +18540,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "5"
+              "value": "57"
             }
           },
           {
@@ -18548,8 +18548,8 @@
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "28"
             }
           },
           {
@@ -18558,7 +18558,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "11"
             }
           },
           {
@@ -18577,24 +18577,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "invalid-validity",
+          "icu4x-locale-canonicalization": {
+            "input": "scaled-invalid-identifier",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "a753ad71b5a1079344dd5ee40d206abd055078c44eabd48cae157c9ab4188cbf",
+      "inputContext": "8d9171bec0331165670a40a268660e4b01e8719db0df8138b8dc928e03c8a286",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "590e7f5a91a3bf11709d6271f1916d4ce35497e647a45b7590656e4905335979",
+        "entry": "60af412729a6172030b0c5b6427a5ef0b40ed10719da86994aee6a494d4858a2"
       },
-      "logicalWork": "c4b7951b8ce67b3c75f317717fed0665c5e03af6629e4c6674c50b0b41e97aa7",
+      "logicalWork": "d4e5d69b82da9cc6c251824bb23e0ed6bc6087d32a0e3a5a82bd0daff05c4840",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18604,34 +18604,34 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
             "kind": "raw-locale-identifier-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "210"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "2"
             }
           },
           {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
-            }
-          },
-          {
             "kind": "retained-canonical-locale-values",
             "unit": "canonical-locale-value",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -18650,24 +18650,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "invalid-validity",
+          "icu4x-locale-canonicalization": {
+            "input": "scaled-invalid-identifier",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
+        "selector": "app",
         "expectedKind": "locale-rejected"
       },
-      "inputContext": "5f7b44937dd21566de750e8330a689f403239e5bfaeeacb04d2e96e4d645784a",
+      "inputContext": "bae35d91e3a037d13d173eb57e6bc2919175d4759d9c2d376c56149cead45751",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "590e7f5a91a3bf11709d6271f1916d4ce35497e647a45b7590656e4905335979",
+        "entry": "60af412729a6172030b0c5b6427a5ef0b40ed10719da86994aee6a494d4858a2"
       },
-      "logicalWork": "c4b7951b8ce67b3c75f317717fed0665c5e03af6629e4c6674c50b0b41e97aa7",
+      "logicalWork": "d4e5d69b82da9cc6c251824bb23e0ed6bc6087d32a0e3a5a82bd0daff05c4840",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18677,34 +18677,34 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "3"
             }
           },
           {
             "kind": "raw-locale-identifier-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
+            "observation": {
+              "state": "exact",
+              "value": "210"
+            }
+          },
+          {
+            "kind": "canonical-locale-identifier-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "2"
             }
           },
           {
-            "kind": "canonical-locale-identifier-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
-            }
-          },
-          {
             "kind": "retained-canonical-locale-values",
             "unit": "canonical-locale-value",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -18723,24 +18723,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "scaled-invalid",
+          "icu4x-locale-canonicalization": {
+            "input": "canonical-scale",
             "engine": "reused"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "5dc01bcb9c141269e7ead34dc3d3100d0dae4497777f9ac71aed5541b7e5545a",
+      "inputContext": "27d211a0a58186980a81e40e559b3961e66d5edca460dd96ca6be22b6977cb45",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "00264e062b7c4631d27dad50fd2fd334d4783d63a954ff2b937911e5f7f83aa3",
+        "entry": "c3cc190bfc904098b9c9bc37bd51ec62008aceec08f3b171741d517f370b6566"
       },
-      "logicalWork": "8adc2f3ff4e7b6bd0e0fabc87688228edcd9db67e184ad3848a13b4a46108beb",
+      "logicalWork": "251343c56d559a7d7f0cf7dec45e56e58580c467860ba2c3d1e99b6a194e04cd",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18750,7 +18750,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "257"
             }
           },
           {
@@ -18759,7 +18759,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "514"
             }
           },
           {
@@ -18767,8 +18767,8 @@
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "514"
             }
           },
           {
@@ -18777,7 +18777,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "257"
             }
           },
           {
@@ -18796,24 +18796,24 @@
       "declaration": {
         "operation": "locale-canonicalization",
         "fixture": {
-          "icu4x-locale": {
-            "input": "scaled-invalid",
+          "icu4x-locale-canonicalization": {
+            "input": "canonical-scale",
             "engine": "fresh"
           }
         },
         "fixtureRevision": "0",
         "limit": null,
-        "selector": "absent",
-        "expectedKind": "locale-rejected"
+        "selector": "app",
+        "expectedKind": "locale-canonicalized"
       },
-      "inputContext": "60984121f129ea1431292c816950d094c68cec49d130f489d3aa08c5deb748a4",
+      "inputContext": "0309604d6085cb3e0695fb5acd9efaa6846573533e0cc9c7283daff04ef61fc9",
       "result": {
-        "shared": "5e36aff158ceee0d549eed060f5f15b3f66c0d677ae7c6b2176488e47418c448",
-        "entry": null
+        "shared": "00264e062b7c4631d27dad50fd2fd334d4783d63a954ff2b937911e5f7f83aa3",
+        "entry": "c3cc190bfc904098b9c9bc37bd51ec62008aceec08f3b171741d517f370b6566"
       },
-      "logicalWork": "8adc2f3ff4e7b6bd0e0fabc87688228edcd9db67e184ad3848a13b4a46108beb",
+      "logicalWork": "251343c56d559a7d7f0cf7dec45e56e58580c467860ba2c3d1e99b6a194e04cd",
       "work": {
-        "profileIdentity": "intlify-config-minimum-single-locale-work",
+        "profileIdentity": "intlify-config-locale-canonicalization-work",
         "profileRevision": "0",
         "operation": "locale-canonicalization",
         "facts": [
@@ -18823,7 +18823,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "257"
             }
           },
           {
@@ -18832,7 +18832,7 @@
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "514"
             }
           },
           {
@@ -18840,8 +18840,8 @@
             "unit": "utf8-octet",
             "stage": "operation-result",
             "observation": {
-              "state": "unavailable",
-              "reason": "locale-not-canonicalized"
+              "state": "exact",
+              "value": "514"
             }
           },
           {
@@ -18850,7 +18850,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "257"
             }
           },
           {
@@ -18878,10 +18878,10 @@
       },
       "inputContext": "e73508cf5b634b7523220b1a03e01b3dd2f98a92706ff77b5abebeec447b1cc2",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "e18915d6ae4de273451605c05f3280579d90e2e3299156a5d0b00c1f9a4acc35"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -18929,7 +18929,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -19047,10 +19047,10 @@
       },
       "inputContext": "a28f927b34ff7722adeb50fe6dce47e026f0299f0aa41efe0d15beaac0d7a979",
       "result": {
-        "shared": "21b45810a942f92df7f8fc034435bf5d3de1d39ca180fd022ca29ad715516390",
+        "shared": "7dce46e064005f588dafd967ff70e71d6cbc6efe40559236be2bc6d3a7350132",
         "entry": "ddc263e71f0d500d05736cfa50ce3a8f0c82f5b1a4d43b83ac1a1a850b0e8f41"
       },
-      "logicalWork": "a06c589eebe7a17aa0e514b2fe44c826cecd9e0630acd5cea7b1adcd14072932",
+      "logicalWork": "d6372f53f3d931fc733064fdd601a6e73ce75b75186b7c4e8b01c1988537516f",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19098,7 +19098,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -19216,10 +19216,10 @@
       },
       "inputContext": "4d8c5e45ab7eed37cc53c7ca848a9af89ff108de5a05f4413c5b25215b43191a",
       "result": {
-        "shared": "7ca785be5c87ea7ff5c7e66e90c151c357d4b708e035de268f3ba2af8bdcd9a7",
+        "shared": "420470f447020c85efbe39eaa02b82e0d446a0f616b9e3cf17d66ba5b5c51d0d",
         "entry": "379fe577d6a175693f81fc85b422cdbe6370c32064fe1fdbfea7082776eeb98f"
       },
-      "logicalWork": "27a090f1f157c04ba70fe3d1b7a59eace758a8a69e26900bf313ec84a7b673bd",
+      "logicalWork": "63f86121dd65a1ae5a5daa36d658089882083b027ef1bbe1b36e54a2a6d546ca",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19267,7 +19267,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -19276,7 +19276,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "9"
+              "value": "11"
             }
           },
           {
@@ -19385,10 +19385,10 @@
       },
       "inputContext": "1c792ab193bd9fbf8c9d47e017c933099fb2bd8a3036b7a3af671321d5041a22",
       "result": {
-        "shared": "5ab5527a2e06a089fc5c60aa57a862b2e47bf2652ec5f74339e253c682288126",
+        "shared": "c48616e62cd99dc6f36e76ed5715bdad32b618f371299f8ef87c6ed23889be5f",
         "entry": "20584fb69c4d888a70a613b9d9e598052aeabca21a39836ffbb7f8713c6f9be8"
       },
-      "logicalWork": "5fc36ee210e6b5e29a6238a6c18aa46c22d5961613af75e50b014024b56e0ae6",
+      "logicalWork": "aa0a4c35504445fb262255c4615a2509c02799ed3819be93ec22af1dde1282ec",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19436,7 +19436,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -19554,10 +19554,10 @@
       },
       "inputContext": "8d277c2d85b3cb47be766e2a62fb459a8cf9c9eb4c579ec3d433b905d8dbeb5e",
       "result": {
-        "shared": "9b04b80ef95f2d822da03a5fcef36bd884821e960945331b37ef1983ed1a95a9",
+        "shared": "e944e1d48b4cf53da8b8b948a25c1553d0c6acd6bd3418ee6c367da378631839",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "22abc3e159f7f86492ebbf31a743fc433644fe0b6d5150cdf05efdee0a8608d8",
+      "logicalWork": "14a6258b089d440e0cf662157d79ff3ea2aba9c8f94898fc4983fc5e92b974a4",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19605,7 +19605,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "77"
+              "value": "81"
             }
           },
           {
@@ -19614,7 +19614,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "12"
+              "value": "13"
             }
           },
           {
@@ -19723,10 +19723,10 @@
       },
       "inputContext": "fb60229e94bcb8a173a635fb162d1a1a656d8a6c9f30d2180cd01e24349633e4",
       "result": {
-        "shared": "6826fec362bf27fa32d1fd2c7a9411bba550fd309068f8e41c642b217247989c",
+        "shared": "5976b96533c2b30b9a24b946b3c23f015e7859fdd5506317fda518ba044ba794",
         "entry": "3eda0ef0b6467db30e3c0f347105204178ffd1fea40ce0a31a41443512544891"
       },
-      "logicalWork": "8afb21e583ddc27abf3ab61d07991a18f784aeee9627c5682cede061914ddfc2",
+      "logicalWork": "865e68836395f59bf05c6385f66517056b9e6e9050b820135ef4b52a4e6fd7c5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19774,7 +19774,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "114"
+              "value": "118"
             }
           },
           {
@@ -19892,10 +19892,10 @@
       },
       "inputContext": "508e10f4434952d9f7516c561de032df9e3e5d2a8e46823f5eccc4e94e67e9ae",
       "result": {
-        "shared": "50a3e5a1222cf79571b694688e55e0bf4a42edf3c6be8ccef2112a8af4aa550c",
+        "shared": "d836c6bf85f1d016d0d538911a239876197cdfe306c7377730618df571dd9297",
         "entry": "40a80d89a644704bfa2f2bd65ebd3416154f439919ad10f4dacb75eaab159279"
       },
-      "logicalWork": "8e858c71e1214cd71188f731bc61565925b9c3a6cb97868884b051f783c27052",
+      "logicalWork": "2431595d8835dd40e851dd16e48c96cbcb3da8e8e723d4aeb77fe0c3a658e9ea",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -19943,7 +19943,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "105"
+              "value": "109"
             }
           },
           {
@@ -20061,10 +20061,10 @@
       },
       "inputContext": "689de298d7eec5b6bc7f7399594d427d5948b3501edfec3c0e29b4b7123db35d",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20112,7 +20112,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -20230,10 +20230,10 @@
       },
       "inputContext": "bb2cbce1c01682f823c20ae481326895843fe11a036b6ca32da9178f4467014f",
       "result": {
-        "shared": "7ed05016477c2c5212c73e4007fc9b62a71a2e7a958dd6cad8ee491e2d3c4fe8",
+        "shared": "b9445315b5dd851e42f95518b350d461b3919b7d96af3126117815fdd0df5d77",
         "entry": "3f4bef97adac20807a14b2a3affdefee06d57eac573b3d19fb96040377b45303"
       },
-      "logicalWork": "5d6a133742c6e70ccddf4e81efa1803b53605ec3a7a4b0278ae8e1c819206891",
+      "logicalWork": "d414512bb766ceb9b2d0fae1dc4a11795ea5dc3f0231c9dd56986b0910bbf106",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20281,7 +20281,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "41"
+              "value": "45"
             }
           },
           {
@@ -20290,7 +20290,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "30"
+              "value": "34"
             }
           },
           {
@@ -20402,10 +20402,10 @@
       },
       "inputContext": "e8ce9849fdb0b57f35b1ac36d79b8fe6112bf6c32489fe1c21a26bd4fe35ac46",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20453,7 +20453,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -20574,10 +20574,10 @@
       },
       "inputContext": "90f54cbfd22cad0cba046f421d291a2e73909f1578d5e7a529c2dfe8d35c0c97",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20625,7 +20625,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -20746,10 +20746,10 @@
       },
       "inputContext": "a12c628d2f4352a2998a4bc22851e6fc0e83f825cc58b274e1a551e0887f325f",
       "result": {
-        "shared": "21b45810a942f92df7f8fc034435bf5d3de1d39ca180fd022ca29ad715516390",
+        "shared": "7dce46e064005f588dafd967ff70e71d6cbc6efe40559236be2bc6d3a7350132",
         "entry": "ddc263e71f0d500d05736cfa50ce3a8f0c82f5b1a4d43b83ac1a1a850b0e8f41"
       },
-      "logicalWork": "a06c589eebe7a17aa0e514b2fe44c826cecd9e0630acd5cea7b1adcd14072932",
+      "logicalWork": "d6372f53f3d931fc733064fdd601a6e73ce75b75186b7c4e8b01c1988537516f",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20797,7 +20797,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -20918,10 +20918,10 @@
       },
       "inputContext": "bc519a3fe290cb52887d7ada1c3f3ee419326c1ec8cf1da25ff0e6d76d451234",
       "result": {
-        "shared": "21b45810a942f92df7f8fc034435bf5d3de1d39ca180fd022ca29ad715516390",
+        "shared": "7dce46e064005f588dafd967ff70e71d6cbc6efe40559236be2bc6d3a7350132",
         "entry": "ddc263e71f0d500d05736cfa50ce3a8f0c82f5b1a4d43b83ac1a1a850b0e8f41"
       },
-      "logicalWork": "a06c589eebe7a17aa0e514b2fe44c826cecd9e0630acd5cea7b1adcd14072932",
+      "logicalWork": "d6372f53f3d931fc733064fdd601a6e73ce75b75186b7c4e8b01c1988537516f",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -20969,7 +20969,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -21090,10 +21090,10 @@
       },
       "inputContext": "ff08c252c178917cd5b6ab744adc97e95dc3b37f66fdd1da0dff113f3ab1d736",
       "result": {
-        "shared": "7ca785be5c87ea7ff5c7e66e90c151c357d4b708e035de268f3ba2af8bdcd9a7",
+        "shared": "420470f447020c85efbe39eaa02b82e0d446a0f616b9e3cf17d66ba5b5c51d0d",
         "entry": "379fe577d6a175693f81fc85b422cdbe6370c32064fe1fdbfea7082776eeb98f"
       },
-      "logicalWork": "27a090f1f157c04ba70fe3d1b7a59eace758a8a69e26900bf313ec84a7b673bd",
+      "logicalWork": "63f86121dd65a1ae5a5daa36d658089882083b027ef1bbe1b36e54a2a6d546ca",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -21141,7 +21141,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -21150,7 +21150,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "9"
+              "value": "11"
             }
           },
           {
@@ -21262,10 +21262,10 @@
       },
       "inputContext": "0951ee09ba215bfe437ffba208d5bf79842cdeaac65cbb229b5b0e852b0bcca9",
       "result": {
-        "shared": "7ca785be5c87ea7ff5c7e66e90c151c357d4b708e035de268f3ba2af8bdcd9a7",
+        "shared": "420470f447020c85efbe39eaa02b82e0d446a0f616b9e3cf17d66ba5b5c51d0d",
         "entry": "379fe577d6a175693f81fc85b422cdbe6370c32064fe1fdbfea7082776eeb98f"
       },
-      "logicalWork": "27a090f1f157c04ba70fe3d1b7a59eace758a8a69e26900bf313ec84a7b673bd",
+      "logicalWork": "63f86121dd65a1ae5a5daa36d658089882083b027ef1bbe1b36e54a2a6d546ca",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -21313,7 +21313,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -21322,7 +21322,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "9"
+              "value": "11"
             }
           },
           {
@@ -21434,10 +21434,10 @@
       },
       "inputContext": "5dda1521baf1fd1be5cc5ebc8c0a5b957679d045016accdb7abfde00b3db13ff",
       "result": {
-        "shared": "3a13203fb67fd4b311c70e11f5be089e0b08875e0243541a6b6d4fa9f618b325",
+        "shared": "3ed085df38fff754e6dbe52951e79d2f607fba478877a641d9affc1742e32eca",
         "entry": "d716d4aa389e6c9d2b52ad7257bcde64ee8cd8ccb403babda709f3539ed24c27"
       },
-      "logicalWork": "9870f38713685a69c67a3ec808263e8f72250deb831677ca434d54af1deb9790",
+      "logicalWork": "948128654307a8a3d34a1a01d4670bf249a5a1821bb3c19f45c12f96a6eb1b32",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -21485,7 +21485,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "786"
+              "value": "790"
             }
           },
           {
@@ -21606,10 +21606,10 @@
       },
       "inputContext": "320e040af309b7726cdf04297c472adda45658fbb77f56d71ae370a9f8878a5b",
       "result": {
-        "shared": "3a13203fb67fd4b311c70e11f5be089e0b08875e0243541a6b6d4fa9f618b325",
+        "shared": "3ed085df38fff754e6dbe52951e79d2f607fba478877a641d9affc1742e32eca",
         "entry": "d716d4aa389e6c9d2b52ad7257bcde64ee8cd8ccb403babda709f3539ed24c27"
       },
-      "logicalWork": "9870f38713685a69c67a3ec808263e8f72250deb831677ca434d54af1deb9790",
+      "logicalWork": "948128654307a8a3d34a1a01d4670bf249a5a1821bb3c19f45c12f96a6eb1b32",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -21657,7 +21657,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "786"
+              "value": "790"
             }
           },
           {
@@ -21778,10 +21778,10 @@
       },
       "inputContext": "d0b02913aa7d0ecaa57efc4ed04f490ce7bb6597544367cdaa95c78e62481e7e",
       "result": {
-        "shared": "2828f785a0c91421ae6101a3e6cfc0fff17e2322164eef5f7659ce84e2157625",
+        "shared": "003d602f27666c7479cf8adcacb3e952db43dad4c5d60f8e3cebdb82a2f68dfd",
         "entry": "417b6bd04ab50ce77bb41e5b0e96a2cefb21a3cd312410b359c25a3ef90a1707"
       },
-      "logicalWork": "7fce0536f22fd1000dc0144f3c1f3682ed672a95fe02bc26c835e5f01b7f1127",
+      "logicalWork": "9e316e2fcdbb2673bc40361c76bf03e7fb06d83c5777f7d185c959555a71d92f",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -21829,7 +21829,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "910"
+              "value": "914"
             }
           },
           {
@@ -21950,10 +21950,10 @@
       },
       "inputContext": "b7c9a9800cb6256a2a0e967a0f15c182a5939da0e450085eb017ffd82a7807cf",
       "result": {
-        "shared": "2828f785a0c91421ae6101a3e6cfc0fff17e2322164eef5f7659ce84e2157625",
+        "shared": "003d602f27666c7479cf8adcacb3e952db43dad4c5d60f8e3cebdb82a2f68dfd",
         "entry": "417b6bd04ab50ce77bb41e5b0e96a2cefb21a3cd312410b359c25a3ef90a1707"
       },
-      "logicalWork": "7fce0536f22fd1000dc0144f3c1f3682ed672a95fe02bc26c835e5f01b7f1127",
+      "logicalWork": "9e316e2fcdbb2673bc40361c76bf03e7fb06d83c5777f7d185c959555a71d92f",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -22001,7 +22001,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "910"
+              "value": "914"
             }
           },
           {
@@ -27728,10 +27728,10 @@
       },
       "inputContext": "a041262fcdfefa1e78e0678d2afa1ed07110275b9654790862cc9125dfda5404",
       "result": {
-        "shared": "25d35f943b19fb3a607585167f7f6dda0a2eba9f074c26329725118e0361f3e7",
+        "shared": "c2757f7e1520b8e070aa88a43f5269888a3a7b02e54d67949503f9f4750c3626",
         "entry": "f8c4857b8930c49049bbc91b6e9f2554a159958b249d6a54db0d72ed08bd1359"
       },
-      "logicalWork": "cfb7f47e39f80ce8ec1801a4e85e2cad5b7c3f413a8296c06d90aec6bf79dc40",
+      "logicalWork": "3b6f1416101b56804b51ed01bdb9e9e4fe3b778edc3ab37358757aa7e51a7384",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -27779,7 +27779,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "73"
+              "value": "77"
             }
           },
           {
@@ -27788,7 +27788,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -27897,10 +27897,10 @@
       },
       "inputContext": "bcbbfdf6c9320396cd8868ce0b4923cff3dc4e8497fd3bdc0d74484b7454ed66",
       "result": {
-        "shared": "db6f7ff25a9cadebe498e53fcf4a1dc2836592239d4498e56bdd547313912c45",
+        "shared": "547e8a2936e07fc0cd73ef6ab8229aed43a8046de673e61416c47c2c5ec52d7a",
         "entry": "0b70237aa4d01e199b27aa60b94985013c8834111a079c6ed9e8a87e1716a097"
       },
-      "logicalWork": "01cd05fc21c89d142b7d6f9b68942e03dc96ed9b0561ed0570c1fc70605bca0d",
+      "logicalWork": "8ab10b6c486eb1b60af08b2e98510d7b7e7d7a11e2411b1bf01bdde401b85f28",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -27948,7 +27948,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "71"
+              "value": "75"
             }
           },
           {
@@ -27957,7 +27957,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28066,10 +28066,10 @@
       },
       "inputContext": "6b9cbe7efe7581f6e99cf9e424d7673b9ed41781ac0d1e448634c5ab7456f02e",
       "result": {
-        "shared": "d38d53eb8cffca38410881f9b75321004dadd7f788f23768feed10ce583cd0d3",
+        "shared": "c21e02e6cb3c9abb8929e03ceaa8c24f67a23b663c61a1a03e7809b055b49a00",
         "entry": "21d6fcf0182b90da662e0592cb2932448d51197868cbb7141cf01dc944787fad"
       },
-      "logicalWork": "73985df1e1801ac464b5945ad1a71db78f2b3c748937e5960a3d36c25150edcf",
+      "logicalWork": "bf2b67f63dae688a10c7cddfcab8a582a68b79305e1b8d0326d487103ef8a389",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28117,7 +28117,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -28126,7 +28126,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28235,10 +28235,10 @@
       },
       "inputContext": "f059c7ba8cae227dac763aaab0e3240115324023cf11f4138ac61c90a1284e9e",
       "result": {
-        "shared": "5d74bfa28d29f7a7301c7e3d8edf7b7092c8265d63db157a6074aebd0edd6e51",
+        "shared": "a45f6069d75790dc3f635c0d381906c268eccad75c7c5fe742cdf5a4862317ef",
         "entry": "e253649317cf7c9d2303b7f09e9f1a7a4b178df5e6aced60c53f517d0fd99d9b"
       },
-      "logicalWork": "0a95af0aa4c4e0bb31cdb688da7bfd0ac89d8e29f80c5883c163f939f35ea774",
+      "logicalWork": "3b91a58ed312350c8e4f2cf6b16cea61861f9cdd63b8d366ce27a2759945eae8",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28286,7 +28286,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -28295,7 +28295,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28404,10 +28404,10 @@
       },
       "inputContext": "f6a15bb785cc7c0494f1aff87e23c3b136c06949434c55c92900dc1a39130303",
       "result": {
-        "shared": "c0b75b00359846813b91c43411f1d8ac9c604d90fbc5f1f7c76804c3e3671685",
+        "shared": "ea70f9f065ff6baffc4842e2a5f02eca2be627a3fb51a2d124e65fa1e64e245c",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "73985df1e1801ac464b5945ad1a71db78f2b3c748937e5960a3d36c25150edcf",
+      "logicalWork": "bf2b67f63dae688a10c7cddfcab8a582a68b79305e1b8d0326d487103ef8a389",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28455,7 +28455,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -28464,7 +28464,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28573,10 +28573,10 @@
       },
       "inputContext": "60ae8d7b4292be50850a510efb57b6f480d62f8f396ae1f84c45048abd1d79f3",
       "result": {
-        "shared": "b5fdb606425431223a9e0431f19d68263d925a6a4222dc46dd1bc1beb6be23a3",
+        "shared": "712c50ddece1fb99fa8b34c273d2b3214230180d924b9a1b6833e256c0452871",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "c1d24ad93f1308b9eba531fc8a6fa4d109a65f75c4dfdf28622396d57788ad74",
+      "logicalWork": "5ffc70e577a91a732345caf37ea2bda655b4dbd9d3bd299321b21285c8569feb",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28624,7 +28624,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "77"
+              "value": "81"
             }
           },
           {
@@ -28633,7 +28633,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28742,10 +28742,10 @@
       },
       "inputContext": "47cf556afa3d8f23afdd600f820bc99ffa4baa952c96cce1bd6e80a5ec8a4fbb",
       "result": {
-        "shared": "9853749f0de403f628663b0195d321698d93717465acd1ba331e36ef8f0b225b",
+        "shared": "7d65fd1f602711fabd91dd59f908fff6b0727f81e10c03dffede1b58e77f2ce1",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "20ec6a205a00b06b8b0c859cf921faaabc26a3ba2811eaf0548f4ba7ea4df495",
+      "logicalWork": "c2abf3ba5e26af71756436f240800ee6ac5508e7e814d9e6728aed235fe47707",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28793,7 +28793,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -28802,7 +28802,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "1"
             }
           },
           {
@@ -28911,10 +28911,10 @@
       },
       "inputContext": "bc9ffa06b61fc7bd49fa40fd7fdcdb4c6d341fff93fbf072fed610ddcfa91ba0",
       "result": {
-        "shared": "99a1df40190e87ad30141fb187a9d72ef8a23301c971cba10ecefc7d3de17cec",
+        "shared": "3a2bae0f38f13845858f15a54fbab5aa909f159916b3b22575b199a9a3a15c7f",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "b7130cd075fd9ef3191811fbc071a40b9b623b42c2700f34a2ed9b6219a9071f",
+      "logicalWork": "e45d6b97738ffb503eb15e9931bbca679823ff6fd5436753fca897cfbdb21d34",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -28962,7 +28962,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "77"
+              "value": "81"
             }
           },
           {
@@ -28971,7 +28971,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "10"
+              "value": "11"
             }
           },
           {
@@ -29080,10 +29080,10 @@
       },
       "inputContext": "160b3bd0b06902c139517d4fd543a1bdff74f580b2da2f4630056a842299aec5",
       "result": {
-        "shared": "b730a8daeed699cb4dc27834bd27235a3a9687406acec83d809b19ee5b2fc589",
+        "shared": "c3cb95f40551331459038a0f681135dd57990aa364beea1866cfa42ed5966e97",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "13d3612198899672dcbca3fd5422f072d23784fc096bbdd974a772863198d007",
+      "logicalWork": "37d09517a73131a6a7f7bdca2088997f55d7df13b01cf73826fce8712cd4ccee",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29131,7 +29131,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "74"
+              "value": "78"
             }
           },
           {
@@ -29140,7 +29140,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "10"
+              "value": "11"
             }
           },
           {
@@ -29249,10 +29249,10 @@
       },
       "inputContext": "7aedf85db965bbc3a4ec26b449d720a607710bc986d4b70879cd7f28289d60f3",
       "result": {
-        "shared": "20c66448211fa2b28da0baf88681e6ee458560d6fd40024b82e83fe707ba3cf0",
+        "shared": "66d50f2f598825f1fb40323d12a377e120c7f7f7706026f362b523ec6cdf8cbd",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "c5a74ff48893c7f378b3e072f988c92221c1dacdb152eefc50851b70c1e0f0a9",
+      "logicalWork": "ec64b2714bec3eeb9594526c82e5a0a109a2332356edf6575efed0c4f8839785",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29300,7 +29300,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "76"
+              "value": "80"
             }
           },
           {
@@ -29309,7 +29309,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "11"
+              "value": "12"
             }
           },
           {
@@ -29418,10 +29418,10 @@
       },
       "inputContext": "9357ba6479c42d19bc095510663e0c6c95fabab370a2708384e65873dd007729",
       "result": {
-        "shared": "6e0fa7702d5834c69a1ed0d9df57eaf0d045af358449702d9c535bde7bbd9ff0",
+        "shared": "ab0c983340cec2e9e028b5b4b57032dffa7bd20ac24405df9a20c398e0ba32b7",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "d4065bf9f62044678098d8ad7b8069835cef37552220d3be98ac8a4b51636be9",
+      "logicalWork": "aaa08f736e76b154b7e16492ecc399fd910439fd2a866a2a348b9a68c3264426",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29469,7 +29469,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "74"
+              "value": "78"
             }
           },
           {
@@ -29478,7 +29478,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "10"
+              "value": "11"
             }
           },
           {
@@ -29587,10 +29587,10 @@
       },
       "inputContext": "4a03416ac37a5934d7f5bb4433854884b192c7ca1e4840f696f3187ddb51ea7b",
       "result": {
-        "shared": "9b69755c4dcc93b564f391ca47b89c0f83afd6bb02d146b0d9b93fb11b27c6ad",
+        "shared": "dad0afc2e73fc129daa1bad9e9abb1fd91cc91cab741225052df292da22197cd",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "25637b3b4399651937c5e9f50785673f9f81445f4c9d750d2158cbf01a1fac9e",
+      "logicalWork": "7acbf7273db08b09e033fb90960803d212d1675e75d4043dc3920e06f7c339a5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29638,7 +29638,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "79"
+              "value": "83"
             }
           },
           {
@@ -29647,7 +29647,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "10"
+              "value": "11"
             }
           },
           {
@@ -29756,10 +29756,10 @@
       },
       "inputContext": "43e6a4e99122b7d73f2150d704ac241dd524c81d861c7ffeec44e0a0fae8acee",
       "result": {
-        "shared": "4721b586f5e9f2b4b616576421d5fe3c5d180db6d84150a3796b40b2535c73f1",
+        "shared": "ac6b8bad118ffdb630300c93fef1e1bfe90151fd7c1154285c10c320db0001e5",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "751158e3055f03d5ee52ccc05373addc01f9f13c31193bf0c8f08fc533851aa0",
+      "logicalWork": "49e1033571bf0bff5cce8fbc498534c4d3aeaeada77a28fdff6db43966be9df0",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29807,7 +29807,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "81"
+              "value": "85"
             }
           },
           {
@@ -29816,7 +29816,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           },
           {
@@ -29925,10 +29925,10 @@
       },
       "inputContext": "9ec6bdf303b3942d02c985df381e272861c855fca72d27c3d52c05c51bc761dd",
       "result": {
-        "shared": "6b4bdf2f324493b330720424fc3418c9c26a3d0951592b9e4c1e9288a12759d4",
+        "shared": "0fa3a771b25a580b8dea13bdb7a9ceed882869c352816efc19a5244da0fc8a2d",
         "entry": "f8c4857b8930c49049bbc91b6e9f2554a159958b249d6a54db0d72ed08bd1359"
       },
-      "logicalWork": "6b5e277818db71dd0385674d1cbdbbe64904c2b87732ee6bac99ee2e12113bc3",
+      "logicalWork": "2895d584d0ccb68aaa8ec26bc895b626eccedf6aab1569fabfd710bf2b5e5823",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -29976,7 +29976,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "80"
+              "value": "84"
             }
           },
           {
@@ -29985,7 +29985,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "11"
+              "value": "14"
             }
           },
           {
@@ -30094,10 +30094,10 @@
       },
       "inputContext": "59cb0282861432098f612528030102c07540756b59f164db759e4fc2573a641b",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30145,7 +30145,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -30263,10 +30263,10 @@
       },
       "inputContext": "bc8accab7807a4b88dc8f5e560ad5b62aa2279491047eb61112ae39d393eab1f",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30314,7 +30314,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -30432,10 +30432,10 @@
       },
       "inputContext": "15a6816670c9c9a5c68242ae229bbda6d8fdb847d1b17e02ef21e7ba0fbb9d90",
       "result": {
-        "shared": "c5b8666e12639155542e2fa500a8d9b1ce93fd4fb8707c70276d9b3b9fec2574",
+        "shared": "7686708bfe05ead768a31bb5edcfe299fc18bab771a0197cf730fd46abfcdfe7",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "11c3cbdcd05aeebf1e98c6b98a5788f3167fe72120b43b53344a9c208d819d94",
+      "logicalWork": "f5fc30d32cd539fc4e44be69d72a47285708d91c720a5552ff511d6892a5a028",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30483,7 +30483,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -30492,7 +30492,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "4"
+              "value": "5"
             }
           },
           {
@@ -30601,10 +30601,10 @@
       },
       "inputContext": "4c5cea2656c3817318cf00477210cdae08ffabb7c416f8a24c62e3973ccd486d",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30652,7 +30652,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -30770,10 +30770,10 @@
       },
       "inputContext": "5378849d5f6deae755a38d54bee1d82eed85931c25be45da77308158f593bea3",
       "result": {
-        "shared": "e7ab9523159f692cec71ce8f35950b74f795782b5f2d57d9b14083251504f60a",
+        "shared": "d411be5bf5a0553a0211f693ad7643f8d7f5d2ac31cbc133b0141149a70afff7",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "230790e2fc6537b8611807b1ac7be2108402030c5382cc35e1d621e3dbe5eb59",
+      "logicalWork": "795e5b7626d42d33babd19141e65ef7f2244815275c03ef3b7e41544887aa313",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30821,7 +30821,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -30830,7 +30830,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "13"
+              "value": "14"
             }
           },
           {
@@ -30939,10 +30939,10 @@
       },
       "inputContext": "0d84bcd35954ae4967c79cf75549992be4ff678292143153f711fdf9a2834a49",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -30990,7 +30990,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -31108,10 +31108,10 @@
       },
       "inputContext": "b2b480ad5ece3ac2d3abd022105496e0b5e289edc7171e234d955534b9e70079",
       "result": {
-        "shared": "8085cb343f80f3c627823067957c7c7780628da4164b3aa233555a3c8af2b96e",
+        "shared": "ca77136dc6ec89b6c26d3d2ea5718c5ac54c566c7b6d0ba16ea71a5613b959a3",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "11c3cbdcd05aeebf1e98c6b98a5788f3167fe72120b43b53344a9c208d819d94",
+      "logicalWork": "f5fc30d32cd539fc4e44be69d72a47285708d91c720a5552ff511d6892a5a028",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -31159,7 +31159,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -31168,7 +31168,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "4"
+              "value": "5"
             }
           },
           {
@@ -31277,10 +31277,10 @@
       },
       "inputContext": "6367258de98dce3724fefce7014f6e8db0e14034e16c9a9351d1fef1567b3d23",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -31328,7 +31328,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -31446,10 +31446,10 @@
       },
       "inputContext": "e49dab565eb738f3946e6048c7f3364b61ddedbbeecf6ae547d250c4f4035777",
       "result": {
-        "shared": "223cbd71eeaac9de28988d01ed29aff2ad6350f1a19047f0b6de54a25ca75a18",
+        "shared": "254dc1628582e22ac41dd361f3074d5437c60bddf4608aa848f657ac1a80aeff",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "a21a6178f3fafaba65d8b7461cfb55def653f572498a6068cb5cd57bf0ce9ab3",
+      "logicalWork": "205456021252c4bac321f050d28f3058728859fdb23d0eeac1200535d64958e5",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -31497,7 +31497,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "69"
+              "value": "73"
             }
           },
           {
@@ -31506,7 +31506,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "16"
+              "value": "17"
             }
           },
           {
@@ -31615,10 +31615,10 @@
       },
       "inputContext": "ce5ce5688efa26b2e9b6b3a360d28e83c7c834983da072b2cac73a81e97bdff5",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -31666,7 +31666,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -31784,10 +31784,10 @@
       },
       "inputContext": "1110e8be4ccf03a733a6d2756359526554143c487c6faecbd72d82392a773376",
       "result": {
-        "shared": "71e7817018fd3298bb47a7245c0660429b667d17ac35a53d93aa9802ed65f6ef",
+        "shared": "42d2fae88e7b5acfb508116adf17faf6bbd8056ef7b5e4beca62b7058f9672b8",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "5536f18dad68b60a0b04afb6b644194341d390e1f8f9ec0c9d23050f47f79160",
+      "logicalWork": "61e280659265e22fabb80117e550b28f76ee8e691e05628e62009cc51aaf3a0e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -31835,7 +31835,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "70"
+              "value": "74"
             }
           },
           {
@@ -31844,7 +31844,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "13"
+              "value": "14"
             }
           },
           {
@@ -31953,10 +31953,10 @@
       },
       "inputContext": "7a50837149669c0c2fa9cdf83adbbebf0e9f3b70d093399ad5f1d2f7206b9f0e",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32004,7 +32004,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -32122,10 +32122,10 @@
       },
       "inputContext": "13e0277607e63fa6f275a00e329a6214edf13700122c6e960686d5bc32bff50f",
       "result": {
-        "shared": "7650d603d120ede5e97828cff2ba2a795e60a44517121ad4cf916e5f32d91548",
+        "shared": "f21958126a910aa914417d3a98970791b9c93edd52a3725d3f7cb8970183bfcd",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "d88cf53d396d73bf1ea897f6c2991e7a1b8495efd85e972a51aefd1c2c0ad15c",
+      "logicalWork": "10ad79576f22f20560aac3a327efd4500725033f67fb62ae3993c9d5e6e7ca9b",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32173,7 +32173,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "73"
+              "value": "77"
             }
           },
           {
@@ -32182,7 +32182,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "12"
+              "value": "13"
             }
           },
           {
@@ -32291,10 +32291,10 @@
       },
       "inputContext": "c534f8a8500ea7d1050fe780d3958409c512b1b89610b668f3e303f4e47b91f3",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32342,7 +32342,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -32460,10 +32460,10 @@
       },
       "inputContext": "16c5796fab00bf8987a31e1acddd047728f9561068948a2f4b672dfdedde7cb2",
       "result": {
-        "shared": "cd0e2cc87bc860405d38fb474b24fc89786ea6dccf8d2e0c1c2718a4f3caec58",
+        "shared": "b1cb1275a7611fb6ee7e8650cfd9896247138d62d099b7f42a5c24415fc89ca2",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "703b3b5451965d6e1442e42125aac57674e5dd9356272f94e998e03b142cee52",
+      "logicalWork": "08db74f6687c0effbedc59ab44d4100143534c0880840225c726a2ec884b9376",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32511,7 +32511,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "66"
+              "value": "70"
             }
           },
           {
@@ -32520,7 +32520,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "1"
+              "value": "2"
             }
           },
           {
@@ -32629,10 +32629,10 @@
       },
       "inputContext": "965f3582e65f95645dc3112a82fa78514e083553f577fc666ac75fc2576171c2",
       "result": {
-        "shared": "aae71a9da9e115a90dde3447b99e8c0406eff91f8da61b324c78dedbc3cc0d4a",
+        "shared": "6c71b6371e1513bf910d7d5640cff47d8440420880dacc75f4f3c5fc0e86c96d",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "0e13b7f5be4c4fc7db8ad3a478ff28b16745fe4c574a32a5a2f493adabe5ac25",
+      "logicalWork": "bac296603eabedf2ec2657bf90ff096a22f713a775204b2bff96cc21ac9a9c5e",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32680,7 +32680,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -32798,10 +32798,10 @@
       },
       "inputContext": "af6283a3e9430b780c54bfbbe141846f2293036dc0f90b3a4da052aa4d901246",
       "result": {
-        "shared": "07d78e792cb6aafd6b7ecbc5c8353237ebc8388d9828757e91c94d131a1a07bd",
+        "shared": "389661a27d364824f81f394bc64f8cb35475ed282d996e366efd668ed009893a",
         "entry": "aca31c554539b6fddc7938a21208317a58ee1b6548595c2a4b3b5ebc5acc1bdf"
       },
-      "logicalWork": "f171409f92927b5730132cc2ba284857a2b159c450d47b7676172075e66eaad6",
+      "logicalWork": "974a4342199ddf19426b3baee8368a283c33825bcdbc2212709ba92169362f2a",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -32849,7 +32849,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "75"
+              "value": "79"
             }
           },
           {
@@ -32858,7 +32858,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "10"
+              "value": "11"
             }
           },
           {
@@ -32970,10 +32970,10 @@
       },
       "inputContext": "4f097f74a91f73a7acd9b57cfda1460a0ad016cfaaa2f2e6669686cc3bfe7aab",
       "result": {
-        "shared": "4b4dfbf3cdd1fe0cdbabb8f532daef06f7fe8d12f3df13f7c2325082ba6ade01",
+        "shared": "36913546d383342aa094e86f94c131bf7125eb2d74205328e2c606e4d41dc859",
         "entry": "0d592c683cb3a4435ecc37851a129e296adc4653a1dd2419ec18d0caef301e75"
       },
-      "logicalWork": "07e9cb2d2e165bca14cf72e2495158ec1c85fa92cc16c129d9ab6fcfde2e39ad",
+      "logicalWork": "7d1ab5d857cd993f0cdd7c15d7ca76a3ddbf895910b92862118be4c0d00fba00",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33021,7 +33021,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "117"
+              "value": "121"
             }
           },
           {
@@ -33142,10 +33142,10 @@
       },
       "inputContext": "e8f6d188eb52834b814e27f170d5cf17a6062a7ea0f11a4b3734024ec340b22d",
       "result": {
-        "shared": "4b4dfbf3cdd1fe0cdbabb8f532daef06f7fe8d12f3df13f7c2325082ba6ade01",
+        "shared": "36913546d383342aa094e86f94c131bf7125eb2d74205328e2c606e4d41dc859",
         "entry": "0d592c683cb3a4435ecc37851a129e296adc4653a1dd2419ec18d0caef301e75"
       },
-      "logicalWork": "07e9cb2d2e165bca14cf72e2495158ec1c85fa92cc16c129d9ab6fcfde2e39ad",
+      "logicalWork": "7d1ab5d857cd993f0cdd7c15d7ca76a3ddbf895910b92862118be4c0d00fba00",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33193,7 +33193,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "117"
+              "value": "121"
             }
           },
           {
@@ -33314,10 +33314,10 @@
       },
       "inputContext": "ff6069ddfed62b06b57668d9201838ba087569c3420b58a7374534dfb4a45d16",
       "result": {
-        "shared": "4854f5b05f8b9fc1860713f046710d720d64661da27010cda5881818e394d64d",
+        "shared": "10c965fa93ca313b8b7c2a769b8540267cf589a1d012f16bf8b1da06a5e375a2",
         "entry": "f6e9c56301f90a00cf01ec702d7553057fee22a562abda8aec7d07ad4340a9bc"
       },
-      "logicalWork": "4e1a45ac9d22b93a652d654c75756e4802b803ef0fc7d74b805c9830aebc9363",
+      "logicalWork": "430b43e5a8c7acd5b67c09b662307a395821c3e661c057d0e6200032cbd957a0",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33365,7 +33365,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "496"
+              "value": "500"
             }
           },
           {
@@ -33486,10 +33486,10 @@
       },
       "inputContext": "40e3e2a4a0d7473e1c321645420523ca2d172fa29a25b61be41688c011d339ff",
       "result": {
-        "shared": "4854f5b05f8b9fc1860713f046710d720d64661da27010cda5881818e394d64d",
+        "shared": "10c965fa93ca313b8b7c2a769b8540267cf589a1d012f16bf8b1da06a5e375a2",
         "entry": "f6e9c56301f90a00cf01ec702d7553057fee22a562abda8aec7d07ad4340a9bc"
       },
-      "logicalWork": "4e1a45ac9d22b93a652d654c75756e4802b803ef0fc7d74b805c9830aebc9363",
+      "logicalWork": "430b43e5a8c7acd5b67c09b662307a395821c3e661c057d0e6200032cbd957a0",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33537,7 +33537,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "496"
+              "value": "500"
             }
           },
           {
@@ -33658,10 +33658,10 @@
       },
       "inputContext": "2d2f4e60aeaac21fc0cd4bc42e645608f1e2993a0cb1d145e25e6aef3161f5e6",
       "result": {
-        "shared": "d50aa37d4b0ea7a0fc3c2d2f5f1de369035adb5c722a3469c3c34347c4e2b079",
+        "shared": "c3e774c5c3cd3f3e8e13d507a4376840c66a54c235d2aa371ca11e60764bbe8f",
         "entry": "dfe4f4e99c630f0378eb62a3fb820e08bd7fe98902fd0043ff52bbbebe71ab81"
       },
-      "logicalWork": "5490cfbd230a4ac54320358b15d62083adab9ed970a45699ad8fd3d313c65c2f",
+      "logicalWork": "9fd6e0ece5f13bb07436378767cda5b1edabc697b7b06b6778f8e8b87fc97eb3",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33709,7 +33709,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "169"
+              "value": "173"
             }
           },
           {
@@ -33830,10 +33830,10 @@
       },
       "inputContext": "c2db3bb90158277df28c8c2b6d3d6e491fff5c4345a2e75feb388c309dc74f3c",
       "result": {
-        "shared": "d50aa37d4b0ea7a0fc3c2d2f5f1de369035adb5c722a3469c3c34347c4e2b079",
+        "shared": "c3e774c5c3cd3f3e8e13d507a4376840c66a54c235d2aa371ca11e60764bbe8f",
         "entry": "dfe4f4e99c630f0378eb62a3fb820e08bd7fe98902fd0043ff52bbbebe71ab81"
       },
-      "logicalWork": "5490cfbd230a4ac54320358b15d62083adab9ed970a45699ad8fd3d313c65c2f",
+      "logicalWork": "9fd6e0ece5f13bb07436378767cda5b1edabc697b7b06b6778f8e8b87fc97eb3",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -33881,7 +33881,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "169"
+              "value": "173"
             }
           },
           {
@@ -34002,10 +34002,10 @@
       },
       "inputContext": "6cf465856eda8217d1aaaeece33d29250f22103e28e305ea4b4315c32ced288b",
       "result": {
-        "shared": "badcfaaecda0a124e4c03963fe3df965f9e94f18544b48af55eaee72415acbb6",
+        "shared": "5c1b587fdd488f631e8a434a67cd37a5df80e70dd8ed9d14b9045e80f9239db1",
         "entry": "0f2e1994f39c69544d0e09fecd7215ecd5bf96569af31147a53f474b2ec35ec3"
       },
-      "logicalWork": "f4f1639be4e1919954a5f1331051bb7591b80835310ba711a0a0e2dfdf270cee",
+      "logicalWork": "ef276f5ce1ea30bf38e419fafc2167b263ea3c0799337a4b6ab32115f14b87a3",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -34053,7 +34053,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "557"
+              "value": "561"
             }
           },
           {
@@ -34174,10 +34174,10 @@
       },
       "inputContext": "4a128ea348b7bbfc341dce1fea1c6468a90f827bd1e5e98b89e47ecf7841f3a3",
       "result": {
-        "shared": "badcfaaecda0a124e4c03963fe3df965f9e94f18544b48af55eaee72415acbb6",
+        "shared": "5c1b587fdd488f631e8a434a67cd37a5df80e70dd8ed9d14b9045e80f9239db1",
         "entry": "0f2e1994f39c69544d0e09fecd7215ecd5bf96569af31147a53f474b2ec35ec3"
       },
-      "logicalWork": "f4f1639be4e1919954a5f1331051bb7591b80835310ba711a0a0e2dfdf270cee",
+      "logicalWork": "ef276f5ce1ea30bf38e419fafc2167b263ea3c0799337a4b6ab32115f14b87a3",
       "work": {
         "profileIdentity": "intlify-config-locale-policy-resolution-work",
         "profileRevision": "0",
@@ -34225,7 +34225,7 @@
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "557"
+              "value": "561"
             }
           },
           {

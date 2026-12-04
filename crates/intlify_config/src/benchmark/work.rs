@@ -2,8 +2,8 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! Versioned workload facts for input, structural admission, profile
-//! selection, authoring-model construction, single-locale canonicalization,
-//! locale and locale-policy resolution, resource policy admission, collection
+//! selection, authoring-model construction, locale canonicalization, locale
+//! and locale-policy resolution, resource policy admission, collection
 //! admission and exact resolution, target, group, and hydration resolution,
 //! the resolver's construction and its identity, its Evidence stages, its
 //! complete invocation, and a Snapshot's admission. These are not physical
@@ -12,7 +12,6 @@
 use serde::{Deserialize, Serialize};
 
 use crate::input_limits::ValueCounts;
-use crate::locale::{CanonicalizationFailure, Canonicalized, ProviderFailure, Spelling};
 use crate::materialize::{InputCounts, MaterializationError};
 
 use super::operation::{Analysis, Operation, Output, Prepared};
@@ -750,7 +749,6 @@ enum UnavailableWork {
     RawInputNotComplete,
     ProfileContainerNotAdmitted,
     SchemaPrerequisiteUnavailable,
-    LocaleNotCanonicalized,
     LocalePolicyResolutionRequestedNotResolved,
     ArtifactCollectionNotAdmitted,
     ArtifactReferencesNotResolved,
@@ -820,7 +818,7 @@ impl LogicalWork {
             profile_identity: match prepared.operation() {
                 Operation::StructuralAnalysis => "intlify-config-structural-admission-work",
                 Operation::ProfileSelection => "intlify-config-profile-selection-work",
-                Operation::LocaleCanonicalization => "intlify-config-minimum-single-locale-work",
+                Operation::LocaleCanonicalization => "intlify-config-locale-canonicalization-work",
                 Operation::LocalePolicyResolution => "intlify-config-locale-policy-resolution-work",
                 Operation::ResourcePolicyBootstrap => {
                     "intlify-config-resource-policy-bootstrap-work"
@@ -895,10 +893,9 @@ impl LogicalWork {
             (Prepared::Authoring(_), Output::Authoring(_)) => {
                 return Err(WorkFailure::InvalidOrdinaryResult);
             }
-            (
-                Prepared::Locale { input, .. } | Prepared::Icu4xLocale { input, .. },
-                Output::Locale(result),
-            ) => work.single_locale(input, result)?,
+            (Prepared::Canonicalization(prepared), Output::Canonicalization(answers)) => {
+                work.canonicalization(prepared, answers)?;
+            }
             (
                 Prepared::LocalePolicyResolution(prepared),
                 Output::LocalePolicyResolution(resolved),
@@ -943,67 +940,6 @@ impl LogicalWork {
             _ => return Err(WorkFailure::OperationMismatch),
         }
         Ok(work)
-    }
-
-    /// One identifier, whichever provider canonicalized it.
-    fn single_locale(
-        &mut self,
-        input: &str,
-        result: &Result<Canonicalized, CanonicalizationFailure>,
-    ) -> Result<(), WorkFailure> {
-        self.set(
-            WorkKind::LocaleOccurrences,
-            WorkStage::PreparedInput,
-            WorkValue::exact(1),
-        );
-        self.set(
-            WorkKind::RawLocaleIdentifierBytes,
-            WorkStage::PreparedInput,
-            WorkValue::exact(
-                u64::try_from(input.len()).map_err(|_| WorkFailure::UnrepresentableCounter)?,
-            ),
-        );
-        let bytes = match result {
-            Ok(value) => WorkValue::exact(
-                u64::try_from(value.locale().as_str().len())
-                    .map_err(|_| WorkFailure::UnrepresentableCounter)?,
-            ),
-            Err(CanonicalizationFailure::ByteLimit {
-                spelling: Spelling::Canonical,
-                actual,
-                ..
-            }) => WorkValue::exact(*actual),
-            Err(
-                CanonicalizationFailure::ByteLimit {
-                    spelling: Spelling::Raw,
-                    ..
-                }
-                | CanonicalizationFailure::Provider(ProviderFailure::InvalidIdentifier),
-            ) => WorkValue::Unavailable {
-                reason: UnavailableWork::LocaleNotCanonicalized,
-            },
-            _ => return Err(WorkFailure::InvalidOrdinaryResult),
-        };
-        self.set(
-            WorkKind::CanonicalLocaleIdentifierBytes,
-            WorkStage::OperationResult,
-            bytes,
-        );
-        self.set(
-            WorkKind::RetainedCanonicalLocaleValues,
-            WorkStage::OperationResult,
-            WorkValue::exact(u64::from(result.is_ok())),
-        );
-        self.set(
-            WorkKind::LocaleCorrectionSuggestions,
-            WorkStage::OperationResult,
-            WorkValue::exact(u64::from(
-                result
-                    .as_ref()
-                    .is_ok_and(|value| value.suggested_replacement().is_some()),
-            )),
-        );
-        Ok(())
     }
 
     fn set(&mut self, kind: WorkKind, stage: WorkStage, observation: WorkValue) {

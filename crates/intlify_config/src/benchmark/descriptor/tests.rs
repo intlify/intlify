@@ -43,7 +43,15 @@ fn all_active_pairs_keep_distinct_owner_boundaries_and_exact_method_meaning() {
         let boundary = &decoded.boundary;
         assert!(pairs.insert((boundary.phase.clone(), boundary.cost.clone())));
         assert!(identities.insert(boundary.identity.clone()));
-        assert_eq!(boundary.occurrence_policy, "single");
+        let nested = operation.operation() == Operation::LocaleCanonicalization;
+        assert_eq!(
+            boundary.occurrence_policy,
+            if nested {
+                "sequential-aggregate"
+            } else {
+                "single"
+            }
+        );
         assert_eq!(
             boundary.included_markers.first(),
             Some(&boundary.first_included_marker)
@@ -52,7 +60,7 @@ fn all_active_pairs_keep_distinct_owner_boundaries_and_exact_method_meaning() {
             boundary.included_markers.last(),
             Some(&boundary.final_included_marker)
         );
-        assert!(boundary.direct_parents.is_empty());
+        assert_eq!(boundary.direct_parents.is_empty(), !nested);
         let Method::Duration(method) = &decoded.method else {
             panic!("a duration case is timed");
         };
@@ -66,11 +74,12 @@ fn all_active_pairs_keep_distinct_owner_boundaries_and_exact_method_meaning() {
     assert_eq!(identities.len(), 20);
 }
 
-/// plan 025 decision #316: only an end-to-end
-/// boundary names children, the component boundary of each phase its
-/// invocation runs, Phase 1's its entry's, and no boundary names a parent,
-/// so each component keeps its boundary. A replay's names those from
-/// structural analysis through the Shared projection stage.
+/// An end-to-end boundary names the component boundary of each stage its
+/// invocation runs, its entry's materialization's first; a replay's names
+/// those from structural admission through the Shared projection stage.
+/// Canonicalization nests in locale policy resolution, whose boundary names
+/// it as its one child, so neither names it; no other component names a
+/// child.
 #[test]
 fn an_end_to_end_boundary_names_the_component_boundaries_it_includes() {
     // No invocation builds an authoring model or constructs a resolver, and
@@ -81,6 +90,7 @@ fn an_end_to_end_boundary_names_the_component_boundaries_it_includes() {
         Operation::ConstructionIdentity,
         Operation::FileMaterialization,
         Operation::ProgrammaticSnapshotAdmission,
+        Operation::LocaleCanonicalization,
     ];
     let components = Operation::ALL
         .into_iter()
@@ -89,7 +99,6 @@ fn an_end_to_end_boundary_names_the_component_boundaries_it_includes() {
     let rest: Vec<String> = components.map(|child| child.boundary().into()).collect();
     for operation in Operation::ALL {
         let boundary = Boundary::for_operation(operation);
-        assert!(boundary.direct_parents.is_empty(), "{operation:?}");
         let entry = match operation {
             Operation::FileEntryCompleteWorkflow => Operation::FileMaterialization,
             Operation::ProgrammaticEntryCompleteWorkflow => {
@@ -105,6 +114,13 @@ fn an_end_to_end_boundary_names_the_component_boundaries_it_includes() {
                 );
                 continue;
             }
+            Operation::LocalePolicyResolution => {
+                assert_eq!(
+                    boundary.direct_children,
+                    [Operation::LocaleCanonicalization.boundary()]
+                );
+                continue;
+            }
             _ => {
                 assert!(boundary.direct_children.is_empty(), "{operation:?}");
                 continue;
@@ -113,6 +129,57 @@ fn an_end_to_end_boundary_names_the_component_boundaries_it_includes() {
         let (first, others) = boundary.direct_children.split_first().unwrap();
         assert_eq!((first.as_str(), others), (entry.boundary(), &rest[..]));
     }
+}
+
+/// A component nests in another only where the registry declares it:
+/// canonicalization, one interval over its whole sequence, in locale policy
+/// resolution. No other boundary names a parent, and a descriptor naming
+/// any other parent, or dropping the declared one, is refused.
+#[test]
+fn only_the_declared_nesting_names_a_parent() {
+    let nested = Operation::LocaleCanonicalization;
+    let parent = Operation::LocalePolicyResolution;
+    let foreign = Operation::FileEntryCompleteWorkflow.boundary().to_owned();
+    for operation in Operation::ALL {
+        let boundary = Boundary::for_operation(operation);
+        if operation == nested {
+            assert_eq!(boundary.direct_parents, [parent.boundary()]);
+            assert_eq!(boundary.occurrence_policy, "sequential-aggregate");
+        } else {
+            assert!(boundary.direct_parents.is_empty(), "{operation:?}");
+            assert_eq!(boundary.occurrence_policy, "single", "{operation:?}");
+        }
+        let memory = Boundary::for_memory(operation);
+        assert!(memory.is_none_or(|memory| memory.direct_parents.is_empty()));
+    }
+    let canonicalization = prepared(nested);
+    let valid = Descriptors::for_acquisition(&canonicalization, clock(10));
+    assert!(valid.validate(&canonicalization, clock(10)).is_empty());
+    for parents in [
+        Vec::new(),
+        vec![foreign.clone()],
+        vec![parent.boundary().to_owned(), foreign.clone()],
+    ] {
+        let mut changed = valid.clone();
+        changed.boundary.direct_parents = parents;
+        assert_eq!(
+            changed.validate(&canonicalization, clock(10)),
+            vec![DescriptorIssue::BoundaryMismatch]
+        );
+    }
+    let mut single = valid;
+    single.boundary.occurrence_policy = "single".into();
+    assert_eq!(
+        single.validate(&canonicalization, clock(10)),
+        vec![DescriptorIssue::BoundaryMismatch]
+    );
+    let resolution = prepared(parent);
+    let mut named = Descriptors::for_acquisition(&resolution, clock(10));
+    named.boundary.direct_parents.push(foreign);
+    assert_eq!(
+        named.validate(&resolution, clock(10)),
+        vec![DescriptorIssue::BoundaryMismatch]
+    );
 }
 
 /// A construction case builds a fresh resolver in every interval; the
@@ -373,13 +440,16 @@ fn locale_data_is_resident_but_has_no_mutable_scratch_or_output_buffer() {
 
 #[test]
 fn icu4x_descriptors_record_the_engine_state_and_the_admitted_binding() {
-    use crate::benchmark::cases::Engine;
-    use crate::benchmark::locale_icu4x::PreparedEngine;
+    use crate::benchmark::cases::prepare::prepare;
+    use crate::benchmark::cases::{declarations, Engine, LocalePolicyResolutionRecipe, Recipe};
 
-    let prepare = |engine| Prepared::Icu4xLocale {
-        engine: PreparedEngine::prepare(engine, crate::input_limits::Bound::new(128).unwrap())
-            .unwrap(),
-        input: std::sync::Arc::from("en-US"),
+    let prepare = |engine| {
+        let input = LocalePolicyResolutionRecipe::EveryRole;
+        let case = declarations()
+            .into_iter()
+            .find(|case| case.fixture == Recipe::Icu4xLocaleCanonicalization { input, engine })
+            .unwrap();
+        prepare(&case).unwrap().prepared
     };
     let reused = prepare(Engine::Reused);
     let fresh = prepare(Engine::Fresh);
@@ -1299,8 +1369,9 @@ fn every_interval_excludes_the_work_015_keeps_outside_it() {
 /// An interval that runs one whole resolver stage names its stage's work
 /// between its marks, and the stages each repetition runs before its start
 /// mark among what it leaves out; authoring-model construction names the
-/// whole-root admission its preparation ran. Every other interval keeps one
-/// preserved core invocation.
+/// whole-root admission its preparation ran, and canonicalization the
+/// locale resolution that recorded its sequence in preparation. Every other
+/// interval keeps one preserved core invocation.
 #[test]
 fn a_whole_stage_boundary_names_its_stage_and_what_runs_before_it() {
     let core = [
@@ -1322,6 +1393,10 @@ fn a_whole_stage_boundary_names_its_stage_and_what_runs_before_it() {
             Operation::AuthoringConstruction => (
                 "authoring-model-construction/0",
                 "whole-root-structural-admission-in-preparation",
+            ),
+            Operation::LocaleCanonicalization => (
+                "locale-canonicalization/0",
+                "locale-resolution-recording-its-spellings-in-preparation",
             ),
             _ => {
                 assert_eq!(boundary.included_markers, core, "{operation:?}");

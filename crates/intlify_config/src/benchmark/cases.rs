@@ -210,138 +210,6 @@ pub(super) enum ExpectedKind {
     ReplaySharedOnly,
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "kebab-case")]
-pub(super) enum LocaleRecipe {
-    Language,
-    Region,
-    Casing,
-    Alias,
-    CanonicalAlias,
-    ExtensionOrdering,
-    CanonicalExtensions,
-    ExpandingAlias,
-    CanonicalExpandedAlias,
-    InvalidLegacy,
-    InvalidValidity,
-    InvalidExtension,
-    InvalidPrivate,
-}
-
-impl LocaleRecipe {
-    const ALL: [Self; 13] = [
-        Self::Language,
-        Self::Region,
-        Self::Casing,
-        Self::Alias,
-        Self::CanonicalAlias,
-        Self::ExtensionOrdering,
-        Self::CanonicalExtensions,
-        Self::ExpandingAlias,
-        Self::CanonicalExpandedAlias,
-        Self::InvalidLegacy,
-        Self::InvalidValidity,
-        Self::InvalidExtension,
-        Self::InvalidPrivate,
-    ];
-
-    pub(super) const fn spelling(self) -> &'static str {
-        match self {
-            Self::Language => "en",
-            Self::Region => "en-US",
-            Self::Casing => "EN-us",
-            Self::Alias => "iw-IL",
-            Self::CanonicalAlias => "he-IL",
-            Self::ExtensionOrdering => "en-u-nu-latn-ca-gregory",
-            Self::CanonicalExtensions => "en-u-ca-gregory-nu-latn",
-            Self::ExpandingAlias => "und-u-ca-islamicc",
-            Self::CanonicalExpandedAlias => "und-u-ca-islamic-civil",
-            Self::InvalidLegacy => "en_US",
-            Self::InvalidValidity => "zz",
-            Self::InvalidExtension => "en-u-ca-madeup",
-            Self::InvalidPrivate => "en-x-brand",
-        }
-    }
-
-    /// Owner-declared expected result, not learned from a provider invocation.
-    pub(super) const fn canonical(self) -> Option<&'static str> {
-        match self {
-            Self::Language => Some("en"),
-            Self::Region | Self::Casing => Some("en-US"),
-            Self::Alias | Self::CanonicalAlias => Some("he-IL"),
-            Self::ExtensionOrdering | Self::CanonicalExtensions => Some("en-u-ca-gregory-nu-latn"),
-            Self::ExpandingAlias | Self::CanonicalExpandedAlias => Some("und-u-ca-islamic-civil"),
-            _ => None,
-        }
-    }
-}
-
-/// Inputs canonicalized through the ICU4X provider over revision "0"'s
-/// artifact: small, scaled to a long identifier, and invalid at its first and
-/// its last subtag.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
-)]
-#[serde(rename_all = "kebab-case")]
-pub(super) enum Icu4xRecipe {
-    Small,
-    Alias,
-    Correction,
-    Scaled,
-    InvalidSyntax,
-    InvalidValidity,
-    ScaledInvalid,
-}
-
-impl Icu4xRecipe {
-    const ALL: [Self; 7] = [
-        Self::Small,
-        Self::Alias,
-        Self::Correction,
-        Self::Scaled,
-        Self::InvalidSyntax,
-        Self::InvalidValidity,
-        Self::ScaledInvalid,
-    ];
-
-    pub(super) const fn spelling(self) -> &'static str {
-        match self {
-            Self::Small => "en-US",
-            Self::Alias => "iw-IL",
-            Self::Correction => "und-u-ca-islamicc",
-            Self::Scaled => concat!(
-                "EN-latn-us-scotland-fonipa-u-nu-latn-ms-metric-hc-h23-fw-mon-",
-                "cu-usd-co-phonebk-ca-gregory-t-ja-m0-ungegn"
-            ),
-            Self::InvalidSyntax => "en_US",
-            Self::InvalidValidity => "zz",
-            // The scaled input, except that its last subtag is no `m0` type.
-            Self::ScaledInvalid => concat!(
-                "EN-latn-us-scotland-fonipa-u-nu-latn-ms-metric-hc-h23-fw-mon-",
-                "cu-usd-co-phonebk-ca-gregory-t-ja-m0-ungegx"
-            ),
-        }
-    }
-
-    /// Owner-declared expected result, not learned from a provider invocation:
-    /// ICU4X replaces the alias, revision "0"'s layer corrects the calendar
-    /// type, and the scaled input is reordered and recased at its full length.
-    pub(super) const fn canonical(self) -> Option<&'static str> {
-        match self {
-            Self::Small => Some("en-US"),
-            Self::Alias => Some("he-IL"),
-            Self::Correction => Some("und-u-ca-islamic-civil"),
-            Self::Scaled => Some(concat!(
-                "en-Latn-US-fonipa-scotland-t-ja-m0-ungegn-u-ca-gregory-",
-                "co-phonebk-cu-usd-fw-mon-hc-h23-ms-metric-nu-latn"
-            )),
-            Self::InvalidSyntax | Self::InvalidValidity | Self::ScaledInvalid => None,
-        }
-    }
-}
-
 /// 026's engine state of a canonicalization case: one admitted engine reused
 /// by every invocation, or a fresh engine admitted before each.
 #[derive(
@@ -612,36 +480,42 @@ pub(super) fn declarations() -> Vec<Declaration> {
             }
         }
     }
-    // Append the new operation without changing the existing 77 declarations.
-    for recipe in LocaleRecipe::ALL {
+    // Append the new operation without changing the existing 77 declarations:
+    // the canonicalization of every spelling locale resolution hands its
+    // canonicalizer over each configuration, then the exact and first-over
+    // edges of the identifier bound on the raw spelling and on the canonical
+    // one.
+    let canonicalized = |canonicalizes| {
+        if canonicalizes {
+            ExpectedKind::LocaleCanonicalized
+        } else {
+            ExpectedKind::LocaleRejected
+        }
+    };
+    for recipe in LocalePolicyResolutionRecipe::CANONICALIZATION {
         cases.push(declaration(
             Operation::LocaleCanonicalization,
-            Recipe::Locale(recipe),
-            Selector::Absent,
-            if recipe.canonical().is_some() {
-                ExpectedKind::LocaleCanonicalized
-            } else {
-                ExpectedKind::LocaleRejected
-            },
+            Recipe::LocaleCanonicalization(recipe),
+            Selector::App,
+            canonicalized(recipe.canonicalizes()),
         ));
     }
     for (limit, recipe) in [
-        (LimitKind::LocaleRawIdentifierBytes, LocaleRecipe::Region),
+        (
+            LimitKind::LocaleRawIdentifierBytes,
+            LocalePolicyResolutionRecipe::Minimal,
+        ),
         (
             LimitKind::LocaleCanonicalIdentifierBytes,
-            LocaleRecipe::ExpandingAlias,
+            LocalePolicyResolutionRecipe::ExpandingAlias,
         ),
     ] {
         for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
             let mut case = declaration(
                 Operation::LocaleCanonicalization,
-                Recipe::Locale(recipe),
-                Selector::Absent,
-                if edge == LimitEdge::Exact {
-                    ExpectedKind::LocaleCanonicalized
-                } else {
-                    ExpectedKind::LocaleRejected
-                },
+                Recipe::LocaleCanonicalization(recipe),
+                Selector::App,
+                canonicalized(edge == LimitEdge::Exact),
             );
             case.limit = Some((limit, edge));
             cases.push(case);
@@ -675,17 +549,13 @@ pub(super) fn declarations() -> Vec<Declaration> {
     // Append canonicalization through the ICU4X provider without changing any
     // of the 127 rows. Each input runs once reused and once fresh, so the two
     // engine states can be compared on the same input.
-    for input in Icu4xRecipe::ALL {
+    for input in LocalePolicyResolutionRecipe::CANONICALIZATION_ICU4X {
         for engine in [Engine::Reused, Engine::Fresh] {
             cases.push(declaration(
                 Operation::LocaleCanonicalization,
-                Recipe::Icu4xLocale { input, engine },
-                Selector::Absent,
-                if input.canonical().is_some() {
-                    ExpectedKind::LocaleCanonicalized
-                } else {
-                    ExpectedKind::LocaleRejected
-                },
+                Recipe::Icu4xLocaleCanonicalization { input, engine },
+                Selector::App,
+                canonicalized(input.canonicalizes()),
             ));
         }
     }

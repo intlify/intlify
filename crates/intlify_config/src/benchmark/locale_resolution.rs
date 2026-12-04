@@ -1,11 +1,13 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015 Phases 7 and 8 over the selected declaration of a complete
-//! configuration: every locale spelling counted, canonicalized through the
-//! finite provider or the ICU4X provider, and checked, then the negotiation,
-//! message fallback, and coverage policies resolved from what Phase 7 left,
-//! under a fixture-owned confirmed policy and fixture-owned specifications and
+//! Locale resolution and locale policy resolution over the selected
+//! declaration of a complete configuration, as an invocation runs them: every
+//! locale spelling counted, canonicalized through the finite provider or the
+//! ICU4X provider, and checked, then the negotiation, message fallback, and
+//! coverage policies resolved from what locale resolution left, each resolver
+//! call followed by the owner of the semantic group it establishes, under a
+//! fixture-owned confirmed policy and fixture-owned specifications and
 //! vocabulary. Neither the result nor its observation is a Profile or a shared
 //! artifact.
 
@@ -22,6 +24,7 @@ use crate::resolver::coverage::{
     resolve_coverage, CoveragePolicy, CoverageSubject, Decision, Domain, RuleContent, SurfaceKey,
 };
 use crate::resolver::declaration_observer::DeclarationObserver;
+use crate::resolver::dependency::{own, SemanticGroup};
 use crate::resolver::evaluation::{
     Actual, Admitted, Causes, Check, Evaluation, IssueKey, LimitExceeded, Status, Subject, Unit,
 };
@@ -34,6 +37,7 @@ use crate::resolver::locales::{
     LocaleSubject, Location, ProjectLocales, ResolvedLocales, Spelled, TargetLocales,
 };
 use crate::resolver::negotiation::{resolve_negotiation, NegotiationProfile, NegotiationSubject};
+use crate::resolver::profile_resolution::held;
 use crate::resolver::vocabulary::SurfaceVocabulary;
 
 use super::locale;
@@ -154,8 +158,9 @@ pub(super) fn resolve<P: Provider>(
     Resolved { evaluation, result }
 }
 
-/// Phase 7, then Phase 8's negotiation, message fallback, and coverage, in
-/// the order the resolver's entry runs them.
+/// Locale resolution, then the negotiation, message fallback, and coverage
+/// of locale policy resolution, each followed by the owner of the semantic
+/// group it establishes, in the order an invocation runs them.
 fn policies<P: Provider>(
     evaluation: &mut Evaluation,
     policy: &ConfirmedPolicy,
@@ -172,12 +177,22 @@ fn policies<P: Provider>(
         fields,
         Some(&observer),
     )?;
+    own(
+        evaluation,
+        SemanticGroup::ProjectLocales,
+        held(locales.project.as_ref()),
+    )?;
     let negotiation = resolve_negotiation(
         evaluation,
         Ok(policy),
         &inputs.negotiation,
         &locales,
         Some(&observer),
+    )?;
+    own(
+        evaluation,
+        SemanticGroup::LocaleNegotiation,
+        held(negotiation.as_ref()),
     )?;
     let fallback = resolve_fallback(
         evaluation,
@@ -188,6 +203,11 @@ fn policies<P: Provider>(
         &fields.message_fallback,
         Some(&observer),
     )?;
+    own(
+        evaluation,
+        SemanticGroup::MessageFallback,
+        held(fallback.as_ref()),
+    )?;
     let coverage = resolve_coverage(
         evaluation,
         Ok(policy),
@@ -197,6 +217,7 @@ fn policies<P: Provider>(
         &fields.coverage,
         Some(&observer),
     )?;
+    own(evaluation, SemanticGroup::Coverage, held(coverage.as_ref()))?;
     Ok(Policies {
         locales,
         negotiation,
@@ -506,6 +527,10 @@ fn unit(frame: &mut Frame, unit: &Unit) -> Result<(), OutputFailure> {
             frame.uint(3);
             coverage_subject(frame, own)?;
         }
+        Subject::SemanticDependency(group) => {
+            frame.uint(4);
+            owner(frame, *group)?;
+        }
         Subject::Slot(_)
         | Subject::EntryDependencies
         | Subject::CompleteInput
@@ -524,7 +549,6 @@ fn unit(frame: &mut Frame, unit: &Unit) -> Result<(), OutputFailure> {
         | Subject::Target(_)
         | Subject::Group(_)
         | Subject::Hydration(_)
-        | Subject::SemanticDependency(_)
         | Subject::DiagnosticDomain => return Err(OutputFailure::LocalePolicyResolutionInvariant),
     }
     frame.uint(match unit.check {
@@ -540,6 +564,7 @@ fn unit(frame: &mut Frame, unit: &Unit) -> Result<(), OutputFailure> {
         Check::EffectiveMode => 9,
         Check::NormalizedDomain => 10,
         Check::CompleteTable => 11,
+        Check::EstablishedGroup => 12,
         Check::SupportedAssertion
         | Check::WithinDataPayloads
         | Check::WithinDataPayloadBytes
@@ -585,7 +610,6 @@ fn unit(frame: &mut Frame, unit: &Unit) -> Result<(), OutputFailure> {
         | Check::SameEffectiveDefault
         | Check::StaticCompatibility
         | Check::SingleRole
-        | Check::EstablishedGroup
         | Check::EstablishedSlots
         | Check::WithinFileBytes
         | Check::WithinParserTokens
@@ -620,6 +644,29 @@ fn unit(frame: &mut Frame, unit: &Unit) -> Result<(), OutputFailure> {
         | Check::CompleteReporting => return Err(OutputFailure::LocalePolicyResolutionInvariant),
     });
     Ok(())
+}
+
+/// The owner of a semantic group locale resolution or locale policy
+/// resolution establishes, by its semantic group ID; no other group's owner
+/// runs in them.
+fn owner(frame: &mut Frame, group: SemanticGroup) -> Result<(), OutputFailure> {
+    match group {
+        SemanticGroup::ProjectLocales
+        | SemanticGroup::LocaleNegotiation
+        | SemanticGroup::MessageFallback
+        | SemanticGroup::Coverage => {
+            frame.text(group.id());
+            Ok(())
+        }
+        SemanticGroup::ProfileSpecification
+        | SemanticGroup::ProjectIdentity
+        | SemanticGroup::LocaleCanonicalization
+        | SemanticGroup::RequiredPolicies
+        | SemanticGroup::OptionalPolicies
+        | SemanticGroup::Targets
+        | SemanticGroup::DeploymentGroups
+        | SemanticGroup::Delivery => Err(OutputFailure::LocalePolicyResolutionInvariant),
+    }
 }
 
 /// A blocking result of Phase 7 or 8: its unit, code, and reason. Phases 11
@@ -926,6 +973,7 @@ mod tests {
     use crate::locale::ProviderFailure;
     use crate::resolver::coverage::unit as coverage_unit;
     use crate::resolver::declaration_observer::fixtures::Observed;
+    use crate::resolver::dependency::unit as owner_unit;
     use crate::resolver::evaluation::EvaluationInvariant;
     use crate::resolver::fallback::unit as fallback_unit;
     use crate::resolver::locales::fixtures::{
@@ -996,11 +1044,14 @@ mod tests {
     #[test]
     fn only_phase_7_and_8_units_frame() {
         let mut frame = Frame::new("locale-resolution-test");
+        // The owner of a group another phase establishes is foreign too.
         for subject in [
             Subject::Slot(Slot::Coverage),
             Subject::Vocabulary,
             Subject::CanonicalizationData,
             Subject::DeliveryPlacement,
+            Subject::SemanticDependency(SemanticGroup::ProjectIdentity),
+            Subject::SemanticDependency(SemanticGroup::Targets),
         ] {
             let foreign = Unit {
                 subject,
@@ -1043,6 +1094,7 @@ mod tests {
             Check::EffectiveMode,
             Check::NormalizedDomain,
             Check::CompleteTable,
+            Check::EstablishedGroup,
         ]
         .map(|check| {
             digest(|frame| {
@@ -1053,7 +1105,8 @@ mod tests {
     }
 
     /// Each Phase 8 subject frames apart from every other, across the three
-    /// policies and within each, and apart from Phase 7's.
+    /// policies and within each, and apart from Phase 7's, and so does the
+    /// owner of each group the two establish.
     #[test]
     fn phase_8_subjects_frame_apart() {
         let rule = |spelling: &str| {
@@ -1132,9 +1185,61 @@ mod tests {
                 Check::EffectiveMode,
             ),
             coverage_unit(CoverageSubject::Table, Check::CompleteTable),
+            owner_unit(SemanticGroup::ProjectLocales),
+            owner_unit(SemanticGroup::LocaleNegotiation),
+            owner_unit(SemanticGroup::MessageFallback),
+            owner_unit(SemanticGroup::Coverage),
         ]
         .map(|recorded| digest(|frame| unit(frame, &recorded).unwrap()));
         distinct(&units);
+    }
+
+    /// Each resolver call is followed by the owner of the semantic group it
+    /// establishes, which is evaluated exactly when its call establishes the
+    /// group: a call that blocks leaves only its own group's owner waiting.
+    #[test]
+    fn each_group_owner_follows_the_call_that_establishes_its_group() {
+        use crate::benchmark::cases::prepare::prepare;
+        use crate::benchmark::cases::{declarations, LocalePolicyResolutionRecipe as R, Recipe};
+        use crate::benchmark::operation::{Operation, Output};
+
+        let groups = [
+            SemanticGroup::ProjectLocales,
+            SemanticGroup::LocaleNegotiation,
+            SemanticGroup::MessageFallback,
+            SemanticGroup::Coverage,
+        ];
+        let established = |recipe| {
+            let case = declarations()
+                .into_iter()
+                .find(|case| {
+                    case.operation == Operation::LocalePolicyResolution
+                        && case.fixture == Recipe::LocalePolicyResolution(recipe)
+                        && case.limit.is_none()
+                })
+                .unwrap();
+            let Output::LocalePolicyResolution(resolved) = prepare(&case).unwrap().output else {
+                unreachable!()
+            };
+            groups.map(
+                |group| match resolved.evaluation.status(&owner_unit(group)) {
+                    Some(Status::Evaluated) => true,
+                    Some(Status::NotEvaluated(_)) => false,
+                    None => panic!("{recipe:?} has no owner of {group:?}"),
+                },
+            )
+        };
+        assert_eq!(established(R::EveryRole), [true; 4]);
+        assert_eq!(
+            established(R::AliasConflictingKeys),
+            [true, false, true, true]
+        );
+        assert_eq!(
+            established(R::FallbackUnrequestedSource),
+            [true, true, false, true]
+        );
+        assert_eq!(established(R::CoverageConflict), [true, true, true, false]);
+        assert!(!established(R::InvalidRequested)[0]);
     }
 
     /// The target bounds' results Phase 7 hands on frame apart from their

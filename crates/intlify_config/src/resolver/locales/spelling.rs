@@ -200,13 +200,17 @@ impl<'e, 'c, 'o, P: Provider> Pass<'e, 'c, 'o, P> {
             // reports only the first-over witness.
             let shared = scope.keyed_by_spelling();
             let attempt = match both(self.canonicalizer.clone(), after.clone()) {
-                Ok((canonicalizer, ())) => Ok(canonicalize(canonicalizer, raw)?.map_err(|issue| {
-                    if shared {
-                        issue.first_over()
-                    } else {
-                        issue
-                    }
-                })),
+                Ok((canonicalizer, ())) => {
+                    #[cfg(feature = "benchmark")]
+                    super::recording::note(raw);
+                    Ok(canonicalize(canonicalizer, raw)?.map_err(|issue| {
+                        if shared {
+                            issue.first_over()
+                        } else {
+                            issue
+                        }
+                    }))
+                }
                 Err(causes) => Err(causes),
             };
             let (key, corrected) = match &attempt {

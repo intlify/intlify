@@ -38,6 +38,8 @@ mod inventory;
 #[cfg(feature = "benchmark")]
 mod locale;
 #[cfg(feature = "benchmark")]
+mod locale_canonicalization;
+#[cfg(feature = "benchmark")]
 mod locale_icu4x;
 #[cfg(feature = "benchmark")]
 mod locale_resolution;

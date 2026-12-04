@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::benchmark::cases::ExpectedKind;
 use crate::benchmark::clock::{tests::ScriptedClock, MonotonicClock};
+use crate::benchmark::locale_icu4x;
 use crate::benchmark::quantity::Quantity;
 use crate::input_limits::Bound;
 use crate::profile_fixtures::{minimal_config, reference};
@@ -50,17 +51,7 @@ pub(crate) fn operations() -> [Prepared; 20] {
         minimal_operation(Operation::StructuralAnalysis),
         minimal_operation(Operation::AuthoringConstruction),
         minimal_operation(Operation::ProfileSelection),
-        Prepared::Locale {
-            core: Arc::new(
-                crate::locale::Canonicalizer::bind(
-                    &crate::locale::fixtures::fixture_pins(),
-                    Some(crate::locale::fixtures::FixtureProvider::new()),
-                    Bound::new(128).unwrap(),
-                )
-                .unwrap(),
-            ),
-            input: Arc::from("EN-us"),
-        },
+        canonicalization_operation(&requesting("EN-us")),
         resolution_operation(&minimal_config()),
         policy_operation(),
         collection_operation(),
@@ -275,6 +266,26 @@ pub(crate) fn hydration_operation() -> Prepared {
         .prepared
 }
 
+/// The minimal configuration, its project requesting `spelling` alone and
+/// taking it as its default.
+pub(crate) fn requesting(spelling: &str) -> Value {
+    let mut value = minimal_config();
+    value["profiles"]["app"]["requestedLocales"] = json!([spelling]);
+    value["profiles"]["app"]["defaultRequestedLocale"] = json!(spelling);
+    value
+}
+
+/// The canonicalization of every spelling locale resolution hands the
+/// finite provider over `value`, as preparation records them.
+pub(crate) fn canonicalization_operation(value: &Value) -> Prepared {
+    let Prepared::LocalePolicyResolution(locales) = resolution_operation(value) else {
+        unreachable!()
+    };
+    Prepared::Canonicalization(Box::new(
+        locale_canonicalization::PreparedSpellings::record(*locales).unwrap(),
+    ))
+}
+
 pub(crate) fn resolution_operation(value: &Value) -> Prepared {
     let analysis = analysis(value);
     let config = analysis.construct().unwrap().unwrap();
@@ -331,9 +342,17 @@ fn every_active_pair_calls_its_real_core_operation_between_exact_markers() {
                     reference("resource-limit-policy")
                 );
             }
-            Output::Locale(Ok(result)) => {
-                assert_eq!(result.locale().as_str(), "en-US");
-                assert_eq!(result.suggested_replacement(), Some("en-US"));
+            // The project's request and its default, each corrected, and
+            // the target's request.
+            Output::Canonicalization(Ok(answers)) => {
+                assert_eq!(
+                    canonical(answers),
+                    [
+                        Some(("en-US", true)),
+                        Some(("en-US", true)),
+                        Some(("en", false))
+                    ]
+                );
             }
             Output::LocalePolicyResolution(resolved) => {
                 assert_eq!(resolved.evaluation.issues().count(), 0);
@@ -435,31 +454,58 @@ fn every_active_pair_calls_its_real_core_operation_between_exact_markers() {
     }
 }
 
-fn icu4x_operation(engine: Engine, input: &str) -> Prepared {
-    Prepared::Icu4xLocale {
-        engine: locale_icu4x::PreparedEngine::prepare(engine, Bound::new(128).unwrap()).unwrap(),
-        input: Arc::from(input),
-    }
+/// Each answer's canonical locale and whether its spelling was corrected,
+/// or nothing for a spelling held back.
+fn canonical(answers: &[locale_canonicalization::Answer]) -> Vec<Option<(&str, bool)>> {
+    answers
+        .iter()
+        .map(|answer| {
+            answer
+                .as_ref()
+                .ok()
+                .map(|(locale, corrected)| (locale.as_str(), *corrected))
+        })
+        .collect()
+}
+
+/// The canonicalization of every spelling locale resolution hands the ICU4X
+/// provider's engine over `value`, as preparation records them.
+fn icu4x_operation(engine: Engine, value: &Value) -> Prepared {
+    let Prepared::LocalePolicyResolution(mut locales) = resolution_operation(value) else {
+        unreachable!()
+    };
+    locales.canonicalizer = locale_resolution::Canonicalizers::Icu4x(
+        locale_icu4x::PreparedEngine::prepare(engine, Bound::new(128).unwrap()).unwrap(),
+    );
+    Prepared::Canonicalization(Box::new(
+        locale_canonicalization::PreparedSpellings::record(*locales).unwrap(),
+    ))
 }
 
 #[test]
 fn both_icu4x_engines_run_the_canonicalization_boundary_between_the_same_markers() {
     for engine in [Engine::Reused, Engine::Fresh] {
-        let prepared = icu4x_operation(engine, "iw-IL");
+        let prepared = icu4x_operation(engine, &requesting("iw-IL"));
         assert_eq!(prepared.operation(), Operation::LocaleCanonicalization);
         assert_eq!(prepared.icu4x_engine(), Some(engine));
         assert!(prepared.prerequisites_admitted());
         // A fresh engine is admitted before the start read, so the two reads
-        // still enclose only the canonicalization.
+        // still enclose only the canonicalization of the whole sequence.
         let clock = ScriptedClock::nanos([100, 137]);
         let measured = prepared.once(&clock).unwrap();
         assert_eq!(measured.duration, Quantity::new(37));
         assert_eq!(clock.remaining(), 0);
-        let Output::Locale(Ok(result)) = &measured.output else {
+        let Output::Canonicalization(Ok(answers)) = &measured.output else {
             panic!("unexpected canonicalization result")
         };
-        assert_eq!(result.locale().as_str(), "he-IL");
-        assert_eq!(result.suggested_replacement(), Some("he-IL"));
+        assert_eq!(
+            canonical(answers),
+            [
+                Some(("he-IL", true)),
+                Some(("he-IL", true)),
+                Some(("en", false))
+            ]
+        );
     }
     assert!(operations()
         .iter()
@@ -468,18 +514,18 @@ fn both_icu4x_engines_run_the_canonicalization_boundary_between_the_same_markers
 
 #[test]
 fn a_fresh_engine_that_binds_otherwise_fails_before_the_start_read() {
-    let Prepared::Icu4xLocale {
-        engine: locale_icu4x::PreparedEngine::Fresh { mut binding, limit },
-        input,
-    } = icu4x_operation(Engine::Fresh, "en-US")
+    let mut prepared = icu4x_operation(Engine::Fresh, &minimal_config());
+    let Prepared::Canonicalization(spellings) = &mut prepared else {
+        unreachable!()
+    };
+    let locale_resolution::Canonicalizers::Icu4x(locale_icu4x::PreparedEngine::Fresh {
+        binding,
+        ..
+    }) = &mut spellings.locales.canonicalizer
     else {
         unreachable!()
     };
     binding.pins.dataset.semantic_digest = format!("sha256:{}", "0".repeat(64));
-    let prepared = Prepared::Icu4xLocale {
-        engine: locale_icu4x::PreparedEngine::Fresh { binding, limit },
-        input,
-    };
     let clock = ScriptedClock::nanos([0, 1]);
     assert!(matches!(
         prepared.once(&clock),

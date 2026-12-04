@@ -28,7 +28,7 @@ use super::locale_resolution::Canonicalizers;
 use super::measure::{Measured, MeasurementFailure};
 use super::observation::{self, Frame, Observation};
 use super::{
-    artifact_collection, construction, evidence, hydration_relation, locale, locale_icu4x,
+    artifact_collection, construction, evidence, hydration_relation, locale_canonicalization,
     locale_resolution, profile_selection, reresolution, resolved_binding, resource_policy,
     snapshot_admission, structural_admission, target_group, workflow,
 };
@@ -178,7 +178,7 @@ impl Operation {
             Self::StructuralAnalysis => "structural-admission/0",
             Self::AuthoringConstruction => "authoring-model-construction/0",
             Self::ProfileSelection => "profile-selection/0",
-            Self::LocaleCanonicalization => "minimum-single-locale-canonicalization/0",
+            Self::LocaleCanonicalization => "locale-canonicalization/0",
             Self::LocalePolicyResolution => "locale-policy-resolution/0",
             Self::ResourcePolicyBootstrap => "resource-policy-bootstrap/0",
             Self::ArtifactCollectionAdmission => "artifact-collection-admission/0",
@@ -252,10 +252,9 @@ pub(super) enum Prepared {
     Authoring(Analysis),
     /// Profile selection, after the stages before it.
     Select(Box<profile_selection::PreparedSelection>),
-    Locale {
-        core: Arc<locale::Core>,
-        input: Arc<str>,
-    },
+    /// The canonicalization of every spelling locale resolution hands its
+    /// canonicalizer, in the order it hands them.
+    Canonicalization(Box<locale_canonicalization::PreparedSpellings>),
     LocalePolicyResolution(Box<locale_resolution::PreparedLocales>),
     ResourcePolicy(Box<resource_policy::PreparedPolicy>),
     ArtifactCollection(Box<artifact_collection::PreparedCollection>),
@@ -270,10 +269,6 @@ pub(super) enum Prepared {
     Workflow(Box<workflow::PreparedWorkflow>),
     Snapshot(Box<snapshot_admission::PreparedSnapshot>),
     Replay(Box<reresolution::PreparedReplay>),
-    Icu4xLocale {
-        engine: locale_icu4x::PreparedEngine,
-        input: Arc<str>,
-    },
 }
 
 pub(super) enum Output {
@@ -281,7 +276,7 @@ pub(super) enum Output {
     Structural(Box<structural_admission::Resolved>),
     Authoring(Result<Option<Config>, AdmissionInvariant>),
     Select(Box<profile_selection::Resolved>),
-    Locale(Result<crate::locale::Canonicalized, crate::locale::CanonicalizationFailure>),
+    Canonicalization(locale_canonicalization::Answers),
     LocalePolicyResolution(locale_resolution::Resolved),
     ResourcePolicy(resource_policy::Resolved),
     ArtifactCollection(artifact_collection::Resolved),
@@ -326,7 +321,7 @@ impl Prepared {
             Self::Structural(_) => Operation::StructuralAnalysis,
             Self::Authoring(_) => Operation::AuthoringConstruction,
             Self::Select(_) => Operation::ProfileSelection,
-            Self::Locale { .. } | Self::Icu4xLocale { .. } => Operation::LocaleCanonicalization,
+            Self::Canonicalization(_) => Operation::LocaleCanonicalization,
             Self::LocalePolicyResolution(_) => Operation::LocalePolicyResolution,
             Self::ResourcePolicy(_) => Operation::ResourcePolicyBootstrap,
             Self::ArtifactCollection(_) => Operation::ArtifactCollectionAdmission,
@@ -348,7 +343,9 @@ impl Prepared {
     /// `None` for every other case.
     pub(super) fn icu4x_engine(&self) -> Option<Engine> {
         match self {
-            Self::Icu4xLocale { engine, .. } => Some(engine.engine()),
+            Self::Canonicalization(prepared) => {
+                prepared.locales.icu4x().map(PreparedEngine::engine)
+            }
             Self::LocalePolicyResolution(prepared) => prepared.icu4x().map(PreparedEngine::engine),
             _ => None,
         }
@@ -460,14 +457,29 @@ impl Prepared {
                     })),
                 })
             }
-            Self::Locale { core, input } => {
-                let measured = instrument
-                    .interval((core.as_ref(), input.as_ref()), |(core, input)| {
-                        core.canonicalize(input)
-                    })?;
+            Self::Canonicalization(prepared) => {
+                // The sequence was recorded in preparation; the interval
+                // canonicalizes it whole, as one sample.
+                let spellings = &prepared.spellings[..];
+                let measured = match &prepared.locales.canonicalizer {
+                    Canonicalizers::Finite(core) => instrument.interval(
+                        (core.as_ref(), spellings),
+                        locale_canonicalization::canonicalize_each,
+                    )?,
+                    // A fresh engine is admitted and bound before the start
+                    // mark and released after the end mark.
+                    Canonicalizers::Icu4x(engine) => engine
+                        .with_engine(|core| {
+                            instrument.interval(
+                                (core, spellings),
+                                locale_canonicalization::canonicalize_each,
+                            )
+                        })
+                        .map_err(|_| I::unavailable())??,
+                };
                 Ok(Interval {
                     quantity: measured.quantity,
-                    output: Output::Locale(measured.output),
+                    output: Output::Canonicalization(measured.output),
                 })
             }
             Self::LocalePolicyResolution(prepared) => {
@@ -730,21 +742,6 @@ impl Prepared {
                     output: Output::Replay(Box::new(measured.output)),
                 })
             }
-            Self::Icu4xLocale { engine, input } => {
-                // A fresh engine is admitted and bound before the start mark
-                // and released after the end mark.
-                let measured = engine
-                    .with_engine(|core| {
-                        instrument.interval((core, input.as_ref()), |(core, input)| {
-                            core.canonicalize(input)
-                        })
-                    })
-                    .map_err(|_| I::unavailable())??;
-                Ok(Interval {
-                    quantity: measured.quantity,
-                    output: Output::Locale(measured.output),
-                })
-            }
         }
     }
 
@@ -803,7 +800,7 @@ impl Output {
                 })
             }
             Self::Select(resolved) => profile_selection::observe(resolved),
-            Self::Locale(result) => locale::observe(result),
+            Self::Canonicalization(answers) => locale_canonicalization::observe(answers),
             Self::LocalePolicyResolution(resolved) => locale_resolution::observe(resolved),
             Self::ResourcePolicy(resolved) => resource_policy::observe(resolved),
             Self::ArtifactCollection(resolved) => artifact_collection::observe(resolved),

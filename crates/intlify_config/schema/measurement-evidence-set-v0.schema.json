@@ -2567,19 +2567,6 @@
       ],
       "type": "string"
     },
-    "Icu4xRecipe": {
-      "description": "Inputs canonicalized through the ICU4X provider over revision \"0\"'s\nartifact: small, scaled to a long identifier, and invalid at its first and\nits last subtag.",
-      "enum": [
-        "small",
-        "alias",
-        "correction",
-        "scaled",
-        "invalid-syntax",
-        "invalid-validity",
-        "scaled-invalid"
-      ],
-      "type": "string"
-    },
     "Inclusion": {
       "description": "Whether an observation counts the storage of one part of the process.",
       "enum": ["included", "excluded", "not-applicable"],
@@ -3315,25 +3302,12 @@
         "alias-scale",
         "fallback-source-scale",
         "fallback-sequence-scale",
-        "coverage-rule-scale"
-      ],
-      "type": "string"
-    },
-    "LocaleRecipe": {
-      "enum": [
-        "language",
-        "region",
-        "casing",
-        "alias",
-        "canonical-alias",
-        "extension-ordering",
+        "coverage-rule-scale",
         "canonical-extensions",
-        "expanding-alias",
-        "canonical-expanded-alias",
-        "invalid-legacy",
-        "invalid-validity",
-        "invalid-extension",
-        "invalid-private"
+        "extension-ordering",
+        "invalid-forms",
+        "scaled-identifier",
+        "scaled-invalid-identifier"
       ],
       "type": "string"
     },
@@ -4251,11 +4225,11 @@
         {
           "additionalProperties": false,
           "properties": {
-            "locale": {
-              "$ref": "#/definitions/LocaleRecipe"
+            "locale-canonicalization": {
+              "$ref": "#/definitions/LocalePolicyResolutionRecipe"
             }
           },
-          "required": ["locale"],
+          "required": ["locale-canonicalization"],
           "type": "object"
         },
         {
@@ -4271,21 +4245,21 @@
         {
           "additionalProperties": false,
           "properties": {
-            "icu4x-locale": {
+            "icu4x-locale-canonicalization": {
               "additionalProperties": false,
               "properties": {
                 "engine": {
                   "$ref": "#/definitions/Engine"
                 },
                 "input": {
-                  "$ref": "#/definitions/Icu4xRecipe"
+                  "$ref": "#/definitions/LocalePolicyResolutionRecipe"
                 }
               },
               "required": ["input", "engine"],
               "type": "object"
             }
           },
-          "required": ["icu4x-locale"],
+          "required": ["icu4x-locale-canonicalization"],
           "type": "object"
         },
         {
@@ -5069,7 +5043,6 @@
         "raw-input-not-complete",
         "profile-container-not-admitted",
         "schema-prerequisite-unavailable",
-        "locale-not-canonicalized",
         "locale-policy-resolution-requested-not-resolved",
         "artifact-collection-not-admitted",
         "artifact-references-not-resolved",

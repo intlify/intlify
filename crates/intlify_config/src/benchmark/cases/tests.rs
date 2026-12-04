@@ -40,6 +40,7 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
         if !matches!(
             case.operation,
             Operation::ProfileSelection
+                | Operation::LocaleCanonicalization
                 | Operation::LocalePolicyResolution
                 | Operation::ResourcePolicyBootstrap
                 | Operation::ResolvedBindingConstruction
@@ -306,11 +307,22 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
                         assert!(resolved.result.as_ref().unwrap().is_err());
                     }
-                    Output::Locale(Err(crate::locale::CanonicalizationFailure::ByteLimit {
-                        limit,
-                        actual,
-                        ..
-                    })) => assert_eq!(*actual, limit.get() + 1),
+                    // Each spelling past the identifier bound is held back by
+                    // its exact length, one past the bound, raw or canonical.
+                    Output::Canonicalization(Ok(answers)) => {
+                        let held = answers.iter().filter_map(|answer| answer.as_ref().err());
+                        let mut count = 0;
+                        for blocking in held {
+                            let Some(crate::resolver::evaluation::Details::Limit(exceeded)) =
+                                blocking.details
+                            else {
+                                panic!("wrong canonicalization issue {declaration:?}");
+                            };
+                            assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                            count += 1;
+                        }
+                        assert!(count > 0, "{declaration:?}");
+                    }
                     Output::LocalePolicyResolution(resolved) => {
                         // Only the bound itself, one past its value: the
                         // total, or the first-over witness of a key that can
