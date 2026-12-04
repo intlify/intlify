@@ -31,8 +31,12 @@ use super::observation::{Digest, Frame};
 use super::profile::{self, ProfileCollectionFailure};
 use super::quantity::Quantity;
 use super::sample::{CaptureBinding, CaptureFailureCause};
-use super::shared::identity::{OwnerRecordIdentity, RecordIdentity, OWNER_RESULT_DOMAIN};
+use super::shared::identity::{
+    InstanceSource, OwnerRecordIdentity, RecordIdentity, SystemEntropy, VersionedIdentity,
+    OWNER_RESULT_DOMAIN,
+};
 use super::shared::plan::{self, IssuedRunPlan, PlanFailure, RunPlanRecord};
+use super::shared::record::producing_tool;
 use super::work::WorkFailure;
 
 const PLAN_CODEC: &str = "intlify-config-owner-run-plan/0";
@@ -189,6 +193,8 @@ pub(super) struct PreparedRun {
     plan: OwnerPlan,
     common_plan: IssuedRunPlan,
     fixtures: Vec<Result<AdmittedFixture, FixtureFailure>>,
+    // The tool every record of this run names as its producer.
+    producing_tool: VersionedIdentity,
 }
 
 /// Retains acquisition authority independently from any submitted document.
@@ -219,21 +225,12 @@ fn checksum(domain: &str, value: &impl Serialize) -> Result<Digest, RunFailure> 
     Ok(frame.finish())
 }
 
-fn fresh_run(context: Digest) -> Result<Digest, RunFailure> {
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    {
-        let mut nonce = [0_u8; 32];
-        getrandom::fill(&mut nonce).map_err(|_| RunFailure::EntropyUnavailable)?;
-        let mut frame = Frame::new("owner-run");
-        frame.digest(context);
-        frame.bytes(&nonce);
-        Ok(frame.finish())
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = context;
-        Err(RunFailure::EntropyUnavailable)
-    }
+fn fresh_run(context: Digest, source: &mut dyn InstanceSource) -> Result<Digest, RunFailure> {
+    let nonce = source.draw().map_err(|_| RunFailure::EntropyUnavailable)?;
+    let mut frame = Frame::new("owner-run");
+    frame.digest(context);
+    frame.bytes(&nonce);
+    Ok(frame.finish())
 }
 
 impl PreparedRun {
@@ -241,7 +238,7 @@ impl PreparedRun {
     pub(super) fn acquire() -> Result<Self, RunFailure> {
         let registry = Registry::load().map_err(RunFailure::Registry)?;
         let context = CaptureContext::acquire(&registry).map_err(RunFailure::Context)?;
-        Self::issue(&registry, context)
+        Self::issue(&registry, context, &mut SystemEntropy, producing_tool())
     }
 
     /// A memory run, observed with the observer it is handed (#139).
@@ -252,14 +249,35 @@ impl PreparedRun {
         let registry = Registry::load().map_err(RunFailure::Registry)?;
         let context = CaptureContext::acquire_memory(&registry, observer, description)
             .map_err(RunFailure::Context)?;
-        Self::issue(&registry, context)
+        Self::issue(&registry, context, &mut SystemEntropy, producing_tool())
     }
 
-    fn issue(registry: &Registry, context: CaptureContext) -> Result<Self, RunFailure> {
+    /// A run in a context a test fixed, which draws every value it issues
+    /// from `source` and names `producing_tool` as the producer of its
+    /// records.
+    #[cfg(test)]
+    pub(super) fn fixed(
+        registry: &Registry,
+        context: CaptureContext,
+        source: &mut dyn InstanceSource,
+        producing_tool: VersionedIdentity,
+    ) -> Result<Self, RunFailure> {
+        Self::issue(registry, context, source, producing_tool)
+    }
+
+    // The values are drawn in a fixed order: the run's nonce, the runner's and
+    // the Plan's identities, then the owner result's.
+    fn issue(
+        registry: &Registry,
+        context: CaptureContext,
+        source: &mut dyn InstanceSource,
+        producing_tool: VersionedIdentity,
+    ) -> Result<Self, RunFailure> {
         let context_binding = checksum("owner-run-context", &context.observation())?;
-        let run = fresh_run(context_binding)?;
-        let common_plan = plan::issue(registry, &context).map_err(RunFailure::SharedPlan)?;
-        let result_identity = OwnerRecordIdentity::fresh(OWNER_RESULT_DOMAIN)
+        let run = fresh_run(context_binding, source)?;
+        let common_plan = plan::issue_from(registry, &context, source, &producing_tool)
+            .map_err(RunFailure::SharedPlan)?;
+        let result_identity = OwnerRecordIdentity::fresh_from(OWNER_RESULT_DOMAIN, source)
             .map_err(|_| RunFailure::EntropyUnavailable)?;
         // The profile's cases are the declarations the run's metric measures,
         // in registry order, and so are these rows.
@@ -308,6 +326,7 @@ impl PreparedRun {
             },
             common_plan,
             fixtures,
+            producing_tool,
         })
     }
 
@@ -378,6 +397,12 @@ impl PreparedRun {
 impl RecordedRun {
     pub(super) fn expected_owner_identity(&self) -> &OwnerRecordIdentity {
         &self.inputs.plan.result_identity
+    }
+
+    /// The tool every record of this run names as its producer, its Plan's
+    /// included.
+    pub(super) fn tool(&self) -> &VersionedIdentity {
+        &self.inputs.producing_tool
     }
 
     pub(super) fn admit_owned(

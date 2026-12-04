@@ -273,24 +273,50 @@ impl PartialOrd for AnyIdentity {
     }
 }
 
-/// Draw one fresh instance value from the operating system.
+/// Where the value of each new instance identity is drawn from.
 ///
-/// Nothing derives the value from a timestamp, a process identifier, a host
-/// name, or anything a caller supplied: an instance identity must not be
-/// predictable or reconstructible from the record it appears in. Entropy can
-/// still be unavailable, and that is a failure rather than a weaker value.
-fn fresh_value() -> Result<Hex256, IdentityFailure> {
-    let mut bytes = [0; 32];
-    getrandom::fill(&mut bytes).map_err(|_| IdentityFailure::EntropyUnavailable)?;
-    Ok(Hex256::from_hash(bytes))
+/// Every ordinary producer draws from [`Entropy`]. A test can hand a producer
+/// another source that replaces each value with a fixed one, so that the run
+/// it drives produces the same records every time. A source supplies only the
+/// value: the domain an identity is issued in is still the producer's choice.
+pub trait InstanceSource {
+    /// Draw the 32 bytes of one new value.
+    fn draw(&mut self) -> Result<[u8; 32], IdentityFailure>;
+}
+
+/// The operating system's cryptographic randomness.
+///
+/// Nothing derives a value from a timestamp, a process identifier, a host
+/// name, or anything a caller supplied: an instance identity drawn here must
+/// not be predictable or reconstructible from the record it appears in.
+/// Entropy can still be unavailable, and that is a failure rather than a
+/// weaker value.
+#[derive(Debug, Clone, Copy)]
+pub struct Entropy;
+
+impl InstanceSource for Entropy {
+    fn draw(&mut self) -> Result<[u8; 32], IdentityFailure> {
+        let mut bytes = [0; 32];
+        getrandom::fill(&mut bytes).map_err(|_| IdentityFailure::EntropyUnavailable)?;
+        Ok(bytes)
+    }
 }
 
 impl RecordIdentity {
     /// Issue one fresh identity in a common domain.
     pub fn fresh(domain: CommonDomain) -> Result<Self, IdentityFailure> {
+        Self::fresh_from(domain, &mut Entropy)
+    }
+
+    /// Issue one identity in a common domain, with its value drawn from
+    /// `source`.
+    pub fn fresh_from(
+        domain: CommonDomain,
+        source: &mut dyn InstanceSource,
+    ) -> Result<Self, IdentityFailure> {
         Ok(Self {
             domain,
-            value: fresh_value()?,
+            value: Hex256::from_hash(source.draw()?),
         })
     }
 
@@ -304,9 +330,18 @@ impl RecordIdentity {
 impl OwnerRecordIdentity {
     /// Issue one fresh identity in a domain the owner registers.
     pub fn fresh(domain: &str) -> Result<Self, IdentityFailure> {
+        Self::fresh_from(domain, &mut Entropy)
+    }
+
+    /// Issue one identity in a domain the owner registers, with its value
+    /// drawn from `source`. A domain the owner cannot register draws nothing.
+    pub fn fresh_from(
+        domain: &str,
+        source: &mut dyn InstanceSource,
+    ) -> Result<Self, IdentityFailure> {
         Ok(Self {
             domain: OwnerDomain::from_validated(domain)?,
-            value: fresh_value()?,
+            value: Hex256::from_hash(source.draw()?),
         })
     }
 
@@ -326,6 +361,35 @@ impl From<&RecordIdentity> for AnyIdentity {
 impl From<&OwnerRecordIdentity> for AnyIdentity {
     fn from(value: &OwnerRecordIdentity) -> Self {
         Self::Owner(value.clone())
+    }
+}
+
+/// A source whose `n`th value repeats `n` in each of its 32 bytes, and which
+/// is unavailable once it has drawn as many values as it was given.
+#[cfg(test)]
+pub(crate) struct Sequence {
+    drawn: u8,
+    available: u8,
+}
+
+#[cfg(test)]
+impl Sequence {
+    pub(crate) const fn new(available: u8) -> Self {
+        Self {
+            drawn: 0,
+            available,
+        }
+    }
+}
+
+#[cfg(test)]
+impl InstanceSource for Sequence {
+    fn draw(&mut self) -> Result<[u8; 32], IdentityFailure> {
+        if self.drawn == self.available {
+            return Err(IdentityFailure::EntropyUnavailable);
+        }
+        self.drawn += 1;
+        Ok([self.drawn; 32])
     }
 }
 
@@ -506,5 +570,47 @@ mod tests {
             OwnerRecordIdentity::fresh("intlify-verification-record-v0"),
             Err(IdentityFailure::InvalidToken)
         );
+    }
+
+    #[test]
+    fn a_source_supplies_only_the_value_of_an_identity_in_the_domain_its_producer_selects() {
+        let mut source = Sequence::new(3);
+        let record = RecordIdentity::fresh_from(CommonDomain::Record, &mut source).unwrap();
+        let run = RecordIdentity::fresh_from(CommonDomain::Run, &mut source).unwrap();
+        let owner =
+            OwnerRecordIdentity::fresh_from("intlify-config-owner-result-v0", &mut source).unwrap();
+        for (issued, expected) in [
+            (
+                serde_json::to_value(record).unwrap(),
+                json!({"domain": "intlify-verification-record-v0", "value": "01".repeat(32)}),
+            ),
+            (
+                serde_json::to_value(run).unwrap(),
+                json!({"domain": "intlify-measurement-run-v0", "value": "02".repeat(32)}),
+            ),
+            (
+                serde_json::to_value(owner).unwrap(),
+                json!({"domain": "intlify-config-owner-result-v0", "value": "03".repeat(32)}),
+            ),
+        ] {
+            assert_eq!(issued, expected);
+        }
+        // A domain the owner cannot register is refused before anything is
+        // drawn, so the source's exhaustion is not what refuses it. A source
+        // that has nothing left issues nothing rather than a repeated value.
+        assert_eq!(
+            OwnerRecordIdentity::fresh_from("intlify-verification-record-v0", &mut source),
+            Err(IdentityFailure::InvalidToken)
+        );
+        assert_eq!(
+            RecordIdentity::fresh_from(CommonDomain::Record, &mut source),
+            Err(IdentityFailure::EntropyUnavailable)
+        );
+        assert_eq!(
+            OwnerRecordIdentity::fresh_from("intlify-config-owner-result-v0", &mut source),
+            Err(IdentityFailure::EntropyUnavailable)
+        );
+        // The operating system's source draws a new value every time.
+        assert_ne!(Entropy.draw().unwrap(), Entropy.draw().unwrap());
     }
 }

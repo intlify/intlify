@@ -448,6 +448,51 @@ mod tests {
     }
 
     #[test]
+    fn records_produced_from_one_source_are_the_same_bytes_every_time() {
+        use crate::identity::{IdentityFailure, Sequence};
+        use crate::pipeline::{self, Artifacts, Failure};
+
+        let run = recorded::<Sound>();
+        let produce = |available| pipeline::produce_from(&run, &mut Sequence::new(available));
+        let bytes = |artifacts: &Artifacts| {
+            [
+                artifacts.run_plan.clone(),
+                artifacts.evidence.clone().unwrap(),
+                artifacts.evaluation.clone(),
+                artifacts.report.clone(),
+            ]
+        };
+        let first = produce(3).unwrap();
+        let second = produce(3).unwrap();
+        assert_eq!(bytes(&first), bytes(&second));
+        assert_eq!(first.owner_result, second.owner_result);
+        assert_eq!(first.report_identity, second.report_identity);
+        // The Evidence Set's identity is drawn first, then the Run
+        // Evaluation's, then the report's.
+        for (record, value) in bytes(&first)[1..].iter().zip(["01", "02", "03"]) {
+            let record: serde_json::Value = serde_json::from_slice(record).unwrap();
+            assert_eq!(
+                record["envelope"]["recordIdentity"]["value"],
+                value.repeat(32)
+            );
+        }
+        // They are admitted like any other run's records, and a source with
+        // nothing left for the report produces no records at all.
+        assert!(pipeline::validate(&run, &first).is_ok());
+        assert_eq!(
+            produce(2).err(),
+            Some(Failure::Identity(IdentityFailure::EntropyUnavailable))
+        );
+        // The operating system's source issues new identities every time.
+        let ordinary = pipeline::produce(&run).unwrap();
+        assert_ne!(ordinary.report_identity, first.report_identity);
+        assert_ne!(
+            ordinary.report_identity,
+            pipeline::produce(&run).unwrap().report_identity
+        );
+    }
+
+    #[test]
     fn a_withheld_record_is_not_a_successful_run() {
         let observation = observe_smoke::<Sound>().unwrap();
         let records = observation.records();

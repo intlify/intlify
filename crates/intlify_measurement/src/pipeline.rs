@@ -18,7 +18,7 @@ pub use catalog::{validate, validate_records, Validation, ValidationFailure};
 use serde::Serialize;
 
 use crate::encoding::EncodingFailure;
-use crate::identity::{CommonDomain, IdentityFailure, RecordIdentity};
+use crate::identity::{CommonDomain, Entropy, IdentityFailure, InstanceSource, RecordIdentity};
 use crate::measurement::{Evaluation, Evidence, Report};
 use crate::owner::{OwnerFailure, OwnerRun};
 use crate::record::{EvaluationKind, EvidenceKind, ReportKind};
@@ -93,14 +93,34 @@ fn encode(record: &impl Serialize) -> Result<Vec<u8>, Failure> {
 
 /// Produce the common records from one run and its own owner document.
 pub fn produce<O: OwnerRun>(run: &O) -> Result<Artifacts, Failure> {
+    produce_from(run, &mut Entropy)
+}
+
+/// Produce the common records from one run and its own owner document,
+/// drawing each new record identity from `source`, in this order: one for
+/// the Evidence Set whenever the owner document resolves, whether or not any
+/// case is projected into it, then the Run Evaluation's, then the structured
+/// report's.
+pub fn produce_from<O: OwnerRun>(
+    run: &O,
+    source: &mut dyn InstanceSource,
+) -> Result<Artifacts, Failure> {
     let native = run.encode()?;
-    produce_with_owner(run, &[&native])
+    produce_records(run, &[&native], source)
 }
 
 /// Produce the common records from one run and the documents submitted for it.
 pub fn produce_with_owner<O: OwnerRun>(
     run: &O,
     owner_inputs: &[&[u8]],
+) -> Result<Artifacts, Failure> {
+    produce_records(run, owner_inputs, &mut Entropy)
+}
+
+fn produce_records<O: OwnerRun>(
+    run: &O,
+    owner_inputs: &[&[u8]],
+    source: &mut dyn InstanceSource,
 ) -> Result<Artifacts, Failure> {
     if owner_inputs.len() > MAX_OWNER_INPUTS
         || owner_inputs
@@ -124,7 +144,7 @@ pub fn produce_with_owner<O: OwnerRun>(
     let resolved = resolve::resolve(run, owner_inputs);
     let evidence = match &resolved.admitted {
         Some(admitted) => {
-            let identity = RecordIdentity::fresh(CommonDomain::Record)?;
+            let identity = RecordIdentity::fresh_from(CommonDomain::Record, source)?;
             match run.evidence(admitted, &identity)? {
                 Some(body) => Some(Evidence::seal(
                     EvidenceKind::Value,
@@ -139,13 +159,13 @@ pub fn produce_with_owner<O: OwnerRun>(
     };
     let evaluation = Evaluation::seal(
         EvaluationKind::Value,
-        RecordIdentity::fresh(CommonDomain::Record)?,
+        RecordIdentity::fresh_from(CommonDomain::Record, source)?,
         &run.producing_tool(),
         evaluate::evaluate(run, &resolved, evidence.as_ref())?,
     )?;
     let report = Report::seal(
         ReportKind::Value,
-        RecordIdentity::fresh(CommonDomain::Record)?,
+        RecordIdentity::fresh_from(CommonDomain::Record, source)?,
         &run.producing_tool(),
         evaluate::report::<O>(&evaluation, evidence.as_ref())?,
     )?;

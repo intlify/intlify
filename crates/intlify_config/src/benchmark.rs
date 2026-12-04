@@ -112,6 +112,8 @@ pub(crate) fn report_schema() -> Result<serde_json::Value, serde_json::Error> {
 }
 
 #[cfg(all(test, feature = "benchmark"))]
+mod canonical_fixtures;
+#[cfg(all(test, feature = "benchmark"))]
 mod inventory_tests;
 #[cfg(all(test, feature = "benchmark"))]
 mod profile_tests;

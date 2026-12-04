@@ -157,6 +157,17 @@ impl ObservedBuild {
         let document: BuildObservation =
             serde_json::from_value(value).map_err(|_| BuildIssue::MalformedEmbeddedObservation)?;
         document.check_build_binding()?;
+        Self::observed(document)
+    }
+
+    /// A build observation a test fixes instead of reading the one embedded
+    /// in this library. It is checked against nothing this build observed.
+    #[cfg(test)]
+    pub(super) fn fixed(document: BuildObservation) -> Result<Self, BuildIssue> {
+        Self::observed(document)
+    }
+
+    fn observed(document: BuildObservation) -> Result<Self, BuildIssue> {
         let mut frame = Frame::new("build-observation");
         frame.json(&serde_json::to_value(&document).map_err(|_| BuildIssue::Encoding)?);
         Ok(Self {

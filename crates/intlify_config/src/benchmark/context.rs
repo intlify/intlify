@@ -88,6 +88,31 @@ impl CaptureContext {
         )
     }
 
+    /// A memory run's context in which a test fixes every acquired input: the
+    /// build observation, the host view, and the observer with the
+    /// description it gives of itself.
+    #[cfg(test)]
+    pub(super) fn fixed_memory(
+        registry: &Registry,
+        build: ObservedBuild,
+        host: intlify_measurement::acquisition::host::HostView,
+        observer: Box<dyn MemoryObserver>,
+        description: ObserverDescription,
+    ) -> Result<Self, ContextAcquisitionIssue> {
+        let instrument = RunInstrument::Observer {
+            observer,
+            description,
+        };
+        let environment = ObservedEnvironment::fixed(host, instrument.description())
+            .map_err(ContextAcquisitionIssue::Environment)?;
+        Ok(Self {
+            profile: AdmittedProfile::memory_smoke(registry),
+            build,
+            environment,
+            instrument,
+        })
+    }
+
     fn with(
         profile: AdmittedProfile,
         build: ObservedBuild,
