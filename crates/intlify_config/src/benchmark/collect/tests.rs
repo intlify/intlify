@@ -6,6 +6,7 @@
 use intlify_measurement::acquisition::memory::ObserverDescription;
 use serde_json::{json, Value};
 
+use crate::benchmark::cases::ExpectedKind;
 use crate::benchmark::clock::tests::ScriptedClock;
 use crate::benchmark::clock::MonotonicClock;
 use crate::benchmark::descriptor::Method;
@@ -16,7 +17,6 @@ use crate::benchmark::operation::Operation;
 use crate::benchmark::quantity::{Quantity, Repetitions};
 use crate::benchmark::sample::{CaptureCapacity, CaptureFailureCause, CaptureStage};
 use crate::profile_fixtures::{minimal_config, reference};
-use crate::structural::selection::Selection;
 
 use super::*;
 
@@ -59,11 +59,14 @@ fn fixture_observation(prepared: &Prepared) -> (Observation, LogicalWork) {
         Output::Entry(Ok(doc)) => {
             assert_eq!(doc.decode::<Value>(doc.root()).unwrap(), minimal_config());
         }
-        Output::Structural(Ok(analysis)) => assert!(analysis.is_complete()),
+        Output::Structural(resolved) => {
+            assert_eq!(resolved.kind(), Some(ExpectedKind::StructuralComplete));
+        }
         Output::Authoring(Ok(Some(config))) => {
             assert_eq!(serde_json::to_value(config).unwrap(), minimal_config());
         }
-        Output::Select(Ok(Selection::Selected(selected))) => {
+        Output::Select(resolved) => {
+            let selected = resolved.result.as_ref().unwrap().as_ref().unwrap();
             assert_eq!(selected.id().as_str(), "app");
             assert_eq!(
                 serde_json::to_value(selected.resource_limits()).unwrap(),

@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use crate::input_limits::Bound;
 use crate::materialize::materialize_file;
-use crate::structural::selection::{
-    InvalidSelectorType, Selection, SelectionPrerequisite, SelectorInput,
-};
+use crate::resolver::evaluation::{Actual, Phase, Subject};
+use crate::resolver::profile_selection::SelectionSubject;
+use crate::resolver::structural_admission::CAPABILITY;
+use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
 use super::prepare::{configuration_schema, prepare, PreparationFailure};
@@ -242,7 +243,6 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
     use crate::benchmark::operation::{Output, Prepared};
     use crate::benchmark::work::LogicalWork;
     use crate::materialize::InputFailure;
-    use crate::structural::StructuralFailure;
     let mut edges = 0;
     for declaration in declarations() {
         let candidate =
@@ -271,27 +271,40 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert_eq!(violations.len(), 1);
                         assert_eq!(violations[0].actual, violations[0].limit.get() + 1);
                     }
-                    Output::Structural(Ok(analysis)) => {
-                        assert_eq!(analysis.issues().len(), 1);
-                        let StructuralFailure::StructuralWorkLimit { limit, actual } =
-                            analysis.issues()[0].reason
-                        else {
-                            panic!("wrong structural rejection");
-                        };
-                        assert_eq!(actual, limit.get() + 1);
+                    // The capability's bound holds the analysis back, its one
+                    // Finding naming the exact total, one past the bound.
+                    Output::Structural(resolved) => {
+                        let evaluation = &resolved.evaluation;
+                        let found = evaluation
+                            .issues()
+                            .filter(|key| key.unit().phase == Phase::StructuralAdmission)
+                            .collect::<Vec<_>>();
+                        assert_eq!(found.len(), 1);
+                        assert_eq!(*found[0].unit(), CAPABILITY);
+                        let exceeded = evaluation.limit(found[0]).unwrap();
+                        assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                        assert!(resolved.result.as_ref().unwrap().analysis.is_err());
                     }
                     // Selection applies `maxProfiles` to every declaration and
-                    // `maxProfileIdBytes` to the one it selects, and one past
-                    // either selects nothing.
-                    Output::Select(Ok(Selection::Unavailable(prerequisite))) => {
-                        assert_eq!(
-                            *prerequisite,
-                            if kind == LimitKind::Profiles {
-                                SelectionPrerequisite::ProfilesLimit
-                            } else {
-                                SelectionPrerequisite::DeclarationIdentity
-                            }
-                        );
+                    // `maxProfileIdBytes` to each declared Profile ID, and one
+                    // past either is its one Finding and selects nothing.
+                    Output::Select(resolved) => {
+                        let evaluation = &resolved.evaluation;
+                        let found = evaluation
+                            .issues()
+                            .filter(|key| key.unit().phase == Phase::ProfileSelection)
+                            .collect::<Vec<_>>();
+                        assert_eq!(found.len(), 1);
+                        let subject = match kind {
+                            LimitKind::Profiles => SelectionSubject::Profiles,
+                            _ => SelectionSubject::ProfileId(
+                                serde_json::from_value(serde_json::json!("app")).unwrap(),
+                            ),
+                        };
+                        assert_eq!(found[0].unit().subject, Subject::Selection(subject));
+                        let exceeded = evaluation.limit(found[0]).unwrap();
+                        assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                        assert!(resolved.result.as_ref().unwrap().is_err());
                     }
                     Output::Locale(Err(crate::locale::CanonicalizationFailure::ByteLimit {
                         limit,

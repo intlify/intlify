@@ -19,7 +19,8 @@ use crate::locale::Canonicalizer;
 use crate::materialize::materialize_file;
 use crate::model::ProfileId;
 use crate::resolver::entry::fixtures::FileFixture;
-use crate::resolver::limits::ConfirmedPolicy;
+use crate::resolver::evidence_metadata::fixtures::unbounded;
+use crate::resolver::limits::{ConfigurationInputLimits, ConfirmedPolicy};
 use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
@@ -28,6 +29,8 @@ use super::super::observation::Observation;
 use super::super::operation::{
     observer, Analysis, Config, ConfigFile, Operation, Output, Prepared, Schema,
 };
+use super::super::profile_selection::PreparedSelection;
+use super::super::structural_admission::{PreparedStage, Resolved as StructuralResolved};
 use super::super::work::LogicalWork;
 use super::policy_inputs::{capacity, tuple_of};
 use super::{
@@ -60,6 +63,36 @@ pub(in crate::benchmark) enum PreparationFailure {
 /// the resolver the committed input builds.
 pub(super) fn configuration_schema() -> &'static Schema {
     crate::construction::resolver::committed().configuration_schema()
+}
+
+/// The capability a structural admission or a profile selection case runs
+/// under: the owner fixture's, with the configuration bounds its entry and
+/// structural stages run under, and no bound on a Finding's Logical input
+/// path.
+fn stage_capability(input: InputLimits, structural: StructuralLimits) -> ImplementationCapability {
+    let mut limits = capacity();
+    limits.configuration_input = ConfigurationInputLimits {
+        value: input.value,
+        structural,
+    };
+    ImplementationCapability::fixture_owned(limits).with_evidence_metadata(unbounded())
+}
+
+/// The stages up to structural admission over `source` under the owner
+/// fixture's capacity, as a case over that file prepares them.
+#[cfg(test)]
+pub(in crate::benchmark) fn stage_of(
+    source: Arc<[u8]>,
+    structural: StructuralLimits,
+) -> PreparedStage {
+    let (input, _) = fixture_capacity();
+    PreparedStage::new(
+        source,
+        (input, structural),
+        configuration_schema().clone(),
+        stage_capability(input, structural),
+    )
+    .expect("a file the fixture capacity admits")
 }
 
 /// The numbers are explicit owner fixture capacity, not resolver defaults or a
@@ -348,33 +381,28 @@ pub(in crate::benchmark) fn prepare(
             limits: input_limits,
         }
     } else {
-        let doc = Arc::new(
-            materialize_file(source, input_limits)
-                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-        );
-        let schema = configuration_schema().clone();
+        let stage = PreparedStage::new(
+            source,
+            (input_limits, structural_limits),
+            configuration_schema().clone(),
+            stage_capability(input_limits, structural_limits),
+        )
+        .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
         match declaration.operation {
-            Operation::StructuralAnalysis => Prepared::Structural {
-                schema,
-                doc,
-                limits: structural_limits,
-            },
-            Operation::AuthoringConstruction => {
-                let analysis = schema
-                    .analyze(doc, structural_limits)
-                    .map_err(|_| PreparationFailure::CoreInvariant)?;
-                if !analysis.is_complete() {
-                    return Err(PreparationFailure::PrerequisiteUnavailable);
-                }
-                Prepared::Authoring(analysis)
-            }
+            Operation::StructuralAnalysis => Prepared::Structural(Box::new(stage)),
+            // The completely admitted value: the analysis an untimed run of
+            // structural admission, after the stages before it, admitted
+            // whole.
+            Operation::AuthoringConstruction => Prepared::Authoring(
+                stage
+                    .resolve()
+                    .and_then(StructuralResolved::into_whole)
+                    .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+            ),
             Operation::ProfileSelection => {
-                let analysis = schema
-                    .analyze(doc, structural_limits)
-                    .map_err(|_| PreparationFailure::CoreInvariant)?;
                 let bound = structural_limits.max_profile_id_bytes;
                 let selector = selector_input(declaration.selector, bound);
-                Prepared::Select { analysis, selector }
+                Prepared::Select(Box::new(PreparedSelection { stage, selector }))
             }
             Operation::FileMaterialization
             | Operation::LocaleCanonicalization
@@ -401,13 +429,17 @@ pub(in crate::benchmark) fn prepare(
         Prepared::Entry { source, limits } => {
             Output::Entry(materialize_file(Arc::clone(source), *limits))
         }
-        Prepared::Structural {
-            schema,
-            doc,
-            limits,
-        } => Output::Structural(schema.analyze(Arc::clone(doc), *limits)),
+        Prepared::Structural(prepared) => Output::Structural(Box::new(
+            prepared
+                .resolve()
+                .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+        )),
         Prepared::Authoring(analysis) => Output::Authoring(analysis.construct()),
-        Prepared::Select { analysis, selector } => Output::Select(analysis.select(selector)),
+        Prepared::Select(prepared) => Output::Select(Box::new(
+            prepared
+                .resolve()
+                .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+        )),
         Prepared::Locale { .. } | Prepared::Icu4xLocale { .. } => {
             unreachable!("locale preparation has no file stages")
         }
@@ -434,17 +466,9 @@ pub(in crate::benchmark) fn prepare(
     let kind = match &output {
         Output::Entry(Ok(_)) => ExpectedKind::Materialized,
         Output::Entry(Err(_)) => ExpectedKind::EntryFailure,
-        Output::Structural(Ok(analysis)) => {
-            if analysis.is_complete() {
-                ExpectedKind::StructuralComplete
-            } else {
-                ExpectedKind::StructuralBlocked
-            }
-        }
+        Output::Structural(resolved) => resolved.kind().ok_or(PreparationFailure::CoreInvariant)?,
         Output::Authoring(Ok(Some(_))) => ExpectedKind::AuthoringComplete,
-        Output::Select(Ok(Selection::Selected(_))) => ExpectedKind::Selected,
-        Output::Select(Ok(Selection::Rejected(_))) => ExpectedKind::SelectionRejected,
-        Output::Select(Ok(Selection::Unavailable(_))) => ExpectedKind::SelectionUnavailable,
+        Output::Select(resolved) => resolved.kind().ok_or(PreparationFailure::CoreInvariant)?,
         _ => return Err(PreparationFailure::CoreInvariant),
     };
     if kind != declaration.expected_kind {
@@ -1343,7 +1367,6 @@ fn prepare_evidence(declaration: &Declaration) -> Result<Candidate, PreparationF
     use super::evidence_inputs::EvidenceBound;
     use crate::benchmark::evidence::outcome::PreparedOutcome;
     use crate::benchmark::evidence::Retained;
-    use crate::resolver::evidence_metadata::fixtures::unbounded;
 
     let (recipe, programmatic) = match declaration.fixture {
         Recipe::Evidence(recipe) => (recipe, None),

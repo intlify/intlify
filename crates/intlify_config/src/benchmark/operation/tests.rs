@@ -5,11 +5,14 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use crate::benchmark::cases::ExpectedKind;
 use crate::benchmark::clock::{tests::ScriptedClock, MonotonicClock};
 use crate::benchmark::quantity::Quantity;
 use crate::input_limits::Bound;
 use crate::profile_fixtures::{minimal_config, reference};
-use crate::structural::StructuralFailure;
+use crate::resolver::evaluation::{Code, IssueKey, Phase};
+use crate::structural::selection::SelectorInput;
+use crate::structural::StructuralLimits;
 
 use super::*;
 
@@ -39,24 +42,14 @@ fn analysis(value: &Value) -> Analysis {
 
 pub(crate) fn operations() -> [Prepared; 20] {
     let source: Arc<[u8]> = Arc::from(serde_json::to_vec(&minimal_config()).unwrap());
-    let doc = Arc::new(
-        materialize_file(Arc::clone(&source), crate::materialize_tests::limits()).unwrap(),
-    );
     [
         Prepared::Entry {
             source,
             limits: crate::materialize_tests::limits(),
         },
-        Prepared::Structural {
-            schema: Schema::for_model().unwrap(),
-            doc,
-            limits: capacity(),
-        },
-        Prepared::Authoring(analysis(&minimal_config())),
-        Prepared::Select {
-            analysis: analysis(&minimal_config()),
-            selector: SelectorInput::absent(capacity().max_profile_id_bytes),
-        },
+        minimal_operation(Operation::StructuralAnalysis),
+        minimal_operation(Operation::AuthoringConstruction),
+        minimal_operation(Operation::ProfileSelection),
         Prepared::Locale {
             core: Arc::new(
                 crate::locale::Canonicalizer::bind(
@@ -84,6 +77,36 @@ pub(crate) fn operations() -> [Prepared; 20] {
         programmatic_operation(),
         replay_operation(),
     ]
+}
+
+/// Structural admission, authoring-model construction, or profile
+/// selection over the minimal configuration, as its first case prepares it.
+fn minimal_operation(operation: Operation) -> Prepared {
+    use crate::benchmark::cases::{declarations, Recipe};
+
+    let declaration = declarations()
+        .into_iter()
+        .find(|case| case.operation == operation && case.fixture == Recipe::Minimal)
+        .unwrap();
+    crate::benchmark::cases::prepare::prepare(&declaration)
+        .unwrap()
+        .prepared
+}
+
+/// The stages up to structural admission over `value` under `capacity`.
+fn stage(value: &Value) -> structural_admission::PreparedStage {
+    crate::benchmark::cases::prepare::stage_of(
+        Arc::from(serde_json::to_vec(value).unwrap()),
+        capacity(),
+    )
+}
+
+/// Profile selection of `selector` over `value` under `capacity`.
+fn selection(value: &Value, selector: SelectorInput) -> Prepared {
+    Prepared::Select(Box::new(profile_selection::PreparedSelection {
+        stage: stage(value),
+        selector,
+    }))
 }
 
 /// The replay of the set of one file entry's invocation of 015's example, as
@@ -294,11 +317,14 @@ fn every_active_pair_calls_its_real_core_operation_between_exact_markers() {
                 let value: Value = doc.decode(doc.root()).unwrap();
                 assert_eq!(value, minimal_config());
             }
-            Output::Structural(Ok(result)) => assert!(result.is_complete()),
+            Output::Structural(resolved) => {
+                assert_eq!(resolved.kind(), Some(ExpectedKind::StructuralComplete));
+            }
             Output::Authoring(Ok(Some(config))) => {
                 assert_eq!(serde_json::to_value(config).unwrap(), minimal_config());
             }
-            Output::Select(Ok(Selection::Selected(selected))) => {
+            Output::Select(resolved) => {
+                let selected = resolved.result.as_ref().unwrap().as_ref().unwrap();
                 assert_eq!(selected.id().as_str(), "app");
                 assert_eq!(
                     serde_json::to_value(selected.resource_limits()).unwrap(),
@@ -540,16 +566,19 @@ fn expected_blocked_operations_can_have_valid_completed_observations() {
         source: Arc::from(&b"{bad"[..]),
         limits: crate::materialize_tests::limits(),
     };
-    let structural = Prepared::Structural {
-        schema: Schema::for_model().unwrap(),
-        doc: Arc::new(
-            materialize_file(Arc::from(&b"{}"[..]), crate::materialize_tests::limits()).unwrap(),
-        ),
-        limits: capacity(),
-    };
-    let select = Prepared::Select {
-        analysis: analysis(&minimal_config()),
-        selector: SelectorInput::string("unknown", capacity().max_profile_id_bytes),
+    let structural = Prepared::Structural(Box::new(stage(&json!({}))));
+    let select = selection(
+        &minimal_config(),
+        SelectorInput::string("unknown", capacity().max_profile_id_bytes),
+    );
+    // Each blocked stage reports its one Finding: the missing `schemaVersion`,
+    // which holds the analysis back, and the selector naming no declaration.
+    let found = |evaluation: &Evaluation, phase| {
+        evaluation
+            .issues()
+            .filter(|key| key.unit().phase == phase)
+            .map(IssueKey::code)
+            .collect::<Vec<_>>()
     };
     for prepared in [entry, structural, select] {
         let measured = prepared.once(&ScriptedClock::nanos([0, 1])).unwrap();
@@ -558,12 +587,20 @@ fn expected_blocked_operations_can_have_valid_completed_observations() {
                 error.reason,
                 crate::materialize::InputFailure::Syntax { .. }
             )),
-            Output::Structural(Ok(result)) => assert_eq!(
-                result.issues()[0].reason,
-                StructuralFailure::SchemaVersionMissing
-            ),
-            Output::Select(Ok(Selection::Rejected(reason))) => {
-                assert_eq!(*reason, SelectionFailure::Unknown { bytes: 7 });
+            Output::Structural(resolved) => {
+                assert_eq!(resolved.kind(), Some(ExpectedKind::StructuralBlocked));
+                assert!(resolved.result.as_ref().unwrap().analysis.is_err());
+                assert_eq!(
+                    found(&resolved.evaluation, Phase::StructuralAdmission),
+                    [Code::RequiredFieldMissing]
+                );
+            }
+            Output::Select(resolved) => {
+                assert_eq!(resolved.kind(), Some(ExpectedKind::SelectionRejected));
+                assert_eq!(
+                    found(&resolved.evaluation, Phase::ProfileSelection),
+                    [Code::SelectorUnknown]
+                );
             }
             _ => panic!("expected a completed blocked operation"),
         }
@@ -661,18 +698,20 @@ fn semantic_mutations_change_complete_authoring_and_structural_observations() {
 #[test]
 fn unknown_and_rejected_selectors_never_enter_checksums_by_their_raw_content() {
     let bound = capacity().max_profile_id_bytes;
-    let analyzed = analysis(&minimal_config());
+    let observed = |selector: &str| {
+        selection(&minimal_config(), SelectorInput::string(selector, bound))
+            .once(&ScriptedClock::nanos([0, 1]))
+            .unwrap()
+            .output
+            .observe()
+            .unwrap()
+    };
     for (a, b) in [
         ("secret-a", "secret-b"),
         ("BAD", "NEW"),
         (&"a".repeat(257), &"b".repeat(2000)),
     ] {
-        let a = analyzed.select(&SelectorInput::string(a, bound)).unwrap();
-        let b = analyzed.select(&SelectorInput::string(b, bound)).unwrap();
-        assert_eq!(
-            observe_selection(&a).unwrap(),
-            observe_selection(&b).unwrap()
-        );
+        assert_eq!(observed(a), observed(b));
     }
 }
 
@@ -716,4 +755,48 @@ fn checksum_codec_has_canonical_encoding_and_unambiguous_framing() {
         serde_json::from_str::<observation::Digest>(&format!("\"{}\"", "A".repeat(64))).is_err()
     );
     assert!(serde_json::from_str::<observation::Digest>("17").is_err());
+}
+
+/// A structural admission or profile selection case whose earlier stages
+/// refuse its file fails before the start read: the stages before the start
+/// mark leave the timed stage nothing to take.
+#[test]
+fn a_stage_whose_prior_stages_refuse_its_file_fails_before_the_start_read() {
+    let refused = || {
+        let mut stage = stage(&minimal_config());
+        stage.input.raw.max_file_bytes = Bound::new(1).unwrap();
+        stage
+    };
+    let structural = Prepared::Structural(Box::new(refused()));
+    let select = Prepared::Select(Box::new(profile_selection::PreparedSelection {
+        stage: refused(),
+        selector: SelectorInput::absent(capacity().max_profile_id_bytes),
+    }));
+    for prepared in [structural, select] {
+        assert!(!prepared.prerequisites_admitted());
+        let clock = ScriptedClock::nanos([0, 1]);
+        assert!(matches!(
+            prepared.once(&clock),
+            Err(MeasurementFailure::PrerequisiteUnavailable)
+        ));
+        assert_eq!(clock.remaining(), 2);
+    }
+}
+
+/// The timed structural admission records into the evaluation the stages
+/// before its start mark recorded into, as an untimed invocation does.
+#[test]
+fn the_timed_stage_records_into_the_evaluation_its_prior_stages_recorded() {
+    let Prepared::Structural(prepared) = minimal_operation(Operation::StructuralAnalysis) else {
+        unreachable!()
+    };
+    let untimed = prepared.resolve().unwrap();
+    let Output::Structural(timed) = Prepared::Structural(prepared)
+        .once(&ScriptedClock::nanos([0, 1]))
+        .unwrap()
+        .output
+    else {
+        unreachable!()
+    };
+    assert_eq!(timed.evaluation, untimed.evaluation);
 }

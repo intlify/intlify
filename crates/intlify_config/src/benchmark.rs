@@ -52,6 +52,8 @@ mod operation;
 #[cfg(feature = "benchmark")]
 mod profile;
 #[cfg(feature = "benchmark")]
+mod profile_selection;
+#[cfg(feature = "benchmark")]
 mod reresolution;
 #[cfg(feature = "benchmark")]
 mod resolved_binding;
@@ -65,6 +67,10 @@ mod sample;
 mod shared;
 #[cfg(feature = "benchmark")]
 mod snapshot_admission;
+#[cfg(feature = "benchmark")]
+mod stage_records;
+#[cfg(feature = "benchmark")]
+mod structural_admission;
 #[cfg(feature = "benchmark")]
 mod target_group;
 #[cfg(feature = "benchmark")]

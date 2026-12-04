@@ -697,7 +697,7 @@ where
 
 /// Whether a phase established `result`, or the causes of its absence: what
 /// a semantic group's owner waits on.
-fn held<T>(result: Result<T, &Causes>) -> Admitted<()> {
+pub(crate) fn held<T>(result: Result<T, &Causes>) -> Admitted<()> {
     result.map(|_| ()).map_err(Causes::clone)
 }
 

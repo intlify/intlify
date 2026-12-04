@@ -7,7 +7,7 @@
 
 use crate::benchmark::locale_icu4x::PreparedEngine;
 use crate::benchmark::locale_resolution::Canonicalizers;
-use crate::benchmark::observation::{document, Digest, Frame};
+use crate::benchmark::observation::{Digest, Frame};
 use crate::benchmark::operation::Prepared;
 use crate::benchmark::workflow::{RawEntry, RawInvocation};
 use crate::boundary::snapshot::{SnapshotReport, SubmittedNode};
@@ -39,6 +39,7 @@ pub(in crate::benchmark) enum ContextFailure {
     WorkflowInputMismatch,
     ReplayInputMismatch,
     SnapshotInputMismatch,
+    StageInputMismatch,
 }
 
 pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
@@ -82,31 +83,23 @@ pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
             frame.bytes(source);
             input_limits(&mut frame, *limits);
         }
-        Prepared::Structural {
-            schema,
-            doc,
-            limits,
-        } => {
-            frame.digest(document(doc).identity());
-            frame.json(schema.schema_body());
-            structural_limits(&mut frame, *limits);
-        }
+        Prepared::Structural(prepared) => stage_input(&mut frame, candidate, prepared)?,
         Prepared::Authoring(analysis) => {
             // Complete prepared input, including source, schema, bounds, and
             // admitted fragments; not just a claim that preparation succeeded.
             frame.digest(analysis.benchmark_observation().identity());
         }
-        Prepared::Select { analysis, selector } => {
+        Prepared::Select(prepared) => {
             let expected = selector_input(
                 candidate.declaration.selector,
-                analysis.benchmark_profile_id_bound(),
+                prepared.stage.structural.max_profile_id_bytes,
             );
-            if !selector.benchmark_matches_fixture(&expected) {
+            if !prepared.selector.benchmark_matches_fixture(&expected) {
                 return Err(ContextFailure::SelectorMismatch);
             }
             // The declaration already names the fixed non-secret selector
             // recipe. Never hash or disclose an arbitrary submitted string.
-            frame.digest(analysis.benchmark_observation().identity());
+            stage_input(&mut frame, candidate, &prepared.stage)?;
         }
         Prepared::Locale { core, input } => {
             let Recipe::Locale(recipe) = candidate.declaration.fixture else {
@@ -729,6 +722,46 @@ fn evidence_input(
     }
     frame.text(intact.semantic_digest().as_str());
     frame.json(&serde_json::to_value(facts).map_err(|_| ContextFailure::Encoding)?);
+    Ok(())
+}
+
+/// The stages up to structural admission: the file the case's recipe spells,
+/// the bounds entry admission and the analysis run under, the schema, every
+/// bound of the capability, and the project-profile assertion beside the
+/// specification the resolver supports in its slot.
+fn stage_input(
+    frame: &mut Frame,
+    candidate: &Candidate,
+    prepared: &crate::benchmark::structural_admission::PreparedStage,
+) -> Result<(), ContextFailure> {
+    let asserted = prepared
+        .specifications
+        .project_profile
+        .as_ref()
+        .ok_or(ContextFailure::StageInputMismatch)?;
+    if *prepared.source != *candidate.declaration.fixture.source() {
+        return Err(ContextFailure::StageInputMismatch);
+    }
+    frame.bytes(&prepared.source);
+    input_limits(frame, prepared.input);
+    structural_limits(frame, prepared.structural);
+    frame.json(prepared.schema.schema_body());
+    for (id, bound) in prepared.capability.policy_comparable().bounds() {
+        frame.text(id.group.path());
+        frame.text(id.name);
+        frame.uint(bound.get());
+    }
+    for (id, bound) in prepared.capability.bootstrap_only().bounds() {
+        frame.text(id.group.path());
+        frame.text(id.name);
+        frame.uint(bound.get());
+    }
+    frame.text(asserted.identity);
+    frame.text(asserted.revision);
+    let active = prepared.supported.project_profile();
+    frame.text(active.specification.identity);
+    frame.text(active.specification.revision);
+    frame.text(active.semantic_digest);
     Ok(())
 }
 

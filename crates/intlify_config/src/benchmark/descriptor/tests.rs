@@ -1295,3 +1295,44 @@ fn every_interval_excludes_the_work_015_keeps_outside_it() {
         }
     }
 }
+
+/// An interval that runs one whole resolver stage names its stage's work
+/// between its marks, and the stages each repetition runs before its start
+/// mark among what it leaves out; authoring-model construction names the
+/// whole-root admission its preparation ran. Every other interval keeps one
+/// preserved core invocation.
+#[test]
+fn a_whole_stage_boundary_names_its_stage_and_what_runs_before_it() {
+    let core = [
+        "preserved-core-invocation",
+        "ordinary-complete-result-construction",
+        "complete-output-black-box",
+    ];
+    for operation in Operation::ALL {
+        let boundary = Boundary::for_operation(operation);
+        let (identity, before) = match operation {
+            Operation::StructuralAnalysis => (
+                "structural-admission/0",
+                "project-profile-and-entry-admission-on-a-fresh-evaluation",
+            ),
+            Operation::ProfileSelection => (
+                "profile-selection/0",
+                "project-profile-entry-and-structural-admission-on-a-fresh-evaluation",
+            ),
+            Operation::AuthoringConstruction => (
+                "authoring-model-construction/0",
+                "whole-root-structural-admission-in-preparation",
+            ),
+            _ => {
+                assert_eq!(boundary.included_markers, core, "{operation:?}");
+                continue;
+            }
+        };
+        assert_eq!(boundary.identity, identity);
+        assert!(boundary.excluded_markers.iter().any(|each| each == before));
+        assert!(boundary
+            .included_markers
+            .iter()
+            .all(|each| each != before && !core.contains(&each.as_str())));
+    }
+}

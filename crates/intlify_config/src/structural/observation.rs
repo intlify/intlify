@@ -50,6 +50,12 @@ impl<Policy, Target> StructuralAnalysis<Policy, Target> {
         self.doc.counts().expect("the benchmark analyzes files")
     }
 
+    /// Each value's rank in the analyzed document's canonical preorder,
+    /// which a later stage's observation names a value by.
+    pub(crate) fn benchmark_document_order(&self) -> BTreeMap<NodeId, u64> {
+        observation::document_order(&self.doc)
+    }
+
     pub(crate) fn benchmark_profile_counts(&self) -> Option<(u64, u64)> {
         let NodeKind::Object(profiles) = self.doc.node(self.profiles?).kind() else {
             return None;

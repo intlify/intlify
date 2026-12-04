@@ -132,6 +132,40 @@ fn join<K: Ord>(held: &mut BTreeMap<K, Causes>, key: K, causes: &Causes) {
     held.insert(key, joined);
 }
 
+/// Where a candidate that did not pass looked, as a benchmark observes what
+/// structural admission left: at a value, at the value of an entry whose key
+/// it checked, or at an object lacking the member it names.
+#[cfg(feature = "benchmark")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Looked<'a> {
+    Value,
+    Key,
+    Missing(&'a str),
+}
+
+#[cfg(feature = "benchmark")]
+impl ValueAdmissions {
+    /// Every place a candidate that did not pass looked, with the causes it
+    /// left there: the value it looked at, or the object lacking the member
+    /// it requires, how it looked there, and the causes.
+    pub(crate) fn benchmark_rejected(&self) -> impl Iterator<Item = (NodeId, Looked<'_>, &Causes)> {
+        let values = self
+            .values
+            .iter()
+            .map(|(&value, causes)| (value, Looked::Value, causes));
+        let keys = self
+            .keys
+            .iter()
+            .map(|(&entry, causes)| (entry, Looked::Key, causes));
+        let missing = self.missing.iter().flat_map(|(&object, members)| {
+            members
+                .iter()
+                .map(move |(name, causes)| (object, Looked::Missing(name), causes))
+        });
+        values.chain(keys).chain(missing)
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::sync::Arc;

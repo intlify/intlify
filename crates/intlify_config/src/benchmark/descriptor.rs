@@ -34,8 +34,72 @@ pub(super) struct Boundary {
     direct_children: Vec<String>,
 }
 
+/// What an interval includes, in order from its start mark to its end mark,
+/// and what runs before its start mark beyond what every interval leaves
+/// out. An interval that runs one whole resolver stage names the stage's
+/// work and the stages run before it, on the evaluation of the repetition's
+/// own; authoring-model construction names the whole-root admission its
+/// preparation ran. Every other interval is one preserved core invocation.
+const fn markers(operation: Operation) -> (&'static [&'static str], Option<&'static str>) {
+    match operation {
+        Operation::StructuralAnalysis => (
+            &[
+                "structural-admission-over-the-materialized-value",
+                "materialized-dependency-owner",
+                "configuration-schema-selection-checks",
+                "schema-guided-analysis-within-the-capability-bound",
+                "scope-level-candidates-and-their-findings",
+                "profile-specification-group-owner",
+                "structural-admission-result-black-box",
+            ],
+            Some("project-profile-and-entry-admission-on-a-fresh-evaluation"),
+        ),
+        Operation::ProfileSelection => (
+            &[
+                "profile-selection-over-the-structural-admission-result",
+                "declaration-count-and-profile-id-bound-checks",
+                "selector-checks-and-their-findings",
+                "provisional-declaration-selection",
+                "profile-selection-result-black-box",
+            ],
+            Some("project-profile-entry-and-structural-admission-on-a-fresh-evaluation"),
+        ),
+        Operation::AuthoringConstruction => (
+            &[
+                "authoring-model-construction-over-the-completely-admitted-value",
+                "complete-authoring-model-construction",
+                "complete-authoring-model-black-box",
+            ],
+            Some("whole-root-structural-admission-in-preparation"),
+        ),
+        _ => (
+            &[
+                "preserved-core-invocation",
+                "ordinary-complete-result-construction",
+                "complete-output-black-box",
+            ],
+            None,
+        ),
+    }
+}
+
 impl Boundary {
     pub(super) fn for_operation(operation: Operation) -> Self {
+        let (included, before) = markers(operation);
+        let mut excluded = vec![
+            "fixture-and-input-acquisition",
+            "immutable-input-preparation",
+        ];
+        excluded.extend(before);
+        excluded.extend([
+            "clock-and-collector-setup",
+            "operation-dispatch-and-handle-cloning",
+            "input-and-invocation-black-box",
+            "duration-subtraction-conversion-and-aggregation",
+            "semantic-observation-and-validation",
+            "reporting",
+            "output-destruction-and-teardown",
+        ]);
         Self {
             identity: operation.boundary().into(),
             revision: "0".into(),
@@ -44,24 +108,10 @@ impl Boundary {
             cost: operation.cost().into(),
             metric: "wall_duration".into(),
             occurrence_policy: "single".into(),
-            first_included_marker: "preserved-core-invocation".into(),
-            final_included_marker: "complete-output-black-box".into(),
-            included_markers: strings(&[
-                "preserved-core-invocation",
-                "ordinary-complete-result-construction",
-                "complete-output-black-box",
-            ]),
-            excluded_markers: strings(&[
-                "fixture-and-input-acquisition",
-                "immutable-input-preparation",
-                "clock-and-collector-setup",
-                "operation-dispatch-and-handle-cloning",
-                "input-and-invocation-black-box",
-                "duration-subtraction-conversion-and-aggregation",
-                "semantic-observation-and-validation",
-                "reporting",
-                "output-destruction-and-teardown",
-            ]),
+            first_included_marker: included.first().copied().unwrap_or_default().into(),
+            final_included_marker: included.last().copied().unwrap_or_default().into(),
+            included_markers: strings(included),
+            excluded_markers: strings(&excluded),
             // Only an end-to-end boundary declares an overlap: no component
             // names a parent, and no profiler span is active in this profile.
             direct_parents: Vec::new(),

@@ -864,14 +864,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "245250c4a6265a9422163a977920129f44d6493c268ba920a8d9f92a8d427d10",
+      "inputContext": "464716d6bd7d78c4b600c06c07496613873d43d08252eb1c4d7dac372323a257",
       "result": {
-        "shared": "dfcf66811e3f393b5f48569a6e62977f8ed3526e2c5683b27e53fa2ead87c834",
-        "entry": "2012d733479df5da420603d6a728653eb949c85e11c3daf1b3b93ccb78363d47"
+        "shared": "be0f62832fcecc6eb505183a942069eb4bf9b1e0cc2d63150ef52ca572b7a4d7",
+        "entry": "fdb2c886a4f126da7e946f065e41722ec9103d4835c8f2f8c1dd6f72f0886664"
       },
-      "logicalWork": "5aae81737fc41d36fa88142fa9b07face23b073c5f76af716f79e7f993a6ace0",
+      "logicalWork": "3c84eafb86ecc83d972ec0017733fa91a1f5d06170c990247bf74a85c22c0c8e",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -939,24 +939,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -966,7 +948,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -975,29 +984,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1012,14 +1004,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "54eaa22b8c6947006fb1850dd789118e407cec33fe5596577de1264e387c77eb",
+      "inputContext": "603068523eb618627361be04afc6c178067a184740433c64e676af60b7659011",
       "result": {
-        "shared": "dfcf66811e3f393b5f48569a6e62977f8ed3526e2c5683b27e53fa2ead87c834",
-        "entry": "8f25002b1712010ed6ca843e3e66b030492ea8b66c2148789bbd1da61662d5f0"
+        "shared": "be0f62832fcecc6eb505183a942069eb4bf9b1e0cc2d63150ef52ca572b7a4d7",
+        "entry": "df9be3b5eaca2cafc773b4ddcaf9a90880c8ab4f85e2eb5d676d882e57d52942"
       },
-      "logicalWork": "5aae81737fc41d36fa88142fa9b07face23b073c5f76af716f79e7f993a6ace0",
+      "logicalWork": "3c84eafb86ecc83d972ec0017733fa91a1f5d06170c990247bf74a85c22c0c8e",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -1087,24 +1079,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -1114,7 +1088,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -1123,29 +1124,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1160,14 +1144,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "24891d4add9f589abed722c7f9dffb28a5cf9565aa11d3ed92e4df6ccfcbb037",
+      "inputContext": "e9128b63951a34af79ca0e69643eff34f59ffc70b2840e3260ba21bd2dbec68e",
       "result": {
-        "shared": "dfcf66811e3f393b5f48569a6e62977f8ed3526e2c5683b27e53fa2ead87c834",
-        "entry": "23fb2789365c97602bc61c4c65e1e2c5b355b4802cb776497b1715dc36ab9ed9"
+        "shared": "be0f62832fcecc6eb505183a942069eb4bf9b1e0cc2d63150ef52ca572b7a4d7",
+        "entry": "c1da4528e78a84a15ab1928b1eb0fbb25b90dbbae9bd74d20a7cc133e16c5363"
       },
-      "logicalWork": "7dde979c46817a0261a72f36b362e4fb955211438dd0ad94c1519b9c0774ae03",
+      "logicalWork": "81d645fbdc678ba7259cac9266d82b3f20e74ef3da65a6625981ec057fc00a5a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -1235,24 +1219,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -1262,7 +1228,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -1271,29 +1264,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1308,14 +1284,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "85960a0effbb4322dd0c65a6b07af4af6af948c3b79fb08236b15c77486c1bb1",
+      "inputContext": "29bd74396956eeb17ecb1e8c0b59ba4fb293905381166db56f8d28bf976e5e02",
       "result": {
-        "shared": "119276bb389f169b82f6d5afed9d27df3271fd4a747a6accd987c8b273eb6285",
-        "entry": "8eb3d56f549d28d6a3c3c28f0140b926b369150afa7b68e60bd4017c454e98ec"
+        "shared": "cf2541fa96e1367ebd8823a96fb48c94a08e1d05a2183cce44f65332df739d40",
+        "entry": "738ea023ebc0900150ab10cb31101eb1449886c9200fd8761efb8563e93b756e"
       },
-      "logicalWork": "ffd4aa01a5645eb06a0cc88f663dbe32621ee62ab93f635bf13ab81a4212c51f",
+      "logicalWork": "fb8c6695ded8f8e100451f71837f211a9bcbf4604a23c1b247bdc813d1b3ea47",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -1383,24 +1359,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -1410,7 +1368,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -1419,29 +1404,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1456,14 +1424,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "3b0f4f2358529344d1e9c7db5868a307087764b98bdf352a8640c02d31ab9329",
+      "inputContext": "b001c83167cd359d52fdb9a84f9dd164d883058ddb154ab2505f81dbd324fc42",
       "result": {
-        "shared": "e6ffff53feabe06f21eeb4f95143fce1d5f774b4f55a9cb58591df9bd788eed9",
-        "entry": "5aaeb8fd54e67e6ff3e510784a0738e5f0f00b67ffca198ee0a34d44faaf8d07"
+        "shared": "7881805071f679689b4a2ff32f729bfc002430608a37c662588a9a7b68abae46",
+        "entry": "2557446a3f6a1f78030852d6e4aa0e7438287e0884e874c4a08499102de0fe5c"
       },
-      "logicalWork": "8cbf83dd502febada70be68cce3a1ab418aac83742cdea6ac4419ae98cc55d29",
+      "logicalWork": "64c7f7f7818ab579a334ac0502a2ed969a76bc5ad9bfab362ee461fa743553e1",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -1531,24 +1499,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "16"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "6"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -1558,7 +1508,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2431"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2431"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -1567,29 +1544,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1749"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1604,14 +1564,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "97c990ccbe595c80917edb169be8bec036d2236977774a6de1b960c49fd3df7d",
+      "inputContext": "d221ca6ea8439ef1aa2d98e30e9a1a39dd2f42bb5e3120a4698af610d79c1994",
       "result": {
-        "shared": "7e014cc241b86821df53446802287d1d77585d1fc5b8322697307d85cdac54f8",
-        "entry": "dd6d4f22569ec18c7687b2c7f3179e5a1c593431092abb49702d84332b0188c8"
+        "shared": "0b5601b602900632a4d605f03fa48091e6f343b6b8053d2dac42b65b1130e2e7",
+        "entry": "185082dac1683d2f240a1f242d277a871f6cf629a4c7e2be0ce9636f0285c2fa"
       },
-      "logicalWork": "b5e64eda57657f82dda5668369d080b31e9a75b8f2162ec95111e28ccd8eb598",
+      "logicalWork": "6013d46f412e8735322816eee6ba18f01f19297522954ab57bfa99679a9b4244",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -1679,24 +1639,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -1706,7 +1648,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "197"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -1715,29 +1684,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "145"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -1752,7 +1704,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "94c3e32cd3fe3e73c0279b5bb585399e23818afc3d69648f8efd85b9b29b1551",
+      "inputContext": "54f103e36248c5df8a0d2c2e2fa6d25218fa40a8157b18529bc88e946db7556b",
       "result": {
         "shared": "1d409067b1f15dd44dd729692836fa24bcbb4c2335911ce21545c57fdc21b214",
         "entry": null
@@ -1900,7 +1852,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "110aa71cc0fd36c064e43eb91aed8c711efe52cdc9f12c564d394365e94f47f0",
+      "inputContext": "9161825947bc5761b2585c36537fc774a094fabb05ce85451b4691b62aa09e6d",
       "result": {
         "shared": "1d409067b1f15dd44dd729692836fa24bcbb4c2335911ce21545c57fdc21b214",
         "entry": null
@@ -2048,7 +2000,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "b2b4b19976a5625d3fec75dfac2b5040a4ec9e4601a5e2d5813cbff0d2b83958",
+      "inputContext": "5787a36f66d6359b00641a5344f0b01f3203535f8a512a459244665fc09f8ae0",
       "result": {
         "shared": "1d409067b1f15dd44dd729692836fa24bcbb4c2335911ce21545c57fdc21b214",
         "entry": null
@@ -2196,7 +2148,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "1200400f081dd083550d8b1cb01b067ef14651c817d5744a33fc803e731d4c1d",
+      "inputContext": "31bdc9529458821070ccbade5f35d51232aff82aff44b208a8a7e2f68fa643fe",
       "result": {
         "shared": "006d496ddb67d530be392fa5f99b941ac3526f2067b984a2cf145f499280cae3",
         "entry": null
@@ -2344,7 +2296,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "7cc0aa104ae77cc0bdcf644967ef60928ea19ff952026cec094c3b7a1f9c7768",
+      "inputContext": "2b22a4a0b1b155c4d1c6660db79641fdac2d349cce756b65155757d35383a6c2",
       "result": {
         "shared": "307106871c966616bf85e1bacfc2cb9304585d2e4eb5b900832966a2d7b1ce1a",
         "entry": null
@@ -2492,7 +2444,7 @@
         "selector": "absent",
         "expectedKind": "authoring-complete"
       },
-      "inputContext": "115cd5239c22d60c8246dd3751e133ad15d01074d352e3dc572ce69b54011af1",
+      "inputContext": "decfa3f50c430001ea6eb9eb719770c94b9de35c1d6b2d08ec0440effbc1e063",
       "result": {
         "shared": "41f4ab984012ae290cd6e64c91eedadeb14c1b3e90c6f4e9a22e3019eacd6b6b",
         "entry": null
@@ -2640,14 +2592,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "1f1470797b01f7228952f09049431312437121dab29d1a3134ea53ce627a02fb",
+      "inputContext": "937cec35def586920647656ac4b7b42fb516fe86cd9d2197e2703fd20c5212da",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "676a8087b6b9fa9c23f127f48f3f7849800053542d51b72df4f17aa4fc1b935d",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "e265dc5368b64752cedb412e940fd8d03a99d2a63a1c8f768a2b88750e1162fa",
+      "logicalWork": "2c3ed4ebcfbb2eaad8b5ddb11e11080556a62eea69a460f257a196e4a7cf0bf8",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -2733,48 +2685,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -2789,14 +2741,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "7886f628dbdc646207800b0e0c7992756c2a27111f4d3a6d47ff9a75676551a7",
+      "inputContext": "c4278199812a4425aa1578581ca1dcfa751565a4ca11e8ce7accf67570e1f8cb",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "d04932c076f9ed8b8d4b6b9f1bc149575683988f82af19140d131b5a62e901c4"
+        "shared": "676a8087b6b9fa9c23f127f48f3f7849800053542d51b72df4f17aa4fc1b935d",
+        "entry": "6b9450ccbe16b5fc9d091f982dc8bb505a976554d335c01060725b6897a781fb"
       },
-      "logicalWork": "e265dc5368b64752cedb412e940fd8d03a99d2a63a1c8f768a2b88750e1162fa",
+      "logicalWork": "2c3ed4ebcfbb2eaad8b5ddb11e11080556a62eea69a460f257a196e4a7cf0bf8",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -2882,48 +2834,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -2938,14 +2890,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "63fecda501645ced6987eee5b5acba3ef44985ef88c3d2f843ddcfd05e051f83",
+      "inputContext": "7875b4b1bc0352f621f03471689fbe37d8814572e22bf0efd51af9598b3ae91b",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "676a8087b6b9fa9c23f127f48f3f7849800053542d51b72df4f17aa4fc1b935d",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "92bc890c158a07add3da2092840a27e1c9f46802c73f9a9d345a20df3d489097",
+      "logicalWork": "f62dfc5934c8a92abcf5010e8dd3cc12a1474c659e989b20a303b1cc7400d577",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -3031,48 +2983,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -3087,14 +3039,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "4fe531aad46715c9f9f9560026214c9421e6f7c871b40d42f649cd070f08673a",
+      "inputContext": "7c9c56cb7fa704fc68c907057d159ed01d1857c2e8b0813660d0cdb7e55a3178",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "676a8087b6b9fa9c23f127f48f3f7849800053542d51b72df4f17aa4fc1b935d",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "038f6e7e839bf43555bfd4cb92696ba2bdbac7bfc5ae379953c260a45c07bf40",
+      "logicalWork": "229f4d8670e7790428d1216c8ec2db82c67580138bc45205249f12f2c8f792ef",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -3180,48 +3132,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -3236,14 +3188,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "0225f6d360071730b8f12b1908d0dfc5af02c4f6b7de882f83e44d3791460e62",
+      "inputContext": "24286c40548d1d651e93d66f6c808cbc40546da110b4c9f29c22586cb4b276d6",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "60a881a5e5e202ece8816ae96878b17b43bf0e3ca004493ff8eebe8e493cf8fa",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "f64a67f4a5f23618e02a90c4d6c7a37efc47c21f2af8e100ff0c6d1a3346ae48",
+      "logicalWork": "a689b5fad8158fb36fbcc375b92f47e7372d86bf4705b032bb1c97c58b03a547",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -3329,48 +3281,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "2956"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1749"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "21"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -3385,14 +3337,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "47f0b2cd25f03d155fa796d337e765fd2809fc310b3bfcc72ef30360b35c82a3",
+      "inputContext": "cf73dfb1108aacb757ec05d2b64a48dc4aa2e6d3051f26253be9a2366610d0cd",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "676a8087b6b9fa9c23f127f48f3f7849800053542d51b72df4f17aa4fc1b935d",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "ff2f720d854854a34234e1516326e562865800d304e06f49e92ec44db590adc0",
+      "logicalWork": "f914b1b5d9f2fd147e632b50405ec5244f339105d8ce54f01e8c1354d36ffd04",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -3478,48 +3430,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "227"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "145"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -5096,14 +5048,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "a3dda9dcb3edcbd9195e943eb9568e8934d7015edbc5934fd61ee2ab19894542",
+      "inputContext": "1882a3c161a41d926db69fed347b5dc297e3a670443c974a0d30b9621fbc0231",
       "result": {
-        "shared": "0eef7f21527124bccc14a9e9ff540de98dbe3d2577912262360e0f5b31fecb61",
-        "entry": "1c3566538da234080a4de24cc906e3950df5e7bf9f7e79519ba792a3aaef6cd3"
+        "shared": "4fe9ff99ea080a86700deb5a47f07571a8896a75398fa6b925ebf7e5bc62d6a3",
+        "entry": "a9be694a8e4f8b0c396a8522f7cf6c7b37dd1e73c64cf942beece7568d8f1ea2"
       },
-      "logicalWork": "59004731103b172c7a797d176ccc9871d9a0db26c7d3896c79488f01e632db64",
+      "logicalWork": "c8166dba2c57ef1934375fd120a686ae989e9d6974410e0b63debf173f701df1",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5171,24 +5123,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5198,7 +5132,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "4"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5207,29 +5168,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
+              "value": "1"
             }
           }
         ]
@@ -5244,14 +5188,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "443d22e2c6ab36aa3baf6b569ecc3afa9816bdf5b30ff3d965bce072c237b72e",
+      "inputContext": "c07d5a67b6f4be00c7e54c044353ecbe2c098893ff7c87084e6ca1f844c1775e",
       "result": {
-        "shared": "2f7b75bf61ca433630c788532fe83cc4299d6e50deea6ff0ae3783fb82d10ffb",
-        "entry": "d7fee50ccf933b51d2706dd6ab9f2198c8b3e3b146254df7565dd6fcca2d7cc6"
+        "shared": "5188ec5e83438b27c8c964d724dce1906bd8394b8ca91169229471fc99dc4a78",
+        "entry": "1c24c98da0f2fc0f61c68adc3ebe3eb9bba20d9b031ec9339a54d4284174a4a3"
       },
-      "logicalWork": "e6603ad939927fdf0c0b5ced359934817b50ef521355fa3ff336ed4822ea0026",
+      "logicalWork": "0e07371968e277c16d72522b36fd1ebec223a89cb4b275b362160d93001b10ec",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5319,24 +5263,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5346,7 +5272,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5355,29 +5308,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
+              "value": "1"
             }
           }
         ]
@@ -5392,14 +5328,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "bed448f8a2fc38ecf25609065978afc505ddb18cbe69942721ecabbc51944d5d",
+      "inputContext": "d5cf627c837d635101d2aa4a1366d04e419f8c9c958d98d2b8011c709b041d96",
       "result": {
-        "shared": "3d7fe4b659d720c493ab3c9c40559b3a6ab9da4ab2abb54b87c28e7ae51150d9",
-        "entry": "000db7501ae02a513be9aa021df58c00877a9af778dfce35cd2e58c0631f71da"
+        "shared": "c2aa17b89599a61575c5e3aeb57ee87916f04787ceba7d6e9767e030e513e8f7",
+        "entry": "90d64425e8de9828f3b5b0a68282eac2ca05a0571a64d01c670b6369176ddcaf"
       },
-      "logicalWork": "f6b008bd05791b1d604a412b63a177df8671f4807beacb5abd614a73f3776f80",
+      "logicalWork": "0dc35fe2af9024a588914cdd629eb5e3fe22f67e19f2b2335b403e5c6eb6c246",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5467,24 +5403,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5494,7 +5412,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5503,29 +5448,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
+              "value": "1"
             }
           }
         ]
@@ -5540,14 +5468,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "04809edbcb848fb6eeb9fc2adb82d9368b88c3fc1bd1710d3338170b1d53b34c",
+      "inputContext": "ab00e621f16299da7d0fd7c0c88b3ab606ab28297d122511c2550815c6bdf6c8",
       "result": {
-        "shared": "d83fb9c2033ab34217a735a0e81ef3d1fbb64798f7c28e58efe13abd73c28f14",
-        "entry": "af0a745ace822d64c632fc02090b72ff32a1585b1c56147d2b8ebee3ea7f0a7f"
+        "shared": "a973b553508eac28b9952908a9bf56fefd0feab9d7c9e61951f46d59403e56ed",
+        "entry": "295287e22bfb3696fa3293e9085c6a0700db2e9e84223d9812de27bbad5f7245"
       },
-      "logicalWork": "4d24d89e4824bd6bc6556a0b5bb580dd6a6b92b78bf0bff10810f900cd876434",
+      "logicalWork": "9fd19df77bec61db44c1f3fdb41be07f65b75018ad1abc5ab291edd985c7100e",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5615,24 +5543,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "unavailable",
-              "reason": "profile-container-not-admitted"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5642,7 +5552,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5651,29 +5588,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
+              "value": "1"
             }
           }
         ]
@@ -5688,14 +5608,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "0f8eec622c80712f4a91ce4accb4dd74aa8c417333ce7715000bf1d6620cc455",
+      "inputContext": "b0b60372eac19736fd02646861521885666413eea52483bcc452c3d52a40ed56",
       "result": {
-        "shared": "91e09b873948c84d3aeaafece8ebf04da2f1e33ef3e5bf84d60466663431d602",
-        "entry": "80d846f4caf5e4b14bb2e87a0fc51938087f4e1a7842500bfb1e6c835af7b047"
+        "shared": "8e49dbfa9c5f91322c5f991c998ead017c310145e82475845569f9a74ef05b3a",
+        "entry": "934b5b2ddb9a6e9d004e18f9b72b8e3c239cd0e02de826ee3dae54326f2d945e"
       },
-      "logicalWork": "a9a450affa42899656c3c82e1fcc587615405fa801f431ad4ab75c69a4711da4",
+      "logicalWork": "92e2dee5b5146c02d67dc2a9e4e663905c48f01d09a6d17fa48ef716c80c73bf",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5763,24 +5683,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5790,8 +5692,26 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "15"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "15"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
@@ -5799,16 +5719,7 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "5"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5817,11 +5728,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -5836,14 +5748,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "bb5100cfa164907237d9acef8198ca29275b20de9a78b41f4097e2865c6cc6a2",
+      "inputContext": "3a31b7991a42b34ef529b9f15eeb70514f00b4c2c5fa8d63aa50b80dd7a5a5a3",
       "result": {
-        "shared": "d55795c1f39e0a8ff445d85770f5a8791b903926b9b1ff411f0785aff0921179",
-        "entry": "6feb9e8881e2940cafff78f3512c94ba01af87c1b069852cd2d5c3d101f058cb"
+        "shared": "cbddc814a6f30a2e8df9a8ad1ff56de69f1cd87e3e723344c9056c25e3409ba9",
+        "entry": "41dd7ec3cfca9ae248b216ee2cb9934b858a326bf576c7157a9592c42ffa6d72"
       },
-      "logicalWork": "ad9e53fa617b5a445b7a5823341be3f0d26dc62ba6885c380e3b060591bb001e",
+      "logicalWork": "a3448be725a470d367cf9d7aef30ac698e1fc7cc881c108e38b396a56ef9b8bb",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -5911,24 +5823,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -5938,8 +5832,26 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
@@ -5947,16 +5859,7 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -5965,11 +5868,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -5984,14 +5888,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "f8386de8f000375043715a7e60ddea2f402e63acc4eca4c89d3e17313af248b9",
+      "inputContext": "f0e4f8c43897a947b4a875cbe7fd4300c41b7e97d7134a341cf6c39b48907fba",
       "result": {
-        "shared": "3b23c58f8c7e3913f4804f6a181573f9f911bcaccd45412913132980ae0f3d23",
-        "entry": "d3991ac86951ee995985c43221d44675ef68bfad9db45abe2a7a55b7787092cb"
+        "shared": "80cc3f0af8cdfd8fc910a955574c75867728384e4b5bfc9af2baf5af42141feb",
+        "entry": "b6c69b03f21f4fa018feeb26632e0dec8b809431dce03beb1a273f05e8f2e51b"
       },
-      "logicalWork": "68cb4bcd62fdd1aa82d6c1c78562c7ab22224be226f3b68434cae3c623418885",
+      "logicalWork": "a025402ef40ff66ba121a88464678b4785d03ac192ba20b9cee3562c09dd5a50",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -6059,24 +5963,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -6086,8 +5972,26 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "165"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "165"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
@@ -6095,16 +5999,7 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "109"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -6113,11 +6008,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -6132,14 +6028,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "0a51a07aae69330f7494c07cf8811de7545673dbd5dda285736ec1c2ef33072b",
+      "inputContext": "c55cf5ac2a69c7b15dce4aacd01fc5a4644ac4f92f3b08c4b5f4468c62afb83d",
       "result": {
-        "shared": "7f497c74c7699e973017b0b8284dcba858d0b7e0828fcca8e21cbe5eadacab61",
-        "entry": "cad2dbb470f3067ff79417a103ed515afd037c271ebb77fa3215c5e476ca00f8"
+        "shared": "c407190bffc4e8cacaf826379aeefe08c5e2688f3bfd0e2532561b66237f6ce2",
+        "entry": "46aa84317fbf9aa4c3e78ead9f18d73a4c441403d2616a75b89ae639a0cad2d7"
       },
-      "logicalWork": "b2636c78f331213e0c5c491d46c19d62c1df81c5bc25c98b5c2b271fe2e25545",
+      "logicalWork": "9d15777cd06f409881c5932cffd47e22d3de64e537a9c4fe705b138bad21440f",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -6207,24 +6103,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -6234,8 +6112,26 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "167"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "167"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
@@ -6243,16 +6139,7 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "116"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -6261,11 +6148,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -6280,14 +6168,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "328351bb5b2e7d76c5dd7d74aa84f3c63da0334244212c3969c6e26b24dcddf8",
+      "inputContext": "a8a457a6d8ae5d201ce48fe669cca925ff4cce380172622b6cc1de98589cdc77",
       "result": {
-        "shared": "4dcbd3baf6fa83d9680d914958b220e0128e1dd4e584e2d29439ebfd0dd3f4d5",
-        "entry": "55190c879064e38df6b49ac54f3e36f87a99d6c83c309ae753589c83735efaf8"
+        "shared": "543810657d8ededdfdf04a98fc19633abcae3a99988264b08802c0f11346be21",
+        "entry": "458d6cc26a07e8bf81c51477fe72dd6e592e49393bf56aafab13946a4704a98e"
       },
-      "logicalWork": "7a8b01f4ee4d4e25c6609671c5d859053beb28326009b4696eec93c32be49479",
+      "logicalWork": "112ed6f4fa3427af10cf556b246028c94d6e7131b44bba7957824a1ef574c0bc",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -6355,24 +6243,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "2"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "6"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -6382,8 +6252,26 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "176"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "176"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
@@ -6391,16 +6279,7 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "116"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -6409,11 +6288,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "7"
             }
           }
         ]
@@ -6428,14 +6308,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "691658c5eaae5ea68cc799b70b8a24a200083e17b7d9a6b3b57e87af1f1870bf",
+      "inputContext": "6bcad7872db852e2e5346bb07654bef2017d8c5926e68dd6a77112b545f798a4",
       "result": {
-        "shared": "56f948cd239baacab45ebda8ea43bb58e5c4d86069c6e5ada66ae5e2ed9c7d00",
-        "entry": "e65d2deb8f3bfd64a849572004febbc167be621440b51ab3acdabfe20e83c159"
+        "shared": "a7aec926f748d554181fbe33d530e929d46ef4aaae3e538520b100f34c1e11eb",
+        "entry": "36331017bde89adeef4401e543057d76a851c6d0417606543f9e3d2d5e2d8b3c"
       },
-      "logicalWork": "d56b336883750da0b81b3edbeb36d0659fb52f1a33c5dece117977d1925de86c",
+      "logicalWork": "65bfc57e84e79dd610c6a00d67538c03266b031be67f96e3156299fb1db64bb3",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -6503,24 +6383,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -6530,25 +6392,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "151"
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "104"
+              "value": "151"
             }
           },
           {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -6557,11 +6428,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -6576,14 +6448,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "11de1c9c86c91d4750c8012678d315ec5889ab6adaffa428905ee6c6a29b3bba",
+      "inputContext": "938a2e82da13bb4bb66dea88eb22650522c96f4447074e5d5a31471f30690137",
       "result": {
-        "shared": "b0b064bdf0b8db0518790fb2b35a7063f2119e9d2a493d8299e84bd6f9053805",
-        "entry": "c1b12ae9cc84b13a0dc3f9ffde82a9f521f97008381d16d33efb5be2641ce9c1"
+        "shared": "cf8fa3de7dd72aa7889be9b4a1e56880e583fb8a95e029b0fcf1923f04c57d6d",
+        "entry": "81f5a91b06532bf3d06e32faee6838e97bdc5d8c59ed66d6849ca7fbb552f766"
       },
-      "logicalWork": "9cf123989d10b0a8b9d290c985a768cf804af6161bb9b15aea57cc4e6090bd4c",
+      "logicalWork": "df080b6793807240c9e8708d497c5dbc628bbd09d7d4ca8d97a55da5a6eadd1a",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -6651,24 +6523,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "17"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "6"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -6678,25 +6532,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "534"
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "242"
+              "value": "534"
             }
           },
           {
-            "kind": "retained-schema-issues-including-alternatives",
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "32"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -6705,11 +6568,12 @@
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "224"
             }
           }
         ]
@@ -6724,14 +6588,14 @@
         "selector": "absent",
         "expectedKind": "selected"
       },
-      "inputContext": "6fe80972df8206dbbd09e3abd822ab57529a45ac0c4d457b7ab2ae4adf49565f",
+      "inputContext": "444d8ed4b98982c15a41352c08f2b2ae2df4a3c6942cf7826b82571f12921065",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "eb0c8622d67ad7275718cf36173cc4cf2a0b663289c1709bb34345b87b8fec29",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "7e30507912de9fbb767016104888d67af782583cf2572c884fec242fa225a3ff",
+      "logicalWork": "1b01c1096efbf1623472f91f582ad73d70a72bbf8e90a6688a8a71d166fec805",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -6817,47 +6681,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "not-applicable",
             "observation": {
               "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -6872,14 +6736,14 @@
         "selector": "absent",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "649df95f914a39a45b12a566234451ca486e7bfbe79860999d88637619826d7c",
+      "inputContext": "b501a3d5263a8ce4887a2eee32cbe3267f3b66aa51b034b5fe77fcdfae2c8291",
       "result": {
-        "shared": "8d25d3635e8416082ceed362d7624460a34cfd2c5c6121014246b7b4a9258546",
-        "entry": null
+        "shared": "2ecfc17537d19d32ae66233bb44469bd4b84efdbf878eb22b17e33963f0f3773",
+        "entry": "221def5daa1ab7a723b6cd2058b0bb71c1370bed3f77a821845df24ae4a5ddee"
       },
-      "logicalWork": "816fa0cf66adc8bb741283f612519421016489cfecc810a06cab8e1f9d80dd08",
+      "logicalWork": "99dd1f595d49526023efc7a0018339833904aa1849482d12d1650aad61f2c5fc",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -6965,47 +6829,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "2956"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1749"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "not-applicable",
             "observation": {
               "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "18"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7020,14 +6884,14 @@
         "selector": "unknown",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "65198a1d30dfb321b198eb26afe8522db9b1170613ed64e528f550c791513f75",
+      "inputContext": "f3b72d2b8ad4033cd053d4b6bc056ba8c85d193f7ff300b8fc3c40ceffd0a243",
       "result": {
-        "shared": "95630f318c0f5ef8e0cc1b3ac369aa3319956fd876c11d329d450a5f4ab78929",
-        "entry": null
+        "shared": "6d780e17c00aae274c0d737c6fa3fe2823e9c5889ddebf77455a426983fc53ff",
+        "entry": "b387d516a3f4518c6f4aa418356fb796296d64fd6a629ac3b145fcabca2a4d52"
       },
-      "logicalWork": "50ebb16679feae03c06c914c8baafbcc5206ceee4b5d7980cffc9ab41366d542",
+      "logicalWork": "fd2c89275552055b75cab05f6039655195d548bc7a0c27de6d33c18e72db776c",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7113,48 +6977,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "7"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7169,14 +7033,14 @@
         "selector": "invalid-syntax",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "0b32b298cdf88ffc2b78e066e7050b6a2b6a78f01add2ed4097be6ec100fc917",
+      "inputContext": "b088cdc7fbc6de45d4bbccbca5327774980e0a52559c52c1d1479aae73affd95",
       "result": {
-        "shared": "027c95f21fc3fd11bb2fb020070c7a65299a50c15ca23b8347059adff05fcc8b",
-        "entry": null
+        "shared": "c5a12d9f084246b9d350c757e8c294a95ef8449704a186a5bf0e21a5e3be5f8a",
+        "entry": "d2211b044c4f393e727b99d11f8a7a48654d62e41b6a3d9302cb2828290f7c9b"
       },
-      "logicalWork": "e265dc5368b64752cedb412e940fd8d03a99d2a63a1c8f768a2b88750e1162fa",
+      "logicalWork": "4ac64f9a794c6b61f3961282f705d0b47770154a4207b28af044635fa90fced3",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7262,48 +7126,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7318,14 +7182,14 @@
         "selector": "invalid-type",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "b494bd5a9bb5486f942d7d34c94e8847a636daa15b4783132f37a68d386c9666",
+      "inputContext": "95aaaf570559dae2636677b62f8b24a0b01c4dc7d5da69b6ddec136e60199d26",
       "result": {
-        "shared": "375814c270562d85fbdf0cb1eec3b9710d4348f344cafeb8d026b85a525c9af5",
-        "entry": null
+        "shared": "5859ce1d74af9d0b521077a7b3b4f6c06db2383694b7cfa8cee4211e6c4377fe",
+        "entry": "594ad154b041ef4dcc26a267f0b9ebe0af25e91271f5bad1aefc080353cd61a1"
       },
-      "logicalWork": "7e30507912de9fbb767016104888d67af782583cf2572c884fec242fa225a3ff",
+      "logicalWork": "1e290bcf08f04e34c449b63aee758fe4be170d20ee6384bdbd25be2fd11f364b",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7411,47 +7275,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "not-applicable",
             "observation": {
               "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "5"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7466,14 +7330,14 @@
         "selector": "exact-byte-limit",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "92e2c71aadac39f2aa93d35c8da70e75742ab8c6202a249f6c2b1888a5c592de",
+      "inputContext": "d39b1f370a967732a1ce871592180cfc5718ce4a8287f330fe01156d2a66f2fd",
       "result": {
-        "shared": "20b61469e36ea279fc2955ecc91900eb738eff83645d70ebb3635f140fbf6d9e",
-        "entry": null
+        "shared": "6d780e17c00aae274c0d737c6fa3fe2823e9c5889ddebf77455a426983fc53ff",
+        "entry": "9df4c2cd32d54b67281634f86710b89cbd1208120957fd6be3fdcf13ff80b666"
       },
-      "logicalWork": "dd1d6768996974591c19cd01bbc4a4ad41efa8aeaac50deedf10cf26c05cfef3",
+      "logicalWork": "aa7c6b38eb0c87449f27870af92c9f207585a698d7f6755eefa83f441baef747",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7559,48 +7423,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "256"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7615,14 +7479,14 @@
         "selector": "first-over-byte-limit",
         "expectedKind": "selection-rejected"
       },
-      "inputContext": "4ba670c0f427e5625a99bf4672c0e1536e0d768d997b049c15b2e0874f5ee47e",
+      "inputContext": "4d39a2ff1d014bb68115502cfd3768bea15074291d80863e31fa13030503e9ba",
       "result": {
-        "shared": "384dd7ed62657bd6763901807d0965aa5726d54cc09abcd4de4f034e6b6efbd1",
-        "entry": null
+        "shared": "4a30d1733ca2e0d00c4a28d2c12fb382c9846ba836dd2cdadc14e7ed56a59aa0",
+        "entry": "276ad1b6309914994ec053d57042449418c13b561f0a9c04451e288e77f0559a"
       },
-      "logicalWork": "9ed7adffadf48a5913c74887c05c4e3b0ca9c1ce8625d2b0d3f80876eb1981f2",
+      "logicalWork": "697cca666d61be003205cfb38f2d0f0cd6cf96d9fc2bc89fb38682d6a079688f",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7708,48 +7572,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "at-least",
               "value": "257"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -7764,14 +7628,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "cb54e3669ebd03d5b2f98aed3e3d6091411fbf57053454dda753ce6037e49f0b",
+      "inputContext": "f745a27a1195354de000bf82642e7cbac6e4997865ae56dd66da3465f446ac35",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "9db62cf5f4efc47b38aab0f3f21158175067ab1735abd06434042f9be0777472",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "3ab784d8870bfe533a61671e1d7a97f2b96c31123bef989af7bb01d8fa6822e8",
+      "logicalWork": "cb894c3e1512d615bf07fe783d5045c84cdfa59624204828116b824101b5da57",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -7857,48 +7721,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "201"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "116"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "7"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -7913,14 +7777,14 @@
         "selector": "app",
         "expectedKind": "selection-unavailable"
       },
-      "inputContext": "1a4f639bb6a8f5062a7a578e19c9491c24d416eb4bdf0d7fc2ba7c8d89a84b7a",
+      "inputContext": "2ebe2f68c2deb0a5d337ab9c1db6412cfbb83f29c5bb3471c97e1c4500cbcb3b",
       "result": {
-        "shared": "7a9831259d0b9fe1a66c2c49b2e110ae16fd2d82f4b48a1254690977d6d6372c",
-        "entry": null
+        "shared": "99a2d9644de0d3dd17b847f2fc82d411f188feaa3fdc272cb5bdca4597b5b01f",
+        "entry": "8053c06db2537ce7a37ed088b0f49085d51232606b12dc1d42e59401c7d5bbf7"
       },
-      "logicalWork": "fa250f1601ebcb96babe99e4016751f8fc76915b47288f92bc311569d8821a45",
+      "logicalWork": "a234c0b729a18142aacfde561912eb44815a58ec1e2437548deebf36e1ae9060",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -8006,48 +7870,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "178"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "104"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -8062,14 +7926,14 @@
         "selector": "app",
         "expectedKind": "selection-unavailable"
       },
-      "inputContext": "5feb5f15208f2af97827c4462ed02e826accfeef99a263fd00dcf77b2ac7586c",
+      "inputContext": "768ab6ba673fd5f313fd94b5ae9f088b7b0af85194cb300c8bab1ec6ca3435e8",
       "result": {
-        "shared": "7e30c316fbd9798676ca440ae831abdcfd1f06201f9a20fbf7840ceab27f4e17",
-        "entry": null
+        "shared": "2d32cf9eaf80b0570c0678231fd2f2b7420d2a3beaf10ef35061aadbac664309",
+        "entry": "8053c06db2537ce7a37ed088b0f49085d51232606b12dc1d42e59401c7d5bbf7"
       },
-      "logicalWork": "562e1200084d7eef8dca9e49c4cf0a0309967e4b09afb197ed111d61c93439a3",
+      "logicalWork": "89008a087581b12c38327c91c55af0ce773a0a8cc78b7780b81acdf772af7ebf",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -8155,48 +8019,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "unavailable",
-              "reason": "schema-prerequisite-unavailable"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "5"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -8211,14 +8075,14 @@
         "selector": "absent",
         "expectedKind": "selection-unavailable"
       },
-      "inputContext": "a78a6d8fa90ca21689bd56e455906c2d71802a837660e5497f675b4f0784d54a",
+      "inputContext": "7d3c8b9cdae70e4ca7d6182905953d637390ab4f98d49e61e3397b63d3f45ab8",
       "result": {
-        "shared": "b0a365e34ad132d086ce60bcb3524e5bcb4010ed6c2367906c031d99a1fa8a1d",
-        "entry": null
+        "shared": "21399c9784c4d22c144ac6de4fef8bff1eaf8491a48876c48244210642dbe7a9",
+        "entry": "8053c06db2537ce7a37ed088b0f49085d51232606b12dc1d42e59401c7d5bbf7"
       },
-      "logicalWork": "06ed160875ce58045f74232d8b6131574cc9ffda864c0f048057ed71cd8b5ef6",
+      "logicalWork": "307fc645e46e6c2452bd8cecf25f5f42cd8718412d248d48a1edeed2a1bc2dde",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -8304,47 +8168,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
+            "kind": "selector-id-bytes",
+            "unit": "utf8-octet",
+            "stage": "not-applicable",
             "observation": {
-              "state": "exact",
-              "value": "12"
+              "state": "not-applicable"
             }
           },
           {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
+              "value": "2"
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "5"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "1"
             }
           },
           {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
             "observation": {
-              "state": "not-applicable"
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -10347,14 +10211,14 @@
         "selector": "absent",
         "expectedKind": "structural-complete"
       },
-      "inputContext": "8c09c7d23583a0bcf9edbaf09cbbd82e88fc152f5a704d308e6552fed7dd3fa3",
+      "inputContext": "579823d312063a83d8d36b15f7c369a63897e0616503fb29b31e7a701c4e127c",
       "result": {
-        "shared": "1599f49380ce4d0265085a04e938964feea600ddbaa9d9f6104c2b9d12b3cd22",
-        "entry": "2012d733479df5da420603d6a728653eb949c85e11c3daf1b3b93ccb78363d47"
+        "shared": "d7109871fcd263f89ef21a9f887745fdc0c681816f993194312f762676293364",
+        "entry": "fdb2c886a4f126da7e946f065e41722ec9103d4835c8f2f8c1dd6f72f0886664"
       },
-      "logicalWork": "5aae81737fc41d36fa88142fa9b07face23b073c5f76af716f79e7f993a6ace0",
+      "logicalWork": "3c84eafb86ecc83d972ec0017733fa91a1f5d06170c990247bf74a85c22c0c8e",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -10422,24 +10286,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -10449,7 +10295,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "166"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -10458,29 +10331,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
               "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
             }
           }
         ]
@@ -10495,14 +10351,14 @@
         "selector": "absent",
         "expectedKind": "structural-blocked"
       },
-      "inputContext": "b12ef9045b742a3f47ddf8caeec036337e972d73c90a726f753f6cc3a673cdd4",
+      "inputContext": "e46c31eff0699f68f4ecedd59d0e972d0aac0d802d0ec64f2a8053a0bcbfeb7d",
       "result": {
-        "shared": "5f69acdcbbf3f77638f4d79884993fc9520e0c915f2cd82d131f3f0e5fd8acfe",
-        "entry": "bdcfb58a0fbf2741632805a0a837e9ace295b3aa6125c4aa0a3016db8e35bf9e"
+        "shared": "d779b63151e78671d3c85489320c206926fc5cea46ab0dab5c259116948bd3d9",
+        "entry": "b27176586971271dce1b75908fe13c8eb6ccb2c3cf2a781bb8f314621c29864d"
       },
-      "logicalWork": "2b5353a8697311f8b4c108e953bd13c70e3e8bc558f0efcffaaad619c49fa6e7",
+      "logicalWork": "087f43aa5352874a1e2372f3fc02e30a2ffc405f35061e870507ec8d4c723dc3",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-structural-admission-work",
         "profileRevision": "0",
         "operation": "structural-analysis",
         "facts": [
@@ -10570,24 +10426,6 @@
             }
           },
           {
-            "kind": "profile-declarations",
-            "unit": "profile-declaration",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "1"
-            }
-          },
-          {
-            "kind": "maximum-declared-profile-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "3"
-            }
-          },
-          {
             "kind": "structural-analysis-units",
             "unit": "applicable-keyword-subject",
             "stage": "operation-result",
@@ -10597,7 +10435,34 @@
             }
           },
           {
-            "kind": "retained-admission-issues",
+            "kind": "structural-admission-subject-occurrences",
+            "unit": "subject-occurrence",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "structural-admission-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "structural-admission-blocking-issues",
             "unit": "retained-record",
             "stage": "operation-result",
             "observation": {
@@ -10606,29 +10471,12 @@
             }
           },
           {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
+            "kind": "structural-admission-finding-candidates",
+            "unit": "finding-candidate",
             "stage": "operation-result",
             "observation": {
               "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "operation-result",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "selector-id-bytes",
-            "unit": "utf8-octet",
-            "stage": "not-applicable",
-            "observation": {
-              "state": "not-applicable"
+              "value": "1"
             }
           }
         ]
@@ -10643,14 +10491,14 @@
         "selector": "app",
         "expectedKind": "selected"
       },
-      "inputContext": "3348f7b6eeeea83e1870ee10dbc6f2c7054f9bcf12792af8e29e134564430175",
+      "inputContext": "cca23081a9dbdce1e68385a3e5891f2cfecdb8b4e800171bcac43315b787b1f4",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "dfc48e6df4545262cee232afc52c0e34fd261aea60c52322739b2815c362b330",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "9049176617f8e0dbf99fb4093f9465cce7710cc60ec9732dc8df0beb32e0b1e9",
+      "logicalWork": "ffa63c8ff2dc7243418a7e0c5a5d50f4e52e8039f1c28c1c8e8ed90948ec9d28",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -10736,48 +10584,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "380"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "223"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -10792,14 +10640,14 @@
         "selector": "app",
         "expectedKind": "selection-unavailable"
       },
-      "inputContext": "ed984935d8a9acafe2693842b107cbca2ddca42b9ce521d21d2d3e94caeeb41a",
+      "inputContext": "b5e3278fdfeafb1891bea6d66879d425a1dc97fae4cdf90b76c3de12d9a4baf0",
       "result": {
-        "shared": "5a09442cbc3e743817aa7ad78c9e3ebac71a127867ed934fca422c433e88d125",
-        "entry": null
+        "shared": "0ff1084dc9ee8cd68851d878b7d724bcdaf767054999eb12a81fda92deea4ab4",
+        "entry": "ed29af40714f4a09ab12d527472d021da98b8523179f981d34f1f664123ee718"
       },
-      "logicalWork": "9049176617f8e0dbf99fb4093f9465cce7710cc60ec9732dc8df0beb32e0b1e9",
+      "logicalWork": "f65d84a179b68c0023cbd14fd585291fa129033157837851a482c591ddef0f44",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -10885,48 +10733,48 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "380"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "223"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "prepared-input",
             "observation": {
               "state": "exact",
               "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "7"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]
@@ -10941,14 +10789,14 @@
         "selector": "absent",
         "expectedKind": "selected"
       },
-      "inputContext": "ca3fb22298830734408718bdb380fe48dca93f46fb1cf91cffa21d0e437e5c7e",
+      "inputContext": "14ea8261889a7e494e65a4586b8825e89cff33dc79958667e8064831af01c523",
       "result": {
-        "shared": "d5df6cf8fc20c262d2be180905855a7fc9f8e747abf45b4de33b278c605dc73c",
-        "entry": "1b676053d98b8436ad2758f42966c7386660da22446e4fe8d5c5a44b77d729ed"
+        "shared": "eb0c8622d67ad7275718cf36173cc4cf2a0b663289c1709bb34345b87b8fec29",
+        "entry": "959c61407843591751f6d9e2e668e375304fdb6031a1a19152d77cefaec3f067"
       },
-      "logicalWork": "7e30507912de9fbb767016104888d67af782583cf2572c884fec242fa225a3ff",
+      "logicalWork": "1b01c1096efbf1623472f91f582ad73d70a72bbf8e90a6688a8a71d166fec805",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -11034,47 +10882,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "not-applicable",
             "observation": {
               "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
             }
           }
         ]
@@ -11089,14 +10937,14 @@
         "selector": "absent",
         "expectedKind": "selection-unavailable"
       },
-      "inputContext": "14301e60ee62f9856084161f432ca489c6a876c629b8c177dfed3de0d81bc3de",
+      "inputContext": "0d28e115c93c8450979ba72a1cbd9507984a65c6e3b7dc3a3a2d7912dbf899f2",
       "result": {
-        "shared": "fdd26964182e0567d90a6f42b30035cacd9c76bbfc1947b96efb98f02442fc96",
-        "entry": null
+        "shared": "9eb1b5e7045c95bc12403c82bffc69d568d7f26b574b8ac2f445a1540c821efe",
+        "entry": "9bc39c3c0acbe275844ab2a1650435432b2bf3a063d154d3c56377830f573ce1"
       },
-      "logicalWork": "7e30507912de9fbb767016104888d67af782583cf2572c884fec242fa225a3ff",
+      "logicalWork": "c2872f571bcafc88fc1c9829a3ca2784ad160fa743634f71252137d4192c392d",
       "work": {
-        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileIdentity": "intlify-config-profile-selection-work",
         "profileRevision": "0",
         "operation": "profile-selection",
         "facts": [
@@ -11182,47 +11030,47 @@
             }
           },
           {
-            "kind": "structural-analysis-units",
-            "unit": "applicable-keyword-subject",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "196"
-            }
-          },
-          {
-            "kind": "retained-admission-issues",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
-            "kind": "retained-schema-fragments",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "114"
-            }
-          },
-          {
-            "kind": "retained-schema-issues-including-alternatives",
-            "unit": "retained-record",
-            "stage": "prepared-input",
-            "observation": {
-              "state": "exact",
-              "value": "0"
-            }
-          },
-          {
             "kind": "selector-id-bytes",
             "unit": "utf8-octet",
             "stage": "not-applicable",
             "observation": {
               "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "profile-selection-evaluation-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "3"
+            }
+          },
+          {
+            "kind": "profile-selection-not-evaluated-units",
+            "unit": "evaluation-unit",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "0"
+            }
+          },
+          {
+            "kind": "profile-selection-blocking-issues",
+            "unit": "retained-record",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
+            }
+          },
+          {
+            "kind": "profile-selection-finding-candidates",
+            "unit": "finding-candidate",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "1"
             }
           }
         ]

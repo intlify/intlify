@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use crate::benchmark::cases::prepare::stage_of;
 use crate::benchmark::clock::tests::ScriptedClock;
 use crate::benchmark::operation::{tests::operations, Schema};
+use crate::benchmark::profile_selection::PreparedSelection;
 use crate::input_limits::Bound;
 use crate::materialize::materialize_file;
 use crate::profile_fixtures::minimal_config;
@@ -64,7 +66,31 @@ fn every_active_operation_retains_the_complete_ordered_vocabulary_and_its_stages
         } else {
             WorkStage::PreparedInput
         };
-        if prepared.operation() == Operation::LocaleCanonicalization {
+        if prepared.operation() == Operation::StructuralAnalysis {
+            // The file's and its value's counts, which entry admission made,
+            // then the analysis's subjects and what the stage recorded.
+            assert_eq!(work.facts.len(), 13);
+            for (index, item) in work.facts.iter().enumerate() {
+                let expected = if index < 7 {
+                    WorkStage::PreparedInput
+                } else {
+                    WorkStage::OperationResult
+                };
+                assert_eq!(item.stage, expected, "{:?}", item.kind);
+            }
+        } else if prepared.operation() == Operation::ProfileSelection {
+            // The file's and its value's counts, the declarations, and the
+            // selector, then what the stage recorded.
+            assert_eq!(work.facts.len(), 14);
+            for (index, item) in work.facts.iter().enumerate() {
+                let expected = if index < 10 {
+                    WorkStage::PreparedInput
+                } else {
+                    WorkStage::OperationResult
+                };
+                assert_eq!(item.stage, expected, "{:?}", item.kind);
+            }
+        } else if prepared.operation() == Operation::LocaleCanonicalization {
             assert_eq!(work.facts.len(), 5);
             assert_eq!(
                 fact(&work, WorkKind::LocaleOccurrences).stage,
@@ -755,38 +781,37 @@ fn logical_limit_failure_still_retains_complete_counts_after_parsing() {
     );
 }
 
+/// The structural admission of `value` under `limits`, as its case
+/// prepares it.
+fn structural(value: &Value, limits: StructuralLimits) -> Prepared {
+    Prepared::Structural(Box::new(stage_of(
+        Arc::from(serde_json::to_vec(value).unwrap()),
+        limits,
+    )))
+}
+
 #[test]
-fn suppressed_analysis_is_unavailable_but_retained_record_counts_are_actual_zeroes() {
-    let doc = materialize_file(Arc::from(&b"{}"[..]), crate::materialize_tests::limits()).unwrap();
-    let work = observe(&Prepared::Structural {
-        schema: Schema::for_model().unwrap(),
-        doc: Arc::new(doc),
-        limits: limits(),
-    });
+fn suppressed_analysis_is_unavailable_but_the_stages_records_are_actual_counts() {
+    let work = observe(&structural(&json!({}), limits()));
     assert_eq!(
         fact(&work, WorkKind::StructuralAnalysisUnits).observation,
         WorkValue::Unavailable {
             reason: UnavailableWork::SchemaPrerequisiteUnavailable
         }
     );
+    // The missing `schemaVersion` is the stage's one Finding, and the checks
+    // after it are not evaluated.
     assert_eq!(
-        fact(&work, WorkKind::ProfileDeclarations).observation,
-        WorkValue::Unavailable {
-            reason: UnavailableWork::ProfileContainerNotAdmitted
-        }
-    );
-    assert_eq!(
-        fact(&work, WorkKind::RetainedAdmissionIssues).observation,
+        fact(&work, WorkKind::StructuralAdmissionBlockingIssues).observation,
         WorkValue::exact(1)
     );
     assert_eq!(
-        fact(&work, WorkKind::RetainedSchemaFragments).observation,
-        WorkValue::exact(0)
+        fact(&work, WorkKind::StructuralAdmissionFindingCandidates).observation,
+        WorkValue::exact(1)
     );
-    assert_eq!(
-        fact(&work, WorkKind::RetainedSchemaIssuesIncludingAlternatives).observation,
-        WorkValue::exact(0)
-    );
+    assert!(work
+        .exact(WorkKind::StructuralAdmissionNotEvaluatedUnits)
+        .is_some_and(|units| units > 0));
 }
 
 #[test]
@@ -796,30 +821,15 @@ fn structural_first_over_keeps_the_complete_preflight_total_without_a_fake_evalu
     for (bound, expected_issues) in [(units, 0), (units - 1, 1)] {
         let mut capacity = limits();
         capacity.max_structural_analysis_units = Bound::new(bound).unwrap();
-        let doc = materialize_file(
-            Arc::from(serde_json::to_vec(&value).unwrap()),
-            crate::materialize_tests::limits(),
-        )
-        .unwrap();
-        let work = observe(&Prepared::Structural {
-            schema: Schema::for_model().unwrap(),
-            doc: Arc::new(doc),
-            limits: capacity,
-        });
+        let work = observe(&structural(&value, capacity));
         assert_eq!(
             fact(&work, WorkKind::StructuralAnalysisUnits).observation,
             WorkValue::exact(units)
         );
         assert_eq!(
-            fact(&work, WorkKind::RetainedAdmissionIssues).observation,
+            fact(&work, WorkKind::StructuralAdmissionBlockingIssues).observation,
             WorkValue::exact(expected_issues)
         );
-        if bound < units {
-            assert_eq!(
-                fact(&work, WorkKind::RetainedSchemaFragments).observation,
-                WorkValue::exact(0)
-            );
-        }
     }
 }
 
@@ -841,10 +851,14 @@ fn selector_counts_keep_only_the_first_over_witness_and_no_rejected_contents() {
             },
         ),
     ] {
-        let work = observe(&Prepared::Select {
-            analysis: analysis(&minimal_config(), limits()),
+        let stage = stage_of(
+            Arc::from(serde_json::to_vec(&minimal_config()).unwrap()),
+            limits(),
+        );
+        let work = observe(&Prepared::Select(Box::new(PreparedSelection {
+            stage,
             selector,
-        });
+        })));
         assert_eq!(fact(&work, WorkKind::SelectorIdBytes).observation, expected);
         assert!(!serde_json::to_string(&work).unwrap().contains("sensitive"));
     }
