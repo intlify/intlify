@@ -29,6 +29,7 @@ use crate::benchmark::context::CaptureContext;
 use crate::benchmark::descriptor::{prepared_core, Boundary, Execution, Method};
 use crate::benchmark::instrument::InstrumentDescription;
 use crate::benchmark::memory_domain;
+use crate::benchmark::observation::{Digest, Observation};
 use crate::benchmark::operation::PeakMemory;
 
 use super::identity::{
@@ -60,19 +61,15 @@ literal_type!(Scale, "fixed-owner-recipe");
 literal_type!(ExecutionModel, "same-process-synchronous-ordinary-core");
 literal_type!(Concurrency, "sequential-cases-calling-thread-no-workers");
 
-/// Design 026's common grouping of the costs of one of design 015's phases:
-/// their category, operation class, and Performance Surface.
-/// The complete invocation's costs are workflows on the product workflow
-/// surface, and the peak memory's are on the core surface whatever interval
-/// they observe; every other phase of 015's is a component on the core
-/// surface.
+/// The common grouping of the costs of one of the resolver's phases: their
+/// category, operation class, and Performance Surface. The complete
+/// invocation's costs are workflows, the peak memory's are peak live memory
+/// whatever interval they observe, and every other phase's are components,
+/// all on the core surface: each interval works in memory on inputs acquired
+/// before it, which is no product workflow.
 fn grouping(phase: &str) -> (Category, OperationClass, Surface) {
     match phase {
-        "profile_resolve_e2e" => (
-            Category::Toolchain,
-            OperationClass::Workflow,
-            Surface::ProductWorkflow,
-        ),
+        "profile_resolve_e2e" => (Category::Toolchain, OperationClass::Workflow, Surface::Core),
         "profile_resolve_peak_memory" => {
             (Category::Memory, OperationClass::PeakLive, Surface::Core)
         }
@@ -89,6 +86,14 @@ fn subject() -> Subject {
         kind: SubjectKind::Value,
         identity: Token::literal("intlify-config-minimum-project-profile"),
     }
+}
+
+/// This owner's benchmark profile: the phases and costs it measures, the
+/// boundary of each interval and how they nest, the Workload Profile of its
+/// cases, and its checksum codecs. A Measurement Profile that collects it
+/// has an identity and revision of its own.
+pub(in crate::benchmark) fn benchmark_profile() -> VersionedIdentity {
+    VersionedIdentity::literal("intlify-config-profile-resolver-observational", "0")
 }
 
 // A dimension that applies to only some cases is absent from the others, not
@@ -127,8 +132,24 @@ struct Variant {
     resolver: Option<ResolverState>,
 }
 
-/// Exactly the applicable 026 Case dimensions. No source path, build revision,
-/// clock observation, run/record ID, expected result checksum, or sample value.
+/// A typed native-owner fragment: the Workload Profile that registers the
+/// case, the digest of the input the case prepares, the semantic checksum its
+/// interval is expected to observe in both domains, and its complete, closed,
+/// versioned logical work. Rewriting a case's input or its expected result in
+/// place makes it another case.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CaseWorkload {
+    workload_profile: VersionedIdentity,
+    input_digest: Digest,
+    expected_semantic_checksum: Observation,
+    logical_work: LogicalWork,
+}
+
+/// Exactly the applicable Measurement Case dimensions. No source path, build
+/// revision, clock observation, run/record ID, or sample value; the expected
+/// semantic checksum enters only through the workload, beside the input digest
+/// and the Workload Profile that pins both.
 /// Artifact/Target/Release/service-profile fields do not apply to these internal
 /// boundaries and are absent, not guessed. The Memory Observation Domain applies
 /// only to a memory case, so a duration case has none.
@@ -158,8 +179,7 @@ pub(in crate::benchmark) struct CaseProjection {
     execution_model: ExecutionModel,
     execution_state: Execution,
     concurrency: Concurrency,
-    // Complete, closed, versioned owner workload fragment; not its checksum.
-    workload: LogicalWork,
+    workload: CaseWorkload,
     metric: Metric,
     measurement_method: Method,
     sample_aggregation: Aggregation,
@@ -199,21 +219,27 @@ impl CaseProjection {
     /// operation has a memory boundary.
     fn all(
         registry: &Registry,
-        profile_revision: &str,
+        measurement_revision: &str,
         instrument: InstrumentDescription,
     ) -> Result<Vec<Self>, PlanFailure> {
+        let (identity, revision) = registry.binding().workload_profile();
+        let workload_profile = VersionedIdentity::new(identity, revision)?;
         registry
             .expectations()
             .iter()
             .filter_map(|expected| match instrument {
-                InstrumentDescription::Clock(_) => Some(Self::duration(expected, profile_revision)),
+                InstrumentDescription::Clock(_) => Some(Self::duration(
+                    expected,
+                    &workload_profile,
+                    measurement_revision,
+                )),
                 InstrumentDescription::Observer(observer) => {
                     let operation = expected.declaration().operation;
                     let memory = operation.peak_memory()?;
                     let boundary = Boundary::for_memory(operation)?;
                     let method = Method::observed_peak(observer);
                     Some(
-                        Self::duration(expected, profile_revision)
+                        Self::duration(expected, &workload_profile, measurement_revision)
                             .map(|duration| Self::memory(duration, memory, boundary, method)),
                     )
                 }
@@ -223,7 +249,8 @@ impl CaseProjection {
 
     fn duration(
         expected: &FixtureExpectation,
-        profile_revision: &str,
+        workload_profile: &VersionedIdentity,
+        measurement_revision: &str,
     ) -> Result<Self, PlanFailure> {
         let declaration = expected.declaration();
         let operation = declaration.operation;
@@ -231,7 +258,7 @@ impl CaseProjection {
         Ok(Self {
             owner_identity: Token::literal("intlify-config"),
             owner_result_schema_revision: Token::literal("0"),
-            owner_benchmark_profile_revision: Token::new(profile_revision)?,
+            owner_benchmark_profile_revision: benchmark_profile().revision().clone(),
             owner_phase: operation.phase().into(),
             owner_cost: operation.cost().into(),
             category,
@@ -259,11 +286,16 @@ impl CaseProjection {
                 declaration.fixture.resolver_state(),
             ),
             concurrency: Concurrency::Value,
-            workload: expected.work().clone(),
+            workload: CaseWorkload {
+                workload_profile: workload_profile.clone(),
+                input_digest: expected.input_context(),
+                expected_semantic_checksum: expected.result(),
+                logical_work: expected.work().clone(),
+            },
             metric: Metric::WallDuration,
             measurement_method: Method::monotonic_invocation(),
             sample_aggregation: Aggregation::BatchTotal,
-            measurement_profile_revision: Token::new(profile_revision)?,
+            measurement_profile_revision: Token::new(measurement_revision)?,
         })
     }
 

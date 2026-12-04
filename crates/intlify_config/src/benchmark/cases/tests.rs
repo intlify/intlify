@@ -103,6 +103,144 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
 }
 
 #[test]
+fn each_case_has_its_own_id_which_its_declaration_alone_derives() {
+    let cases = declarations();
+    let ids = cases.iter().map(Declaration::id).collect::<Vec<_>>();
+    assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), cases.len());
+    for (case, id) in cases.iter().zip(&ids) {
+        // The same declaration derives the same ID, decoded again or built
+        // again, and neither its revision nor what it expects is in it.
+        let decoded: Declaration =
+            serde_json::from_slice(&serde_json::to_vec(case).unwrap()).unwrap();
+        assert_eq!(decoded.id(), *id);
+        let mut relabelled = case.clone();
+        relabelled.fixture_revision = "1".into();
+        relabelled.expected_kind = if case.expected_kind == ExpectedKind::Materialized {
+            ExpectedKind::EntryFailure
+        } else {
+            ExpectedKind::Materialized
+        };
+        assert_eq!(relabelled.id(), *id);
+        // Each part is one lowercase spelling, and the operation leads.
+        assert!(id.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        }));
+        let operation = serde_json::to_value(case.operation).unwrap();
+        assert_eq!(id.split('/').next(), operation.as_str(), "{id}");
+    }
+    // Every other part of the declaration names the case: the recipe, the
+    // state a recipe names, the bound and its edge, and the selector a
+    // profile selection case takes.
+    let named = |operation, fixture, limit, selector| {
+        let case = cases
+            .iter()
+            .find(|case| {
+                case.operation == operation
+                    && case.fixture == fixture
+                    && case.limit == limit
+                    && case.selector == selector
+            })
+            .unwrap_or_else(|| panic!("{operation:?} {fixture:?} {limit:?} {selector:?}"));
+        case.id()
+    };
+    let lpr = LocalePolicyResolutionRecipe::EveryRole;
+    for (id, expected) in [
+        (
+            named(
+                Operation::FileMaterialization,
+                Recipe::Minimal,
+                None,
+                Selector::Absent,
+            ),
+            "file-materialization/minimal",
+        ),
+        (
+            named(
+                Operation::FileMaterialization,
+                Recipe::Minimal,
+                Some((LimitKind::FileBytes, LimitEdge::FirstOver)),
+                Selector::Absent,
+            ),
+            "file-materialization/minimal/file-bytes/first-over",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::Minimal,
+                None,
+                Selector::Absent,
+            ),
+            "profile-selection/minimal/absent",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::Minimal,
+                None,
+                Selector::App,
+            ),
+            "profile-selection/minimal/app",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::TwoProfiles,
+                Some((LimitKind::Profiles, LimitEdge::Exact)),
+                Selector::App,
+            ),
+            "profile-selection/two-profiles/profiles/exact/app",
+        ),
+        (
+            named(
+                Operation::LocaleCanonicalization,
+                Recipe::Icu4xLocaleCanonicalization {
+                    input: lpr,
+                    engine: Engine::Fresh,
+                },
+                None,
+                Selector::App,
+            ),
+            "locale-canonicalization/icu4x-locale-canonicalization/every-role/fresh",
+        ),
+        (
+            named(
+                Operation::LocalePolicyResolution,
+                Recipe::LocalePolicyResolution(lpr),
+                Some((LimitKind::ResolutionLocaleOccurrences, LimitEdge::Exact)),
+                Selector::App,
+            ),
+            "locale-policy-resolution/locale-policy-resolution/every-role/resolution-locale-occurrences/exact",
+        ),
+        (
+            named(
+                Operation::SharedEvidence,
+                Recipe::ProgrammaticEvidence(ProgrammaticRecipe::Storefront),
+                None,
+                Selector::App,
+            ),
+            "shared-evidence/programmatic-evidence/storefront",
+        ),
+        (
+            named(
+                Operation::FileEntryCompleteWorkflow,
+                Recipe::Workflow {
+                    input: EvidenceRecipe::Storefront,
+                    resolver: ResolverState::ReusedAfterBlocked,
+                },
+                None,
+                Selector::App,
+            ),
+            "file-entry-complete-workflow/workflow/storefront/reused-after-blocked",
+        ),
+    ] {
+        assert_eq!(id, expected);
+    }
+}
+
+#[test]
 fn declared_unbounded_case_kinds_agree_with_independently_checked_fixture_semantics() {
     let schema = configuration_schema();
     let published: serde_json::Value = serde_json::from_str(include_str!(

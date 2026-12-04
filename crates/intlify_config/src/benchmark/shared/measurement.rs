@@ -19,10 +19,8 @@ pub(in crate::benchmark) use intlify_measurement::measurement::{
 
 use super::build;
 use super::environment::{self, projection_identity};
-use super::identity::{
-    IdentityFailure, NativeChecksum, OwnerLabel, OwnerRecordIdentity, Token, VersionedIdentity,
-};
-use super::plan::{CaseProjection, RunPlanRecord};
+use super::identity::{IdentityFailure, NativeChecksum, OwnerLabel, OwnerRecordIdentity, Token};
+use super::plan::{benchmark_profile, CaseProjection, RunPlanRecord};
 use crate::benchmark::descriptor::Descriptors;
 use crate::benchmark::observation::Observation;
 use crate::benchmark::quantity::Quantity;
@@ -73,42 +71,37 @@ fn result_schema() -> OwnerLabel {
     OwnerLabel::literal(RESULT_SCHEMA)
 }
 
-fn benchmark_profile(owner: &OwnerRecord) -> Result<VersionedIdentity, IdentityFailure> {
-    let (profile, revision) = owner.result().context.profile.identity_revision();
-    VersionedIdentity::new(profile, revision)
-}
-
-/// Bind one Evidence Set to the owner result it was projected from.
-fn owner_binding(owner: &OwnerRecord) -> Result<common::OwnerBinding, IdentityFailure> {
-    Ok(common::OwnerBinding::new(OwnerResultFacts {
+/// Bind one Evidence Set to the owner result it was projected from, which
+/// every run produces under this owner's benchmark profile, whichever
+/// Measurement Profile collected it.
+fn owner_binding(owner: &OwnerRecord) -> common::OwnerBinding {
+    common::OwnerBinding::new(OwnerResultFacts {
         method: method(),
         result_schema: result_schema(),
-        benchmark_profile: benchmark_profile(owner)?,
+        benchmark_profile: benchmark_profile(),
         result_identity: owner.result().record_identity.clone(),
         domain: OwnerLabel::literal("owner-run-result"),
         checksum: NativeChecksum::from_bytes(owner.checksum().bytes()),
-    }))
+    })
 }
 
-/// Name the owner result the issued Plan expects.
-pub(super) fn expected_from_plan(
-    plan: &RunPlanRecord,
-    native_identity: &OwnerRecordIdentity,
-) -> ExpectedOwner {
+/// Name the owner result the issued Plan expects: the one with the native
+/// identity issued beside it, under this owner's benchmark profile.
+pub(super) fn expected_from_plan(native_identity: &OwnerRecordIdentity) -> ExpectedOwner {
     ExpectedOwner::new(
         native_identity.clone(),
         result_schema(),
-        plan.body.measurement_profile.clone(),
+        benchmark_profile(),
     )
 }
 
 /// Name the owner result a submitted document claims to be.
-pub(super) fn expected_from_owner(owner: &OwnerRecord) -> Result<ExpectedOwner, IdentityFailure> {
-    Ok(ExpectedOwner::new(
+pub(super) fn expected_from_owner(owner: &OwnerRecord) -> ExpectedOwner {
+    ExpectedOwner::new(
         owner.result().record_identity.clone(),
         result_schema(),
-        benchmark_profile(owner)?,
-    ))
+        benchmark_profile(),
+    )
 }
 
 fn sample_facts(sample: &CapturedSample) -> SampleFacts<Observation> {
@@ -178,7 +171,7 @@ pub(super) fn evidence_body(
     Ok(EvidenceBody {
         binding: RunBinding::from_plan(plan),
         projection: projection_identity(),
-        owner_result: owner_binding(source.document())?,
+        owner_result: owner_binding(source.document()),
         build: build::project(source, parent)?,
         environment: environment::project(source, parent)?,
         cases,

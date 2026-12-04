@@ -270,6 +270,52 @@ pub(super) struct Declaration {
     pub(super) expected_kind: ExpectedKind,
 }
 
+impl Declaration {
+    /// The case's ID in the Workload Profile: what the case runs, each part
+    /// as the declaration spells it, joined by `/`. The parts are the
+    /// operation; the recipe, or the kind of recipe followed by the recipe it
+    /// wraps and the engine or resolver state it names; the bound and the edge
+    /// of a limit case; and, on a profile selection case, the selector its
+    /// interval takes. The fixture revision and the expected kind name no
+    /// case.
+    pub(super) fn id(&self) -> String {
+        let mut parts = vec![spelling(&self.operation)];
+        match serde_json::to_value(self.fixture).expect("a recipe has a spelling") {
+            serde_json::Value::Object(tagged) => {
+                for (kind, wrapped) in tagged {
+                    parts.push(kind);
+                    match wrapped {
+                        serde_json::Value::Object(states) => {
+                            parts.extend(states.into_iter().map(|(_, state)| text(state)));
+                        }
+                        recipe => parts.push(text(recipe)),
+                    }
+                }
+            }
+            recipe => parts.push(text(recipe)),
+        }
+        if let Some((limit, edge)) = &self.limit {
+            parts.extend([spelling(limit), spelling(edge)]);
+        }
+        if self.operation == Operation::ProfileSelection {
+            parts.push(spelling(&self.selector));
+        }
+        parts.join("/")
+    }
+}
+
+/// The declared spelling of a unit variant.
+fn spelling<T: Serialize>(value: &T) -> String {
+    text(serde_json::to_value(value).expect("a unit variant has a spelling"))
+}
+
+fn text(value: serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(text) => text,
+        other => unreachable!("a spelling is a string, not {other}"),
+    }
+}
+
 fn declaration(
     operation: Operation,
     fixture: Recipe,
