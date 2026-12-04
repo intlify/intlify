@@ -57,6 +57,25 @@ fn actual_owner_run_projects_all_twenty_pairs_and_raw_samples_through_report_adm
         evidence["body"]["ownerResult"]["resultSchema"],
         "intlify-config-owner-run-result/0"
     );
+    // The owner result is the benchmark profile's, which the evaluation
+    // expects too; the run is bound to the Measurement Profile that
+    // collected it.
+    let benchmark = json!({
+        "identity": "intlify-config-profile-resolver-observational",
+        "revision": "0",
+    });
+    assert_eq!(
+        evidence["body"]["ownerResult"]["benchmarkProfile"],
+        benchmark
+    );
+    assert_eq!(
+        evaluation["body"]["ownerResultInput"]["expected"]["benchmarkProfile"],
+        benchmark
+    );
+    assert_eq!(
+        evidence["body"]["binding"]["measurementProfile"],
+        json!({"identity": "intlify-config-minimum-smoke", "revision": "0"})
+    );
     assert_eq!(
         evaluation["body"]["ownerResultInput"]["result"]["kind"],
         "resolved"
@@ -92,18 +111,14 @@ fn actual_owner_run_projects_all_twenty_pairs_and_raw_samples_through_report_adm
             row["samples"][0]["repetitionCount"],
             projected["repetitionCount"]
         );
-        // 026 maps a complete invocation's cost to a workflow on the
-        // product workflow surface, and every other one to a component.
+        // A complete invocation's cost is a workflow and every other one a
+        // component, each on the core surface.
         let e2e = row["ownerPhase"] == "profile_resolve_e2e";
         assert_eq!(row["category"], "toolchain");
-        let (class, surface) = if e2e {
-            ("workflow", "product_workflow")
-        } else {
-            ("component", "core")
-        };
+        let class = if e2e { "workflow" } else { "component" };
         assert_eq!(
             (&row["operationClass"], &row["performanceSurface"]),
-            (&json!(class), &json!(surface))
+            (&json!(class), &json!("core"))
         );
         assert_eq!(row["metric"], "wall_duration");
         assert_eq!(row["unit"], "nanosecond");

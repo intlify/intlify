@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use crate::benchmark::cases::prepare::stage_of;
 use crate::benchmark::clock::tests::ScriptedClock;
 use crate::benchmark::operation::{tests::operations, Schema};
+use crate::benchmark::profile_selection::PreparedSelection;
 use crate::input_limits::Bound;
 use crate::materialize::materialize_file;
 use crate::profile_fixtures::minimal_config;
@@ -64,7 +66,31 @@ fn every_active_operation_retains_the_complete_ordered_vocabulary_and_its_stages
         } else {
             WorkStage::PreparedInput
         };
-        if prepared.operation() == Operation::LocaleCanonicalization {
+        if prepared.operation() == Operation::StructuralAnalysis {
+            // The file's and its value's counts, which entry admission made,
+            // then the analysis's subjects and what the stage recorded.
+            assert_eq!(work.facts.len(), 13);
+            for (index, item) in work.facts.iter().enumerate() {
+                let expected = if index < 7 {
+                    WorkStage::PreparedInput
+                } else {
+                    WorkStage::OperationResult
+                };
+                assert_eq!(item.stage, expected, "{:?}", item.kind);
+            }
+        } else if prepared.operation() == Operation::ProfileSelection {
+            // The file's and its value's counts, the declarations, and the
+            // selector, then what the stage recorded.
+            assert_eq!(work.facts.len(), 14);
+            for (index, item) in work.facts.iter().enumerate() {
+                let expected = if index < 10 {
+                    WorkStage::PreparedInput
+                } else {
+                    WorkStage::OperationResult
+                };
+                assert_eq!(item.stage, expected, "{:?}", item.kind);
+            }
+        } else if prepared.operation() == Operation::LocaleCanonicalization {
             assert_eq!(work.facts.len(), 5);
             assert_eq!(
                 fact(&work, WorkKind::LocaleOccurrences).stage,
@@ -251,72 +277,89 @@ fn construction_work_is_the_bounds_totals_and_the_identity_preimage() {
     assert_eq!(work.facts[0].observation, WorkValue::exact(1846));
 }
 
+/// The sequence's spellings and their bytes are the declaration's, and what
+/// it gave is its answers': each configuration requests one spelling, takes
+/// it as its default, and has its target request `en`. Independent expected
+/// counts include an alias whose canonical form grows, and spellings the
+/// identifier bound or the provider holds back, which give no canonical
+/// locale.
 #[test]
-fn single_locale_work_counts_bytes_and_retention_without_inventing_unobserved_values() {
+fn canonicalization_work_counts_every_spelling_and_what_the_sequence_gave() {
+    use crate::benchmark::locale_canonicalization::PreparedSpellings;
+    use crate::benchmark::locale_resolution::Canonicalizers;
+    use crate::benchmark::operation::tests::{
+        canonicalization_operation, requesting, resolution_operation,
+    };
     use crate::locale::fixtures::{fixture_pins, FixtureProvider};
     use crate::locale::Canonicalizer;
+    use crate::resolver::locales::fixture_policy;
 
-    // Independent expected lengths include an alias whose canonical form grows.
-    for (input, bound, canonical_bytes, retained, suggestions) in [
-        ("en-US", 128, Some(5), 1, 0),
-        ("EN-us", 128, Some(5), 1, 1),
-        ("und-u-ca-islamicc", 128, Some(22), 1, 1),
-        ("en-US", 4, None, 0, 0),
-        ("und-u-ca-islamicc", 21, Some(22), 0, 0),
-        ("en_US", 128, None, 0, 0),
+    for (spelling, bound, canonical_bytes, retained, suggestions) in [
+        ("en-US", 128, 12, 3, 0),
+        ("EN-us", 128, 12, 3, 2),
+        ("und-u-ca-islamicc", 128, 46, 3, 2),
+        ("en-US", 4, 2, 1, 0),
+        ("und-u-ca-islamicc", 21, 2, 1, 0),
+        ("en_US", 128, 2, 1, 0),
     ] {
-        let core = Canonicalizer::bind(
-            &fixture_pins(),
-            Some(FixtureProvider::new()),
-            Bound::new(bound).unwrap(),
-        )
-        .unwrap();
-        let prepared = Prepared::Locale {
-            core: Arc::new(core),
-            input: Arc::from(input),
+        let Prepared::LocalePolicyResolution(mut locales) =
+            resolution_operation(&requesting(spelling))
+        else {
+            unreachable!()
         };
+        let bound = Bound::new(bound).unwrap();
+        locales.policy = fixture_policy(bound, Bound::new(128).unwrap(), Bound::new(64).unwrap());
+        locales.canonicalizer = Canonicalizers::Finite(Arc::new(
+            Canonicalizer::bind(&fixture_pins(), Some(FixtureProvider::new()), bound).unwrap(),
+        ));
+        let prepared =
+            Prepared::Canonicalization(Box::new(PreparedSpellings::record(*locales).unwrap()));
         let work = observe(&prepared);
         assert_eq!(
             work.profile_identity,
-            "intlify-config-minimum-single-locale-work"
+            "intlify-config-locale-canonicalization-work"
         );
-        assert_eq!(
-            fact(&work, WorkKind::LocaleOccurrences).observation,
-            WorkValue::exact(1)
-        );
-        assert_eq!(
-            fact(&work, WorkKind::RawLocaleIdentifierBytes).observation,
-            WorkValue::exact(input.len() as u64)
-        );
-        assert_eq!(
-            fact(&work, WorkKind::CanonicalLocaleIdentifierBytes).observation,
-            canonical_bytes.map_or(
-                WorkValue::Unavailable {
-                    reason: UnavailableWork::LocaleNotCanonicalized
-                },
-                WorkValue::exact
-            )
-        );
-        assert_eq!(
-            fact(&work, WorkKind::RetainedCanonicalLocaleValues).observation,
-            WorkValue::exact(retained)
-        );
-        assert_eq!(
-            fact(&work, WorkKind::LocaleCorrectionSuggestions).observation,
-            WorkValue::exact(suggestions)
-        );
+        for (kind, value) in [
+            (WorkKind::LocaleOccurrences, 3),
+            (
+                WorkKind::RawLocaleIdentifierBytes,
+                2 * spelling.len() as u64 + 2,
+            ),
+            (WorkKind::CanonicalLocaleIdentifierBytes, canonical_bytes),
+            (WorkKind::RetainedCanonicalLocaleValues, retained),
+            (WorkKind::LocaleCorrectionSuggestions, suggestions),
+        ] {
+            assert_eq!(
+                fact(&work, kind).observation,
+                WorkValue::exact(value),
+                "{spelling} under {bound:?}: {kind:?}"
+            );
+        }
     }
+    // A sequence other than the declaration's spellings is no work of it.
+    let mut prepared = canonicalization_operation(&requesting("en-US"));
+    let output = prepared.once(&ScriptedClock::nanos([0, 1])).unwrap().output;
+    let Prepared::Canonicalization(sequence) = &mut prepared else {
+        unreachable!()
+    };
+    sequence.spellings[0] = "de".into();
+    assert_eq!(
+        LogicalWork::observe(&prepared, &output),
+        Err(WorkFailure::InvalidOrdinaryResult)
+    );
+    // Nor is an output short of one answer for each spelling.
+    let prepared = canonicalization_operation(&requesting("en-US"));
+    let mut output = prepared.once(&ScriptedClock::nanos([0, 1])).unwrap().output;
+    let Output::Canonicalization(Ok(answers)) = &mut output else {
+        unreachable!()
+    };
+    answers.pop();
+    assert_eq!(
+        LogicalWork::observe(&prepared, &output),
+        Err(WorkFailure::InvalidOrdinaryResult)
+    );
 }
 
-/// Each recipe's vector: occurrences, their raw bytes, the spellings that
-/// reached the provider, the canonical requested locales, then the units,
-/// units not evaluated, blocking issues, and corrections of both phases; and
-/// Phase 8's alias entries, fallback sources, longest fallback sequence,
-/// coverage rules, locale and surface selector items, decision cells, and
-/// rule-cell comparisons. Counted by hand from the recipes and the units
-/// Phases 7 and 8 record for each subject: no policy declared adds eight
-/// Phase 8 units, the decision table's among them, and one cell per requested
-/// locale and vocabulary member.
 #[test]
 fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailable() {
     use crate::benchmark::cases::{
@@ -358,27 +401,27 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
         (
             R::Minimal,
             None,
-            join(all([3, 6, 3, 1, 21, 0, 0, 0]), undeclared(Some(1))),
+            join(all([3, 6, 3, 1, 25, 0, 0, 0]), undeclared(Some(1))),
         ),
         (
             R::Multi,
             None,
-            join(all([7, 23, 7, 4, 37, 0, 0, 0]), undeclared(Some(4))),
+            join(all([7, 23, 7, 4, 41, 0, 0, 0]), undeclared(Some(4))),
         ),
         (
             R::Aliased,
             None,
-            join(all([7, 23, 7, 4, 37, 0, 0, 5]), undeclared(Some(4))),
+            join(all([7, 23, 7, 4, 41, 0, 0, 5]), undeclared(Some(4))),
         ),
         (
             R::ExpandingAlias,
             None,
-            join(all([3, 36, 3, 1, 21, 0, 0, 2]), undeclared(Some(1))),
+            join(all([3, 36, 3, 1, 25, 0, 0, 2]), undeclared(Some(1))),
         ),
         (
             R::InvalidSource,
             None,
-            join(all([4, 11, 4, 1, 22, 0, 1, 0]), undeclared(Some(1))),
+            join(all([4, 11, 4, 1, 26, 1, 1, 0]), undeclared(Some(1))),
         ),
         // Without the requested set, the table and its comparisons wait.
         (
@@ -390,8 +433,8 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
                     Some(21),
                     Some(6),
                     None,
-                    Some(21),
-                    Some(5),
+                    Some(25),
+                    Some(7),
                     Some(3),
                     Some(1),
                 ],
@@ -401,12 +444,12 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
         (
             R::DuplicateHeavy,
             None,
-            join(all([34, 68, 34, 1, 21, 0, 1, 0]), undeclared(Some(1))),
+            join(all([34, 68, 34, 1, 25, 1, 1, 0]), undeclared(Some(1))),
         ),
         (
             R::ExactDuplicate,
             None,
-            join(all([4, 8, 4, 1, 21, 0, 1, 0]), undeclared(Some(1))),
+            join(all([4, 8, 4, 1, 25, 1, 1, 0]), undeclared(Some(1))),
         ),
         // Over the occurrence bound, no spelling has an identity, so the
         // spellings of each scope share one unit, which waits on the bound;
@@ -421,8 +464,8 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
                     Some(23),
                     Some(0),
                     None,
-                    Some(19),
-                    Some(11),
+                    Some(23),
+                    Some(13),
                     Some(1),
                     Some(0),
                 ],
@@ -432,7 +475,7 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
         (
             R::Multi,
             over(LimitKind::ResolutionRequestedLocales),
-            join(all([7, 23, 7, 4, 37, 0, 1, 0]), undeclared(Some(4))),
+            join(all([7, 23, 7, 4, 41, 1, 1, 0]), undeclared(Some(4))),
         ),
         (
             R::Minimal,
@@ -443,8 +486,8 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
                     Some(6),
                     Some(3),
                     None,
-                    Some(18),
-                    Some(7),
+                    Some(22),
+                    Some(9),
                     Some(3),
                     Some(0),
                 ],
@@ -460,8 +503,8 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
                     Some(36),
                     Some(3),
                     None,
-                    Some(18),
-                    Some(6),
+                    Some(22),
+                    Some(8),
                     Some(2),
                     Some(0),
                 ],
@@ -469,18 +512,19 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
             ),
         ),
         // Two of the 21 spellings are fallback candidates and three coverage
-        // selectors, which Phase 8 canonicalizes: 46 Phase 8 units, nine of
-        // them cells and one the table's. Every rule shares one unit, and so
-        // do the items of one key under every rule.
+        // selectors, which Phase 8 canonicalizes: 49 Phase 8 units, the
+        // owners of its three groups, nine cells, and the table's among them.
+        // Every rule shares one unit, and so do the items of one key under
+        // every rule.
         (
             R::EveryRole,
             None,
-            join(all([21, 57, 16, 3, 75, 0, 0, 0]), every_role(true)),
+            join(all([21, 57, 16, 3, 79, 0, 0, 0]), every_role(true)),
         ),
         // Phase 8 still counts what was declared and checks each surface item:
-        // 7 of its 23 units run, and every unit needing a canonical locale
-        // waits on the bound, a fallback key's whole sequence and every rule
-        // included.
+        // 7 of its 26 units run, and every unit needing a canonical locale
+        // waits on the bound, a fallback key's whole sequence, every rule,
+        // and each group's owner included.
         (
             R::EveryRole,
             over(LimitKind::ResolutionLocaleOccurrences),
@@ -490,8 +534,8 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
                     Some(57),
                     Some(0),
                     None,
-                    Some(41),
-                    Some(30),
+                    Some(45),
+                    Some(34),
                     Some(1),
                     Some(0),
                 ],
@@ -501,38 +545,40 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
         (
             R::EveryRoleAliased,
             None,
-            join(all([21, 57, 16, 3, 75, 0, 0, 12]), every_role(true)),
+            join(all([21, 57, 16, 3, 79, 0, 0, 12]), every_role(true)),
         ),
         // The invalid alias key and destination and the invalid fallback key
-        // leave eight Phase 8 units unevaluated, the key's whole sequence
-        // among them, so its invalid literal is never read.
+        // leave ten Phase 8 units unevaluated, the key's whole sequence and
+        // the owners of the negotiation and fallback groups among them, so
+        // its invalid literal is never read.
         (
             R::EveryRoleInvalid,
             None,
-            join(all([21, 78, 16, 3, 75, 9, 5, 0]), every_role(true)),
+            join(all([21, 78, 16, 3, 79, 11, 5, 0]), every_role(true)),
         ),
         (
             R::TargetDuplicate,
             None,
-            join(all([22, 62, 17, 3, 75, 0, 1, 1]), every_role(true)),
+            join(all([22, 62, 17, 3, 79, 0, 1, 1]), every_role(true)),
         ),
         // The rejected selector item leaves its rule without a domain, so
-        // its two other units, the nine cells, and the table wait, while the
-        // one unit every rule shares stays evaluated through the other rules.
+        // its two other units, the nine cells, the table, and the coverage
+        // group's owner wait, while the one unit every rule shares stays
+        // evaluated through the other rules.
         (
             R::CoverageUncanonicalized,
             None,
-            join(all([21, 57, 16, 3, 77, 12, 1, 0]), every_role(true)),
+            join(all([21, 57, 16, 3, 81, 13, 1, 0]), every_role(true)),
         ),
         (
             R::ManyTargets,
             None,
-            join(all([34, 68, 34, 1, 114, 0, 0, 0]), undeclared(Some(1))),
+            join(all([34, 68, 34, 1, 118, 0, 0, 0]), undeclared(Some(1))),
         ),
         (
             R::EveryFixtureLocale,
             None,
-            join(all([27, 204, 27, 13, 105, 0, 0, 0]), undeclared(Some(13))),
+            join(all([27, 204, 27, 13, 109, 0, 0, 0]), undeclared(Some(13))),
         ),
     ] {
         let declaration = declarations()
@@ -574,12 +620,12 @@ fn locale_resolution_work_counts_every_role_and_marks_unresolved_sets_unavailabl
     for (input, expected) in [
         (
             R::OccurrenceScale,
-            join(all([258, 516, 258, 1, 786, 0, 0, 0]), undeclared(Some(1))),
+            join(all([258, 516, 258, 1, 790, 0, 0, 0]), undeclared(Some(1))),
         ),
         (
             R::CanonicalScale,
             join(
-                all([257, 514, 257, 128, 910, 0, 0, 0]),
+                all([257, 514, 257, 128, 914, 0, 0, 0]),
                 undeclared(Some(128)),
             ),
         ),
@@ -755,38 +801,37 @@ fn logical_limit_failure_still_retains_complete_counts_after_parsing() {
     );
 }
 
+/// The structural admission of `value` under `limits`, as its case
+/// prepares it.
+fn structural(value: &Value, limits: StructuralLimits) -> Prepared {
+    Prepared::Structural(Box::new(stage_of(
+        Arc::from(serde_json::to_vec(value).unwrap()),
+        limits,
+    )))
+}
+
 #[test]
-fn suppressed_analysis_is_unavailable_but_retained_record_counts_are_actual_zeroes() {
-    let doc = materialize_file(Arc::from(&b"{}"[..]), crate::materialize_tests::limits()).unwrap();
-    let work = observe(&Prepared::Structural {
-        schema: Schema::for_model().unwrap(),
-        doc: Arc::new(doc),
-        limits: limits(),
-    });
+fn suppressed_analysis_is_unavailable_but_the_stages_records_are_actual_counts() {
+    let work = observe(&structural(&json!({}), limits()));
     assert_eq!(
         fact(&work, WorkKind::StructuralAnalysisUnits).observation,
         WorkValue::Unavailable {
             reason: UnavailableWork::SchemaPrerequisiteUnavailable
         }
     );
+    // The missing `schemaVersion` is the stage's one Finding, and the checks
+    // after it are not evaluated.
     assert_eq!(
-        fact(&work, WorkKind::ProfileDeclarations).observation,
-        WorkValue::Unavailable {
-            reason: UnavailableWork::ProfileContainerNotAdmitted
-        }
-    );
-    assert_eq!(
-        fact(&work, WorkKind::RetainedAdmissionIssues).observation,
+        fact(&work, WorkKind::StructuralAdmissionBlockingIssues).observation,
         WorkValue::exact(1)
     );
     assert_eq!(
-        fact(&work, WorkKind::RetainedSchemaFragments).observation,
-        WorkValue::exact(0)
+        fact(&work, WorkKind::StructuralAdmissionFindingCandidates).observation,
+        WorkValue::exact(1)
     );
-    assert_eq!(
-        fact(&work, WorkKind::RetainedSchemaIssuesIncludingAlternatives).observation,
-        WorkValue::exact(0)
-    );
+    assert!(work
+        .exact(WorkKind::StructuralAdmissionNotEvaluatedUnits)
+        .is_some_and(|units| units > 0));
 }
 
 #[test]
@@ -796,30 +841,15 @@ fn structural_first_over_keeps_the_complete_preflight_total_without_a_fake_evalu
     for (bound, expected_issues) in [(units, 0), (units - 1, 1)] {
         let mut capacity = limits();
         capacity.max_structural_analysis_units = Bound::new(bound).unwrap();
-        let doc = materialize_file(
-            Arc::from(serde_json::to_vec(&value).unwrap()),
-            crate::materialize_tests::limits(),
-        )
-        .unwrap();
-        let work = observe(&Prepared::Structural {
-            schema: Schema::for_model().unwrap(),
-            doc: Arc::new(doc),
-            limits: capacity,
-        });
+        let work = observe(&structural(&value, capacity));
         assert_eq!(
             fact(&work, WorkKind::StructuralAnalysisUnits).observation,
             WorkValue::exact(units)
         );
         assert_eq!(
-            fact(&work, WorkKind::RetainedAdmissionIssues).observation,
+            fact(&work, WorkKind::StructuralAdmissionBlockingIssues).observation,
             WorkValue::exact(expected_issues)
         );
-        if bound < units {
-            assert_eq!(
-                fact(&work, WorkKind::RetainedSchemaFragments).observation,
-                WorkValue::exact(0)
-            );
-        }
     }
 }
 
@@ -841,10 +871,14 @@ fn selector_counts_keep_only_the_first_over_witness_and_no_rejected_contents() {
             },
         ),
     ] {
-        let work = observe(&Prepared::Select {
-            analysis: analysis(&minimal_config(), limits()),
+        let stage = stage_of(
+            Arc::from(serde_json::to_vec(&minimal_config()).unwrap()),
+            limits(),
+        );
+        let work = observe(&Prepared::Select(Box::new(PreparedSelection {
+            stage,
             selector,
-        });
+        })));
         assert_eq!(fact(&work, WorkKind::SelectorIdBytes).observation, expected);
         assert!(!serde_json::to_string(&work).unwrap().contains("sensitive"));
     }

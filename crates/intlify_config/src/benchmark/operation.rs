@@ -18,13 +18,7 @@ use crate::resolver::entry::fixtures::FileFixture;
 use crate::resolver::entry::{ConfigurationEntry, EntryFile};
 use crate::resolver::evaluation::Evaluation;
 use crate::resolver::limits::ResolutionLimits;
-use crate::structural::selection::{
-    InvalidSelectorType, Selection, SelectionFailure, SelectionInvariant, SelectionPrerequisite,
-    SelectorInput,
-};
-use crate::structural::{
-    AdmissionInvariant, AuthoringSchema, StructuralAnalysis, StructuralLimits,
-};
+use crate::structural::{AdmissionInvariant, AuthoringSchema, StructuralAnalysis};
 
 use super::cases::{Engine, EntryKind, ResolverState};
 use super::clock::Clock;
@@ -34,9 +28,9 @@ use super::locale_resolution::Canonicalizers;
 use super::measure::{Measured, MeasurementFailure};
 use super::observation::{self, Frame, Observation};
 use super::{
-    artifact_collection, construction, evidence, hydration_relation, locale, locale_icu4x,
-    locale_resolution, reresolution, resolved_binding, resource_policy, snapshot_admission,
-    target_group, workflow,
+    artifact_collection, construction, evidence, hydration_relation, locale_canonicalization,
+    locale_resolution, profile_selection, reresolution, resolved_binding, resource_policy,
+    snapshot_admission, structural_admission, target_group, workflow,
 };
 
 pub(super) type Config = IntlifyConfig<PolicyReference, TargetProfileReference>;
@@ -181,10 +175,10 @@ impl Operation {
     pub(super) const fn boundary(self) -> &'static str {
         match self {
             Self::FileMaterialization => "minimum-file-materialization/0",
-            Self::StructuralAnalysis => "minimum-structural-analysis/0",
-            Self::AuthoringConstruction => "minimum-authoring-construction/0",
-            Self::ProfileSelection => "minimum-provisional-selection/0",
-            Self::LocaleCanonicalization => "minimum-single-locale-canonicalization/0",
+            Self::StructuralAnalysis => "structural-admission/0",
+            Self::AuthoringConstruction => "authoring-model-construction/0",
+            Self::ProfileSelection => "profile-selection/0",
+            Self::LocaleCanonicalization => "locale-canonicalization/0",
             Self::LocalePolicyResolution => "locale-policy-resolution/0",
             Self::ResourcePolicyBootstrap => "resource-policy-bootstrap/0",
             Self::ArtifactCollectionAdmission => "artifact-collection-admission/0",
@@ -251,20 +245,16 @@ pub(super) enum Prepared {
         source: Arc<[u8]>,
         limits: InputLimits,
     },
-    Structural {
-        schema: Schema,
-        doc: Arc<MaterializedDocument>,
-        limits: StructuralLimits,
-    },
+    /// Structural admission, after the stages before it.
+    Structural(Box<structural_admission::PreparedStage>),
+    /// Authoring-model construction over the analysis structural admission
+    /// admitted whole.
     Authoring(Analysis),
-    Select {
-        analysis: Analysis,
-        selector: SelectorInput,
-    },
-    Locale {
-        core: Arc<locale::Core>,
-        input: Arc<str>,
-    },
+    /// Profile selection, after the stages before it.
+    Select(Box<profile_selection::PreparedSelection>),
+    /// The canonicalization of every spelling locale resolution hands its
+    /// canonicalizer, in the order it hands them.
+    Canonicalization(Box<locale_canonicalization::PreparedSpellings>),
     LocalePolicyResolution(Box<locale_resolution::PreparedLocales>),
     ResourcePolicy(Box<resource_policy::PreparedPolicy>),
     ArtifactCollection(Box<artifact_collection::PreparedCollection>),
@@ -279,18 +269,14 @@ pub(super) enum Prepared {
     Workflow(Box<workflow::PreparedWorkflow>),
     Snapshot(Box<snapshot_admission::PreparedSnapshot>),
     Replay(Box<reresolution::PreparedReplay>),
-    Icu4xLocale {
-        engine: locale_icu4x::PreparedEngine,
-        input: Arc<str>,
-    },
 }
 
 pub(super) enum Output {
     Entry(Result<MaterializedDocument, MaterializationError>),
-    Structural(Result<Analysis, AdmissionInvariant>),
+    Structural(Box<structural_admission::Resolved>),
     Authoring(Result<Option<Config>, AdmissionInvariant>),
-    Select(Result<Selection<PolicyReference>, SelectionInvariant>),
-    Locale(Result<crate::locale::Canonicalized, crate::locale::CanonicalizationFailure>),
+    Select(Box<profile_selection::Resolved>),
+    Canonicalization(locale_canonicalization::Answers),
     LocalePolicyResolution(locale_resolution::Resolved),
     ResourcePolicy(resource_policy::Resolved),
     ArtifactCollection(artifact_collection::Resolved),
@@ -332,10 +318,10 @@ impl Prepared {
     pub(super) const fn operation(&self) -> Operation {
         match self {
             Self::Entry { .. } => Operation::FileMaterialization,
-            Self::Structural { .. } => Operation::StructuralAnalysis,
+            Self::Structural(_) => Operation::StructuralAnalysis,
             Self::Authoring(_) => Operation::AuthoringConstruction,
-            Self::Select { .. } => Operation::ProfileSelection,
-            Self::Locale { .. } | Self::Icu4xLocale { .. } => Operation::LocaleCanonicalization,
+            Self::Select(_) => Operation::ProfileSelection,
+            Self::Canonicalization(_) => Operation::LocaleCanonicalization,
             Self::LocalePolicyResolution(_) => Operation::LocalePolicyResolution,
             Self::ResourcePolicy(_) => Operation::ResourcePolicyBootstrap,
             Self::ArtifactCollection(_) => Operation::ArtifactCollectionAdmission,
@@ -357,7 +343,9 @@ impl Prepared {
     /// `None` for every other case.
     pub(super) fn icu4x_engine(&self) -> Option<Engine> {
         match self {
-            Self::Icu4xLocale { engine, .. } => Some(engine.engine()),
+            Self::Canonicalization(prepared) => {
+                prepared.locales.icu4x().map(PreparedEngine::engine)
+            }
             Self::LocalePolicyResolution(prepared) => prepared.icu4x().map(PreparedEngine::engine),
             _ => None,
         }
@@ -400,18 +388,35 @@ impl Prepared {
                     output: Output::Entry(measured.output),
                 })
             }
-            Self::Structural {
-                schema,
-                doc,
-                limits,
-            } => {
+            Self::Structural(prepared) => {
+                // The project-profile assertion's admission and entry
+                // admission run before the start mark, on an evaluation of
+                // the repetition's own; the stage consumes the value they
+                // materialized and records into that evaluation, which is
+                // retained past the end mark.
+                let file = prepared.file();
+                let entry: &dyn ConfigurationEntry = &file;
+                let mut evaluation = Evaluation::default();
+                let entered = prepared
+                    .entered(&mut evaluation, &file)
+                    .ok_or_else(I::unavailable)?;
                 let measured = instrument.interval(
-                    (schema, Arc::clone(doc), *limits),
-                    |(schema, doc, limits)| schema.analyze(doc, limits),
+                    (
+                        &mut evaluation,
+                        entry,
+                        entered.document,
+                        &prepared.schema,
+                        prepared.structural,
+                        entered.project_profile,
+                    ),
+                    structural_admission::admit,
                 )?;
                 Ok(Interval {
                     quantity: measured.quantity,
-                    output: Output::Structural(measured.output),
+                    output: Output::Structural(Box::new(structural_admission::Resolved {
+                        evaluation,
+                        result: measured.output,
+                    })),
                 })
             }
             Self::Authoring(analysis) => {
@@ -421,24 +426,60 @@ impl Prepared {
                     output: Output::Authoring(measured.output),
                 })
             }
-            Self::Select { analysis, selector } => {
-                let measured = instrument
-                    .interval((analysis, selector), |(analysis, selector)| {
-                        analysis.select(selector)
-                    })?;
+            Self::Select(prepared) => {
+                // Every stage before profile selection runs before the start
+                // mark, on an evaluation of the repetition's own; the stage
+                // reads what structural admission left and recorded there,
+                // and both are retained past the end mark.
+                let file = prepared.stage.file();
+                let entry: &dyn ConfigurationEntry = &file;
+                let mut evaluation = Evaluation::default();
+                let structure = prepared
+                    .stage
+                    .admitted(&mut evaluation, &file)
+                    .ok_or_else(I::unavailable)?;
+                let measured = instrument.interval(
+                    (
+                        &mut evaluation,
+                        entry,
+                        structure.analysis.as_ref().ok(),
+                        &prepared.selector,
+                        prepared.stage.structural,
+                    ),
+                    profile_selection::select,
+                )?;
                 Ok(Interval {
                     quantity: measured.quantity,
-                    output: Output::Select(measured.output),
+                    output: Output::Select(Box::new(profile_selection::Resolved {
+                        evaluation,
+                        structure,
+                        result: measured.output,
+                    })),
                 })
             }
-            Self::Locale { core, input } => {
-                let measured = instrument
-                    .interval((core.as_ref(), input.as_ref()), |(core, input)| {
-                        core.canonicalize(input)
-                    })?;
+            Self::Canonicalization(prepared) => {
+                // The sequence was recorded in preparation; the interval
+                // canonicalizes it whole, as one sample.
+                let spellings = &prepared.spellings[..];
+                let measured = match &prepared.locales.canonicalizer {
+                    Canonicalizers::Finite(core) => instrument.interval(
+                        (core.as_ref(), spellings),
+                        locale_canonicalization::canonicalize_each,
+                    )?,
+                    // A fresh engine is admitted and bound before the start
+                    // mark and released after the end mark.
+                    Canonicalizers::Icu4x(engine) => engine
+                        .with_engine(|core| {
+                            instrument.interval(
+                                (core, spellings),
+                                locale_canonicalization::canonicalize_each,
+                            )
+                        })
+                        .map_err(|_| I::unavailable())??,
+                };
                 Ok(Interval {
                     quantity: measured.quantity,
-                    output: Output::Locale(measured.output),
+                    output: Output::Canonicalization(measured.output),
                 })
             }
             Self::LocalePolicyResolution(prepared) => {
@@ -701,27 +742,25 @@ impl Prepared {
                     output: Output::Replay(Box::new(measured.output)),
                 })
             }
-            Self::Icu4xLocale { engine, input } => {
-                // A fresh engine is admitted and bound before the start mark
-                // and released after the end mark.
-                let measured = engine
-                    .with_engine(|core| {
-                        instrument.interval((core, input.as_ref()), |(core, input)| {
-                            core.canonicalize(input)
-                        })
-                    })
-                    .map_err(|_| I::unavailable())??;
-                Ok(Interval {
-                    quantity: measured.quantity,
-                    output: Output::Locale(measured.output),
-                })
-            }
         }
     }
 
     pub(super) fn prerequisites_admitted(&self) -> bool {
         match self {
+            Self::Structural(prepared) => {
+                let file = prepared.file();
+                prepared
+                    .entered(&mut Evaluation::default(), &file)
+                    .is_some()
+            }
             Self::Authoring(analysis) => analysis.is_complete(),
+            Self::Select(prepared) => {
+                let file = prepared.stage.file();
+                prepared
+                    .stage
+                    .admitted(&mut Evaluation::default(), &file)
+                    .is_some()
+            }
             Self::LocalePolicyResolution(prepared) => {
                 let file = prepared.file.file();
                 prepared.fields().is_some()
@@ -747,10 +786,8 @@ impl Output {
         match self {
             Self::Entry(Ok(doc)) => Ok(observation::document(doc)),
             Self::Entry(Err(error)) => Ok(observation::materialization_failure(error)),
-            Self::Structural(Ok(analysis)) => Ok(analysis.benchmark_observation()),
-            Self::Structural(Err(_)) | Self::Authoring(Err(_)) => {
-                Err(OutputFailure::AdmissionInvariant)
-            }
+            Self::Structural(resolved) => structural_admission::observe(resolved),
+            Self::Authoring(Err(_)) => Err(OutputFailure::AdmissionInvariant),
             Self::Authoring(Ok(None)) => Err(OutputFailure::MissingCompleteRoot),
             Self::Authoring(Ok(Some(config))) => {
                 let value =
@@ -762,9 +799,8 @@ impl Output {
                     entry: None,
                 })
             }
-            Self::Select(Err(_)) => Err(OutputFailure::SelectionInvariant),
-            Self::Select(Ok(selection)) => observe_selection(selection),
-            Self::Locale(result) => locale::observe(result),
+            Self::Select(resolved) => profile_selection::observe(resolved),
+            Self::Canonicalization(answers) => locale_canonicalization::observe(answers),
             Self::LocalePolicyResolution(resolved) => locale_resolution::observe(resolved),
             Self::ResourcePolicy(resolved) => resource_policy::observe(resolved),
             Self::ArtifactCollection(resolved) => artifact_collection::observe(resolved),
@@ -781,70 +817,6 @@ impl Output {
             Self::Replay(resolved) => reresolution::observe(resolved),
         }
     }
-}
-
-fn observe_selection(selection: &Selection<PolicyReference>) -> Result<Observation, OutputFailure> {
-    let mut shared = Frame::new("provisional-selection");
-    let entry = match selection {
-        Selection::Selected(selected) => {
-            shared.uint(0);
-            shared.text(selected.id().as_str());
-            shared.json(
-                &serde_json::to_value(selected.resource_limits())
-                    .map_err(|_| OutputFailure::ObservationEncoding)?,
-            );
-            let mut entry = Frame::new("selected-declaration-source");
-            entry.locus(selected.declaration_key());
-            Some(entry.finish())
-        }
-        Selection::Rejected(failure) => {
-            shared.uint(1);
-            match failure {
-                SelectionFailure::Required => shared.uint(0),
-                SelectionFailure::InvalidType(kind) => {
-                    shared.uint(1);
-                    shared.uint(match kind {
-                        InvalidSelectorType::Null => 0,
-                        InvalidSelectorType::Boolean => 1,
-                        InvalidSelectorType::Number => 2,
-                        InvalidSelectorType::Array => 3,
-                        InvalidSelectorType::Object => 4,
-                    });
-                }
-                SelectionFailure::InvalidSyntax { bytes } => {
-                    shared.uint(2);
-                    shared.uint(*bytes);
-                }
-                SelectionFailure::OverLimit { limit, first_over } => {
-                    shared.uint(3);
-                    shared.uint(limit.get());
-                    shared.uint(*first_over);
-                }
-                SelectionFailure::Unknown { bytes } => {
-                    shared.uint(4);
-                    shared.uint(*bytes);
-                }
-            }
-            None
-        }
-        Selection::Unavailable(cause) => {
-            shared.uint(2);
-            shared.uint(match cause {
-                SelectionPrerequisite::ConfigurationVersion => 0,
-                SelectionPrerequisite::StructuralWork => 1,
-                SelectionPrerequisite::ProfilesShape => 2,
-                SelectionPrerequisite::ProfilesLimit => 3,
-                SelectionPrerequisite::DeclarationIdentity => 4,
-                SelectionPrerequisite::DeclarationBoundary => 5,
-                SelectionPrerequisite::ResourceLimitsReference => 6,
-            });
-            None
-        }
-    };
-    Ok(Observation {
-        shared: shared.finish(),
-        entry,
-    })
 }
 
 #[cfg(test)]

@@ -98,7 +98,7 @@
     },
     "CaseProjection": {
       "additionalProperties": false,
-      "description": "Exactly the applicable 026 Case dimensions. No source path, build revision,\nclock observation, run/record ID, expected result checksum, or sample value.\nArtifact/Target/Release/service-profile fields do not apply to these internal\nboundaries and are absent, not guessed. The Memory Observation Domain applies\nonly to a memory case, so a duration case has none.",
+      "description": "Exactly the applicable Measurement Case dimensions. No source path, build\nrevision, clock observation, run/record ID, or sample value; the expected\nsemantic checksum enters only through the workload, beside the input digest\nand the Workload Profile that pins both.\nArtifact/Target/Release/service-profile fields do not apply to these internal\nboundaries and are absent, not guessed. The Memory Observation Domain applies\nonly to a memory case, so a duration case has none.",
       "properties": {
         "category": {
           "$ref": "#/definitions/Category"
@@ -164,7 +164,7 @@
           "$ref": "#/definitions/Subject"
         },
         "workload": {
-          "$ref": "#/definitions/LogicalWork"
+          "$ref": "#/definitions/CaseWorkload"
         }
       },
       "required": [
@@ -190,6 +190,26 @@
         "sampleAggregation",
         "measurementProfileRevision"
       ],
+      "type": "object"
+    },
+    "CaseWorkload": {
+      "additionalProperties": false,
+      "description": "A typed native-owner fragment: the Workload Profile that registers the\ncase, the digest of the input the case prepares, the semantic checksum its\ninterval is expected to observe in both domains, and its complete, closed,\nversioned logical work. Rewriting a case's input or its expected result in\nplace makes it another case.",
+      "properties": {
+        "expectedSemanticChecksum": {
+          "$ref": "#/definitions/Observation"
+        },
+        "inputDigest": {
+          "$ref": "#/definitions/NativeObservationChecksum"
+        },
+        "logicalWork": {
+          "$ref": "#/definitions/LogicalWork"
+        },
+        "workloadProfile": {
+          "$ref": "#/definitions/VersionedIdentity"
+        }
+      },
+      "required": ["workloadProfile", "inputDigest", "expectedSemanticChecksum", "logicalWork"],
       "type": "object"
     },
     "Category": {
@@ -507,19 +527,6 @@
       ],
       "type": "string"
     },
-    "Icu4xRecipe": {
-      "description": "Inputs canonicalized through the ICU4X provider over revision \"0\"'s\nartifact: small, scaled to a long identifier, and invalid at its first and\nits last subtag.",
-      "enum": [
-        "small",
-        "alias",
-        "correction",
-        "scaled",
-        "invalid-syntax",
-        "invalid-validity",
-        "scaled-invalid"
-      ],
-      "type": "string"
-    },
     "Inclusion": {
       "description": "Whether an observation counts the storage of one part of the process.",
       "enum": ["included", "excluded", "not-applicable"],
@@ -672,25 +679,12 @@
         "alias-scale",
         "fallback-source-scale",
         "fallback-sequence-scale",
-        "coverage-rule-scale"
-      ],
-      "type": "string"
-    },
-    "LocaleRecipe": {
-      "enum": [
-        "language",
-        "region",
-        "casing",
-        "alias",
-        "canonical-alias",
-        "extension-ordering",
+        "coverage-rule-scale",
         "canonical-extensions",
-        "expanding-alias",
-        "canonical-expanded-alias",
-        "invalid-legacy",
-        "invalid-validity",
-        "invalid-extension",
-        "invalid-private"
+        "extension-ordering",
+        "invalid-forms",
+        "scaled-identifier",
+        "scaled-invalid-identifier"
       ],
       "type": "string"
     },
@@ -865,6 +859,30 @@
       "enum": ["wall_duration", "peak_live_bytes"],
       "type": "string"
     },
+    "NativeObservationChecksum": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "Observation": {
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NativeObservationChecksum"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shared": {
+          "$ref": "#/definitions/NativeObservationChecksum"
+        }
+      },
+      "required": ["shared", "entry"],
+      "type": "object"
+    },
     "Operation": {
       "enum": [
         "file-materialization",
@@ -1024,11 +1042,11 @@
         {
           "additionalProperties": false,
           "properties": {
-            "locale": {
-              "$ref": "#/definitions/LocaleRecipe"
+            "locale-canonicalization": {
+              "$ref": "#/definitions/LocalePolicyResolutionRecipe"
             }
           },
-          "required": ["locale"],
+          "required": ["locale-canonicalization"],
           "type": "object"
         },
         {
@@ -1044,21 +1062,21 @@
         {
           "additionalProperties": false,
           "properties": {
-            "icu4x-locale": {
+            "icu4x-locale-canonicalization": {
               "additionalProperties": false,
               "properties": {
                 "engine": {
                   "$ref": "#/definitions/Engine"
                 },
                 "input": {
-                  "$ref": "#/definitions/Icu4xRecipe"
+                  "$ref": "#/definitions/LocalePolicyResolutionRecipe"
                 }
               },
               "required": ["input", "engine"],
               "type": "object"
             }
           },
-          "required": ["icu4x-locale"],
+          "required": ["icu4x-locale-canonicalization"],
           "type": "object"
         },
         {
@@ -1411,7 +1429,6 @@
         "raw-input-not-complete",
         "profile-container-not-admitted",
         "schema-prerequisite-unavailable",
-        "locale-not-canonicalized",
         "locale-policy-resolution-requested-not-resolved",
         "artifact-collection-not-admitted",
         "artifact-references-not-resolved",
@@ -1501,6 +1518,15 @@
         "retained-schema-fragments",
         "retained-schema-issues-including-alternatives",
         "selector-id-bytes",
+        "structural-admission-subject-occurrences",
+        "structural-admission-evaluation-units",
+        "structural-admission-not-evaluated-units",
+        "structural-admission-blocking-issues",
+        "structural-admission-finding-candidates",
+        "profile-selection-evaluation-units",
+        "profile-selection-not-evaluated-units",
+        "profile-selection-blocking-issues",
+        "profile-selection-finding-candidates",
         "locale-occurrences",
         "raw-locale-identifier-bytes",
         "canonical-locale-identifier-bytes",

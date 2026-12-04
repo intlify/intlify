@@ -235,10 +235,10 @@ fn operation_and_preparation_bounds_are_bound_even_when_output_would_not_change(
         Selector::Absent,
     ))
     .unwrap();
-    let Prepared::Structural { limits, .. } = &mut structural.prepared else {
+    let Prepared::Structural(prepared) = &mut structural.prepared else {
         unreachable!()
     };
-    limits.max_profiles = Bound::new(65).unwrap();
+    prepared.structural.max_profiles = Bound::new(65).unwrap();
     assert_eq!(
         registry.admit_candidate(structural).err(),
         Some(FixtureFailure::InputContextMismatch)
@@ -253,10 +253,11 @@ fn selector_matching_does_not_accept_a_same_length_failure_or_expose_raw_content
         Selector::Unknown,
     );
     let mut candidate = prepare(&declaration).unwrap();
-    let Prepared::Select { analysis, selector } = &mut candidate.prepared else {
+    let Prepared::Select(prepared) = &mut candidate.prepared else {
         unreachable!()
     };
-    *selector = SelectorInput::string("mystery", analysis.benchmark_profile_id_bound());
+    let bound = prepared.stage.structural.max_profile_id_bytes;
+    prepared.selector = SelectorInput::string("mystery", bound);
     let repeated = candidate
         .prepared
         .once(&ScriptedClock::nanos([0, 1]))
@@ -285,13 +286,11 @@ fn selector_matching_does_not_accept_a_same_length_failure_or_expose_raw_content
         Selector::FirstOverByteLimit,
     ))
     .unwrap();
-    let Prepared::Select { analysis, selector } = &mut marker.prepared else {
+    let Prepared::Select(prepared) = &mut marker.prepared else {
         unreachable!()
     };
-    *selector = SelectorInput::string(
-        &"secret-canary".repeat(100),
-        analysis.benchmark_profile_id_bound(),
-    );
+    let bound = prepared.stage.structural.max_profile_id_bytes;
+    prepared.selector = SelectorInput::string(&"secret-canary".repeat(100), bound);
     assert!(Registry::load().unwrap().admit_candidate(marker).is_ok());
 }
 
@@ -314,6 +313,24 @@ fn authoring_context_retains_source_and_structural_preconditions_not_just_the_ro
     assert_eq!(
         Registry::load().unwrap().admit_candidate(candidate).err(),
         Some(FixtureFailure::InputContextMismatch)
+    );
+}
+
+#[test]
+fn stage_context_is_bound_to_the_file_its_recipe_spells() {
+    let mut candidate = prepare(&case(
+        Operation::StructuralAnalysis,
+        Recipe::Minimal,
+        Selector::Absent,
+    ))
+    .unwrap();
+    let Prepared::Structural(prepared) = &mut candidate.prepared else {
+        unreachable!()
+    };
+    prepared.source = Recipe::PaddedBytes.source();
+    assert_eq!(
+        context::observe(&candidate),
+        Err(ContextFailure::StageInputMismatch)
     );
 }
 

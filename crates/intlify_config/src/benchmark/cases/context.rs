@@ -5,9 +5,10 @@
 //! actual immutable operation input; it is not a common Measurement Case ID or
 //! shared-artifact digest. No acquisition, clock, run, or physical ID enters it.
 
+use crate::benchmark::locale_canonicalization::Declared;
 use crate::benchmark::locale_icu4x::PreparedEngine;
-use crate::benchmark::locale_resolution::Canonicalizers;
-use crate::benchmark::observation::{document, Digest, Frame};
+use crate::benchmark::locale_resolution::{Canonicalizers, PreparedLocales};
+use crate::benchmark::observation::{Digest, Frame};
 use crate::benchmark::operation::Prepared;
 use crate::benchmark::workflow::{RawEntry, RawInvocation};
 use crate::boundary::snapshot::{SnapshotReport, SubmittedNode};
@@ -19,7 +20,7 @@ use crate::snapshot::SnapshotBound;
 use crate::structural::StructuralLimits;
 
 use super::prepare::{selector_input, Candidate};
-use super::Recipe;
+use super::{Engine, Recipe};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -39,6 +40,7 @@ pub(in crate::benchmark) enum ContextFailure {
     WorkflowInputMismatch,
     ReplayInputMismatch,
     SnapshotInputMismatch,
+    StageInputMismatch,
 }
 
 pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
@@ -52,9 +54,7 @@ pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
     // fixture preparation, not additional work inside a component interval.
     match (&candidate.prepared, candidate.input_limits) {
         (
-            Prepared::Locale { .. }
-            | Prepared::Icu4xLocale { .. }
-            | Prepared::ArtifactCollection(_)
+            Prepared::ArtifactCollection(_)
             | Prepared::Construction(_)
             | Prepared::ConstructionIdentity(_)
             | Prepared::Workflow(_)
@@ -64,9 +64,7 @@ pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
             frame.text("no-file-preparation");
         }
         (
-            Prepared::Locale { .. }
-            | Prepared::Icu4xLocale { .. }
-            | Prepared::ArtifactCollection(_)
+            Prepared::ArtifactCollection(_)
             | Prepared::Construction(_)
             | Prepared::ConstructionIdentity(_)
             | Prepared::Workflow(_)
@@ -82,101 +80,55 @@ pub(super) fn observe(candidate: &Candidate) -> Result<Digest, ContextFailure> {
             frame.bytes(source);
             input_limits(&mut frame, *limits);
         }
-        Prepared::Structural {
-            schema,
-            doc,
-            limits,
-        } => {
-            frame.digest(document(doc).identity());
-            frame.json(schema.schema_body());
-            structural_limits(&mut frame, *limits);
-        }
+        Prepared::Structural(prepared) => stage_input(&mut frame, candidate, prepared)?,
         Prepared::Authoring(analysis) => {
             // Complete prepared input, including source, schema, bounds, and
             // admitted fragments; not just a claim that preparation succeeded.
             frame.digest(analysis.benchmark_observation().identity());
         }
-        Prepared::Select { analysis, selector } => {
+        Prepared::Select(prepared) => {
             let expected = selector_input(
                 candidate.declaration.selector,
-                analysis.benchmark_profile_id_bound(),
+                prepared.stage.structural.max_profile_id_bytes,
             );
-            if !selector.benchmark_matches_fixture(&expected) {
+            if !prepared.selector.benchmark_matches_fixture(&expected) {
                 return Err(ContextFailure::SelectorMismatch);
             }
             // The declaration already names the fixed non-secret selector
             // recipe. Never hash or disclose an arbitrary submitted string.
-            frame.digest(analysis.benchmark_observation().identity());
+            stage_input(&mut frame, candidate, &prepared.stage)?;
         }
-        Prepared::Locale { core, input } => {
-            let Recipe::Locale(recipe) = candidate.declaration.fixture else {
-                return Err(ContextFailure::LocaleInputMismatch);
+        Prepared::Canonicalization(prepared) => {
+            let declared = match candidate.declaration.fixture {
+                Recipe::LocaleCanonicalization(_) => None,
+                Recipe::Icu4xLocaleCanonicalization { engine, .. } => Some(engine),
+                _ => return Err(ContextFailure::LocaleInputMismatch),
             };
-            if input.as_ref() != recipe.spelling() {
+            locales_input(&mut frame, candidate, &prepared.locales, declared)?;
+            // The sequence is the spellings the selected declaration submits
+            // in a role locale resolution canonicalizes, each as often as it
+            // submits it; their order is bound as recorded. Each is a known,
+            // non-secret fixture spelling.
+            let declaration = prepared
+                .declaration()
+                .ok_or(ContextFailure::LocaleInputMismatch)?;
+            if !Declared::of(declaration).canonicalizes(&prepared.spellings) {
                 return Err(ContextFailure::LocaleInputMismatch);
             }
-            // Only the known, non-secret fixture spelling is observed. Full
-            // actual table content and every binding/limit/reuse fact are pinned.
-            frame.text(recipe.spelling());
-            frame.json(
-                &serde_json::to_value(crate::benchmark::locale::InputFacts::observe(core))
-                    .map_err(|_| ContextFailure::Encoding)?,
+            frame.uint(
+                u64::try_from(prepared.spellings.len()).map_err(|_| ContextFailure::Encoding)?,
             );
-        }
-        Prepared::Icu4xLocale { engine, input } => {
-            let Recipe::Icu4xLocale {
-                input: recipe,
-                engine: declared,
-            } = candidate.declaration.fixture
-            else {
-                return Err(ContextFailure::LocaleInputMismatch);
-            };
-            if input.as_ref() != recipe.spelling() || engine.engine() != declared {
-                return Err(ContextFailure::LocaleInputMismatch);
+            for spelling in &prepared.spellings {
+                frame.text(spelling);
             }
-            // The admitted binding, both limits, and the engine state are
-            // pinned with the fixture spelling.
-            frame.text(recipe.spelling());
-            frame.json(
-                &serde_json::to_value(crate::benchmark::locale_icu4x::AdmittedInputFacts::observe(
-                    engine,
-                ))
-                .map_err(|_| ContextFailure::Encoding)?,
-            );
         }
         Prepared::LocalePolicyResolution(prepared) => {
-            // The declared provider and engine state are the prepared ones.
             let declared = match candidate.declaration.fixture {
                 Recipe::LocalePolicyResolution(_) => None,
                 Recipe::Icu4xLocalePolicyResolution { engine, .. } => Some(engine),
                 _ => return Err(ContextFailure::LocaleInputMismatch),
             };
-            if declared != prepared.icu4x().map(PreparedEngine::engine)
-                || candidate.declaration.selector != super::Selector::App
-                || prepared.selected.as_str() != "app"
-                || prepared.fields().is_none()
-            {
-                return Err(ContextFailure::LocaleInputMismatch);
-            }
-            frame.digest(prepared.analysis.benchmark_observation().identity());
-            frame.json(
-                &serde_json::to_value(&prepared.config).map_err(|_| ContextFailure::Encoding)?,
-            );
-            let canonicalizer = match &prepared.canonicalizer {
-                Canonicalizers::Finite(core) => {
-                    serde_json::to_value(crate::benchmark::locale::InputFacts::observe(core))
-                }
-                Canonicalizers::Icu4x(engine) => serde_json::to_value(
-                    crate::benchmark::locale_icu4x::AdmittedInputFacts::observe(engine),
-                ),
-            };
-            frame.json(&canonicalizer.map_err(|_| ContextFailure::Encoding)?);
-            frame.json(
-                &serde_json::to_value(crate::benchmark::locale_resolution::InputFacts::observe(
-                    prepared,
-                ))
-                .map_err(|_| ContextFailure::Encoding)?,
-            );
+            locales_input(&mut frame, candidate, prepared, declared)?;
         }
         Prepared::ResourcePolicy(prepared) => {
             let expected = selector_input(
@@ -729,6 +681,84 @@ fn evidence_input(
     }
     frame.text(intact.semantic_digest().as_str());
     frame.json(&serde_json::to_value(facts).map_err(|_| ContextFailure::Encoding)?);
+    Ok(())
+}
+
+/// A locale case's configuration over its selected declaration: the declared
+/// provider and engine state, which must be the prepared ones, the complete
+/// analysis and configuration, the canonicalizer's facts, and the policy,
+/// specifications, and vocabulary locale resolution and locale policy
+/// resolution run under.
+fn locales_input(
+    frame: &mut Frame,
+    candidate: &Candidate,
+    prepared: &PreparedLocales,
+    declared: Option<Engine>,
+) -> Result<(), ContextFailure> {
+    if declared != prepared.icu4x().map(PreparedEngine::engine)
+        || candidate.declaration.selector != super::Selector::App
+        || prepared.selected.as_str() != "app"
+        || prepared.fields().is_none()
+    {
+        return Err(ContextFailure::LocaleInputMismatch);
+    }
+    frame.digest(prepared.analysis.benchmark_observation().identity());
+    frame.json(&serde_json::to_value(&prepared.config).map_err(|_| ContextFailure::Encoding)?);
+    let canonicalizer = match &prepared.canonicalizer {
+        Canonicalizers::Finite(core) => {
+            serde_json::to_value(crate::benchmark::locale::InputFacts::observe(core))
+        }
+        Canonicalizers::Icu4x(engine) => serde_json::to_value(
+            crate::benchmark::locale_icu4x::AdmittedInputFacts::observe(engine),
+        ),
+    };
+    frame.json(&canonicalizer.map_err(|_| ContextFailure::Encoding)?);
+    frame.json(
+        &serde_json::to_value(crate::benchmark::locale_resolution::InputFacts::observe(
+            prepared,
+        ))
+        .map_err(|_| ContextFailure::Encoding)?,
+    );
+    Ok(())
+}
+
+/// The stages up to structural admission: the file the case's recipe spells,
+/// the bounds entry admission and the analysis run under, the schema, every
+/// bound of the capability, and the project-profile assertion beside the
+/// specification the resolver supports in its slot.
+fn stage_input(
+    frame: &mut Frame,
+    candidate: &Candidate,
+    prepared: &crate::benchmark::structural_admission::PreparedStage,
+) -> Result<(), ContextFailure> {
+    let asserted = prepared
+        .specifications
+        .project_profile
+        .as_ref()
+        .ok_or(ContextFailure::StageInputMismatch)?;
+    if *prepared.source != *candidate.declaration.fixture.source() {
+        return Err(ContextFailure::StageInputMismatch);
+    }
+    frame.bytes(&prepared.source);
+    input_limits(frame, prepared.input);
+    structural_limits(frame, prepared.structural);
+    frame.json(prepared.schema.schema_body());
+    for (id, bound) in prepared.capability.policy_comparable().bounds() {
+        frame.text(id.group.path());
+        frame.text(id.name);
+        frame.uint(bound.get());
+    }
+    for (id, bound) in prepared.capability.bootstrap_only().bounds() {
+        frame.text(id.group.path());
+        frame.text(id.name);
+        frame.uint(bound.get());
+    }
+    frame.text(asserted.identity);
+    frame.text(asserted.revision);
+    let active = prepared.supported.project_profile();
+    frame.text(active.specification.identity);
+    frame.text(active.specification.revision);
+    frame.text(active.semantic_digest);
     Ok(())
 }
 

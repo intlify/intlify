@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use crate::input_limits::Bound;
 use crate::materialize::materialize_file;
-use crate::structural::selection::{
-    InvalidSelectorType, Selection, SelectionPrerequisite, SelectorInput,
-};
+use crate::resolver::evaluation::{Actual, Phase, Subject};
+use crate::resolver::profile_selection::SelectionSubject;
+use crate::resolver::structural_admission::CAPABILITY;
+use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
 use super::prepare::{configuration_schema, prepare, PreparationFailure};
@@ -39,6 +40,7 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
         if !matches!(
             case.operation,
             Operation::ProfileSelection
+                | Operation::LocaleCanonicalization
                 | Operation::LocalePolicyResolution
                 | Operation::ResourcePolicyBootstrap
                 | Operation::ResolvedBindingConstruction
@@ -97,6 +99,144 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
                 recipes
             );
         }
+    }
+}
+
+#[test]
+fn each_case_has_its_own_id_which_its_declaration_alone_derives() {
+    let cases = declarations();
+    let ids = cases.iter().map(Declaration::id).collect::<Vec<_>>();
+    assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), cases.len());
+    for (case, id) in cases.iter().zip(&ids) {
+        // The same declaration derives the same ID, decoded again or built
+        // again, and neither its revision nor what it expects is in it.
+        let decoded: Declaration =
+            serde_json::from_slice(&serde_json::to_vec(case).unwrap()).unwrap();
+        assert_eq!(decoded.id(), *id);
+        let mut relabelled = case.clone();
+        relabelled.fixture_revision = "1".into();
+        relabelled.expected_kind = if case.expected_kind == ExpectedKind::Materialized {
+            ExpectedKind::EntryFailure
+        } else {
+            ExpectedKind::Materialized
+        };
+        assert_eq!(relabelled.id(), *id);
+        // Each part is one lowercase spelling, and the operation leads.
+        assert!(id.split('/').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        }));
+        let operation = serde_json::to_value(case.operation).unwrap();
+        assert_eq!(id.split('/').next(), operation.as_str(), "{id}");
+    }
+    // Every other part of the declaration names the case: the recipe, the
+    // state a recipe names, the bound and its edge, and the selector a
+    // profile selection case takes.
+    let named = |operation, fixture, limit, selector| {
+        let case = cases
+            .iter()
+            .find(|case| {
+                case.operation == operation
+                    && case.fixture == fixture
+                    && case.limit == limit
+                    && case.selector == selector
+            })
+            .unwrap_or_else(|| panic!("{operation:?} {fixture:?} {limit:?} {selector:?}"));
+        case.id()
+    };
+    let lpr = LocalePolicyResolutionRecipe::EveryRole;
+    for (id, expected) in [
+        (
+            named(
+                Operation::FileMaterialization,
+                Recipe::Minimal,
+                None,
+                Selector::Absent,
+            ),
+            "file-materialization/minimal",
+        ),
+        (
+            named(
+                Operation::FileMaterialization,
+                Recipe::Minimal,
+                Some((LimitKind::FileBytes, LimitEdge::FirstOver)),
+                Selector::Absent,
+            ),
+            "file-materialization/minimal/file-bytes/first-over",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::Minimal,
+                None,
+                Selector::Absent,
+            ),
+            "profile-selection/minimal/absent",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::Minimal,
+                None,
+                Selector::App,
+            ),
+            "profile-selection/minimal/app",
+        ),
+        (
+            named(
+                Operation::ProfileSelection,
+                Recipe::TwoProfiles,
+                Some((LimitKind::Profiles, LimitEdge::Exact)),
+                Selector::App,
+            ),
+            "profile-selection/two-profiles/profiles/exact/app",
+        ),
+        (
+            named(
+                Operation::LocaleCanonicalization,
+                Recipe::Icu4xLocaleCanonicalization {
+                    input: lpr,
+                    engine: Engine::Fresh,
+                },
+                None,
+                Selector::App,
+            ),
+            "locale-canonicalization/icu4x-locale-canonicalization/every-role/fresh",
+        ),
+        (
+            named(
+                Operation::LocalePolicyResolution,
+                Recipe::LocalePolicyResolution(lpr),
+                Some((LimitKind::ResolutionLocaleOccurrences, LimitEdge::Exact)),
+                Selector::App,
+            ),
+            "locale-policy-resolution/locale-policy-resolution/every-role/resolution-locale-occurrences/exact",
+        ),
+        (
+            named(
+                Operation::SharedEvidence,
+                Recipe::ProgrammaticEvidence(ProgrammaticRecipe::Storefront),
+                None,
+                Selector::App,
+            ),
+            "shared-evidence/programmatic-evidence/storefront",
+        ),
+        (
+            named(
+                Operation::FileEntryCompleteWorkflow,
+                Recipe::Workflow {
+                    input: EvidenceRecipe::Storefront,
+                    resolver: ResolverState::ReusedAfterBlocked,
+                },
+                None,
+                Selector::App,
+            ),
+            "file-entry-complete-workflow/workflow/storefront/reused-after-blocked",
+        ),
+    ] {
+        assert_eq!(id, expected);
     }
 }
 
@@ -242,7 +382,6 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
     use crate::benchmark::operation::{Output, Prepared};
     use crate::benchmark::work::LogicalWork;
     use crate::materialize::InputFailure;
-    use crate::structural::StructuralFailure;
     let mut edges = 0;
     for declaration in declarations() {
         let candidate =
@@ -271,33 +410,57 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert_eq!(violations.len(), 1);
                         assert_eq!(violations[0].actual, violations[0].limit.get() + 1);
                     }
-                    Output::Structural(Ok(analysis)) => {
-                        assert_eq!(analysis.issues().len(), 1);
-                        let StructuralFailure::StructuralWorkLimit { limit, actual } =
-                            analysis.issues()[0].reason
-                        else {
-                            panic!("wrong structural rejection");
-                        };
-                        assert_eq!(actual, limit.get() + 1);
+                    // The capability's bound holds the analysis back, its one
+                    // Finding naming the exact total, one past the bound.
+                    Output::Structural(resolved) => {
+                        let evaluation = &resolved.evaluation;
+                        let found = evaluation
+                            .issues()
+                            .filter(|key| key.unit().phase == Phase::StructuralAdmission)
+                            .collect::<Vec<_>>();
+                        assert_eq!(found.len(), 1);
+                        assert_eq!(*found[0].unit(), CAPABILITY);
+                        let exceeded = evaluation.limit(found[0]).unwrap();
+                        assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                        assert!(resolved.result.as_ref().unwrap().analysis.is_err());
                     }
                     // Selection applies `maxProfiles` to every declaration and
-                    // `maxProfileIdBytes` to the one it selects, and one past
-                    // either selects nothing.
-                    Output::Select(Ok(Selection::Unavailable(prerequisite))) => {
-                        assert_eq!(
-                            *prerequisite,
-                            if kind == LimitKind::Profiles {
-                                SelectionPrerequisite::ProfilesLimit
-                            } else {
-                                SelectionPrerequisite::DeclarationIdentity
-                            }
-                        );
+                    // `maxProfileIdBytes` to each declared Profile ID, and one
+                    // past either is its one Finding and selects nothing.
+                    Output::Select(resolved) => {
+                        let evaluation = &resolved.evaluation;
+                        let found = evaluation
+                            .issues()
+                            .filter(|key| key.unit().phase == Phase::ProfileSelection)
+                            .collect::<Vec<_>>();
+                        assert_eq!(found.len(), 1);
+                        let subject = match kind {
+                            LimitKind::Profiles => SelectionSubject::Profiles,
+                            _ => SelectionSubject::ProfileId(
+                                serde_json::from_value(serde_json::json!("app")).unwrap(),
+                            ),
+                        };
+                        assert_eq!(found[0].unit().subject, Subject::Selection(subject));
+                        let exceeded = evaluation.limit(found[0]).unwrap();
+                        assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                        assert!(resolved.result.as_ref().unwrap().is_err());
                     }
-                    Output::Locale(Err(crate::locale::CanonicalizationFailure::ByteLimit {
-                        limit,
-                        actual,
-                        ..
-                    })) => assert_eq!(*actual, limit.get() + 1),
+                    // Each spelling past the identifier bound is held back by
+                    // its exact length, one past the bound, raw or canonical.
+                    Output::Canonicalization(Ok(answers)) => {
+                        let held = answers.iter().filter_map(|answer| answer.as_ref().err());
+                        let mut count = 0;
+                        for blocking in held {
+                            let Some(crate::resolver::evaluation::Details::Limit(exceeded)) =
+                                blocking.details
+                            else {
+                                panic!("wrong canonicalization issue {declaration:?}");
+                            };
+                            assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                            count += 1;
+                        }
+                        assert!(count > 0, "{declaration:?}");
+                    }
                     Output::LocalePolicyResolution(resolved) => {
                         // Only the bound itself, one past its value: the
                         // total, or the first-over witness of a key that can

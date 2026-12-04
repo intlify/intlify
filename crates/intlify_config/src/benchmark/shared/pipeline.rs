@@ -99,7 +99,7 @@ impl OwnerRun for RecordedRun {
     }
 
     fn expected(&self) -> ExpectedOwner {
-        measurement::expected_from_plan(self.plan_record(), self.expected_owner_identity())
+        measurement::expected_from_plan(self.expected_owner_identity())
     }
 
     fn producing_tool(&self) -> VersionedIdentity {

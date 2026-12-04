@@ -324,12 +324,14 @@ fn case_identity_preserves_canonical_object_order_and_rejects_unlisted_dimension
         "workerId",
         "measurementRun",
         "sampleValue",
-        "expectedSemanticChecksum",
     ] {
         let mut changed = original.clone();
         changed[field] = json!("not-a-case-dimension");
         assert!(serde_json::from_value::<CaseProjection>(changed).is_err());
     }
+    // A rewritten input or expected result is another case under the same
+    // revisions, and so is another Workload Profile.
+    let digest = json!("0".repeat(64));
     for (pointer, replacement) in [
         ("/ownerIdentity", json!("another-owner")),
         ("/ownerResultSchemaRevision", json!("2")),
@@ -337,7 +339,19 @@ fn case_identity_preserves_canonical_object_order_and_rejects_unlisted_dimension
         ("/fixture/revision", json!("2")),
         ("/verificationSubject/identity", json!("another-subject")),
         ("/measurementProfileRevision", json!("3")),
-        ("/workload/facts/0/observation/value", json!("1561")),
+        (
+            "/workload/workloadProfile/identity",
+            json!("another-workload"),
+        ),
+        ("/workload/workloadProfile/revision", json!("1")),
+        ("/workload/inputDigest", digest.clone()),
+        ("/workload/expectedSemanticChecksum/shared", digest.clone()),
+        ("/workload/expectedSemanticChecksum/entry", digest.clone()),
+        ("/workload/expectedSemanticChecksum/entry", Value::Null),
+        (
+            "/workload/logicalWork/facts/0/observation/value",
+            json!("1561"),
+        ),
     ] {
         let mut changed = original.clone();
         *changed.pointer_mut(pointer).unwrap() = replacement;
@@ -347,6 +361,64 @@ fn case_identity_preserves_canonical_object_order_and_rejects_unlisted_dimension
             projection.identity().unwrap(),
             "{pointer}"
         );
+    }
+}
+
+#[test]
+fn each_case_names_the_benchmark_profile_and_the_workload_its_registry_row_pins() {
+    use crate::benchmark::instrument::tests::{ScriptedObserver, DESCRIPTION};
+    let registry = Registry::load().unwrap();
+    let context =
+        CaptureContext::acquire_memory(&registry, Box::new(ScriptedObserver::new([])), DESCRIPTION)
+            .unwrap();
+    let duration = issue();
+    let memory = super::issue(&registry, &context).unwrap();
+    let benchmark = benchmark_profile();
+    assert_eq!(
+        serde_json::to_value(&benchmark).unwrap(),
+        json!({"identity": "intlify-config-profile-resolver-observational", "revision": "0"})
+    );
+    // Each Measurement Profile that collects the benchmark profile is
+    // another profile, and each case names the two revisions apart.
+    for (plan, measurement) in [
+        (&duration, "intlify-config-minimum-smoke"),
+        (&memory, "intlify-config-minimum-memory-smoke"),
+    ] {
+        let profile = &plan.document().body.measurement_profile;
+        assert_eq!(profile.identity().as_str(), measurement);
+        assert_ne!(profile.identity(), benchmark.identity());
+        for projection in plan.projections() {
+            assert_eq!(
+                &projection.owner_benchmark_profile_revision,
+                benchmark.revision()
+            );
+            assert_eq!(&projection.measurement_profile_revision, profile.revision());
+        }
+    }
+    // A Measurement Profile at another revision leaves the benchmark
+    // profile's revision as it is.
+    let clock = CaptureContext::acquire(&registry).unwrap();
+    for projection in CaseProjection::all(&registry, "7", clock.instrument()).unwrap() {
+        assert_eq!(projection.measurement_profile_revision.as_str(), "7");
+        assert_eq!(
+            &projection.owner_benchmark_profile_revision,
+            benchmark.revision()
+        );
+    }
+    // The workload is the Workload Profile with the case's row: the digest
+    // of its input, its expected checksum in both domains, and its work.
+    let workloads =
+        json!({"identity": "intlify-config-profile-resolver-workloads", "revision": "0"});
+    assert_eq!(duration.projections().len(), registry.expectations().len());
+    for (projection, row) in duration.projections().iter().zip(registry.expectations()) {
+        let workload = &projection.workload;
+        assert_eq!(
+            serde_json::to_value(&workload.workload_profile).unwrap(),
+            workloads
+        );
+        assert_eq!(workload.input_digest, row.input_context());
+        assert_eq!(workload.expected_semantic_checksum, row.result());
+        assert_eq!(&workload.logical_work, row.work());
     }
 }
 
@@ -589,11 +661,7 @@ const COMPONENT: Grouping = (
     OperationClass::Component,
     Surface::Core,
 );
-const WORKFLOW: Grouping = (
-    Category::Toolchain,
-    OperationClass::Workflow,
-    Surface::ProductWorkflow,
-);
+const WORKFLOW: Grouping = (Category::Toolchain, OperationClass::Workflow, Surface::Core);
 const PEAK_LIVE: Grouping = (Category::Memory, OperationClass::PeakLive, Surface::Core);
 
 /// Design 026's minimum projection mappings of design 015's phases, row by
@@ -639,7 +707,7 @@ fn workflow_case(mut projection: CaseProjection) -> CaseProjection {
 }
 
 #[test]
-fn a_workflow_case_on_the_product_workflow_surface_is_admitted() {
+fn a_workflow_case_on_the_core_surface_is_admitted() {
     let plan = issue();
     let component = plan.projections()[0].clone();
     let workflow = workflow_case(component.clone());
@@ -647,7 +715,7 @@ fn a_workflow_case_on_the_product_workflow_surface_is_admitted() {
     let value = serde_json::to_value(&workflow).unwrap();
     assert_eq!(value["category"], "toolchain");
     assert_eq!(value["operationClass"], "workflow");
-    assert_eq!(value["performanceSurface"], "product_workflow");
+    assert_eq!(value["performanceSurface"], "core");
     assert_eq!(
         serde_json::from_value::<CaseProjection>(value).unwrap(),
         workflow
@@ -684,7 +752,7 @@ fn a_workflow_case_on_the_product_workflow_surface_is_admitted() {
 }
 
 #[test]
-fn a_memory_case_is_on_the_surface_of_its_pair_not_of_its_duration() {
+fn a_memory_case_takes_the_grouping_of_its_pair_not_of_its_duration() {
     use crate::benchmark::instrument::tests::DESCRIPTION;
     use crate::benchmark::operation::Operation;
     let operation = Operation::ConstructionAuthorityAdmission;
@@ -694,7 +762,9 @@ fn a_memory_case_is_on_the_surface_of_its_pair_not_of_its_duration() {
         Boundary::for_memory(operation).unwrap(),
         Method::observed_peak(DESCRIPTION),
     );
-    // Memory is not a surface: the case keeps the one 026 maps its pair to.
+    // Memory is a category, not a surface: the case takes its pair's
+    // category, operation class, and surface, not those of the workflow it
+    // was made from.
     let common = CommonProjection::common(&memory);
     assert_eq!(
         (common.category, common.operation_class, common.surface),

@@ -19,21 +19,24 @@ use crate::locale::Canonicalizer;
 use crate::materialize::materialize_file;
 use crate::model::ProfileId;
 use crate::resolver::entry::fixtures::FileFixture;
-use crate::resolver::limits::ConfirmedPolicy;
+use crate::resolver::evidence_metadata::fixtures::unbounded;
+use crate::resolver::limits::{ConfigurationInputLimits, ConfirmedPolicy};
 use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
 use super::super::locale_icu4x::PreparedEngine;
+use super::super::locale_resolution::PreparedLocales;
 use super::super::observation::Observation;
 use super::super::operation::{
     observer, Analysis, Config, ConfigFile, Operation, Output, Prepared, Schema,
 };
+use super::super::profile_selection::PreparedSelection;
+use super::super::structural_admission::{PreparedStage, Resolved as StructuralResolved};
 use super::super::work::LogicalWork;
 use super::policy_inputs::{capacity, tuple_of};
 use super::{
-    declarations, Declaration, Engine, ExpectedKind, HydrationRecipe, Icu4xRecipe, LimitEdge,
-    LimitKind, LocalePolicyResolutionRecipe, Recipe, ResourcePolicyRecipe, Selector,
-    TargetAndGroupRecipe,
+    declarations, Declaration, Engine, ExpectedKind, HydrationRecipe, LimitEdge, LimitKind,
+    LocalePolicyResolutionRecipe, Recipe, ResourcePolicyRecipe, Selector, TargetAndGroupRecipe,
 };
 
 pub(in crate::benchmark) struct Candidate {
@@ -60,6 +63,36 @@ pub(in crate::benchmark) enum PreparationFailure {
 /// the resolver the committed input builds.
 pub(super) fn configuration_schema() -> &'static Schema {
     crate::construction::resolver::committed().configuration_schema()
+}
+
+/// The capability a structural admission or a profile selection case runs
+/// under: the owner fixture's, with the configuration bounds its entry and
+/// structural stages run under, and no bound on a Finding's Logical input
+/// path.
+fn stage_capability(input: InputLimits, structural: StructuralLimits) -> ImplementationCapability {
+    let mut limits = capacity();
+    limits.configuration_input = ConfigurationInputLimits {
+        value: input.value,
+        structural,
+    };
+    ImplementationCapability::fixture_owned(limits).with_evidence_metadata(unbounded())
+}
+
+/// The stages up to structural admission over `source` under the owner
+/// fixture's capacity, as a case over that file prepares them.
+#[cfg(test)]
+pub(in crate::benchmark) fn stage_of(
+    source: Arc<[u8]>,
+    structural: StructuralLimits,
+) -> PreparedStage {
+    let (input, _) = fixture_capacity();
+    PreparedStage::new(
+        source,
+        (input, structural),
+        configuration_schema().clone(),
+        stage_capability(input, structural),
+    )
+    .expect("a file the fixture capacity admits")
 }
 
 /// The numbers are explicit owner fixture capacity, not resolver defaults or a
@@ -95,10 +128,7 @@ pub(in crate::benchmark) fn prepare(
         return Err(PreparationFailure::UndeclaredCase);
     }
     if declaration.operation == Operation::LocaleCanonicalization {
-        if let Recipe::Icu4xLocale { input, engine } = declaration.fixture {
-            return prepare_icu4x(declaration, input, engine);
-        }
-        return prepare_locale(declaration);
+        return prepare_canonicalization(declaration);
     }
     if declaration.operation == Operation::LocalePolicyResolution {
         return prepare_resolution(declaration);
@@ -348,33 +378,28 @@ pub(in crate::benchmark) fn prepare(
             limits: input_limits,
         }
     } else {
-        let doc = Arc::new(
-            materialize_file(source, input_limits)
-                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-        );
-        let schema = configuration_schema().clone();
+        let stage = PreparedStage::new(
+            source,
+            (input_limits, structural_limits),
+            configuration_schema().clone(),
+            stage_capability(input_limits, structural_limits),
+        )
+        .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
         match declaration.operation {
-            Operation::StructuralAnalysis => Prepared::Structural {
-                schema,
-                doc,
-                limits: structural_limits,
-            },
-            Operation::AuthoringConstruction => {
-                let analysis = schema
-                    .analyze(doc, structural_limits)
-                    .map_err(|_| PreparationFailure::CoreInvariant)?;
-                if !analysis.is_complete() {
-                    return Err(PreparationFailure::PrerequisiteUnavailable);
-                }
-                Prepared::Authoring(analysis)
-            }
+            Operation::StructuralAnalysis => Prepared::Structural(Box::new(stage)),
+            // The completely admitted value: the analysis an untimed run of
+            // structural admission, after the stages before it, admitted
+            // whole.
+            Operation::AuthoringConstruction => Prepared::Authoring(
+                stage
+                    .resolve()
+                    .and_then(StructuralResolved::into_whole)
+                    .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+            ),
             Operation::ProfileSelection => {
-                let analysis = schema
-                    .analyze(doc, structural_limits)
-                    .map_err(|_| PreparationFailure::CoreInvariant)?;
                 let bound = structural_limits.max_profile_id_bytes;
                 let selector = selector_input(declaration.selector, bound);
-                Prepared::Select { analysis, selector }
+                Prepared::Select(Box::new(PreparedSelection { stage, selector }))
             }
             Operation::FileMaterialization
             | Operation::LocaleCanonicalization
@@ -401,17 +426,19 @@ pub(in crate::benchmark) fn prepare(
         Prepared::Entry { source, limits } => {
             Output::Entry(materialize_file(Arc::clone(source), *limits))
         }
-        Prepared::Structural {
-            schema,
-            doc,
-            limits,
-        } => Output::Structural(schema.analyze(Arc::clone(doc), *limits)),
+        Prepared::Structural(prepared) => Output::Structural(Box::new(
+            prepared
+                .resolve()
+                .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+        )),
         Prepared::Authoring(analysis) => Output::Authoring(analysis.construct()),
-        Prepared::Select { analysis, selector } => Output::Select(analysis.select(selector)),
-        Prepared::Locale { .. } | Prepared::Icu4xLocale { .. } => {
-            unreachable!("locale preparation has no file stages")
-        }
-        Prepared::LocalePolicyResolution(_)
+        Prepared::Select(prepared) => Output::Select(Box::new(
+            prepared
+                .resolve()
+                .ok_or(PreparationFailure::PrerequisiteUnavailable)?,
+        )),
+        Prepared::Canonicalization(_)
+        | Prepared::LocalePolicyResolution(_)
         | Prepared::ResourcePolicy(_)
         | Prepared::ArtifactCollection(_)
         | Prepared::ResolvedBinding(_)
@@ -434,17 +461,9 @@ pub(in crate::benchmark) fn prepare(
     let kind = match &output {
         Output::Entry(Ok(_)) => ExpectedKind::Materialized,
         Output::Entry(Err(_)) => ExpectedKind::EntryFailure,
-        Output::Structural(Ok(analysis)) => {
-            if analysis.is_complete() {
-                ExpectedKind::StructuralComplete
-            } else {
-                ExpectedKind::StructuralBlocked
-            }
-        }
+        Output::Structural(resolved) => resolved.kind().ok_or(PreparationFailure::CoreInvariant)?,
         Output::Authoring(Ok(Some(_))) => ExpectedKind::AuthoringComplete,
-        Output::Select(Ok(Selection::Selected(_))) => ExpectedKind::Selected,
-        Output::Select(Ok(Selection::Rejected(_))) => ExpectedKind::SelectionRejected,
-        Output::Select(Ok(Selection::Unavailable(_))) => ExpectedKind::SelectionUnavailable,
+        Output::Select(resolved) => resolved.kind().ok_or(PreparationFailure::CoreInvariant)?,
         _ => return Err(PreparationFailure::CoreInvariant),
     };
     if kind != declaration.expected_kind {
@@ -465,48 +484,44 @@ pub(in crate::benchmark) fn prepare(
     })
 }
 
-fn prepare_locale(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
-    let Recipe::Locale(recipe) = declaration.fixture else {
-        return Err(PreparationFailure::UndeclaredCase);
+/// The canonicalization of every spelling locale resolution hands its
+/// canonicalizer over a recipe's configuration, under what locale policy
+/// resolution over it runs under. Preparation records the sequence through
+/// the engine the case measures, and the reference output comes from that
+/// engine too.
+fn prepare_canonicalization(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
+    use crate::benchmark::locale_canonicalization::{canonicalize_each, PreparedSpellings};
+    use crate::benchmark::locale_resolution::Canonicalizers;
+
+    let (recipe, engine) = match declaration.fixture {
+        Recipe::LocaleCanonicalization(recipe) => (recipe, None),
+        Recipe::Icu4xLocaleCanonicalization { input, engine } => (input, Some(engine)),
+        _ => return Err(PreparationFailure::UndeclaredCase),
     };
-    let limit = if let Some((kind, edge)) = declaration.limit {
-        let count = match kind {
-            LimitKind::LocaleRawIdentifierBytes => recipe.spelling().len(),
-            LimitKind::LocaleCanonicalIdentifierBytes => recipe
-                .canonical()
-                .ok_or(PreparationFailure::PrerequisiteUnavailable)?
-                .len(),
-            _ => return Err(PreparationFailure::UndeclaredCase),
-        };
-        let count =
-            u64::try_from(count).map_err(|_| PreparationFailure::UnrepresentableCounterEdge)?;
-        let count = match edge {
-            LimitEdge::Exact => Some(count),
-            LimitEdge::FirstOver => count.checked_sub(1),
-        };
-        count
-            .and_then(Bound::new)
-            .ok_or(PreparationFailure::UnrepresentableCounterEdge)?
-    } else {
-        Bound::new(128).expect("explicit finite locale fixture capacity")
-    };
-    let core = Arc::new(
-        Canonicalizer::bind(&fixture_pins(), Some(FixtureProvider::new()), limit)
+    let mut bounds = LocaleBounds::of(recipe);
+    if let Some((kind, edge)) = declaration.limit {
+        bounds.identifier_bytes = edge_bound(canonicalization_edge(kind, recipe)?, edge)?;
+    }
+    let (locales, input_limits) = prepared_locales(declaration, bounds, engine)?;
+    let prepared =
+        PreparedSpellings::record(locales).ok_or(PreparationFailure::PrerequisiteUnavailable)?;
+    let spellings = &prepared.spellings[..];
+    let answers = match &prepared.locales.canonicalizer {
+        Canonicalizers::Finite(core) => canonicalize_each((core.as_ref(), spellings)),
+        Canonicalizers::Icu4x(engine) => engine
+            .with_engine(|core| canonicalize_each((core, spellings)))
             .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-    );
-    let input: Arc<str> = Arc::from(recipe.spelling());
-    let output = Output::Locale(core.canonicalize(&input));
-    let kind = match &output {
-        Output::Locale(Ok(_)) => ExpectedKind::LocaleCanonicalized,
-        Output::Locale(Err(_)) => ExpectedKind::LocaleRejected,
-        _ => unreachable!(),
+    };
+    let kind = match &answers {
+        Ok(answers) if answers.iter().all(Result::is_ok) => ExpectedKind::LocaleCanonicalized,
+        Ok(_) => ExpectedKind::LocaleRejected,
+        Err(_) => return Err(PreparationFailure::Observation),
     };
     if declaration.expected_kind != kind {
         return Err(PreparationFailure::UnexpectedOutputKind);
     }
-    let prepared = Prepared::Locale { core, input };
-    // Unsupported coverage or provider malfunction cannot yield an expected
-    // successful capture, even if a caller supplies a matching failure value.
+    let output = Output::Canonicalization(answers);
+    let prepared = Prepared::Canonicalization(Box::new(prepared));
     let observation = output
         .observe()
         .map_err(|_| PreparationFailure::Observation)?;
@@ -514,7 +529,7 @@ fn prepare_locale(declaration: &Declaration) -> Result<Candidate, PreparationFai
         LogicalWork::observe(&prepared, &output).map_err(|_| PreparationFailure::Observation)?;
     Ok(Candidate {
         declaration: declaration.clone(),
-        input_limits: None,
+        input_limits: Some(input_limits),
         prepared,
         output,
         observation,
@@ -522,45 +537,138 @@ fn prepare_locale(declaration: &Declaration) -> Result<Candidate, PreparationFai
     })
 }
 
-/// Canonicalization through the ICU4X provider. The reference output comes
-/// from the engine the case measures: the resident one, or a fresh one.
-fn prepare_icu4x(
-    declaration: &Declaration,
-    recipe: Icu4xRecipe,
-    engine: Engine,
-) -> Result<Candidate, PreparationFailure> {
-    // The finite cases' capacity. No ICU4X case declares a limit edge.
-    let limit = Bound::new(128).expect("explicit finite locale fixture capacity");
-    let engine = PreparedEngine::prepare(engine, limit)
-        .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?;
-    let input: Arc<str> = Arc::from(recipe.spelling());
-    let output = Output::Locale(
-        engine
-            .with_engine(|core| core.canonicalize(&input))
-            .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-    );
-    let kind = match &output {
-        Output::Locale(Ok(_)) => ExpectedKind::LocaleCanonicalized,
-        Output::Locale(Err(_)) => ExpectedKind::LocaleRejected,
-        _ => unreachable!(),
-    };
-    if declaration.expected_kind != kind {
-        return Err(PreparationFailure::UnexpectedOutputKind);
-    }
-    let prepared = Prepared::Icu4xLocale { engine, input };
-    let observation = output
-        .observe()
-        .map_err(|_| PreparationFailure::Observation)?;
-    let logical_work =
-        LogicalWork::observe(&prepared, &output).map_err(|_| PreparationFailure::Observation)?;
-    Ok(Candidate {
-        declaration: declaration.clone(),
-        input_limits: None,
-        prepared,
-        output,
-        observation,
-        logical_work,
+/// The independently specified count of the identifier bound over its fixed
+/// recipe; never derived from the resolver under test.
+fn canonicalization_edge(
+    kind: LimitKind,
+    recipe: LocalePolicyResolutionRecipe,
+) -> Result<u64, PreparationFailure> {
+    use LocalePolicyResolutionRecipe as R;
+
+    Ok(match (kind, recipe) {
+        // `en`, every spelling of the minimal configuration.
+        (LimitKind::LocaleRawIdentifierBytes, R::Minimal) => 2,
+        // `und-u-ca-islamicc`'s canonical `und-u-ca-islamic-civil`.
+        (LimitKind::LocaleCanonicalIdentifierBytes, R::ExpandingAlias) => 22,
+        _ => return Err(PreparationFailure::UndeclaredCase),
     })
+}
+
+/// A bound at `edge` of its `exact` count: the count, or one under it.
+fn edge_bound(exact: u64, edge: LimitEdge) -> Result<Bound, PreparationFailure> {
+    Bound::new(match edge {
+        LimitEdge::Exact => exact,
+        LimitEdge::FirstOver => exact - 1,
+    })
+    .ok_or(PreparationFailure::UnrepresentableCounterEdge)
+}
+
+/// Locale resolution's three bounds as a case's recipe and edge give them,
+/// and the bound of locale policy resolution an edge replaces.
+#[derive(Clone, Copy)]
+struct LocaleBounds {
+    occurrences: Bound,
+    requested: Bound,
+    identifier_bytes: Bound,
+    policy: Option<(LimitKind, Bound)>,
+}
+
+impl LocaleBounds {
+    /// Explicit finite capacity, not product defaults or an admitted policy.
+    /// The scales hold 258 spellings and 128 requested locales.
+    fn of(recipe: LocalePolicyResolutionRecipe) -> Self {
+        let bound = |value| Bound::new(value).expect("explicit finite resolution capacity");
+        let (occurrences, requested, identifier_bytes) = if recipe.scales() {
+            (bound(512), bound(256), bound(128))
+        } else {
+            (bound(128), bound(64), bound(128))
+        };
+        Self {
+            occurrences,
+            requested,
+            identifier_bytes,
+            policy: None,
+        }
+    }
+}
+
+/// The complete configuration of a case's recipe, the declaration its
+/// selector selects, and the policy, specifications, vocabulary, and
+/// canonicalizer locale resolution and locale policy resolution run under
+/// over it, through the ICU4X provider's `engine` or else through the finite
+/// provider; and the bounds the file is materialized under.
+fn prepared_locales(
+    declaration: &Declaration,
+    bounds: LocaleBounds,
+    engine: Option<Engine>,
+) -> Result<(PreparedLocales, InputLimits), PreparationFailure> {
+    use crate::benchmark::locale_resolution::{Canonicalizers, PolicyInputs};
+    use crate::resolver::locales::fixture_policy;
+
+    let (input_limits, structural_limits) = fixture_capacity();
+    let source = declaration.fixture.source();
+    let doc = materialize_file(Arc::clone(&source), input_limits)
+        .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?;
+    let analysis = configuration_schema()
+        .analyze(Arc::new(doc), structural_limits)
+        .map_err(|_| PreparationFailure::CoreInvariant)?;
+    let config = analysis
+        .construct()
+        .map_err(|_| PreparationFailure::CoreInvariant)?
+        .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
+    let selection = analysis
+        .select(&selector_input(
+            declaration.selector,
+            structural_limits.max_profile_id_bytes,
+        ))
+        .map_err(|_| PreparationFailure::CoreInvariant)?;
+    let Selection::Selected(selected) = selection else {
+        return Err(PreparationFailure::PrerequisiteUnavailable);
+    };
+    // Locale resolution's three bounds as the case gives them, and its two
+    // target bounds and the eight of locale policy resolution at a capacity
+    // no recipe reaches: the scales declare 256 targets of four-byte IDs.
+    // The canonicalizer is bound under the policy's identifier bound, as
+    // specification admission binds it.
+    let bound = |value| Bound::new(value).expect("explicit finite resolution capacity");
+    let mut limits = fixture_policy(
+        bounds.identifier_bytes,
+        bounds.occurrences,
+        bounds.requested,
+    )
+    .limits()
+    .clone();
+    limits.target_grouping.max_target_profiles = bound(512);
+    limits.target_grouping.max_target_id_bytes = bound(64);
+    policy_capacity(&mut limits.locale_resolution);
+    if let Some((kind, bound)) = bounds.policy {
+        policy_bound(&mut limits.locale_resolution, kind, bound);
+    }
+    let policy = ConfirmedPolicy::fixture_owned(limits);
+    let limit = policy
+        .limits()
+        .locale_resolution
+        .max_locale_identifier_bytes;
+    let canonicalizer = match engine {
+        None => Canonicalizers::Finite(Arc::new(
+            Canonicalizer::bind(&fixture_pins(), Some(FixtureProvider::new()), limit)
+                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
+        )),
+        Some(engine) => Canonicalizers::Icu4x(
+            PreparedEngine::prepare(engine, limit)
+                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
+        ),
+    };
+    let prepared = PreparedLocales {
+        analysis,
+        file: ConfigFile::new(source, &capacity()),
+        config,
+        selected: selected.id().clone(),
+        policy,
+        inputs: PolicyInputs::fixture_owned(),
+        canonicalizer,
+    };
+    Ok((prepared, input_limits))
 }
 
 /// The independently specified count of a bound over its fixed recipe; never
@@ -651,98 +759,25 @@ fn policy_bound(
 }
 
 fn prepare_resolution(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
-    use crate::benchmark::locale_resolution::{
-        resolve, Canonicalizers, PolicyInputs, PreparedLocales,
-    };
-    use crate::resolver::limits::ConfirmedPolicy;
-    use crate::resolver::locales::fixture_policy;
+    use crate::benchmark::locale_resolution::{resolve, Canonicalizers};
 
     let (recipe, engine) = match declaration.fixture {
         Recipe::LocalePolicyResolution(recipe) => (recipe, None),
         Recipe::Icu4xLocalePolicyResolution { input, engine } => (input, Some(engine)),
         _ => return Err(PreparationFailure::UndeclaredCase),
     };
-    let (input_limits, structural_limits) = fixture_capacity();
-    let source = declaration.fixture.source();
-    let doc = materialize_file(Arc::clone(&source), input_limits)
-        .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?;
-    let analysis = configuration_schema()
-        .analyze(Arc::new(doc), structural_limits)
-        .map_err(|_| PreparationFailure::CoreInvariant)?;
-    let config = analysis
-        .construct()
-        .map_err(|_| PreparationFailure::CoreInvariant)?
-        .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
-    let selection = analysis
-        .select(&selector_input(
-            declaration.selector,
-            structural_limits.max_profile_id_bytes,
-        ))
-        .map_err(|_| PreparationFailure::CoreInvariant)?;
-    let Selection::Selected(selected) = selection else {
-        return Err(PreparationFailure::PrerequisiteUnavailable);
-    };
-    // Explicit finite capacity, not product defaults or an admitted policy.
-    // The scales hold 258 spellings and 128 requested locales.
-    let bound = |value| Bound::new(value).expect("explicit finite resolution capacity");
-    let (mut occurrences, mut requested, mut identifier_bytes) = if recipe.scales() {
-        (bound(512), bound(256), bound(128))
-    } else {
-        (bound(128), bound(64), bound(128))
-    };
-    let mut policy_edge = None;
+    let mut bounds = LocaleBounds::of(recipe);
     if let Some((kind, edge)) = declaration.limit {
-        let exact = resolution_edge(kind, recipe)?;
-        let bound = Bound::new(match edge {
-            LimitEdge::Exact => exact,
-            LimitEdge::FirstOver => exact - 1,
-        })
-        .ok_or(PreparationFailure::UnrepresentableCounterEdge)?;
+        let bound = edge_bound(resolution_edge(kind, recipe)?, edge)?;
         match kind {
-            LimitKind::ResolutionLocaleOccurrences => occurrences = bound,
-            LimitKind::ResolutionRequestedLocales => requested = bound,
+            LimitKind::ResolutionLocaleOccurrences => bounds.occurrences = bound,
+            LimitKind::ResolutionRequestedLocales => bounds.requested = bound,
             LimitKind::ResolutionRawIdentifierBytes
-            | LimitKind::ResolutionCanonicalIdentifierBytes => identifier_bytes = bound,
-            _ => policy_edge = Some((kind, bound)),
+            | LimitKind::ResolutionCanonicalIdentifierBytes => bounds.identifier_bytes = bound,
+            _ => bounds.policy = Some((kind, bound)),
         }
     }
-    // Phase 7's three locale bounds as the case gives them, and its two
-    // target bounds and Phase 8's eight at a capacity no recipe reaches: the
-    // scales declare 256 targets of four-byte IDs. Phase 5 binds the
-    // canonicalizer under the policy's identifier bound.
-    let mut limits = fixture_policy(identifier_bytes, occurrences, requested)
-        .limits()
-        .clone();
-    limits.target_grouping.max_target_profiles = bound(512);
-    limits.target_grouping.max_target_id_bytes = bound(64);
-    policy_capacity(&mut limits.locale_resolution);
-    if let Some((kind, bound)) = policy_edge {
-        policy_bound(&mut limits.locale_resolution, kind, bound);
-    }
-    let policy = ConfirmedPolicy::fixture_owned(limits);
-    let limit = policy
-        .limits()
-        .locale_resolution
-        .max_locale_identifier_bytes;
-    let canonicalizer = match engine {
-        None => Canonicalizers::Finite(Arc::new(
-            Canonicalizer::bind(&fixture_pins(), Some(FixtureProvider::new()), limit)
-                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-        )),
-        Some(engine) => Canonicalizers::Icu4x(
-            PreparedEngine::prepare(engine, limit)
-                .map_err(|_| PreparationFailure::PrerequisiteUnavailable)?,
-        ),
-    };
-    let prepared = PreparedLocales {
-        analysis,
-        file: ConfigFile::new(source, &capacity()),
-        config,
-        selected: selected.id().clone(),
-        policy,
-        inputs: PolicyInputs::fixture_owned(),
-        canonicalizer,
-    };
+    let (prepared, input_limits) = prepared_locales(declaration, bounds, engine)?;
     let fields = prepared
         .fields()
         .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
@@ -1343,7 +1378,6 @@ fn prepare_evidence(declaration: &Declaration) -> Result<Candidate, PreparationF
     use super::evidence_inputs::EvidenceBound;
     use crate::benchmark::evidence::outcome::PreparedOutcome;
     use crate::benchmark::evidence::Retained;
-    use crate::resolver::evidence_metadata::fixtures::unbounded;
 
     let (recipe, programmatic) = match declaration.fixture {
         Recipe::Evidence(recipe) => (recipe, None),

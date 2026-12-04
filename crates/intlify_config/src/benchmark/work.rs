@@ -1,20 +1,18 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Versioned workload facts for input/structural/selection, single-locale
-//! canonicalization, 015 Phases 7 and 8 locale and locale-policy resolution,
-//! 015 Phase 4 resource policy admission, and 015 Phase 9 collection admission
-//! and exact resolution, 015 Phases 11 to 13 target, group, and hydration
-//! resolution, 015's resolver construction and its identity, its Evidence
-//! stages, its complete invocation, and a Snapshot's admission. These are not
-//! physical metrics or formal Resource Policy observations.
+//! Versioned workload facts for input, structural admission, profile
+//! selection, authoring-model construction, locale canonicalization, locale
+//! and locale-policy resolution, resource policy admission, collection
+//! admission and exact resolution, target, group, and hydration resolution,
+//! the resolver's construction and its identity, its Evidence stages, its
+//! complete invocation, and a Snapshot's admission. These are not physical
+//! metrics or formal Resource Policy observations.
 
 use serde::{Deserialize, Serialize};
 
 use crate::input_limits::ValueCounts;
-use crate::locale::{CanonicalizationFailure, Canonicalized, ProviderFailure, Spelling};
 use crate::materialize::{InputCounts, MaterializationError};
-use crate::structural::selection::SelectorByteObservation;
 
 use super::operation::{Analysis, Operation, Output, Prepared};
 use super::quantity::Quantity;
@@ -27,6 +25,7 @@ mod hydration;
 mod policy;
 mod resolution;
 mod snapshot;
+mod stages;
 mod target_group;
 mod workflow;
 
@@ -47,6 +46,15 @@ pub(super) enum WorkKind {
     RetainedSchemaFragments,
     RetainedSchemaIssuesIncludingAlternatives,
     SelectorIdBytes,
+    StructuralAdmissionSubjectOccurrences,
+    StructuralAdmissionEvaluationUnits,
+    StructuralAdmissionNotEvaluatedUnits,
+    StructuralAdmissionBlockingIssues,
+    StructuralAdmissionFindingCandidates,
+    ProfileSelectionEvaluationUnits,
+    ProfileSelectionNotEvaluatedUnits,
+    ProfileSelectionBlockingIssues,
+    ProfileSelectionFindingCandidates,
     LocaleOccurrences,
     RawLocaleIdentifierBytes,
     CanonicalLocaleIdentifierBytes,
@@ -201,6 +209,45 @@ impl WorkKind {
         Self::RetainedSchemaFragments,
         Self::RetainedSchemaIssuesIncludingAlternatives,
         Self::SelectorIdBytes,
+    ];
+
+    /// What entry admission counted of the file and its value, which the
+    /// stage takes, the analysis's applicable keyword subjects, and what the
+    /// stage recorded of its own.
+    const STRUCTURAL_ADMISSION: [Self; 13] = [
+        Self::RawFileBytes,
+        Self::ParserTokensVisited,
+        Self::LogicalValueNodes,
+        Self::MaximumValueDepth,
+        Self::CollectionEntries,
+        Self::TotalDecodedStringBytes,
+        Self::MaximumDecodedStringBytes,
+        Self::StructuralAnalysisUnits,
+        Self::StructuralAdmissionSubjectOccurrences,
+        Self::StructuralAdmissionEvaluationUnits,
+        Self::StructuralAdmissionNotEvaluatedUnits,
+        Self::StructuralAdmissionBlockingIssues,
+        Self::StructuralAdmissionFindingCandidates,
+    ];
+
+    /// What entry admission counted of the file and its value, the
+    /// declarations and the selector the stage counts under the
+    /// capability's bounds, and what the stage recorded of its own.
+    const PROFILE_SELECTION: [Self; 14] = [
+        Self::RawFileBytes,
+        Self::ParserTokensVisited,
+        Self::LogicalValueNodes,
+        Self::MaximumValueDepth,
+        Self::CollectionEntries,
+        Self::TotalDecodedStringBytes,
+        Self::MaximumDecodedStringBytes,
+        Self::ProfileDeclarations,
+        Self::MaximumDeclaredProfileIdBytes,
+        Self::SelectorIdBytes,
+        Self::ProfileSelectionEvaluationUnits,
+        Self::ProfileSelectionNotEvaluatedUnits,
+        Self::ProfileSelectionBlockingIssues,
+        Self::ProfileSelectionFindingCandidates,
     ];
 
     const LOCALE: [Self; 5] = [
@@ -435,6 +482,8 @@ impl WorkKind {
 
     pub(super) fn for_operation(operation: Operation) -> &'static [Self] {
         match operation {
+            Operation::StructuralAnalysis => &Self::STRUCTURAL_ADMISSION,
+            Operation::ProfileSelection => &Self::PROFILE_SELECTION,
             Operation::LocaleCanonicalization => &Self::LOCALE,
             Operation::LocalePolicyResolution => &Self::LOCALE_POLICY_RESOLUTION,
             Operation::ResourcePolicyBootstrap => &Self::RESOURCE_POLICY,
@@ -465,9 +514,10 @@ impl WorkKind {
             | Self::ConstructionMaximumRegistryMemberBytes
             | Self::ConstructionTotalRegistryArtifactBytes
             | Self::ConstructionIdentityPreimageBytes => WorkUnit::Octet,
-            Self::SharedEvidenceFindingCandidates | Self::EntryEvidenceFindingCandidates => {
-                WorkUnit::FindingCandidate
-            }
+            Self::SharedEvidenceFindingCandidates
+            | Self::EntryEvidenceFindingCandidates
+            | Self::StructuralAdmissionFindingCandidates
+            | Self::ProfileSelectionFindingCandidates => WorkUnit::FindingCandidate,
             Self::SharedEvidenceFindings | Self::EntryEvidenceFindings => WorkUnit::FindingKey,
             // A status's distinct causes, after cause-set deduplication, and
             // every cause occurrence, before it.
@@ -481,9 +531,9 @@ impl WorkKind {
             }
             Self::EntryEvidenceRelatedEvidenceOccurrences => WorkUnit::RelatedEvidenceOccurrence,
             Self::EntryEvidenceMaximumLogicalPathSegments => WorkUnit::PathSegment,
-            Self::SharedEvidenceSubjectOccurrences | Self::EntryEvidenceSubjectOccurrences => {
-                WorkUnit::SubjectOccurrence
-            }
+            Self::SharedEvidenceSubjectOccurrences
+            | Self::EntryEvidenceSubjectOccurrences
+            | Self::StructuralAdmissionSubjectOccurrences => WorkUnit::SubjectOccurrence,
             Self::SharedEvidenceTokenInputs | Self::EntryEvidenceTokenInputs => {
                 WorkUnit::TokenInput
             }
@@ -530,6 +580,8 @@ impl WorkKind {
             Self::RetainedAdmissionIssues
             | Self::RetainedSchemaFragments
             | Self::RetainedSchemaIssuesIncludingAlternatives
+            | Self::StructuralAdmissionBlockingIssues
+            | Self::ProfileSelectionBlockingIssues
             | Self::LocalePolicyResolutionBlockingIssues
             | Self::ResourcePolicyBlockingIssues
             | Self::ArtifactCollectionBlockingIssues
@@ -559,7 +611,11 @@ impl WorkKind {
             | Self::LocalePolicyResolutionCanonicalRequestedLocales => {
                 WorkUnit::CanonicalLocaleValue
             }
-            Self::LocalePolicyResolutionEvaluationUnits
+            Self::StructuralAdmissionEvaluationUnits
+            | Self::StructuralAdmissionNotEvaluatedUnits
+            | Self::ProfileSelectionEvaluationUnits
+            | Self::ProfileSelectionNotEvaluatedUnits
+            | Self::LocalePolicyResolutionEvaluationUnits
             | Self::LocalePolicyResolutionNotEvaluatedUnits
             | Self::ResourcePolicyEvaluationUnits
             | Self::ResourcePolicyNotEvaluatedUnits
@@ -693,7 +749,6 @@ enum UnavailableWork {
     RawInputNotComplete,
     ProfileContainerNotAdmitted,
     SchemaPrerequisiteUnavailable,
-    LocaleNotCanonicalized,
     LocalePolicyResolutionRequestedNotResolved,
     ArtifactCollectionNotAdmitted,
     ArtifactReferencesNotResolved,
@@ -761,7 +816,9 @@ impl LogicalWork {
     pub(super) fn observe(prepared: &Prepared, output: &Output) -> Result<Self, WorkFailure> {
         let mut work = Self {
             profile_identity: match prepared.operation() {
-                Operation::LocaleCanonicalization => "intlify-config-minimum-single-locale-work",
+                Operation::StructuralAnalysis => "intlify-config-structural-admission-work",
+                Operation::ProfileSelection => "intlify-config-profile-selection-work",
+                Operation::LocaleCanonicalization => "intlify-config-locale-canonicalization-work",
                 Operation::LocalePolicyResolution => "intlify-config-locale-policy-resolution-work",
                 Operation::ResourcePolicyBootstrap => {
                     "intlify-config-resource-policy-bootstrap-work"
@@ -820,9 +877,8 @@ impl LogicalWork {
                 work.input(counts, WorkStage::OperationResult);
             }
             (Prepared::Entry { .. }, Output::Entry(Err(error))) => work.failed_input(error),
-            (Prepared::Structural { .. }, Output::Structural(Ok(analysis))) => {
-                work.input(analysis.benchmark_input_counts(), WorkStage::PreparedInput);
-                work.structural(analysis, WorkStage::OperationResult);
+            (Prepared::Structural(prepared), Output::Structural(resolved)) => {
+                work.structural_admission(prepared, resolved)?;
             }
             (Prepared::Authoring(analysis), Output::Authoring(Ok(Some(_)))) => {
                 if !analysis.is_complete() {
@@ -831,32 +887,15 @@ impl LogicalWork {
                 work.input(analysis.benchmark_input_counts(), WorkStage::PreparedInput);
                 work.structural(analysis, WorkStage::PreparedInput);
             }
-            (Prepared::Select { analysis, selector }, Output::Select(Ok(_))) => {
-                work.input(analysis.benchmark_input_counts(), WorkStage::PreparedInput);
-                work.structural(analysis, WorkStage::PreparedInput);
-                let observation = match selector.benchmark_id_bytes() {
-                    SelectorByteObservation::NotApplicable => WorkValue::NotApplicable {},
-                    SelectorByteObservation::Exact(value) => WorkValue::exact(value),
-                    SelectorByteObservation::AtLeast(value) => WorkValue::AtLeast {
-                        value: Quantity::new(value),
-                    },
-                };
-                let stage = if observation == (WorkValue::NotApplicable {}) {
-                    WorkStage::NotApplicable
-                } else {
-                    WorkStage::PreparedInput
-                };
-                work.set(WorkKind::SelectorIdBytes, stage, observation);
+            (Prepared::Select(prepared), Output::Select(resolved)) => {
+                work.profile_selection(prepared, resolved)?;
             }
-            (Prepared::Structural { .. }, Output::Structural(Err(_)))
-            | (Prepared::Authoring(_), Output::Authoring(_))
-            | (Prepared::Select { .. }, Output::Select(Err(_))) => {
+            (Prepared::Authoring(_), Output::Authoring(_)) => {
                 return Err(WorkFailure::InvalidOrdinaryResult);
             }
-            (
-                Prepared::Locale { input, .. } | Prepared::Icu4xLocale { input, .. },
-                Output::Locale(result),
-            ) => work.single_locale(input, result)?,
+            (Prepared::Canonicalization(prepared), Output::Canonicalization(answers)) => {
+                work.canonicalization(prepared, answers)?;
+            }
             (
                 Prepared::LocalePolicyResolution(prepared),
                 Output::LocalePolicyResolution(resolved),
@@ -901,67 +940,6 @@ impl LogicalWork {
             _ => return Err(WorkFailure::OperationMismatch),
         }
         Ok(work)
-    }
-
-    /// One identifier, whichever provider canonicalized it.
-    fn single_locale(
-        &mut self,
-        input: &str,
-        result: &Result<Canonicalized, CanonicalizationFailure>,
-    ) -> Result<(), WorkFailure> {
-        self.set(
-            WorkKind::LocaleOccurrences,
-            WorkStage::PreparedInput,
-            WorkValue::exact(1),
-        );
-        self.set(
-            WorkKind::RawLocaleIdentifierBytes,
-            WorkStage::PreparedInput,
-            WorkValue::exact(
-                u64::try_from(input.len()).map_err(|_| WorkFailure::UnrepresentableCounter)?,
-            ),
-        );
-        let bytes = match result {
-            Ok(value) => WorkValue::exact(
-                u64::try_from(value.locale().as_str().len())
-                    .map_err(|_| WorkFailure::UnrepresentableCounter)?,
-            ),
-            Err(CanonicalizationFailure::ByteLimit {
-                spelling: Spelling::Canonical,
-                actual,
-                ..
-            }) => WorkValue::exact(*actual),
-            Err(
-                CanonicalizationFailure::ByteLimit {
-                    spelling: Spelling::Raw,
-                    ..
-                }
-                | CanonicalizationFailure::Provider(ProviderFailure::InvalidIdentifier),
-            ) => WorkValue::Unavailable {
-                reason: UnavailableWork::LocaleNotCanonicalized,
-            },
-            _ => return Err(WorkFailure::InvalidOrdinaryResult),
-        };
-        self.set(
-            WorkKind::CanonicalLocaleIdentifierBytes,
-            WorkStage::OperationResult,
-            bytes,
-        );
-        self.set(
-            WorkKind::RetainedCanonicalLocaleValues,
-            WorkStage::OperationResult,
-            WorkValue::exact(u64::from(result.is_ok())),
-        );
-        self.set(
-            WorkKind::LocaleCorrectionSuggestions,
-            WorkStage::OperationResult,
-            WorkValue::exact(u64::from(
-                result
-                    .as_ref()
-                    .is_ok_and(|value| value.suggested_replacement().is_some()),
-            )),
-        );
-        Ok(())
     }
 
     fn set(&mut self, kind: WorkKind, stage: WorkStage, observation: WorkValue) {

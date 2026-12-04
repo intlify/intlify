@@ -15,7 +15,12 @@ use super::context::{self, ContextFailure};
 use super::prepare::{prepare, Candidate, PreparationFailure};
 use super::{declarations, Declaration};
 
-const IDENTITY: &str = "intlify-config-minimum-fixture-expectations";
+/// These expectations are the Workload Profile: every required case with the
+/// digest of its input and its expected semantic checksum. Its identity and
+/// revision enter each case's identity with that digest and checksum, so a
+/// case whose input or expected result is rewritten in place is another
+/// case.
+const IDENTITY: &str = "intlify-config-profile-resolver-workloads";
 const REVISION: &str = "0";
 const OBSERVATION_CODEC: &str = "intlify-config-minimum-observation/0";
 const EXPECTATIONS: &str = include_str!("expectations-v0.json");
@@ -26,6 +31,13 @@ pub(in crate::benchmark) struct RegistryBinding {
     identity: String,
     revision: String,
     observation_codec: String,
+}
+
+impl RegistryBinding {
+    /// The identity and revision of the Workload Profile.
+    pub(in crate::benchmark) fn workload_profile(&self) -> (&str, &str) {
+        (&self.identity, &self.revision)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +62,16 @@ pub(in crate::benchmark) struct FixtureExpectation {
 impl FixtureExpectation {
     pub(in crate::benchmark) fn declaration(&self) -> &Declaration {
         &self.declaration
+    }
+
+    /// The digest of the input the case prepares.
+    pub(in crate::benchmark) fn input_context(&self) -> Digest {
+        self.input_context
+    }
+
+    /// The semantic checksum the case's interval is expected to observe.
+    pub(in crate::benchmark) fn result(&self) -> Observation {
+        self.result
     }
 
     pub(in crate::benchmark) fn work(&self) -> &LogicalWork {

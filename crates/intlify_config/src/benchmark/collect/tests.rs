@@ -6,6 +6,7 @@
 use intlify_measurement::acquisition::memory::ObserverDescription;
 use serde_json::{json, Value};
 
+use crate::benchmark::cases::ExpectedKind;
 use crate::benchmark::clock::tests::ScriptedClock;
 use crate::benchmark::clock::MonotonicClock;
 use crate::benchmark::descriptor::Method;
@@ -16,7 +17,6 @@ use crate::benchmark::operation::Operation;
 use crate::benchmark::quantity::{Quantity, Repetitions};
 use crate::benchmark::sample::{CaptureCapacity, CaptureFailureCause, CaptureStage};
 use crate::profile_fixtures::{minimal_config, reference};
-use crate::structural::selection::Selection;
 
 use super::*;
 
@@ -59,20 +59,29 @@ fn fixture_observation(prepared: &Prepared) -> (Observation, LogicalWork) {
         Output::Entry(Ok(doc)) => {
             assert_eq!(doc.decode::<Value>(doc.root()).unwrap(), minimal_config());
         }
-        Output::Structural(Ok(analysis)) => assert!(analysis.is_complete()),
+        Output::Structural(resolved) => {
+            assert_eq!(resolved.kind(), Some(ExpectedKind::StructuralComplete));
+        }
         Output::Authoring(Ok(Some(config))) => {
             assert_eq!(serde_json::to_value(config).unwrap(), minimal_config());
         }
-        Output::Select(Ok(Selection::Selected(selected))) => {
+        Output::Select(resolved) => {
+            let selected = resolved.result.as_ref().unwrap().as_ref().unwrap();
             assert_eq!(selected.id().as_str(), "app");
             assert_eq!(
                 serde_json::to_value(selected.resource_limits()).unwrap(),
                 reference("resource-limit-policy")
             );
         }
-        Output::Locale(Ok(result)) => {
-            assert_eq!(result.locale().as_str(), "en-US");
-            assert_eq!(result.suggested_replacement(), Some("en-US"));
+        Output::Canonicalization(Ok(answers)) => {
+            let canonical = answers
+                .iter()
+                .map(|answer| {
+                    let (locale, corrected) = answer.as_ref().unwrap();
+                    (locale.as_str(), *corrected)
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(canonical, [("en-US", true), ("en-US", true), ("en", false)]);
         }
         Output::LocalePolicyResolution(resolved) => {
             assert_eq!(resolved.evaluation.issues().count(), 0);
@@ -233,7 +242,6 @@ fn wrong_expected_semantics_returns_failure_not_a_serializable_success_prefix() 
 #[test]
 fn unsupported_locale_input_cannot_be_recorded_as_a_successful_expected_failure() {
     use crate::benchmark::operation::OutputFailure;
-    use std::sync::Arc;
 
     let clock = RunInstrument::Clock(MonotonicClock::acquire().unwrap());
     let mut prepared = operations()
@@ -241,10 +249,11 @@ fn unsupported_locale_input_cannot_be_recorded_as_a_successful_expected_failure(
         .find(|prepared| prepared.operation() == Operation::LocaleCanonicalization)
         .unwrap();
     let (expected, work) = fixture_observation(&prepared);
-    let Prepared::Locale { input, .. } = &mut prepared else {
+    let Prepared::Canonicalization(sequence) = &mut prepared else {
         unreachable!()
     };
-    *input = Arc::from("pt-BR"); // Valid locales outside the finite fixture are unsupported.
+    // Valid locales outside the finite fixture are unsupported.
+    sequence.spellings.push("pt-BR".into());
     let output = prepared.once(&ScriptedClock::nanos([0, 1])).unwrap().output;
     assert_eq!(
         output.observe(),
@@ -476,7 +485,9 @@ fn equal_outputs_and_work_cannot_rebind_a_record_to_different_input_bounds() {
 
 #[test]
 fn equal_locale_results_cannot_conceal_a_changed_provider_input_byte_bound() {
-    use crate::benchmark::cases::{declarations, LimitEdge, LimitKind, LocaleRecipe, Recipe};
+    use crate::benchmark::cases::{
+        declarations, LimitEdge, LimitKind, LocalePolicyResolutionRecipe, Recipe,
+    };
     let registry = crate::benchmark::cases::registry::Registry::load().unwrap();
     let cases = declarations();
     let base = registry
@@ -484,7 +495,9 @@ fn equal_locale_results_cannot_conceal_a_changed_provider_input_byte_bound() {
             cases
                 .iter()
                 .find(|case| {
-                    case.fixture == Recipe::Locale(LocaleRecipe::Region) && case.limit.is_none()
+                    case.fixture
+                        == Recipe::LocaleCanonicalization(LocalePolicyResolutionRecipe::Minimal)
+                        && case.limit.is_none()
                 })
                 .unwrap(),
         )

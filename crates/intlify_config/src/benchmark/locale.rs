@@ -7,13 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::locale::fixtures::FixtureProvider;
-use crate::locale::{
-    CanonicalizationFailure, Canonicalized, Canonicalizer, ProviderFailure, Spelling,
-    VersionedIdentity,
-};
+use crate::locale::{Canonicalizer, VersionedIdentity};
 
-use super::observation::{Digest, Frame, Observation};
-use super::operation::OutputFailure;
+use super::observation::{Digest, Frame};
 use super::quantity::Quantity;
 
 pub(super) type Core = Canonicalizer<FixtureProvider>;
@@ -89,52 +85,4 @@ impl InputFacts {
             canonical_value_storage: "result-shares-immutable-provider-storage".into(),
         }
     }
-}
-
-pub(super) fn observe(
-    output: &Result<Canonicalized, CanonicalizationFailure>,
-) -> Result<Observation, OutputFailure> {
-    let mut shared = Frame::new("single-locale-canonicalization-result");
-    let entry = match output {
-        Ok(result) => {
-            shared.uint(0);
-            shared.text(result.locale().as_str());
-            let mut correction = Frame::new("single-locale-correction");
-            if let Some(replacement) = result.suggested_replacement() {
-                correction.uint(1);
-                correction.text(replacement);
-            } else {
-                correction.uint(0);
-            }
-            Some(correction.finish())
-        }
-        Err(CanonicalizationFailure::ByteLimit {
-            spelling,
-            limit,
-            actual,
-        }) => {
-            shared.uint(1);
-            shared.uint(match spelling {
-                Spelling::Raw => 0,
-                Spelling::Canonical => 1,
-            });
-            shared.uint(limit.get());
-            shared.uint(*actual);
-            None
-        }
-        Err(CanonicalizationFailure::Provider(ProviderFailure::InvalidIdentifier)) => {
-            shared.uint(2);
-            None
-        }
-        Err(CanonicalizationFailure::Provider(
-            ProviderFailure::UnsupportedInput | ProviderFailure::Unavailable,
-        )) => {
-            return Err(OutputFailure::LocaleProviderUnavailable);
-        }
-        Err(_) => return Err(OutputFailure::LocaleProviderInvariant),
-    };
-    Ok(Observation {
-        shared: shared.finish(),
-        entry,
-    })
 }

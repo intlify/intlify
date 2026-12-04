@@ -64,6 +64,11 @@ pub(in crate::benchmark) enum LocalePolicyResolutionRecipe {
     FallbackSourceScale,
     FallbackSequenceScale,
     CoverageRuleScale,
+    CanonicalExtensions,
+    ExtensionOrdering,
+    InvalidForms,
+    ScaledIdentifier,
+    ScaledInvalidIdentifier,
 }
 
 impl LocalePolicyResolutionRecipe {
@@ -146,6 +151,62 @@ impl LocalePolicyResolutionRecipe {
         Self::CoverageRuleScale,
     ];
 
+    /// The configurations whose locale resolution the canonicalization cases
+    /// canonicalize through the finite provider: the minimal one; the
+    /// project's locales, in order, reversed, and spelled by aliases at the
+    /// reversed positions; an expanding alias and an extension ordering,
+    /// each after its canonical form; every canonical locale the finite
+    /// provider has; a spelling in every role, canonical, spelled by aliases,
+    /// and invalid beyond the project's own; and a legacy separator, a
+    /// language no data has, an extension type no data has, and a
+    /// private-use subtag, requested by the project.
+    pub(super) const CANONICALIZATION: [Self; 13] = [
+        Self::Minimal,
+        Self::Multi,
+        Self::Reordered,
+        Self::Aliased,
+        Self::ExpandedAlias,
+        Self::ExpandingAlias,
+        Self::CanonicalExtensions,
+        Self::ExtensionOrdering,
+        Self::EveryFixtureLocale,
+        Self::EveryRole,
+        Self::EveryRoleAliased,
+        Self::EveryRoleInvalid,
+        Self::InvalidForms,
+    ];
+
+    /// The configurations canonicalized through the ICU4X provider: small
+    /// spellings in every role, the same spelled by aliases, the expanding
+    /// alias revision "0"'s layer corrects, an identifier scaled to many
+    /// subtags, invalid spellings in every role, the scaled identifier
+    /// invalid at its last subtag, and 128 languages requested twice.
+    pub(super) const CANONICALIZATION_ICU4X: [Self; 7] = [
+        Self::EveryRole,
+        Self::EveryRoleAliased,
+        Self::ExpandingAlias,
+        Self::ScaledIdentifier,
+        Self::EveryRoleInvalid,
+        Self::ScaledInvalidIdentifier,
+        Self::CanonicalScale,
+    ];
+
+    /// Whether locale resolution finds a canonical locale for every spelling
+    /// it hands its canonicalizer.
+    pub(super) const fn canonicalizes(self) -> bool {
+        !matches!(
+            self,
+            Self::InvalidSource
+                | Self::InvalidRequested
+                | Self::InvalidDefault
+                | Self::InvalidAndDuplicate
+                | Self::InvalidReordered
+                | Self::EveryRoleInvalid
+                | Self::InvalidForms
+                | Self::ScaledInvalidIdentifier
+        )
+    }
+
     /// Whether the recipe needs more room than the other recipes' capacity.
     pub(super) const fn scales(self) -> bool {
         matches!(self, Self::OccurrenceScale | Self::CanonicalScale)
@@ -183,6 +244,8 @@ impl LocalePolicyResolutionRecipe {
                 | Self::CoverageRepeatedDomain
                 | Self::CoverageConflict
                 | Self::PolicyDense
+                | Self::InvalidForms
+                | Self::ScaledInvalidIdentifier
         )
     }
 
@@ -290,14 +353,27 @@ impl LocalePolicyResolutionRecipe {
                 other["defaultRequestedLocale"] = json!("zz");
                 value["profiles"]["other"] = other;
             }
-            Self::ExpandingAlias | Self::ExpandedAlias => {
-                let locale = if self == Self::ExpandingAlias {
-                    "und-u-ca-islamicc"
-                } else {
-                    "und-u-ca-islamic-civil"
+            Self::ExpandingAlias
+            | Self::ExpandedAlias
+            | Self::ExtensionOrdering
+            | Self::CanonicalExtensions
+            | Self::ScaledIdentifier
+            | Self::ScaledInvalidIdentifier => {
+                let locale = match self {
+                    Self::ExpandingAlias => "und-u-ca-islamicc",
+                    Self::ExpandedAlias => "und-u-ca-islamic-civil",
+                    Self::ExtensionOrdering => "en-u-nu-latn-ca-gregory",
+                    Self::CanonicalExtensions => "en-u-ca-gregory-nu-latn",
+                    Self::ScaledIdentifier => SCALED_IDENTIFIER,
+                    _ => SCALED_INVALID_IDENTIFIER,
                 };
                 app["requestedLocales"] = json!([locale]);
                 app["defaultRequestedLocale"] = json!(locale);
+            }
+            // A legacy separator, a language no data has, an extension type
+            // no data has, and a private-use subtag.
+            Self::InvalidForms => {
+                app["requestedLocales"] = json!(["en_US", "zz", "en-u-ca-madeup", "en-x-brand"]);
             }
             _ => unreachable!("the other recipes return early"),
         }
@@ -445,6 +521,19 @@ impl LocalePolicyResolutionRecipe {
         value
     }
 }
+
+/// An identifier scaled to many subtags, which the ICU4X provider reorders
+/// and recases at its full length.
+pub(super) const SCALED_IDENTIFIER: &str = concat!(
+    "EN-latn-us-scotland-fonipa-u-nu-latn-ms-metric-hc-h23-fw-mon-",
+    "cu-usd-co-phonebk-ca-gregory-t-ja-m0-ungegn"
+);
+
+/// The scaled identifier, except that its last subtag is no `m0` type.
+pub(super) const SCALED_INVALID_IDENTIFIER: &str = concat!(
+    "EN-latn-us-scotland-fonipa-u-nu-latn-ms-metric-hc-h23-fw-mon-",
+    "cu-usd-co-phonebk-ca-gregory-t-ja-m0-ungegx"
+);
 
 /// `count` targets requesting one locale each, named with `width` digits:
 /// occurrences scale, the canonical locales do not.

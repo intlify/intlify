@@ -3,19 +3,16 @@
 
 use std::collections::BTreeMap;
 
+use crate::benchmark::locale_canonicalization::{
+    self as canonicalization, Answers, Declaration, Declared, PreparedSpellings,
+};
 use crate::benchmark::locale_resolution::{
     require_observable, Policies, PreparedLocales, Resolved,
 };
-use crate::model::{FallbackCandidate, ProfileDeclaration};
 use crate::resolver::evaluation::{Actual, Check, Status};
 use crate::resolver::locales::unit;
 
 use super::{LogicalWork, UnavailableWork, WorkFailure, WorkKind, WorkStage, WorkValue};
-
-type Declaration = ProfileDeclaration<
-    crate::references::PolicyReference,
-    crate::references::TargetProfileReference,
->;
 
 fn count(value: usize) -> Result<u64, WorkFailure> {
     u64::try_from(value).map_err(|_| WorkFailure::UnrepresentableCounter)
@@ -49,80 +46,20 @@ impl LogicalWork {
             .profiles()
             .get(&prepared.selected)
             .ok_or(WorkFailure::InvalidOrdinaryResult)?;
-        // Every spelling 015's maxLocaleOccurrences counts, read from the
+        // Every spelling the occurrence bound counts, read from the
         // declaration itself rather than from the resolver under test. The
         // literal fallback candidates and the coverage selectors are counted,
-        // but Phase 7 leaves them to Phase 8.
-        let mut spellings = declaration
-            .requested_locales
-            .as_slice()
-            .iter()
-            .map(String::as_str)
-            .chain(
-                declaration
-                    .default_source_locale
-                    .as_option()
-                    .map(String::as_str),
-            )
-            .chain(std::iter::once(
-                declaration.default_requested_locale.as_str(),
-            ))
-            .collect::<Vec<_>>();
-        if let Some(aliases) = declaration
-            .locale_negotiation
-            .as_option()
-            .and_then(|negotiation| negotiation.aliases.as_option())
-        {
-            for (key, value) in aliases {
-                spellings.extend([key.as_str(), value.as_str()]);
-            }
-        }
-        let mut literals = 0;
-        for (key, candidates) in declaration
-            .message_fallback
-            .as_option()
-            .into_iter()
-            .flatten()
-        {
-            spellings.push(key);
-            let before = spellings.len();
-            spellings.extend(candidates.as_slice().iter().filter_map(
-                |candidate| match candidate {
-                    FallbackCandidate::Locale(locale) => Some(locale.as_str()),
-                    FallbackCandidate::IntentSource(_) => None,
-                },
-            ));
-            literals += spellings.len() - before;
-        }
-        let mut selectors = 0;
-        let rules = declaration
-            .coverage
-            .as_option()
-            .and_then(|coverage| coverage.rules.as_option());
-        for items in rules
-            .into_iter()
-            .flatten()
-            .filter_map(|rule| rule.requested_locales())
-        {
-            selectors += items.len();
-            spellings.extend(items.iter().map(String::as_str));
-        }
-        for target in declaration.target_profiles.values() {
-            spellings.extend(
-                target
-                    .requested_locales
-                    .as_slice()
-                    .iter()
-                    .map(String::as_str),
-            );
-            spellings.extend(
-                target
-                    .default_requested_locale
-                    .as_option()
-                    .map(String::as_str),
-            );
-        }
-        let (occurrences, raw_bytes) = strings(spellings.into_iter())?;
+        // but locale resolution leaves them to locale policy resolution.
+        let declared = Declared::of(declaration);
+        let (literals, selectors) = (declared.literals.len(), declared.selectors.len());
+        let (occurrences, raw_bytes) = strings(
+            declared
+                .canonicalized
+                .iter()
+                .chain(&declared.literals)
+                .chain(&declared.selectors)
+                .copied(),
+        )?;
         self.policies(prepared, policies, declaration, selectors)?;
         if locales.occurrence_total != Some(Actual::Exact(occurrences)) {
             return Err(WorkFailure::InvalidOrdinaryResult);
@@ -190,6 +127,49 @@ impl LogicalWork {
                 WorkKind::LocalePolicyResolutionCorrections,
                 count(evaluation.notices().count())?,
             ),
+        ] {
+            self.set(kind, WorkStage::OperationResult, WorkValue::exact(value));
+        }
+        Ok(())
+    }
+
+    /// Every spelling locale resolution hands its canonicalizer, whichever
+    /// provider canonicalizes them: how many and their bytes, read from the
+    /// declaration itself rather than from the resolver under test, which
+    /// must have handed over exactly those, and how many canonical locales,
+    /// of how many bytes, and how many corrections the sequence gave.
+    pub(super) fn canonicalization(
+        &mut self,
+        prepared: &PreparedSpellings,
+        answers: &Answers,
+    ) -> Result<(), WorkFailure> {
+        let answers = canonicalization::require_observable(answers)
+            .map_err(|_| WorkFailure::InvalidOrdinaryResult)?;
+        let declaration = prepared
+            .declaration()
+            .ok_or(WorkFailure::InvalidOrdinaryResult)?;
+        let declared = Declared::of(declaration);
+        if !declared.canonicalizes(&prepared.spellings) || answers.len() != prepared.spellings.len()
+        {
+            return Err(WorkFailure::InvalidOrdinaryResult);
+        }
+        let (occurrences, raw_bytes) = strings(declared.canonicalized.iter().copied())?;
+        for (kind, value) in [
+            (WorkKind::LocaleOccurrences, occurrences),
+            (WorkKind::RawLocaleIdentifierBytes, raw_bytes),
+        ] {
+            self.set(kind, WorkStage::PreparedInput, WorkValue::exact(value));
+        }
+        let (mut canonical, mut canonical_bytes, mut corrections) = (0, 0, 0);
+        for (locale, corrected) in answers.iter().filter_map(|answer| answer.as_ref().ok()) {
+            canonical = add(canonical, 1)?;
+            canonical_bytes = add(canonical_bytes, count(locale.as_str().len())?)?;
+            corrections = add(corrections, u64::from(*corrected))?;
+        }
+        for (kind, value) in [
+            (WorkKind::CanonicalLocaleIdentifierBytes, canonical_bytes),
+            (WorkKind::RetainedCanonicalLocaleValues, canonical),
+            (WorkKind::LocaleCorrectionSuggestions, corrections),
         ] {
             self.set(kind, WorkStage::OperationResult, WorkValue::exact(value));
         }

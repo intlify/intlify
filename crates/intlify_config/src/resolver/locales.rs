@@ -38,6 +38,8 @@ pub(crate) use spelling::canonicalize;
 use spelling::{Pass, Scope};
 
 mod bound;
+#[cfg(feature = "benchmark")]
+pub(crate) mod recording;
 mod spelling;
 
 /// A spelling canonicalization gave no identity, standing for itself. Its

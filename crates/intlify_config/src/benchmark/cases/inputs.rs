@@ -42,10 +42,13 @@ pub(in crate::benchmark) enum Recipe {
     InvalidSibling,
     InvalidResourceReference,
     DenseInvalid,
-    Locale(super::LocaleRecipe),
+    // The canonicalization of every spelling locale resolution hands its
+    // canonicalizer over a locale policy resolution recipe's configuration,
+    // through the finite provider or through the ICU4X provider's engine.
+    LocaleCanonicalization(super::LocalePolicyResolutionRecipe),
     LocalePolicyResolution(super::LocalePolicyResolutionRecipe),
-    Icu4xLocale {
-        input: super::Icu4xRecipe,
+    Icu4xLocaleCanonicalization {
+        input: super::LocalePolicyResolutionRecipe,
         engine: super::Engine,
     },
     Icu4xLocalePolicyResolution {
@@ -100,9 +103,8 @@ impl Recipe {
     /// `None` for every other case.
     pub(in crate::benchmark) const fn icu4x_engine(self) -> Option<super::Engine> {
         match self {
-            Self::Icu4xLocale { engine, .. } | Self::Icu4xLocalePolicyResolution { engine, .. } => {
-                Some(engine)
-            }
+            Self::Icu4xLocaleCanonicalization { engine, .. }
+            | Self::Icu4xLocalePolicyResolution { engine, .. } => Some(engine),
             _ => None,
         }
     }
@@ -120,13 +122,9 @@ impl Recipe {
             let file = input.file();
             return Arc::from(file.source(&file.limits()));
         }
-        if let Self::Locale(recipe) = self {
-            return Arc::from(recipe.spelling().as_bytes());
-        }
-        if let Self::Icu4xLocale { input, .. } = self {
-            return Arc::from(input.spelling().as_bytes());
-        }
-        if let Self::LocalePolicyResolution(recipe)
+        if let Self::LocaleCanonicalization(recipe)
+        | Self::LocalePolicyResolution(recipe)
+        | Self::Icu4xLocaleCanonicalization { input: recipe, .. }
         | Self::Icu4xLocalePolicyResolution { input: recipe, .. } = self
         {
             let mut value = recipe.value();
