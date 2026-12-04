@@ -1074,6 +1074,8 @@
             "many-values",
             "portable-maximum",
             "negative-zero",
+            "unicode-heavy",
+            "escape-heavy",
             "invalid-utf8",
             "invalid-json",
             "trailing-token",

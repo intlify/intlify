@@ -60,7 +60,7 @@ pub struct CompletedObservation {
     artifacts: pipeline::Artifacts,
 }
 
-/// Execute the fixed 570-case, twenty-boundary native observational smoke profile.
+/// Execute the fixed 572-case, twenty-boundary native observational smoke profile.
 /// POSIX clock acquisition is supported on Linux/macOS; unsupported acquisition
 /// fails explicitly rather than selecting an undeclared alternative method.
 pub fn observe_smoke() -> Result<CompletedObservation, ObservationError> {
@@ -168,8 +168,8 @@ mod tests {
             summary,
             ObservationSummary {
                 outcome: ObservationOutcome::Complete,
-                planned_cases: 570,
-                measured_cases: 570,
+                planned_cases: 572,
+                measured_cases: 572,
                 non_measured_cases: 0
             }
         );

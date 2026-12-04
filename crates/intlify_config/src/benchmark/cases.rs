@@ -1463,6 +1463,17 @@ pub(super) fn declarations() -> Vec<Declaration> {
             cases.push(case);
         }
     }
+    // Then, without changing any of those 570 rows, a file whose names and
+    // values are strings of non-ASCII scalars, and one whose names and values
+    // are spelled almost wholly in escapes, each materialized.
+    for fixture in [Recipe::UnicodeHeavy, Recipe::EscapeHeavy] {
+        cases.push(declaration(
+            Operation::FileMaterialization,
+            fixture,
+            Selector::Absent,
+            ExpectedKind::Materialized,
+        ));
+    }
     cases
 }
 

@@ -79269,6 +79269,290 @@
           }
         ]
       }
+    },
+    {
+      "declaration": {
+        "operation": "file-materialization",
+        "fixture": "unicode-heavy",
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "absent",
+        "expectedKind": "materialized"
+      },
+      "inputContext": "8c3b2b95ce7a100bb5f1eaa027e55d1f369c2cceb458bd4d685d518bf7f8bacd",
+      "result": {
+        "shared": "0c82191648100466dd9c02d5481334d96cf53409c11d93b9cd4883afb5660c95",
+        "entry": "cf629c84ad040efb0b24ba76ead1981eb8106a1b5da31cafd2a5244566c317fb"
+      },
+      "logicalWork": "1cb8859ca273f1fb8002450d0e7bfc5fef6bd6248b94173921cb3ec7cb6480cd",
+      "work": {
+        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileRevision": "0",
+        "operation": "file-materialization",
+        "facts": [
+          {
+            "kind": "raw-file-bytes",
+            "unit": "octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "12431"
+            }
+          },
+          {
+            "kind": "parser-tokens-visited",
+            "unit": "parser-token",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "257"
+            }
+          },
+          {
+            "kind": "logical-value-nodes",
+            "unit": "logical-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "65"
+            }
+          },
+          {
+            "kind": "maximum-value-depth",
+            "unit": "value-level",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "collection-entries",
+            "unit": "collection-entry",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "64"
+            }
+          },
+          {
+            "kind": "total-decoded-string-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "12046"
+            }
+          },
+          {
+            "kind": "maximum-decoded-string-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "176"
+            }
+          },
+          {
+            "kind": "profile-declarations",
+            "unit": "profile-declaration",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "maximum-declared-profile-id-bytes",
+            "unit": "utf8-octet",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "structural-analysis-units",
+            "unit": "applicable-keyword-subject",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-admission-issues",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-schema-fragments",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-schema-issues-including-alternatives",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "selector-id-bytes",
+            "unit": "utf8-octet",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "declaration": {
+        "operation": "file-materialization",
+        "fixture": "escape-heavy",
+        "fixtureRevision": "0",
+        "limit": null,
+        "selector": "absent",
+        "expectedKind": "materialized"
+      },
+      "inputContext": "ce52da5db8b5c9b2ce2021fbb08e95bb6a376732f942c6b7f55d1c68271dde43",
+      "result": {
+        "shared": "6ab1438d21ceab1c3baccccd7f2e66e22b47543310eab3fb51dd8b14ad366441",
+        "entry": "f848f1f9a6b2e1768dab3efb978038980f7ab676457e62ef53e3090570b145a4"
+      },
+      "logicalWork": "63d968ab9d7200e66eaf0bacbce3e542f6c9fdad724f4511b37a2ab489ae21d0",
+      "work": {
+        "profileIdentity": "intlify-config-minimum-input-work",
+        "profileRevision": "0",
+        "operation": "file-materialization",
+        "facts": [
+          {
+            "kind": "raw-file-bytes",
+            "unit": "octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "18471"
+            }
+          },
+          {
+            "kind": "parser-tokens-visited",
+            "unit": "parser-token",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "257"
+            }
+          },
+          {
+            "kind": "logical-value-nodes",
+            "unit": "logical-value",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "65"
+            }
+          },
+          {
+            "kind": "maximum-value-depth",
+            "unit": "value-level",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "2"
+            }
+          },
+          {
+            "kind": "collection-entries",
+            "unit": "collection-entry",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "64"
+            }
+          },
+          {
+            "kind": "total-decoded-string-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "6310"
+            }
+          },
+          {
+            "kind": "maximum-decoded-string-bytes",
+            "unit": "utf8-octet",
+            "stage": "operation-result",
+            "observation": {
+              "state": "exact",
+              "value": "94"
+            }
+          },
+          {
+            "kind": "profile-declarations",
+            "unit": "profile-declaration",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "maximum-declared-profile-id-bytes",
+            "unit": "utf8-octet",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "structural-analysis-units",
+            "unit": "applicable-keyword-subject",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-admission-issues",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-schema-fragments",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "retained-schema-issues-including-alternatives",
+            "unit": "retained-record",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          },
+          {
+            "kind": "selector-id-bytes",
+            "unit": "utf8-octet",
+            "stage": "not-applicable",
+            "observation": {
+              "state": "not-applicable"
+            }
+          }
+        ]
+      }
     }
   ]
 }

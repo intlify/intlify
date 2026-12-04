@@ -60,7 +60,7 @@ fn of_target(id: &str, check: Check) -> Unit {
 #[test]
 fn target_group_cases_keep_the_254_rows_and_append_after_them() {
     let cases = declarations();
-    assert_eq!(cases.len(), 570);
+    assert_eq!(cases.len(), 572);
     assert!(cases[..254]
         .iter()
         .all(|case| case.operation != Operation::TargetAndGroupResolution));

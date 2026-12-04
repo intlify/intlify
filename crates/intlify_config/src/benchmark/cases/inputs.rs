@@ -24,6 +24,8 @@ pub(in crate::benchmark) enum Recipe {
     ManyValues,
     PortableMaximum,
     NegativeZero,
+    UnicodeHeavy,
+    EscapeHeavy,
     InvalidUtf8,
     InvalidJson,
     TrailingToken,
@@ -219,6 +221,12 @@ impl Recipe {
         if self == Self::ManyValues {
             return Arc::from(serde_json::to_vec(&vec![0; 256]).expect("finite array fixture"));
         }
+        if self == Self::UnicodeHeavy {
+            return Arc::from(unicode_heavy());
+        }
+        if self == Self::EscapeHeavy {
+            return Arc::from(escape_heavy().into_bytes());
+        }
         let mut value = minimal_config();
         match self {
             Self::Minimal | Self::PaddedBytes => {}
@@ -291,4 +299,85 @@ pub(super) fn reverse_objects(value: &mut Value) {
         }
         _ => {}
     }
+}
+
+/// How many members the Unicode-heavy and the escape-heavy file each hold.
+const HEAVY_MEMBERS: usize = 64;
+
+/// How many scalars, or escapes, each member's value spells.
+const HEAVY_VALUE: usize = 64;
+
+/// The first of the sixteen assigned scalars of each run a Unicode-heavy
+/// string draws from: two-byte Latin-1 letters, combining marks, Cyrillic,
+/// Hebrew, and Arabic; three-byte Devanagari, Hiragana, CJK, and Hangul; and
+/// four-byte emoji and supplementary ideographs.
+const UNICODE_RUNS: [u32; 11] = [
+    0x00c0, 0x0300, 0x0410, 0x05d0, 0x0627, 0x0915, 0x3042, 0x4e00, 0xac00, 0x1_f600, 0x2_0000,
+];
+
+/// One scalar of the runs: consecutive seeds take the runs in turn.
+fn unicode_scalar(seed: usize) -> char {
+    let run = UNICODE_RUNS[seed % UNICODE_RUNS.len()];
+    let offset = u32::try_from(seed / UNICODE_RUNS.len() % 16).expect("an offset under 16");
+    char::from_u32(run + offset).expect("an assigned scalar")
+}
+
+/// An object whose member names and values are strings of non-ASCII
+/// scalars of every UTF-8 width, written as UTF-8 rather than escaped. Each
+/// name ends with its member's index, so no two decode alike.
+fn unicode_heavy() -> Vec<u8> {
+    let members: serde_json::Map<String, Value> = (0..HEAVY_MEMBERS)
+        .map(|member| {
+            let name = (0..4)
+                .map(|index| unicode_scalar(member * 4 + index))
+                .chain(format!("-{member}").chars())
+                .collect();
+            let value = (0..HEAVY_VALUE)
+                .map(|index| unicode_scalar(member * HEAVY_VALUE + index))
+                .collect();
+            (name, Value::String(value))
+        })
+        .collect();
+    serde_json::to_vec(&Value::Object(members)).expect("finite owner Unicode fixture")
+}
+
+/// A backslash and what follows it.
+fn escape(rest: &str) -> String {
+    format!("{}{rest}", '\\')
+}
+
+/// Every escape JSON has: each two-character one, and a Unicode escape of a
+/// control character, an ASCII letter, a two-byte and a three-byte scalar,
+/// and a four-byte scalar as a surrogate pair.
+fn escapes() -> Vec<String> {
+    let unicode = |unit: u16| escape(&format!("u{unit:04x}"));
+    let mut escapes: Vec<String> = ["\"", "\\", "/", "b", "f", "n", "r", "t"]
+        .into_iter()
+        .map(escape)
+        .collect();
+    escapes.extend([0x0000, 0x001f, 0x0041, 0x00e9, 0x65e5].map(unicode));
+    escapes.push(unicode(0xd83d) + &unicode(0xde00));
+    escapes
+}
+
+/// An object whose member names and values are spelled almost wholly in
+/// escapes, every form in turn, so the file holds ASCII alone. Each name
+/// ends with its member's index, so no two decode alike.
+fn escape_heavy() -> String {
+    let escapes = escapes();
+    let spell = |seed: usize, count: usize| -> String {
+        (0..count)
+            .map(|index| escapes[(seed + index) % escapes.len()].as_str())
+            .collect()
+    };
+    let members: Vec<String> = (0..HEAVY_MEMBERS)
+        .map(|member| {
+            format!(
+                "\"{}{member}\":\"{}\"",
+                spell(member, 4),
+                spell(member, HEAVY_VALUE)
+            )
+        })
+        .collect();
+    format!("{{{}}}", members.join(","))
 }

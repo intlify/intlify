@@ -58,6 +58,8 @@ mod profile;
 #[cfg(feature = "benchmark")]
 mod profile_selection;
 #[cfg(feature = "benchmark")]
+mod projection_fixtures;
+#[cfg(feature = "benchmark")]
 mod reresolution;
 #[cfg(feature = "benchmark")]
 mod resolved_binding;
@@ -81,6 +83,8 @@ mod target_group;
 mod work;
 #[cfg(feature = "benchmark")]
 mod workflow;
+#[cfg(feature = "benchmark")]
+mod workload_dimensions;
 
 #[cfg(feature = "benchmark")]
 pub(crate) fn run_plan_schema() -> Result<serde_json::Value, serde_json::Error> {

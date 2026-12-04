@@ -26,7 +26,7 @@ fn limits() -> StructuralLimits {
 #[test]
 fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
     let cases = declarations();
-    assert_eq!(cases.len(), 570);
+    assert_eq!(cases.len(), 572);
     assert_eq!(cases, declarations());
     let mut identities = BTreeSet::new();
     for case in &cases {
@@ -377,6 +377,56 @@ fn raw_scaling_and_member_permutation_preserve_logical_input_but_not_source_iden
     );
 }
 
+/// The Unicode-heavy file's names and values are non-ASCII scalars of every
+/// UTF-8 width, each name ending with its index; the escape-heavy file is
+/// ASCII alone, and its strings decode to every character an escape spells
+/// in turn, beside the index each name ends with.
+#[test]
+fn the_unicode_heavy_and_escape_heavy_files_hold_what_their_names_say() {
+    let parse = |recipe: Recipe| {
+        let value: serde_json::Value = serde_json::from_slice(&recipe.source()).unwrap();
+        let serde_json::Value::Object(members) = value else {
+            panic!("{recipe:?} is an object");
+        };
+        assert_eq!(members.len(), 64, "{recipe:?}");
+        members
+    };
+    let mut widths = BTreeSet::new();
+    for (index, (name, value)) in parse(Recipe::UnicodeHeavy).into_iter().enumerate() {
+        let (scalars, suffix) = name.rsplit_once('-').unwrap();
+        assert_eq!(suffix, index.to_string());
+        let value = value.as_str().unwrap();
+        assert_eq!(value.chars().count(), 64);
+        for scalar in scalars.chars().chain(value.chars()) {
+            assert!(!scalar.is_ascii(), "{scalar:?}");
+            widths.insert(scalar.len_utf8());
+        }
+    }
+    assert_eq!(widths, BTreeSet::from([2, 3, 4]));
+    let source = Recipe::EscapeHeavy.source();
+    assert!(source.is_ascii());
+    let escaped = ['"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u'];
+    let spelled = String::from_utf8(source.to_vec()).unwrap();
+    for form in escaped {
+        assert!(spelled.contains(&format!("{}{form}", '\\')), "{form}");
+    }
+    let unicode = [0x08, 0x0c, 0x00, 0x1f, 0xe9, 0x65e5, 0x1_f600]
+        .map(|scalar| char::from_u32(scalar).unwrap());
+    let decodes: BTreeSet<char> = ['"', '\\', '/', '\n', '\r', '\t', 'A']
+        .into_iter()
+        .chain(unicode)
+        .collect();
+    let mut decoded = BTreeSet::new();
+    for (index, (name, value)) in parse(Recipe::EscapeHeavy).into_iter().enumerate() {
+        assert!(name.ends_with(&index.to_string()), "{name:?}");
+        let value = value.as_str().unwrap();
+        assert_eq!(value.chars().count(), 64);
+        decoded.extend(name.chars().filter(|each| !each.is_ascii_digit()));
+        decoded.extend(value.chars());
+    }
+    assert_eq!(decoded, decodes);
+}
+
 #[test]
 fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edges() {
     use crate::benchmark::clock::tests::ScriptedClock;
@@ -680,5 +730,5 @@ fn every_declared_case_is_admitted_against_fixed_input_result_and_work_expectati
                 .matches_expected(fixture.expected_work())
         );
     }
-    assert_eq!(contexts.len(), 570);
+    assert_eq!(contexts.len(), 572);
 }

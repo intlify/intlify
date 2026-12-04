@@ -715,6 +715,9 @@ fn formal_configuration_work_agrees_with_an_independent_json_tree_count() {
         }
     }
 
+    // The files heavy in non-ASCII scalars and in escapes are no
+    // configurations, but their strings decode to other byte counts than
+    // they spell.
     for recipe in [
         Recipe::Minimal,
         Recipe::ReversedMembers,
@@ -723,6 +726,8 @@ fn formal_configuration_work_agrees_with_an_independent_json_tree_count() {
         Recipe::TwoProfiles,
         Recipe::ManyProfiles,
         Recipe::ManyLocaleOccurrences,
+        Recipe::UnicodeHeavy,
+        Recipe::EscapeHeavy,
     ] {
         let source = recipe.source();
         let value: Value = serde_json::from_slice(&source).unwrap();
