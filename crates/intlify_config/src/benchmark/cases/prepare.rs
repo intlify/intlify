@@ -539,7 +539,7 @@ fn prepare_canonicalization(declaration: &Declaration) -> Result<Candidate, Prep
 
 /// The independently specified count of the identifier bound over its fixed
 /// recipe; never derived from the resolver under test.
-fn canonicalization_edge(
+pub(super) fn canonicalization_edge(
     kind: LimitKind,
     recipe: LocalePolicyResolutionRecipe,
 ) -> Result<u64, PreparationFailure> {

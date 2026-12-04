@@ -12,7 +12,7 @@ use crate::resolver::structural_admission::CAPABILITY;
 use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
-use super::prepare::{configuration_schema, prepare, PreparationFailure};
+use super::prepare::{canonicalization_edge, configuration_schema, prepare, PreparationFailure};
 use super::*;
 
 fn limits() -> StructuralLimits {
@@ -446,8 +446,13 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert!(resolved.result.as_ref().unwrap().is_err());
                     }
                     // Each spelling past the identifier bound is held back by
-                    // its exact length, one past the bound, raw or canonical.
+                    // its exact length, raw or canonical: the count the case
+                    // declares, one past the bound the case sets under it.
                     Output::Canonicalization(Ok(answers)) => {
+                        let Recipe::LocaleCanonicalization(recipe) = declaration.fixture else {
+                            panic!("not a canonicalization recipe {declaration:?}");
+                        };
+                        let declared = canonicalization_edge(kind, recipe).unwrap();
                         let held = answers.iter().filter_map(|answer| answer.as_ref().err());
                         let mut count = 0;
                         for blocking in held {
@@ -456,7 +461,8 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                             else {
                                 panic!("wrong canonicalization issue {declaration:?}");
                             };
-                            assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                            assert_eq!(exceeded.limit.get(), declared - 1, "{declaration:?}");
+                            assert_eq!(exceeded.actual, Actual::Exact(declared), "{declaration:?}");
                             count += 1;
                         }
                         assert!(count > 0, "{declaration:?}");
