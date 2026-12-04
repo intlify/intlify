@@ -124,13 +124,15 @@ jobs:
       - name: Check formatting
         run: vp fmt --check
 
-  # On ubuntu-latest the tests build with opt-level 1. Many intlify_config
-  # benchmark tests each run every planned measurement case, and at opt-level
-  # 0 they took most of the Testing step. On macos-latest and windows-latest,
-  # opt-level 1 made the workspace crates take 3 to 6 times longer to compile,
-  # more than the tests saved, so they stay at 0. Debug assertions and
-  # overflow checks stay on. The variable is set for the whole job so that it
-  # also enters the cargo cache key and the optimized dependencies are cached.
+  # Every OS builds the tests' dependencies with opt-level 1 through the
+  # workspace's `profile.test.package."*"`: many intlify_config benchmark tests
+  # each run every planned measurement case, mostly in dependency code. On
+  # ubuntu-latest the workspace crates build with opt-level 1 as well. On
+  # macos-latest and windows-latest that made the workspace crates take 3 to
+  # 6 times longer to compile, more than the tests saved, so they stay at 0.
+  # Debug assertions and overflow checks stay on. The variable is set for the
+  # whole job so that it also enters the cargo cache key and the optimized
+  # dependencies are cached.
   test:
     runs-on: ${{ matrix.os }}
     name: Test (${{ matrix.os }})

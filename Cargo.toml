@@ -35,6 +35,15 @@ cast_possible_wrap = "allow"
 cast_sign_loss = "allow"
 cast_lossless = "allow"
 
+# `cargo test` builds every dependency at opt-level 1, while the workspace
+# crates keep the test profile's own level and compile as fast as before.
+# The intlify_config benchmark tests spend most of their time in dependency
+# code (serde_json, blake3, sha2, schemars), and an unoptimized build ran
+# them about three times slower. Debug assertions and overflow checks keep
+# their defaults; `cargo build` and the release profile are unchanged.
+[profile.test.package."*"]
+opt-level = 1
+
 [profile.release]
 opt-level = 3
 # Full (fat) LTO — slower to link but lets the inliner cross every
