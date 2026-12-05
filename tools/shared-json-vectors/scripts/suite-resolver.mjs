@@ -5,9 +5,11 @@
  * Two expected outcomes from one Materialized Resolution Input Set agree on
  * their Shared projection and their Shared terminal states, whatever bytes
  * spelled the set: the file and programmatic entries of a case that spell
- * one value under one selector, and a twin, which spells its original's
- * configuration in other bytes, and its original, which also agree on their
- * outcome on each side both pair. The one entry of a file-only or
+ * one value under one selector. A twin, which spells its original's
+ * configuration in other bytes or lists its sets and its collection in
+ * another order, agrees with its original on its outcome, Shared projection,
+ * and Shared terminal states on each side both pair, which no relation
+ * compares. The one entry of a file-only or
  * programmatic-only case that fails at entry admission reaches no value and
  * so has no Shared evidence, and no expected outcome holds a secret an
  * entry submits without marking it non-secret.
@@ -21,11 +23,12 @@ export const SIDES = ['file', 'programmatic']
 
 /**
  * Each twin of the suite, which spells its original's configuration in other
- * bytes and so reaches its original's Materialized Resolution Input Set, by
- * its ID, with its original's.
+ * bytes or lists its sets and its collection in another order, and so
+ * reaches its original's Shared result, by its ID, with its original's.
  */
 export const TWINS = new Map([
-  ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project']
+  ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project'],
+  ['015-independent-failures-permuted', '015-independent-failures']
 ])
 
 /**

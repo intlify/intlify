@@ -53,9 +53,10 @@ const twin = (side, outcome) => ({
   outcomes: { file: BLOCKED, programmatic: BLOCKED, [side]: outcome }
 })
 
-test('lists the suite twin with its original', () => {
+test('lists the suite twins with their originals', () => {
   expect([...TWINS]).toEqual([
-    ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project']
+    ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project'],
+    ['015-independent-failures-permuted', '015-independent-failures']
   ])
 })
 

@@ -1,0 +1,56 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-selection-other-profile-id",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-selection-other-profile-id.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-selection-other-profile-id.file-input.json",
+        "digest": "sha256:ba9225a01544b227d720e68e4795f1c7c3f154320e521dc88b09fb403bb49b9a"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-selection-other-profile-id.file-expected.json",
+        "digest": "sha256:36e49fb5d13402e5f8787cb27f0592c2a454d5da354b3788750afb6b59b6e58f"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-selection-other-profile-id.programmatic-input.json",
+        "digest": "sha256:a4efe3e433a7b50b273c25dfdcb342bf2502642e35bf47a2d6e371cd98e1bfe0"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-selection-other-profile-id.programmatic-expected.json",
+        "digest": "sha256:b853f06c6336c7fd1865503ab10094ef854b7a3bbac0f33c2b060cbb9e5a1786"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "profile-equal",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked"
+    }
+  ]
+}

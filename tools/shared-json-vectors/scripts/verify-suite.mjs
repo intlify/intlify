@@ -36,21 +36,21 @@
  * makes them agree, and that a lone entry that fails at entry admission has
  * no Shared evidence; each relation names a listed case that pairs one of its
  * sides, each twin, which spells its original's configuration in other
- * bytes, expects its original's outcome, Shared projection, and Shared
- * terminal state on each side both pair, and each secret an entry submits
- * without marking it non-secret is in an entry fixture and in no expected
- * outcome, neither as given nor as its SHA-256. Each Handoff Vector names a listed
- * Resolver Case whose every expected outcome is checked and gives the
- * vector's facts and bindings, each Group ID selection vector concludes what
- * 015's selection rules conclude from its selectors, each negotiation vector
- * what 015's portable lookup concludes from its preferences, each
- * source-locale vector the source locale 015's rules give its Intent, each
- * fallback vector the complete fallback order, and each coverage vector what
- * 015's coverage rules conclude for its requirement; each vector belongs to
- * one of those families and its consumer inputs have the members and forms
- * the family gives them. Each row of the obligation table is one inactive
- * manifest, and nothing activates an evaluated row. It does not read the
- * design document.
+ * bytes or orders, expects its original's outcome, Shared projection, and
+ * Shared terminal state on each side both pair, and each secret an entry
+ * submits without marking it non-secret is in an entry fixture and in no
+ * expected outcome, neither as given nor as its SHA-256. Each Handoff Vector
+ * names a listed Resolver Case whose every expected outcome is checked and
+ * gives the vector's facts and bindings, each Group ID selection vector
+ * concludes what 015's selection rules conclude from its selectors, each
+ * negotiation vector what 015's portable lookup concludes from its
+ * preferences, each source-locale vector the source locale 015's rules give
+ * its Intent, each fallback vector the complete fallback order, and each
+ * coverage vector what 015's coverage rules conclude for its requirement;
+ * each vector belongs to one of those families and its consumer inputs have
+ * the members and forms the family gives them. Each row of the obligation
+ * table is one inactive manifest, and nothing activates an evaluated row. It
+ * does not read the design document.
  */
 
 import { createHash } from 'node:crypto'
@@ -1785,8 +1785,9 @@ for (const canary of CANARIES) {
 
 // Each twin is listed beside its original, and on each side both pair it
 // expects its original's outcome, Shared projection, and Shared terminal
-// state, which no relation compares: one set gives one Shared result,
-// whatever bytes spelled it.
+// state, which no relation compares: one configuration gives one Shared
+// result, whatever bytes spelled it and whatever order its sets and its
+// collection come in.
 for (const [id, original] of TWINS) {
   for (const problem of twinProblems(
     id,

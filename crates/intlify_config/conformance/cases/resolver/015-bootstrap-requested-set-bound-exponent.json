@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-bootstrap-requested-set-bound-exponent",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-bootstrap-requested-set-bound-exponent.common.json",
+    "digest": "sha256:0f7783a84ca186260b15be9150dfb7bda15320e102fa24b27d03916e5384b8d7"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-exponent.file-input.json",
+        "digest": "sha256:1e293180e5daff995074fb61c692de589ca66366612e8099c5702787348aa379"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-exponent.file-expected.json",
+        "digest": "sha256:7928ce664d413da0c2a5d9531d3cde7b5415bf3659bd75c5b43fa35d3c3f9b01"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-exponent.programmatic-input.json",
+        "digest": "sha256:89363f4a21424d3ac7cb16c15abc75e75cfc74ed4e5632021edb3b0494314e22"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-exponent.programmatic-expected.json",
+        "digest": "sha256:82a27e66d6606a82009893c8b4a3c840ae9307bd31fe9a8cd2fc89b769fea578"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.resource-policy.resource-limits.candidate-body"
+    ],
+    "checkIds": [
+      "resource-policy.resource-limits.candidate-body"
+    ]
+  }
+}

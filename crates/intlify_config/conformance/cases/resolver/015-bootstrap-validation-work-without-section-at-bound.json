@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-bootstrap-validation-work-without-section-at-bound",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-bootstrap-validation-work-without-section-at-bound.common.json",
+    "digest": "sha256:834b1792f329074c556fa517555b43e39b22db2ef4cad33b79b0325ec7ae3d82"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-validation-work-without-section-at-bound.file-input.json",
+        "digest": "sha256:3a62676f5fd5930c4e087f7bb822e1ac486a0c95a107e5c60acc2c3aabc8d0a9"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-validation-work-without-section-at-bound.file-expected.json",
+        "digest": "sha256:487736a2a90a4aa928459b0ff9ba29b24044c27f65575a4f5b532068714054a4"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-validation-work-without-section-at-bound.programmatic-input.json",
+        "digest": "sha256:4a733dbd1f5e809defe0c1c48488ef72295513964ec738964162adb4d5ed1ceb"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-validation-work-without-section-at-bound.programmatic-expected.json",
+        "digest": "sha256:220bca69dd654b219bb7cf53c33a7b2127158c5b83ad30148a3d6360758f28c0"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.resource-policy.resource-limits.candidate-body"
+    ],
+    "checkIds": [
+      "resource-policy.resource-limits.candidate-body"
+    ]
+  }
+}

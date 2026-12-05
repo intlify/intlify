@@ -110,7 +110,7 @@ fn other_policy() -> Value {
 
 /// The storefront whose selected policy holds `content` instead, which its
 /// reference and the Verification Input's pin follow.
-fn holding(storefront: &mut Storefront, content: Value) {
+pub(super) fn holding(storefront: &mut Storefront, content: Value) {
     storefront.members[0] = envelope_of(ArtifactKind::ResourceLimitPolicy, LIMITS, "1", content);
     storefront.pin_policy();
 }

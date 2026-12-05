@@ -1,0 +1,56 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-coverage-override-equals-default",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-coverage-override-equals-default.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-override-equals-default.file-input.json",
+        "digest": "sha256:69afbe9777f6948f93921635fb8433438aafa62bf0c276f7652e597a94227e3f"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-override-equals-default.file-expected.json",
+        "digest": "sha256:60c13c6fc406169ebdf3e478b987f7f0361162647083e16af71370035b5fefda"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-coverage-override-equals-default.programmatic-input.json",
+        "digest": "sha256:5855af14c3a771a6ce9be0e61bcc1650eea0c39d9039e3f6c13cb3439b945ea6"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-coverage-override-equals-default.programmatic-expected.json",
+        "digest": "sha256:e74d448ecf8c7913bbb7622aefd7de575db99e7ea90da8480a9dd78b2dd3ca3e"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "profile-equal",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked"
+    }
+  ]
+}
