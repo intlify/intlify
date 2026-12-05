@@ -1712,6 +1712,46 @@ mod tests {
         );
     }
 
+    /// A mutation never declares the profile equal, and between two checked
+    /// outcomes it declares the profile changed under the group it names,
+    /// whose profile view differs.
+    #[test]
+    fn each_mutation_changes_the_group_it_names() {
+        for (case, done) in runs() {
+            for relation in case
+                .relations
+                .iter()
+                .filter(|relation| relation.role == "mutation")
+            {
+                assert_ne!(relation.kind, RelationKind::ProfileEqual, "{}", case.id);
+                let class = relation.class.unwrap();
+                let (_, base) = run_of(relation.case);
+                for (side, later) in done {
+                    let Some((_, earlier)) = base.iter().find(|(own, _)| own == side) else {
+                        continue;
+                    };
+                    if [earlier, later]
+                        .iter()
+                        .any(|resolved| resolved.outcome["outcome"] != "checked")
+                    {
+                        continue;
+                    }
+                    assert!(
+                        case.relations.iter().any(|other| other.class == Some(class)
+                            && other.kind == RelationKind::ProfileChanged),
+                        "{} {class} {side}",
+                        case.id
+                    );
+                    assert_ne!(
+                        later.outcome["profile"][class], earlier.outcome["profile"][class],
+                        "{} {class} {side}",
+                        case.id
+                    );
+                }
+            }
+        }
+    }
+
     /// A file-only case names the reason its file entry is file-only: a
     /// case of raw JSON syntax submits bytes that are no JSON, and one of a
     /// duplicate member bytes that strict JSON reads but strict file entry

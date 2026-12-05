@@ -58,7 +58,15 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { encode, digest as semanticDigest } from './framing.mjs'
 import { repeatsMember } from './strict-json.mjs'
-import { normalizeReference, parseReference, recompose } from './uri.mjs'
+import {
+  canonicalSnapshot,
+  missingOwnCases,
+  namesCase,
+  programmaticLocator,
+  rowCaseId,
+  vectorNotation
+} from './suite-admission.mjs'
+import { SIDES, TWINS, sameSharedResult, twinProblems } from './suite-resolver.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -165,9 +173,6 @@ const OBLIGATION_ID_PATTERN = '^015-(?:XV|AD|HV)-[0-9]{3}$'
 /** The same ID forms, as this script's own regular expressions. */
 const CASE_ID = /^015-[\da-z]+(?:-[\da-z]+)*$/
 const OBLIGATION_ID = /^015-(?:XV|AD|HV)-\d{3}$/
-
-/** A JSON number's text, the form a fixture writes a Snapshot number in. */
-const DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i
 
 /**
  * Each manifest array, with the `manifestKind` of the manifests it lists and
@@ -773,30 +778,6 @@ const SHORT = {
 }
 
 /**
- * The ID of the case for a row of a kind's precedence: the row's check, and
- * its reason when the check repeats in the precedence.
- *
- * @param kind - The boundary kind.
- * @param row - The row.
- * @param rows - The kind's precedence.
- * @returns The case ID.
- */
-const rowCaseId = (kind, row, rows) =>
-  rows.filter(other => other.check === row.check).length > 1
-    ? `015-admission-${SHORT[kind]}-${row.check}-${row.reason}`
-    : `015-admission-${SHORT[kind]}-${row.check}`
-
-/**
- * Whether a case ID names a case: it is that case's ID, or that ID and a
- * variation's name.
- *
- * @param id - The case ID.
- * @param named - The named case's ID.
- * @returns Whether it does.
- */
-const namesCase = (id, named) => id === named || id.startsWith(`${named}-`)
-
-/**
  * Order two strings by their UTF-8 bytes.
  *
  * @param left - One string.
@@ -905,28 +886,6 @@ const snapshotVectors =
   readJson(snapshotVectorsPath, 'fixtures/snapshot/vectors.json').value?.snapshots ?? []
 
 /**
- * A Snapshot node in the vectors' notation, which names a terminal marker's
- * bound path `bound`.
- *
- * @param node - The node in the Case Schema's notation.
- * @returns The node in the vectors' notation.
- */
-function vectorNotation(node) {
-  if (Array.isArray(node)) {
-    return node.map(vectorNotation)
-  }
-  if (node === null || typeof node !== 'object') {
-    return node
-  }
-  return Object.fromEntries(
-    Object.entries(node).map(([name, value]) => [
-      name === 'boundPath' ? 'bound' : name,
-      vectorNotation(value)
-    ])
-  )
-}
-
-/**
  * Whether a fixture's Snapshot is a committed vector, with that vector's
  * digest.
  *
@@ -940,88 +899,6 @@ const committedSnapshot = snapshot =>
       isDeepStrictEqual(vector.snapshot, vectorNotation(snapshot?.snapshot))
   )
 
-/**
- * Whether a fixture's Snapshot node stands for a vector's node: a number
- * written as a JSON number of the same binary64 value however long, negative
- * zero as zero, an object's [key, node] pairs under unique keys in any order,
- * and every other node as the vector writes it.
- *
- * @param node - The fixture's node, in the Case Schema's notation.
- * @param vector - The vector's node.
- * @returns Whether it does.
- */
-function sameNode(node, vector) {
-  if (node === null || typeof node !== 'object' || Object.keys(node).length !== 1) {
-    return false
-  }
-  const [[kind, own]] = Object.entries(node)
-  const other = vector?.[kind]
-  if (other === undefined) {
-    return false
-  }
-  switch (kind) {
-    case 'number':
-      return typeof own === 'string' && DECIMAL.test(own) && Number(own) === Number(other)
-    case 'array':
-      return (
-        Array.isArray(own) &&
-        own.length === other.length &&
-        own.every((item, at) => sameNode(item, other[at]))
-      )
-    case 'object':
-      return (
-        Array.isArray(own) &&
-        own.length === other.length &&
-        own.every(pair => Array.isArray(pair) && pair.length === 2) &&
-        new Set(own.map(pair => pair[0])).size === own.length &&
-        other.every(([key, value]) => {
-          const pair = own.find(candidate => candidate[0] === key)
-          return pair !== undefined && sameNode(pair[1], value)
-        })
-      )
-    default:
-      return isDeepStrictEqual(vectorNotation(node), vector)
-  }
-}
-
-/**
- * A vector's node in the Case Schema's notation, which names a terminal
- * marker's bound path `boundPath`.
- *
- * @param node - The node in the vectors' notation.
- * @returns The node in the Case Schema's notation.
- */
-function caseNotation(node) {
-  if (Array.isArray(node)) {
-    return node.map(caseNotation)
-  }
-  if (node === null || typeof node !== 'object') {
-    return node
-  }
-  return Object.fromEntries(
-    Object.entries(node).map(([name, value]) => [
-      name === 'bound' ? 'boundPath' : name,
-      caseNotation(value)
-    ])
-  )
-}
-
-/**
- * The admitted Snapshot of a fixture whose Snapshot stands for a committed
- * vector with that vector's digest: the vector's canonical tree and digest.
- *
- * @param snapshot - The fixture's Snapshot.
- * @returns The admitted Snapshot, or undefined.
- */
-function canonicalSnapshot(snapshot) {
-  const vector = snapshotVectors.find(
-    candidate =>
-      candidate.digest === snapshot?.digest && sameNode(snapshot?.snapshot, candidate.snapshot)
-  )
-  return vector === undefined
-    ? undefined
-    : { snapshot: caseNotation(vector.snapshot), digest: vector.digest }
-}
 const ROLES = ['node', 'member-key', 'member-value']
 
 /**
@@ -1138,7 +1015,7 @@ const NORMALIZED = {
     committedSnapshot(fixture.input?.snapshot)
       ? pairOf(fixture.input)
       : undefined,
-  'programmatic-entry-snapshot': fixture => canonicalSnapshot(fixture.input),
+  'programmatic-entry-snapshot': fixture => canonicalSnapshot(fixture.input, snapshotVectors),
   'programmatic-call-site-evidence-input': fixture =>
     callSite(fixture.input, fixture.capability?.json),
   'implementation-capability': fixture => ({ json: fixture.input?.json }),
@@ -1215,55 +1092,6 @@ function relativePath(payload) {
     payload.split('/').every(segment => !['', '.', '..'].includes(segment))
   )
 }
-
-/** Each scheme's default port, which a `safe-uri` leaves out. */
-const DEFAULT_PORTS = { http: '80', ws: '80', https: '443', wss: '443' }
-
-/**
- * Whether a payload is a canonical `safe-uri`: an absolute URI with no query
- * or fragment, of a scheme other than `file`, whose authority, when it has
- * one, holds no user information, escapes no byte past ASCII, and has no
- * port or the shortest decimal of one that is not its scheme's default, and
- * which RFC 3986's syntax-based normalization leaves as it is.
- *
- * @param payload - The payload.
- * @returns Whether it is.
- */
-function safeUri(payload) {
-  const uri = parseReference(payload)
-  if (
-    uri === null ||
-    uri.scheme === undefined ||
-    uri.query !== undefined ||
-    uri.fragment !== undefined ||
-    uri.scheme === 'file'
-  ) {
-    return false
-  }
-  if (uri.authority !== undefined) {
-    const host = uri.authority.slice(uri.authority.lastIndexOf(']') + 1)
-    const port = host.includes(':') ? host.slice(host.indexOf(':') + 1) : undefined
-    if (
-      uri.authority.includes('@') ||
-      /%[89a-f]/i.test(uri.authority) ||
-      (port !== undefined && (!/^(?:0|[1-9]\d*)$/.test(port) || DEFAULT_PORTS[uri.scheme] === port))
-    ) {
-      return false
-    }
-  }
-  return recompose(normalizeReference(uri)) === payload
-}
-
-/**
- * Whether a programmatic entry or a call-site sidecar admits a locator: a
- * non-empty `safe-label` or a canonical `safe-uri`.
- *
- * @param variant - The candidate's variant.
- * @param payload - Its payload.
- * @returns Whether it does.
- */
-const programmaticLocator = (variant, payload) =>
-  (variant === 'safe-label' && payload !== '') || (variant === 'safe-uri' && safeUri(payload))
 
 /**
  * An entry's admitted locator: the candidate, marked non-secret and within
@@ -1506,7 +1334,7 @@ for (const entry of index.value.resolverInputAdmissionCases ?? []) {
     }
     continue
   }
-  const matched = rows.filter(own => namesCase(entry.id, rowCaseId(kind, own, rows)))
+  const matched = rows.filter(own => namesCase(entry.id, rowCaseId(SHORT[kind], own, rows)))
   if (
     matched.length !== 1 ||
     expected?.failureReason !== matched[0].reason ||
@@ -1517,11 +1345,7 @@ for (const entry of index.value.resolverInputAdmissionCases ?? []) {
 }
 for (const [kind, rows] of Object.entries(boundaryPrecedence)) {
   const ids = new Set(admissionIds.get(kind) ?? [])
-  const own = [
-    `015-admission-${SHORT[kind]}-admitted`,
-    ...rows.map(row => rowCaseId(kind, row, rows))
-  ]
-  if (!own.every(id => ids.has(id))) {
+  if (missingOwnCases(SHORT[kind], rows, ids).length > 0) {
     fail(`index: ${kind} does not have its admitted case and a case for each row`)
   }
 }
@@ -1633,7 +1457,6 @@ function submitted(input, side) {
   return { value, selector: input?.[SELECTORS[side]]?.input }
 }
 const DOMAINS = ['entry', 'shared']
-const SIDES = ['file', 'programmatic']
 let resolverCases = 0
 let expectedOutcomes = 0
 let relations = 0
@@ -1879,12 +1702,7 @@ for (const entry of index.value.resolverCases ?? []) {
   if (
     file.resolverConstructionIdentity !== programmatic.resolverConstructionIdentity ||
     (oneSpelling && !stops && !reached) ||
-    (oneSet &&
-      (!isDeepStrictEqual(
-        file.resolutionEvidence?.shared,
-        programmatic.resolutionEvidence?.shared
-      ) ||
-        !isDeepStrictEqual(sharedTerminalStates(file), sharedTerminalStates(programmatic)))) ||
+    (oneSet && !sameSharedResult(file, programmatic)) ||
     (oneSet &&
       bothComplete &&
       ['outcome', 'profile', 'resolvedProfileArtifactBindings'].some(
@@ -1906,27 +1724,6 @@ function materialized(outcome) {
   const shared = outcome?.resolutionEvidence?.shared
   return shared !== null && typeof shared === 'object'
 }
-
-/**
- * The Shared terminal states of an expected outcome.
- *
- * @param outcome - The expected outcome.
- * @returns The terminal states of the Shared domain.
- */
-function sharedTerminalStates(outcome) {
-  return (outcome?.resolutionEvidence?.terminalStates ?? []).filter(
-    state => state?.domain === 'shared'
-  )
-}
-
-/**
- * Each twin of the suite, which spells its original's configuration in other
- * bytes and so reaches its original's Materialized Resolution Input Set, by
- * its ID, with its original's.
- */
-const TWINS = new Map([
-  ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project']
-])
 
 // Each relation names a listed case under the same construction case that
 // pairs one of the declaring case's sides. On each such side, a
@@ -1973,27 +1770,13 @@ for (const own of resolverListing.values()) {
 // state, which no relation compares: one set gives one Shared result,
 // whatever bytes spelled it.
 for (const [id, original] of TWINS) {
-  const own = resolverListing.get(id)
-  const other = resolverListing.get(original)
-  const sides = SIDES.filter(
-    side => own?.outcomes[side] !== undefined && other?.outcomes[side] !== undefined
-  )
-  if (sides.length === 0) {
-    fail(`index: the twin ${id} and its original ${original} are not listed with a side both pair`)
-    continue
-  }
-  for (const side of sides) {
-    const twin = own.outcomes[side]
-    const base = other.outcomes[side]
-    if (
-      twin.outcome !== base.outcome ||
-      !isDeepStrictEqual(twin.resolutionEvidence?.shared, base.resolutionEvidence?.shared) ||
-      !isDeepStrictEqual(sharedTerminalStates(twin), sharedTerminalStates(base))
-    ) {
-      fail(
-        `${own.path}: its ${side} entry does not expect the outcome, Shared projection, and Shared terminal state of ${original}`
-      )
-    }
+  for (const problem of twinProblems(
+    id,
+    original,
+    resolverListing.get(id),
+    resolverListing.get(original)
+  )) {
+    fail(problem)
   }
 }
 

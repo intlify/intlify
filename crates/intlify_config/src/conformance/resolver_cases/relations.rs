@@ -863,6 +863,208 @@ mod tests {
         assert_eq!(case.common["assertion"], storefront.common["assertion"]);
     }
 
+    /// Each earlier case that blocks names as its group the one whose
+    /// dependency it leaves unevaluated, which the storefront evaluates.
+    #[test]
+    fn each_blocked_mutation_names_the_group_it_leaves_unevaluated() {
+        let state = |outcome: &Value, class: &str| {
+            let mut kind = String::new();
+            for character in class.chars() {
+                if character.is_ascii_uppercase() {
+                    kind.push('-');
+                }
+                kind.push(character.to_ascii_lowercase());
+            }
+            kind.push_str("-dependency");
+            outcome["resolutionEvidence"]["shared"]["evaluationStatus"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["owner"]["subjectKind"] == kind.as_str())
+                .map(|row| row["record"]["state"].clone())
+        };
+        let mut blocked = 0;
+        for (id, declared) in &EARLIER {
+            for &(class, kinds) in *declared {
+                let Some(class) = class.filter(|_| kinds == NO_PROFILE) else {
+                    continue;
+                };
+                for side in ["file", "programmatic"] {
+                    let unevaluated = Some(json!("not-evaluated"));
+                    assert_eq!(state(outcome(id, side), class), unevaluated, "{id} {side}");
+                    let evaluated = Some(json!("evaluated"));
+                    assert_eq!(
+                        state(outcome(STOREFRONT, side), class),
+                        evaluated,
+                        "{id} {side}"
+                    );
+                }
+                blocked += 1;
+            }
+        }
+        assert_eq!(blocked, 9);
+    }
+
+    /// The reordered sets are the storefront's in reverse order, each of more
+    /// than one item, and the `ja` rule, which names no surface class in the
+    /// storefront, names every class of the vocabulary.
+    #[test]
+    fn the_reordered_sets_are_the_storefront_s_in_reverse() {
+        let storefront = Storefront::new().config;
+        let mut reordered = storefront.clone();
+        reorder_sets(&mut reordered);
+        let set = |config: &Value, at: &str| {
+            config["profiles"][SELECTED]
+                .pointer(at)
+                .and_then(Value::as_array)
+                .unwrap()
+                .clone()
+        };
+        for at in [
+            "/requestedLocales",
+            "/targetProfiles/browser/requestedLocales",
+            "/targetProfiles/server/requestedLocales",
+            "/deploymentGroups/web/members",
+            "/coverage/rules",
+        ] {
+            let mut expected = set(&storefront, at);
+            assert!(expected.len() > 1, "{at}");
+            expected.reverse();
+            let mut own = set(&reordered, at);
+            if at == "/coverage/rules" {
+                let rule = own[2].as_object_mut().unwrap();
+                let mut classes = rule
+                    .remove("intentSurfaceClasses")
+                    .and_then(|classes| classes.as_array().cloned())
+                    .unwrap();
+                classes.sort_by_key(ToString::to_string);
+                assert_eq!(classes, ["checkout", "internal-tool", "nav"]);
+                assert!(expected[2].get("intentSurfaceClasses").is_none());
+            }
+            assert_eq!(own, expected, "{at}");
+        }
+    }
+
+    /// Each case that spells its original's configuration in other bytes
+    /// declares that both reach one Materialized Resolution Input Set.
+    #[test]
+    fn each_respelled_file_declares_its_original_s_set() {
+        for (id, original) in [("015-configuration-reformatted", FALLBACK), TWIN] {
+            let (case, _) = run_of(id);
+            assert!(
+                case.relations
+                    .iter()
+                    .any(|relation| relation.case == original
+                        && relation.kind == MaterializedInputEqual),
+                "{id}"
+            );
+        }
+    }
+
+    /// Each case that changes only the configuration declares to the
+    /// storefront what its row gives.
+    #[test]
+    fn each_spelled_case_declares_its_row_to_the_storefront() {
+        for (id, _, row) in &SPELLED {
+            let (case, _) = run_of(id);
+            assert_eq!(
+                views(&case.relations),
+                views(&related(STOREFRONT, row)),
+                "{id}"
+            );
+        }
+    }
+
+    /// The physical change gives the browser's Target Profile, under its
+    /// identity and revision and with its hydration role, another mode,
+    /// adapter and binding table revisions, grammar revision, and file count.
+    #[test]
+    fn the_physical_change_changes_each_part_hydration_does_not_read() {
+        use super::super::{reference_value, tuple_of};
+        let browser = |storefront: &Storefront| {
+            let reference =
+                &storefront.config["profiles"][SELECTED]["targetProfiles"]["browser"]["profile"];
+            storefront
+                .members
+                .iter()
+                .find(|member| reference_value(&tuple_of(member)) == *reference)
+                .unwrap()["body"]
+                .clone()
+        };
+        let (before, after) = (browser(&Storefront::new()), browser(&physically_changed()));
+        assert_eq!(after["identity"], before["identity"]);
+        assert_eq!(after["revision"], before["revision"]);
+        assert_eq!(
+            after["content"]["hydration"],
+            before["content"]["hydration"]
+        );
+        for at in [
+            "/mode",
+            "/adapter/revision",
+            "/host/grammar/revision",
+            "/codecs/bindingTable/revision",
+            "/limits/maxFiles",
+        ] {
+            assert_ne!(
+                after["content"].pointer(at),
+                before["content"].pointer(at),
+                "{at}"
+            );
+        }
+    }
+
+    /// A respelled input holds the same value with every object's members in
+    /// reverse order and two spaces a level.
+    #[test]
+    fn a_respelled_input_is_indented_with_its_members_reversed() {
+        let value = json!({ "a": 1, "b": { "c": 2, "d": 3 } });
+        let mut input = raw(&serde_json::to_vec(&value).unwrap());
+        respell(&mut input);
+        let text = String::from_utf8(bytes(&input)).unwrap();
+        let read: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(read, value);
+        assert_eq!(names(&read), ["b", "a"]);
+        assert_eq!(names(&read["b"]), ["d", "c"]);
+        assert!(text.starts_with("{\n  \"b\": {\n    \"d\""), "{text}");
+    }
+
+    /// A reformatted value writes each member and each item on its own line.
+    #[test]
+    fn each_reformatted_member_and_item_is_on_its_own_line() {
+        let text = String::from_utf8(reformatted(&json!({ "a": [1, 2], "b": 3 }))).unwrap();
+        assert_eq!(text, "{\n  \"b\": 3,\n  \"a\": [\n    1,\n    2\n  ]\n}\n");
+    }
+
+    /// The twin's file writes the members of the target profiles, the
+    /// deployment groups, the policies, and the aliases in reverse order, and
+    /// every other object of the declaration in its original's order.
+    #[test]
+    fn the_twin_s_file_reverses_the_four_objects() {
+        let source = SafeOriginKind::ConfigurationFile.id();
+        let read = |id: &str| -> Value {
+            let (case, _) = run_of(id);
+            serde_json::from_slice(&bytes(&submitted(&case.file)[source]["input"]["bytes"]))
+                .unwrap()
+        };
+        let (own, other) = (read(TWIN.0), read(TWIN.1));
+        let (own, other) = (&own["profiles"][SELECTED], &other["profiles"][SELECTED]);
+        for at in [
+            "/targetProfiles",
+            "/deploymentGroups",
+            "/policies",
+            "/localeNegotiation/aliases",
+        ] {
+            let mut reversed = names(other.pointer(at).unwrap());
+            reversed.reverse();
+            assert_eq!(names(own.pointer(at).unwrap()), reversed, "{at}");
+        }
+        assert_eq!(names(own), names(other));
+        assert_eq!(
+            names(&own["targetProfiles"]["browser"]),
+            names(&other["targetProfiles"]["browser"])
+        );
+    }
+
     /// Each mutation changes in the profile what its ID names, and the
     /// physical change of a Target Profile only its reference's digest,
     /// with no hydration Finding.

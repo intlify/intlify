@@ -1147,6 +1147,12 @@ mod tests {
             assert_eq!(construction::outcome(&input), case.expected, "{}", case.id);
             let Err(refusal) = construct(root, &input) else {
                 assert_eq!(case.rules, every_rule().unwrap(), "{}", case.id);
+                assert_eq!(
+                    case.rules,
+                    PRECEDENCE.map(|row| rule(row).unwrap()),
+                    "{}",
+                    case.id
+                );
                 continue;
             };
             let row = PRECEDENCE[refusal.number() - 1];
@@ -1270,6 +1276,24 @@ mod tests {
             changes(|input| input.part(Part::Set).body = Body::Changed(NOT_JSON.to_vec())),
             [(Part::Set, keys(&[MAPPED]))]
         );
+    }
+
+    /// A member counts as changed whichever input the change is read from,
+    /// when only its bytes or only its record is there.
+    #[test]
+    fn a_member_of_one_input_counts_read_from_either() {
+        let committed = Input::committed().unwrap();
+        let mut bytes_only = committed.clone();
+        unmapped_string(&mut bytes_only, 1);
+        let mut record_only = committed.clone();
+        record_only.part(Part::Set).record(UNMAPPED, |record| {
+            *record = json!({ "identity": "intlify-other" });
+        });
+        let unmapped = [(Part::Set, BTreeSet::from([UNMAPPED.to_owned()]))];
+        for input in [&bytes_only, &record_only] {
+            assert_eq!(input.changes(&committed), unmapped);
+            assert_eq!(committed.changes(input), unmapped);
+        }
     }
 
     /// A refused case changes only what its row checks: one component, the
@@ -1438,6 +1462,62 @@ mod tests {
         );
     }
 
+    /// The later defect of each case that shows which of several defects
+    /// construction reports is one the first row that checks it refuses on
+    /// its own.
+    #[test]
+    fn each_later_defect_is_refused_on_its_own() {
+        use failure::Component as C;
+        let root = ConstructionRoot::built_in().unwrap();
+        let committed = Input::committed().unwrap();
+        let refused_by = |input: Input| {
+            let case = Case {
+                id: "015-x".to_owned(),
+                input,
+                expected: Value::Null,
+                rules: Vec::new(),
+                layout: Layout::Built,
+            };
+            let refusal = construct(root, &materialized(&case)).unwrap_err();
+            PRECEDENCE[refusal.number() - 1]
+        };
+        // The capability under another identity, beside the committed schema.
+        let mut capability = committed.clone();
+        several_invalid(&mut capability);
+        capability.0[Part::Schema as usize].clone_from(&committed.0[Part::Schema as usize]);
+        assert_eq!(
+            refused_by(capability),
+            row(C::ResolverCapabilitySpecification, Check::Identity)
+        );
+        // The schema mapped to "1", beside "0" as committed.
+        let mut mapped = committed.clone();
+        member_order_change(&mut mapped);
+        let schema = committed
+            .clone()
+            .part(Part::Set)
+            .member(MAPPED)
+            .bytes()
+            .to_vec();
+        mapped.part(Part::Set).replace(MAPPED, schema);
+        assert_eq!(
+            refused_by(mapped),
+            row(C::ConfigurationSchemaMember, Check::Identity)
+        );
+        // The second role's absent bytes, beside the first role's as
+        // committed.
+        let mut roles = committed.clone();
+        role_order_change(&mut roles);
+        let [first, ..] = RegistryRole::ALL;
+        let bytes = committed
+            .clone()
+            .part(Part::Package)
+            .member(first.name())
+            .bytes()
+            .to_vec();
+        roles.part(Part::Package).replace(first.name(), bytes);
+        assert_eq!(refused_by(roles), row(C::RegistryMember, Check::Presence));
+    }
+
     /// A reversed case's fixture is its base's with every object's members
     /// in reverse order: other bytes, which materialize the same input.
     #[test]
@@ -1467,6 +1547,30 @@ mod tests {
         assert_eq!(
             reversed(&json!({ "a": [{ "b": 1, "c": 2 }], "d": 3 })).to_string(),
             r#"{"d":3,"a":[{"c":2,"b":1}]}"#
+        );
+    }
+
+    /// A case's fixture is written in reverse exactly when its ID ends with
+    /// `-reversed`: two fixtures of one input already differ in the paths of
+    /// their changed bodies, which name the case, so only the layout itself
+    /// shows that a twin is its base in reverse.
+    #[test]
+    fn only_a_reversed_case_is_written_in_reverse() {
+        let cases = all().unwrap();
+        for case in &cases {
+            assert_eq!(
+                case.layout == Layout::Reversed,
+                case.id.ends_with("-reversed"),
+                "{}",
+                case.id
+            );
+        }
+        assert_eq!(
+            cases
+                .iter()
+                .filter(|case| case.layout == Layout::Reversed)
+                .count(),
+            2
         );
     }
 

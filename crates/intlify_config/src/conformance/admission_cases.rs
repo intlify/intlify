@@ -2345,6 +2345,14 @@ mod tests {
                     .map(|(_, reason)| *reason)
                     .collect::<BTreeSet<_>>();
                 assert_eq!(case.rules.len(), reasons.len(), "{}", case.id);
+                let mut pairs = Vec::new();
+                for (_, reason) in rows(kind.name) {
+                    let pair = rule(kind.name, reason);
+                    if !pairs.contains(&pair) {
+                        pairs.push(pair);
+                    }
+                }
+                assert_eq!(case.rules, pairs, "{}", case.id);
                 // A decoded value states its members in byte order.
                 if SORTED.contains(&case.kind) {
                     let normalized = &case.expected["normalizedInput"];
@@ -2713,6 +2721,184 @@ mod tests {
                 ["maxNodes"],
             "4"
         );
+    }
+
+    /// The pointer and value of each leaf `changed` holds other than `base`,
+    /// two values of one shape.
+    fn changed_leaves(base: &Value, changed: &Value, at: &str) -> Vec<(String, Value)> {
+        match (base, changed) {
+            (Value::Object(left), Value::Object(right)) => left
+                .iter()
+                .flat_map(|(name, value)| {
+                    changed_leaves(value, &right[name], &format!("{at}/{name}"))
+                })
+                .collect(),
+            (left, right) if left != right => vec![(at.to_owned(), right.clone())],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Each capability variation below a minimum sets one bound exactly one
+    /// under its mandatory minimum.
+    #[test]
+    fn each_below_minimum_variation_is_one_under_its_minimum() {
+        let built = implementation_capability(&context());
+        let minimums = CapabilityBound::inventory().map(|(bound, minimum)| {
+            (
+                format!("/{}", bound.to_string().replace('.', "/")),
+                minimum.get(),
+            )
+        });
+        let mut seen = 0;
+        for more in &built.more {
+            if let Expects::Refused((_, "below-bootstrap-minimum")) = more.expects {
+                let leaves = changed_leaves(&capability(), &more.fixture["input"]["json"], "");
+                let [(pointer, value)] = &leaves[..] else {
+                    panic!("{} changes {leaves:?}", more.name);
+                };
+                let (_, minimum) = minimums.iter().find(|(at, _)| at == pointer).unwrap();
+                assert_eq!(value, &json!((minimum - 1).to_string()), "{}", more.name);
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 2);
+    }
+
+    /// Each entry step case that lowers the locator bound sets it at the
+    /// bytes of one of its locators, or one under them.
+    #[test]
+    fn each_lowered_locator_bound_sits_at_a_locator_or_one_under_it() {
+        let (cases, _) = all().unwrap();
+        let mut seen = 0;
+        for case in cases.iter().filter(|case| case.kind == ENTRY_SET) {
+            let bound = &case.fixture["capability"]["json"]["bootstrapOnly"]["evidenceMetadata"]
+                ["maxLocatorBytes"];
+            let Some(bound) = bound.as_str().filter(|bound| *bound != ROOMY) else {
+                continue;
+            };
+            let bound = bound.parse::<usize>().unwrap();
+            let entry = &case.fixture["entry"];
+            let payloads = [
+                &entry["configuration-file"]["input"]["locator"]["payload"],
+                &entry["configuration-programmatic"]["input"]["locator"]["payload"],
+                &entry["configuration-programmatic"]["input"]["callSite"]["locator"]["payload"],
+            ];
+            assert!(
+                payloads
+                    .iter()
+                    .filter_map(|payload| payload.as_str())
+                    .any(|payload| [bound, bound + 1].contains(&payload.len())),
+                "{}",
+                case.id
+            );
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
+    }
+
+    /// The file entry's case under a refused capability holds an identity and
+    /// a selector their boundaries refuse and a locator that is absence,
+    /// which the refused capability leaves unevaluated.
+    #[test]
+    fn the_unevaluated_file_entry_holds_what_its_boundaries_refuse() {
+        use crate::boundary::locator::{read_file_locator, LocatorCandidate, LocatorVariant};
+        let constructed = constructed();
+        let (cases, files) = all().unwrap();
+        let bodies = files
+            .iter()
+            .map(|file| (file.path.clone(), file.bytes.clone()))
+            .collect::<Bodies>();
+        let fixture = &cases
+            .iter()
+            .find(|case| case.id == "015-admission-entry-file-refused-capability-unevaluated")
+            .unwrap()
+            .fixture;
+        let reason = |kind: &str, input: &Value| {
+            let fixture = json!({ "capability": { "json": capability() }, "input": input });
+            admission::outcome(kind, &fixture, &bodies, &constructed)["failureReason"].clone()
+        };
+        let file = &fixture["entry"][SafeOriginKind::ConfigurationFile.id()]["input"];
+        let pair = json!({
+            "bytes": file["bytes"],
+            "identity": file["identity"],
+            "nonSecret": file["nonSecret"],
+            "revision": file["revision"],
+        });
+        assert_eq!(
+            reason("file-source-identity-revision", &pair),
+            "unstable-source-identity"
+        );
+        let selector = &fixture["entry"][SafeOriginKind::ProfileSelectorCli.id()]["input"];
+        assert_eq!(
+            reason("external-profile-selector-binding", selector),
+            "unsafe-host-inspection"
+        );
+        let locator = LocatorCandidate {
+            variant: LocatorVariant::RelativePath,
+            payload: file["locator"]["payload"].as_str().unwrap(),
+            non_secret: true,
+        };
+        let bound = crate::input_limits::Bound::new(1 << 20).unwrap();
+        assert!(read_file_locator(Some(locator), bound).is_none());
+    }
+
+    /// A Snapshot variation refused at the raw bounds holds its base's input
+    /// under a lowered capability, and one the value rules refuse holds
+    /// another input under the roomy capability.
+    #[test]
+    fn each_snapshot_variation_changes_what_its_row_checks() {
+        let built = snapshot(&context());
+        for more in &built.more {
+            let Expects::Refused((check, _)) = more.expects else {
+                continue;
+            };
+            let roomy = more.fixture["capability"]["json"] == capability();
+            match check {
+                "raw-bounds" => assert!(!roomy, "{}", more.name),
+                "value-rules" => assert!(roomy, "{}", more.name),
+                other => panic!("{other}"),
+            }
+        }
+    }
+
+    /// The other-slot variation spells, but for case and whitespace, the ID
+    /// of a slot other than the file's.
+    #[test]
+    fn the_other_slot_variation_spells_another_slot_s_id() {
+        let built = origin(&context());
+        let other = built
+            .more
+            .iter()
+            .find(|more| more.name == "other-slot")
+            .unwrap();
+        let spelled = other.fixture["candidate"]
+            .as_str()
+            .unwrap()
+            .trim()
+            .to_ascii_lowercase();
+        assert!(SafeOriginKind::ALL
+            .into_iter()
+            .any(|kind| kind != SafeOriginKind::ConfigurationFile && kind.id() == spelled));
+    }
+
+    /// key-before-index submits its index edge before its key edge, so the
+    /// boundary, not the fixture, puts the key first.
+    #[test]
+    fn key_before_index_submits_the_index_first() {
+        let built = call_site(&context());
+        let more = built
+            .more
+            .iter()
+            .find(|more| more.name == "key-before-index")
+            .unwrap();
+        let paths = more.fixture["input"]["mappings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|mapping| mapping["path"].clone())
+            .collect::<Vec<_>>();
+        let at = |path: Value| paths.iter().position(|each| *each == path).unwrap();
+        assert!(at(json!([{ "index": 0 }])) < at(json!([{ "key": "a" }])));
     }
 
     /// The canary a sidecar's unclassified locator holds is in its case's

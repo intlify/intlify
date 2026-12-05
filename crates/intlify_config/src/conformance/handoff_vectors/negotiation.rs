@@ -699,6 +699,34 @@ mod tests {
         assert_eq!(locale("worker-alias-inapplicable"), "ja");
     }
 
+    /// Each truncation vector's preference holds what its name says the
+    /// lookup removes on the way to the language it concludes: a script, a
+    /// transformed extension alone, a variant beside a Unicode extension, or
+    /// a transformed extension's field.
+    #[test]
+    fn each_truncation_vector_holds_what_its_name_says() {
+        let subtags = |name: &str| {
+            let vector = VECTORS.iter().find(|vector| vector.name == name).unwrap();
+            let Request::Preferences([preference]) = &vector.request else {
+                panic!("{name} asks for one preference");
+            };
+            preference.split('-').collect::<Vec<_>>()
+        };
+        let script = subtags("browser-script-removed");
+        assert!(script[1].len() == 4 && script[1].chars().all(|c| c.is_ascii_alphabetic()));
+        assert_eq!(subtags("browser-transformed-only")[1..], ["t", "it"]);
+        let variant = subtags("browser-variant-with-extension");
+        assert!(variant
+            .iter()
+            .any(|subtag| subtag.len() == 4 && subtag.starts_with(|c: char| c.is_ascii_digit())));
+        assert!(variant.contains(&"u"));
+        let field = subtags("browser-transformed-field");
+        let t = field.iter().position(|subtag| *subtag == "t").unwrap();
+        assert!(field[t + 1..]
+            .iter()
+            .any(|subtag| subtag.len() == 2 && subtag.as_bytes()[1].is_ascii_digit()));
+    }
+
     /// On the distance storefront's worker, each preference that a
     /// likely-subtag, parent-locale, or best-fit lookup would take to a
     /// supported locale probes no candidate that is that locale and gives

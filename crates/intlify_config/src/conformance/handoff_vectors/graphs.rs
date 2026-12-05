@@ -780,6 +780,38 @@ mod tests {
         assert_ne!(json!(listed), *roots);
     }
 
+    /// The permuted graph renumbers its original's edges and bindings: each
+    /// edge joins the units of the same IDs, and each reference is bound to
+    /// the unit of the same ID.
+    #[test]
+    fn the_permuted_graph_renumbers_its_original_s_edges_and_bindings() {
+        let manifests = manifests();
+        let joined = |name: &str| {
+            let manifest = manifest_of(&manifests, name);
+            let graph = &manifest["consumerInputs"]["json"]["graphs"][0];
+            let id = |unit: &Value| {
+                graph["units"][usize::try_from(unit.as_u64().unwrap()).unwrap()]["id"].clone()
+            };
+            let edges = graph["edges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|edge| (id(&edge["from"]), id(&edge["to"])))
+                .collect::<Vec<_>>();
+            let bindings = graph["bindings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|binding| (binding["reference"].clone(), id(&binding["unit"])))
+                .collect::<Vec<_>>();
+            (edges, bindings)
+        };
+        assert_eq!(
+            joined("units-permuted"),
+            joined("several-roots-and-components")
+        );
+    }
+
     /// One profile admits a finely split development graph and a coarser
     /// production graph of the same targets, handing over the same facts.
     #[test]
@@ -807,6 +839,50 @@ mod tests {
                 manifest["id"]
             );
         }
+    }
+
+    /// The production graph coarsens the development graph: it binds each
+    /// reference to the unit whose ID is the longest prefix of the ID of the
+    /// development graph's unit for it, and it has the same roots.
+    #[test]
+    fn the_production_graph_coarsens_the_development_graph() {
+        let manifests = manifests();
+        let development = manifest_of(&manifests, "dev-graph");
+        let production = manifest_of(&manifests, "production-graph");
+        let graph = |manifest: &Value| manifest["consumerInputs"]["json"]["graphs"][0].clone();
+        let id = |graph: &Value, unit: &Value| {
+            graph["units"][usize::try_from(unit.as_u64().unwrap()).unwrap()]["id"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let bound = |graph: &Value| {
+            graph["bindings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|binding| (binding["reference"].clone(), id(graph, &binding["unit"])))
+                .collect::<Vec<_>>()
+        };
+        let coarse = graph(&production);
+        let units = coarse["units"].as_array().unwrap();
+        let coarsened = bound(&graph(&development))
+            .into_iter()
+            .map(|(reference, fine)| {
+                let unit = units
+                    .iter()
+                    .map(|unit| unit["id"].as_array().unwrap().clone())
+                    .filter(|unit| fine.starts_with(unit))
+                    .max_by_key(Vec::len)
+                    .unwrap();
+                (reference, unit)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(bound(&coarse), coarsened);
+        let roots = |manifest: &Value| {
+            manifest["expectedRelationship"]["json"]["graphs"][0]["roots"].clone()
+        };
+        assert_eq!(roots(&development), roots(&production));
     }
 
     #[test]
