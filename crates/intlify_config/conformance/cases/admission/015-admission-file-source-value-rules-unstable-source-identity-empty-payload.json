@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-file-source-value-rules-unstable-source-identity-empty-payload",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "file-source-identity-revision",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-file-source-value-rules-unstable-source-identity-empty-payload.json",
+    "digest": "sha256:94d042592d82347a682fdb9696c46744716abc9f5c5526862d9513abb9700978"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "unstable-source-identity",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.file-source-identity-revision.unstable-source-identity"
+    ],
+    "checkIds": []
+  }
+}

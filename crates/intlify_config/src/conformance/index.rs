@@ -707,10 +707,10 @@ mod tests {
             .chain(manifests)
             .map(|file| (file.path, file_digest(&file.bytes).as_str().to_owned()))
             .collect::<BTreeMap<_, _>>();
-        // The 20 bodies, then the 44 construction cases, the 118 input
-        // admission cases, the 312 Resolver Cases, the 87 Handoff Vectors,
-        // and the 19 conditional obligations.
-        assert_eq!(named.len(), 20 + 44 + 118 + 312 + 87 + 19);
+        // The 20 bodies, then the 62 construction cases, the 180 input
+        // admission cases, the 325 Resolver Cases, the 104 Handoff Vectors,
+        // and the 21 conditional obligations.
+        assert_eq!(named.len(), 20 + 62 + 180 + 325 + 104 + 21);
         assert_eq!(
             named,
             artifacts

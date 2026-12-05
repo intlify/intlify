@@ -1,0 +1,16 @@
+{
+  "integrityDigest": "sha256:a2a600cbaa1b89d38253c69c61988bfd5f6d724ceb9294565f3f0681dacb1be0",
+  "body": {
+    "content": {
+      "authority": "trusted-local-host"
+    },
+    "revision": "1",
+    "identity": "storefront-trust"
+  },
+  "specification": {
+    "revision": "0",
+    "identity": "intlify-design-018"
+  },
+  "schemaRevision": "0",
+  "kind": "trust-policy"
+}

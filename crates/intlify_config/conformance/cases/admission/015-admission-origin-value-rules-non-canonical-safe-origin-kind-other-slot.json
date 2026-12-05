@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "safe-origin-kind",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot.json",
+    "digest": "sha256:fb21eb3872434fdc7e123c29ec2a69747fc29f7bebcdb066a7c79e600376eae0"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "non-canonical-safe-origin-kind",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind"
+    ],
+    "checkIds": []
+  }
+}

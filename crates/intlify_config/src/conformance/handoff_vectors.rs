@@ -27,14 +27,14 @@
 //! `group-subset`. 020 owns the form of both, which these spell in
 //! 015's words until 020 defines it.
 //!
-//! It also writes the twenty negotiation vectors for 027, which hand over a
+//! It also writes the thirty negotiation vectors for 027, which hand over a
 //! target's supported subset and effective default with the negotiation
 //! profile and expect what the portable lookup concludes ([`negotiation`]);
-//! the seven source-locale vectors for 016 and the five fallback vectors for
+//! the seven source-locale vectors for 016 and the nine fallback vectors for
 //! 020 ([`sources`]); the twelve coverage vectors for 020 ([`coverage`]);
 //! the thirteen binding-subset vectors, which hand each consumer of 015's
 //! table the minimum projection of the bindings it receives ([`bindings`]);
-//! and the eighteen graph-admission vectors for 020, which hand over the
+//! and the twenty-one graph-admission vectors for 020, which hand over the
 //! delivery specifications and the groups and expect whether a selected
 //! group's Delivery Unit Graphs are admitted ([`graphs`]).
 
@@ -47,7 +47,9 @@ use crate::resolver::dependency::SemanticGroup;
 use super::case::{ManifestKind, REVISION};
 use super::construction_cases::Cases;
 use super::index::SuiteFile;
-use super::resolver_cases::{expected_path, FALLBACK, NEGOTIATION, STOREFRONT, TWO_GROUPS};
+use super::resolver_cases::{
+    expected_path, DISTANCE, FALLBACK, NEGOTIATION, STOREFRONT, TWO_GROUPS,
+};
 
 mod bindings;
 mod coverage;
@@ -329,14 +331,21 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
         });
     }
     let groups = NEGOTIATION_GROUPS.map(SemanticGroup::id);
-    let (facts, bindings) = produced(&expected(resolver, NEGOTIATION), groups)
+    let negotiated = produced(&expected(resolver, NEGOTIATION), groups)
         .expect("the negotiation case is checked with every group");
+    let distant = produced(&expected(resolver, DISTANCE), groups)
+        .expect("the distance case is checked with every group");
     for vector in &negotiation::VECTORS {
+        let (producer, (facts, bindings)) = if vector.distant {
+            (DISTANCE, &distant)
+        } else {
+            (NEGOTIATION, &negotiated)
+        };
         let (inputs, relationship) =
             negotiation::relationship(vector, &facts["targets"], &facts["localeNegotiation"]);
         written.push(Written {
             id: format!("015-handoff-negotiation-{}", vector.name),
-            producer: NEGOTIATION,
+            producer,
             produced: (facts.clone(), bindings.clone()),
             inputs,
             relationship,
@@ -365,15 +374,15 @@ pub(crate) fn cases(resolver: &Cases) -> Result<Cases, serde_json::Error> {
         });
     }
     let groups = FALLBACK_GROUPS.map(SemanticGroup::id);
-    let (facts, bindings) =
-        produced(&fallback, groups).expect("the fallback case is checked with every group");
     for vector in &sources::FALLBACK_VECTORS {
+        let (facts, bindings) = produced(&expected(resolver, vector.producer), groups)
+            .expect("a fallback vector's producer is checked with every group");
         let (inputs, relationship) =
             sources::fallback_relationship(vector, &facts["messageFallback"]);
         written.push(Written {
             id: format!("015-handoff-fallback-{}", vector.name),
-            producer: FALLBACK,
-            produced: (facts.clone(), bindings.clone()),
+            producer: vector.producer,
+            produced: (facts, bindings),
             inputs,
             relationship,
             owner: "020",

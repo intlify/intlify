@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-storefront-negotiation-distance",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-storefront-negotiation-distance.common.json",
+    "digest": "sha256:a2d005dc3f0e0d004404a27310c3310247c8ee2ba14de6c8fe65ff9b6083a876"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-storefront-negotiation-distance.file-input.json",
+        "digest": "sha256:ec5840256a9c9c4303de78aef9f67b9f7035490eb2fd16f93280c47bfb28dde7"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-storefront-negotiation-distance.file-expected.json",
+        "digest": "sha256:966c346d731dc6e19a739d4e14e93be4fbe4d23742f0f24560ffd89830f66bc3"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-storefront-negotiation-distance.programmatic-input.json",
+        "digest": "sha256:61c1b91c4c72336bc826df46a18637d2d719e4ca27b4c9626a5b74b7669ab71c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-storefront-negotiation-distance.programmatic-expected.json",
+        "digest": "sha256:099dd0986309a9f19cab7d7a7cb83fca16a8d29945f1799f653c4e5add4e04fe"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

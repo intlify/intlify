@@ -1,0 +1,25 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-entry-file-refused-capability-unevaluated",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "entry-admission-input-set",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-entry-file-refused-capability-unevaluated.json",
+    "digest": "sha256:14bec1ae4f0441ad38ba27ce6316f60d5b9803bd6708d1e7baa0fbbe3ea2f66a"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failures": [],
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

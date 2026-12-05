@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-entry-file-origin-before-value",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "entry-admission-input-set",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-entry-file-origin-before-value.json",
+    "digest": "sha256:20733eb68b24328f7a03e3847992f5385ad69bf64437d09121d3f15b00b23b6b"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failures": [
+      {
+        "slot": "configuration-file",
+        "boundaryKind": "safe-origin-kind",
+        "failureReason": "non-canonical-safe-origin-kind"
+      },
+      {
+        "slot": "configuration-file",
+        "boundaryKind": "file-source-identity-revision",
+        "failureReason": "unstable-source-identity"
+      }
+    ],
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.safe-origin-kind.non-canonical-safe-origin-kind",
+      "015.input-admission.file-source-identity-revision.unstable-source-identity"
+    ],
+    "checkIds": []
+  }
+}

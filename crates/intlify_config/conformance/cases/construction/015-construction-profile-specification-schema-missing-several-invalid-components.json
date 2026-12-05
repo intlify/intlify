@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-profile-specification-schema-missing-several-invalid-components",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-profile-specification-schema-missing-several-invalid-components.json",
+    "digest": "sha256:e836b7c6b025fb3fb2793ae528fad3fef685afd0dee802a341427a59aa84e59a"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "profile-specification-schema-missing",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.profileSpecificationSchema.presence"
+    ],
+    "checkIds": []
+  }
+}

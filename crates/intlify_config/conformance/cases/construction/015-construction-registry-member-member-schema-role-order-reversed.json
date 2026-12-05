@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-registry-member-member-schema-role-order-reversed",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-registry-member-member-schema-role-order-reversed.json",
+    "digest": "sha256:d395b1a3f76feb9ac3280e8b9e9e663507b0f9d51677daef30f11569177805f7"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "registry-member-schema-invalid",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.registryMember.member-schema"
+    ],
+    "checkIds": []
+  }
+}

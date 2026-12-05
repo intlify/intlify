@@ -35,5 +35,12 @@
     "checkIds": [
       "entry.input.well-formed-json"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    }
+  ]
 }

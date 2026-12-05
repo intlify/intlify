@@ -1,0 +1,24 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-bounds-configuration-schemas-exceeded",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-bounds-configuration-schemas-exceeded.json",
+    "digest": "sha256:310afb1eb9faf8fb7cbd5cbd85feb522a04b262ba237be3dbfe7370b995a9802"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "construction-input-limit-exceeded",
+    "failureDetails": {
+      "boundId": "schema.maxConfigurationSchemas"
+    },
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.all.construction-bounds"
+    ],
+    "checkIds": []
+  }
+}

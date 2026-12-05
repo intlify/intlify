@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-registry-package-cross-references-duplicate-rank",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-registry-package-cross-references-duplicate-rank.json",
+    "digest": "sha256:67786fa9634e4220eccc8bd5a4bba2ca035a470b02fe8e086a12815e905e4a5e"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "registry-cross-reference-invalid",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.registryPackage.cross-references"
+    ],
+    "checkIds": []
+  }
+}

@@ -10,7 +10,12 @@
 //! The producer is the negotiation storefront. Its browser and server
 //! support `de`, `en`, `fr-FR`, `ja`, `zh`, and `zh-Hant`, `en` by default,
 //! its worker `en` and `ja`, `ja` by default, and its aliases are
-//! `en-AU -> fr-FR`, `fr -> fr-FR`, and `fr-FR -> en`. Each vector hands over
+//! `en-AU -> fr-FR`, `fr -> fr-FR`, and `fr-FR -> en`. Five vectors come
+//! from the distance storefront instead, whose worker supports `ja`,
+//! `zh-TW`, `en-001`, `es-419`, and `pt-PT`, `ja` by default, under the one
+//! alias `de -> en`: the locales a likely-subtag, parent-locale, or
+//! best-fit lookup would reach from `zh-Hant-TW`, `en-AU`, `es-MX`, and
+//! `pt-BR`, which the portable lookup does not reach. Each vector hands over
 //! the canonicalization specification, the negotiation profile, and the
 //! targets, so its bindings are the three Target Profiles. Its
 //! `consumerInputs` hold the Target ID and the preferences, each a canonical
@@ -51,14 +56,17 @@ pub(super) enum Concluded {
     Unsupported,
 }
 
-/// One vector: its name, the Target ID, the request, and the conclusion.
+/// One vector: its name, whether the distance storefront produces it, the
+/// Target ID, the request, and the conclusion.
 pub(super) struct Vector {
     pub(super) name: &'static str,
+    pub(super) distant: bool,
     pub(super) target: &'static str,
     pub(super) request: Request,
     pub(super) concluded: Concluded,
 }
 
+/// A vector of the negotiation storefront.
 const fn vector(
     name: &'static str,
     target: &'static str,
@@ -67,15 +75,30 @@ const fn vector(
 ) -> Vector {
     Vector {
         name,
+        distant: false,
         target,
         request,
         concluded,
     }
 }
 
+/// A vector of the distance storefront.
+const fn distant(
+    name: &'static str,
+    target: &'static str,
+    request: Request,
+    concluded: Concluded,
+) -> Vector {
+    Vector {
+        distant: true,
+        ..vector(name, target, request, concluded)
+    }
+}
+
 /// Each behavior of 015's portable lookup and direct selection, on the
-/// browser, the server, or the worker.
-pub(super) const VECTORS: [Vector; 20] = {
+/// browser, the server, or the worker, and on the distance storefront's
+/// worker, which supports what a lookup beyond the portable one would reach.
+pub(super) const VECTORS: [Vector; 30] = {
     use Concluded::{Alias, Default, Exact, Invalid, Unsupported};
     use Request::{Direct, Preferences};
     [
@@ -188,6 +211,66 @@ pub(super) const VECTORS: [Vector; 20] = {
             "worker",
             Direct("zh-Hant"),
             Unsupported,
+        ),
+        vector(
+            "browser-script-removed",
+            "browser",
+            Preferences(&["zh-Hans-CN"]),
+            Exact("zh"),
+        ),
+        vector(
+            "browser-transformed-only",
+            "browser",
+            Preferences(&["ja-t-it"]),
+            Exact("ja"),
+        ),
+        vector(
+            "browser-variant-with-extension",
+            "browser",
+            Preferences(&["de-CH-1996-u-co-phonebk"]),
+            Exact("de"),
+        ),
+        vector(
+            "browser-transformed-field",
+            "browser",
+            Preferences(&["en-t-ja-m0-bgn"]),
+            Exact("en"),
+        ),
+        vector(
+            "browser-exact-before-alias-after-truncation",
+            "browser",
+            Preferences(&["fr-FR-u-ca-gregory"]),
+            Exact("fr-FR"),
+        ),
+        distant(
+            "worker-no-minimization",
+            "worker",
+            Preferences(&["zh-Hant-TW"]),
+            Default,
+        ),
+        distant(
+            "worker-no-parent-locale",
+            "worker",
+            Preferences(&["en-AU"]),
+            Default,
+        ),
+        distant(
+            "worker-no-parent-locale-spanish",
+            "worker",
+            Preferences(&["es-MX"]),
+            Default,
+        ),
+        distant(
+            "worker-no-best-fit",
+            "worker",
+            Preferences(&["pt-BR"]),
+            Default,
+        ),
+        distant(
+            "worker-direct-host-choice",
+            "worker",
+            Direct("pt-PT"),
+            Exact("pt-PT"),
         ),
     ]
 };
@@ -411,7 +494,7 @@ fn conclusion(relationship: &Value) -> Concluded {
 mod tests {
     use super::super::tests::canonicalizer;
     use super::*;
-    use crate::conformance::resolver_cases::NEGOTIATION;
+    use crate::conformance::resolver_cases::{DISTANCE, NEGOTIATION};
 
     /// The written negotiation vectors.
     fn manifests() -> Vec<Value> {
@@ -420,8 +503,22 @@ mod tests {
             .files
             .iter()
             .map(|file| serde_json::from_slice::<Value>(&file.bytes).unwrap())
-            .filter(|manifest| manifest["producerCaseId"] == NEGOTIATION)
+            .filter(|manifest| {
+                manifest["id"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("015-handoff-negotiation-")
+            })
             .collect()
+    }
+
+    /// The written negotiation vector `name`.
+    fn manifest_of(manifests: &[Value], name: &str) -> Value {
+        manifests
+            .iter()
+            .find(|manifest| manifest["id"] == format!("015-handoff-negotiation-{name}"))
+            .unwrap()
+            .clone()
     }
 
     /// The candidates of a canonical locale, found another way: drop
@@ -499,7 +596,7 @@ mod tests {
 
     #[test]
     fn the_candidates_are_015_s_examples() {
-        let cases: [(&str, &[&str]); 7] = [
+        let cases: [(&str, &[&str]); 12] = [
             (
                 "zh-Hant-TW-u-ca-chinese",
                 &["zh-Hant-TW-u-ca-chinese", "zh-Hant-TW", "zh-Hant", "zh"],
@@ -519,6 +616,14 @@ mod tests {
             ("sr-Latn-RS", &["sr-Latn-RS", "sr-Latn", "sr"]),
             ("es-419", &["es-419", "es"]),
             ("und", &["und"]),
+            ("zh-Hans-CN", &["zh-Hans-CN", "zh-Hans", "zh"]),
+            ("ja-t-it", &["ja-t-it", "ja"]),
+            (
+                "de-CH-1996-u-co-phonebk",
+                &["de-CH-1996-u-co-phonebk", "de-CH-1996", "de-CH", "de"],
+            ),
+            ("en-t-ja-m0-bgn", &["en-t-ja-m0-bgn", "en"]),
+            ("fr-FR-u-ca-gregory", &["fr-FR-u-ca-gregory", "fr-FR", "fr"]),
         ];
         for (locale, expected) in cases {
             assert_eq!(candidates(locale), expected, "{locale}");
@@ -587,14 +692,91 @@ mod tests {
         // alike on both hydration endpoints.
         let manifests = manifests();
         let locale = |name: &str| {
-            manifests
-                .iter()
-                .find(|manifest| manifest["id"] == format!("015-handoff-negotiation-{name}"))
-                .unwrap()["expectedRelationship"]["json"]["locale"]
-                .clone()
+            manifest_of(&manifests, name)["expectedRelationship"]["json"]["locale"].clone()
         };
         assert_eq!(locale("browser-alias"), "fr-FR");
         assert_eq!(locale("server-alias"), "fr-FR");
         assert_eq!(locale("worker-alias-inapplicable"), "ja");
+    }
+
+    /// Each truncation vector's preference holds what its name says the
+    /// lookup removes on the way to the language it concludes: a script, a
+    /// transformed extension alone, a variant beside a Unicode extension, or
+    /// a transformed extension's field.
+    #[test]
+    fn each_truncation_vector_holds_what_its_name_says() {
+        let subtags = |name: &str| {
+            let vector = VECTORS.iter().find(|vector| vector.name == name).unwrap();
+            let Request::Preferences([preference]) = &vector.request else {
+                panic!("{name} asks for one preference");
+            };
+            preference.split('-').collect::<Vec<_>>()
+        };
+        let script = subtags("browser-script-removed");
+        assert!(script[1].len() == 4 && script[1].chars().all(|c| c.is_ascii_alphabetic()));
+        assert_eq!(subtags("browser-transformed-only")[1..], ["t", "it"]);
+        let variant = subtags("browser-variant-with-extension");
+        assert!(variant
+            .iter()
+            .any(|subtag| subtag.len() == 4 && subtag.starts_with(|c: char| c.is_ascii_digit())));
+        assert!(variant.contains(&"u"));
+        let field = subtags("browser-transformed-field");
+        let t = field.iter().position(|subtag| *subtag == "t").unwrap();
+        assert!(field[t + 1..]
+            .iter()
+            .any(|subtag| subtag.len() == 2 && subtag.as_bytes()[1].is_ascii_digit()));
+    }
+
+    /// On the distance storefront's worker, each preference that a
+    /// likely-subtag, parent-locale, or best-fit lookup would take to a
+    /// supported locale probes no candidate that is that locale and gives
+    /// the default; the host's choice of that locale enters as a direct
+    /// selection alone. Only these vectors come from the distance storefront.
+    #[test]
+    fn no_lookup_beyond_the_portable_one_reaches_a_supported_locale() {
+        let manifests = manifests();
+        for (name, reached) in [
+            ("worker-no-minimization", "zh-TW"),
+            ("worker-no-parent-locale", "en-001"),
+            ("worker-no-parent-locale-spanish", "es-419"),
+            ("worker-no-best-fit", "pt-PT"),
+        ] {
+            let manifest = manifest_of(&manifests, name);
+            let worker = &manifest["producerProfileFacts"]["targets"]["worker"];
+            let supported = worker["requestedLocales"].as_array().unwrap();
+            assert!(supported.contains(&json!(reached)), "{name}");
+            let relationship = &manifest["expectedRelationship"]["json"];
+            assert_eq!(relationship["outcome"], "default", "{name}");
+            assert_eq!(
+                relationship["locale"], worker["effectiveDefaultRequestedLocale"],
+                "{name}"
+            );
+            let probed = relationship["trace"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|examined| examined["probes"].as_array().unwrap())
+                .map(|probe| probe["candidate"].clone())
+                .collect::<Vec<_>>();
+            assert!(
+                !probed.is_empty() && !probed.contains(&json!(reached)),
+                "{name}"
+            );
+        }
+        let direct = manifest_of(&manifests, "worker-direct-host-choice");
+        assert_eq!(direct["consumerInputs"]["json"]["direct"], "pt-PT");
+        assert_eq!(
+            direct["expectedRelationship"]["json"],
+            json!({ "outcome": "selected", "locale": "pt-PT" })
+        );
+        for vector in &VECTORS {
+            let producer = &manifest_of(&manifests, vector.name)["producerCaseId"];
+            let expected = if vector.distant {
+                DISTANCE
+            } else {
+                NEGOTIATION
+            };
+            assert_eq!(*producer, expected, "{}", vector.name);
+        }
     }
 }

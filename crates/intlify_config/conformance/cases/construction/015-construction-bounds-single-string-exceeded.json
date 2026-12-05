@@ -1,0 +1,24 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-bounds-single-string-exceeded",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-bounds-single-string-exceeded.json",
+    "digest": "sha256:06598b23d05d98019c04f452ff6603ae85a5b4954859652b5a5ff9026f53110a"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "construction-input-limit-exceeded",
+    "failureDetails": {
+      "boundId": "input.maxSingleStringBytes"
+    },
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.all.construction-bounds"
+    ],
+    "checkIds": []
+  }
+}

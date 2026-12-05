@@ -1,0 +1,140 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "handoff-vector",
+  "id": "015-handoff-negotiation-worker-no-parent-locale",
+  "producerCaseId": "015-storefront-negotiation-distance",
+  "producerProfileFacts": {
+    "localeCanonicalization": {
+      "specification": {
+        "identity": "intlify-locale-canonicalization",
+        "revision": "0"
+      },
+      "dataset": {
+        "identity": "intlify-locale-canonicalization-cldr-48.2.0",
+        "semanticDigest": "sha256:6182421172339b8c416890e20b3121ab40e412a896df6316d8e991c756505e16"
+      }
+    },
+    "localeNegotiation": {
+      "specification": {
+        "identity": "intlify-locale-negotiation",
+        "revision": "0"
+      },
+      "aliases": {
+        "de": "en"
+      }
+    },
+    "targets": {
+      "browser": {
+        "profile": {
+          "kind": "target-profile",
+          "identity": "storefront-browser",
+          "revision": "1",
+          "specificationRevision": "0",
+          "semanticDigest": "sha256:772fc476dd8a937e76f44fedf8294a1823a0794096ebd4e068368ec02fdf985d"
+        },
+        "requestedLocales": [
+          "en",
+          "ja"
+        ],
+        "defaultRequestedLocale": "en",
+        "effectiveDefaultRequestedLocale": "en"
+      },
+      "server": {
+        "profile": {
+          "kind": "target-profile",
+          "identity": "storefront-server",
+          "revision": "1",
+          "specificationRevision": "0",
+          "semanticDigest": "sha256:22dad492f9200328b031d37368bba9002ce10523355980fce0c866acc6cb9727"
+        },
+        "requestedLocales": [
+          "en",
+          "ja"
+        ],
+        "defaultRequestedLocale": null,
+        "effectiveDefaultRequestedLocale": "en"
+      },
+      "worker": {
+        "profile": {
+          "kind": "target-profile",
+          "identity": "storefront-worker",
+          "revision": "1",
+          "specificationRevision": "0",
+          "semanticDigest": "sha256:ff9554e2cc5600d712bb4d414a1f9260efb91443a052d5232dc53467ffa286df"
+        },
+        "requestedLocales": [
+          "en-001",
+          "es-419",
+          "ja",
+          "pt-PT",
+          "zh-TW"
+        ],
+        "defaultRequestedLocale": "ja",
+        "effectiveDefaultRequestedLocale": "ja"
+      }
+    }
+  },
+  "producerArtifactBindings": [
+    {
+      "key": {
+        "kind": "target-profile",
+        "identity": "storefront-server",
+        "revision": "1",
+        "specificationRevision": "0",
+        "semanticDigest": "sha256:22dad492f9200328b031d37368bba9002ce10523355980fce0c866acc6cb9727"
+      }
+    },
+    {
+      "key": {
+        "kind": "target-profile",
+        "identity": "storefront-worker",
+        "revision": "1",
+        "specificationRevision": "0",
+        "semanticDigest": "sha256:ff9554e2cc5600d712bb4d414a1f9260efb91443a052d5232dc53467ffa286df"
+      }
+    },
+    {
+      "key": {
+        "kind": "target-profile",
+        "identity": "storefront-browser",
+        "revision": "1",
+        "specificationRevision": "0",
+        "semanticDigest": "sha256:772fc476dd8a937e76f44fedf8294a1823a0794096ebd4e068368ec02fdf985d"
+      }
+    }
+  ],
+  "consumerInputs": {
+    "json": {
+      "targetId": "worker",
+      "preferences": [
+        "en-AU"
+      ]
+    }
+  },
+  "expectedRelationship": {
+    "json": {
+      "outcome": "default",
+      "locale": "ja",
+      "trace": [
+        {
+          "preference": "en-AU",
+          "probes": [
+            {
+              "candidate": "en-AU",
+              "result": "no-match"
+            },
+            {
+              "candidate": "en",
+              "result": "no-match"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "verificationOwner": "027",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

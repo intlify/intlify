@@ -1,0 +1,148 @@
+{
+  "input": {
+    "json": {
+      "specification": {
+        "identity": "intlify-project-profile-resolver-capability",
+        "revision": "0"
+      },
+      "policyComparable": {
+        "configurationInput": {
+          "maxNodes": "1",
+          "maxDepth": "1",
+          "maxCollectionEntries": "1",
+          "maxTotalStringBytes": "1",
+          "maxSingleStringBytes": "1",
+          "maxProfiles": "1",
+          "maxProfileIdBytes": "1",
+          "maxStructuralAnalysisUnits": "1"
+        },
+        "localeResolution": {
+          "maxLocaleIdentifierBytes": "1",
+          "maxLocaleOccurrences": "1",
+          "maxRequestedLocales": "1",
+          "maxNegotiationAliases": "1",
+          "maxFallbackSources": "1",
+          "maxFallbackCandidatesPerSource": "1",
+          "maxCoverageRules": "1",
+          "maxCoverageLocaleSelectorOccurrences": "1",
+          "maxCoverageSurfaceSelectorOccurrences": "1",
+          "maxCoverageDecisionCells": "1",
+          "maxCoverageRuleCellComparisons": "1"
+        },
+        "artifactAdmission": {
+          "maxArtifacts": "1",
+          "maxPolicyArtifacts": "1",
+          "maxTargetProfileArtifacts": "1",
+          "maxArtifactReferences": "1",
+          "maxSingleArtifactCanonicalBytes": "1",
+          "maxTotalArtifactCanonicalBytes": "1",
+          "maxSingleReferenceCanonicalBytes": "1",
+          "maxTotalReferenceCanonicalBytes": "1"
+        },
+        "targetGrouping": {
+          "maxTargetProfiles": "1",
+          "maxTargetIdBytes": "1",
+          "maxDeploymentGroups": "1",
+          "maxGroupIdBytes": "1",
+          "maxMembersPerGroup": "1",
+          "maxMembershipOccurrences": "1",
+          "maxHydrationRelations": "1"
+        },
+        "diagnostics": {
+          "entry": {
+            "maxFindingOccurrences": "1",
+            "maxFindings": "1",
+            "maxRelatedEvidencePerOccurrenceGroup": "1",
+            "maxRelatedEvidenceOccurrences": "1",
+            "maxSingleEvidenceBytes": "1",
+            "maxTotalEvidenceBytes": "1",
+            "maxEvaluationStatusEntries": "1",
+            "maxSuppressionCausesPerStatus": "1",
+            "maxSuppressionCauseOccurrences": "1",
+            "maxRecords": "1",
+            "maxTotalCanonicalBytes": "1"
+          },
+          "shared": {
+            "maxFindingOccurrences": "1",
+            "maxFindings": "1",
+            "maxEvaluationStatusEntries": "1",
+            "maxSuppressionCausesPerStatus": "1",
+            "maxSuppressionCauseOccurrences": "1",
+            "maxRecords": "1",
+            "maxTotalCanonicalBytes": "1"
+          }
+        }
+      },
+      "bootstrapOnly": {
+        "rawInput": {
+          "maxFileBytes": "1",
+          "maxParserTokens": "1"
+        },
+        "snapshot": {
+          "maxNodes": "1",
+          "maxDepth": "1",
+          "maxCollectionEntries": "1",
+          "maxTotalStringBytes": "1",
+          "maxSingleStringBytes": "1",
+          "maxRejectedMarkers": "1",
+          "maxEnvelopeCanonicalBytes": "4096",
+          "maxSingleMarkerCanonicalBytes": "1024",
+          "maxTraversalUnits": "1"
+        },
+        "inputBoundary": {
+          "maxDepth": "1",
+          "maxSpecificationInputBytes": "1",
+          "maxVocabularyBytes": "1",
+          "maxVocabularyMembers": "1",
+          "maxVocabularyMemberBytes": "1",
+          "maxVocabularyTotalMemberBytes": "1",
+          "maxLocaleDataManifestBytes": "1",
+          "maxCollectionMemberBytes": "1",
+          "maxCollectionTotalBytes": "1",
+          "maxVerificationInputBytes": "1",
+          "maxVerificationPins": "1"
+        },
+        "artifactBootstrap": {
+          "maxEnvelopeDepth": "1",
+          "maxDecodedAllocationBytes": "1",
+          "maxMetadataScanUnits": "1",
+          "maxValidationWorkUnits": "1"
+        },
+        "localeData": {
+          "maxPayloads": "1",
+          "maxPayloadBytes": "1",
+          "maxMarkerBytes": "1",
+          "maxValidityGroups": "1",
+          "maxCodes": "1",
+          "maxExtensionKeys": "1",
+          "maxTypes": "1",
+          "maxCorrections": "1",
+          "maxValidationWorkUnits": "1"
+        },
+        "evidenceMetadata": {
+          "maxSourceIdentityBytes": "1",
+          "maxSourceRevisionBytes": "1",
+          "maxLocatorBytes": "1",
+          "maxCallSiteSourceBytes": "1",
+          "maxCallSiteMappings": "1",
+          "maxLogicalPathSegments": "1",
+          "maxLogicalPathCanonicalBytes": "1",
+          "maxSubjectOccurrences": "1",
+          "maxTokenInputs": "1",
+          "maxCollisionComparisons": "1",
+          "maxMetadataWorkUnits": "1"
+        },
+        "mandatoryReserve": {
+          "maxOutcomeEnvelopeSlots": "1",
+          "maxConstructionIdentitySlots": "1",
+          "maxEntryTerminalFindingSlots": "1",
+          "maxEntryTerminalStatusSlots": "1",
+          "maxSharedTerminalFindingSlots": "1",
+          "maxSharedTerminalStatusSlots": "1",
+          "maxSharedUnavailableCauseSlots": "1",
+          "maxCanonicalBytes": "65536"
+        }
+      }
+    }
+  }
+}

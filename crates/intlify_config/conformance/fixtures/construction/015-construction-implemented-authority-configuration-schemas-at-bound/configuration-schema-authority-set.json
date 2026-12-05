@@ -1,0 +1,393 @@
+{
+  "profileSpecification": {
+    "identity": "intlify-project-profile",
+    "revision": "0",
+    "semanticDigest": "sha256:bd067d3318adce9ddc4f5a21b1ed2949309644883e5232781be02ee03c0d2e0c"
+  },
+  "members": {
+    "0": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "1": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "10": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "11": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "12": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "13": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "14": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "15": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "16": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "17": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "18": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "19": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "2": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "20": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "21": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "22": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "23": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "24": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "25": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "26": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "27": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "28": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "29": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "3": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "30": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "31": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "32": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "33": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "34": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "35": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "36": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "37": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "38": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "39": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "4": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "40": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "41": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "42": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "43": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "44": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "45": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "46": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "47": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "48": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "49": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "5": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "50": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "51": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "52": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "53": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "54": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "55": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "56": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "57": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "58": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "59": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "6": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "60": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "61": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "62": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "63": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "7": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "8": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    },
+    "9": {
+      "identity": "intlify-configuration-schema",
+      "revision": "0",
+      "dialect": "http://json-schema.org/draft-07/schema#",
+      "digest": "sha256:3fdaf3ba99feb64947154dc430a1fc573c438f559f526a203aecbab9c6eae2d1"
+    }
+  }
+}

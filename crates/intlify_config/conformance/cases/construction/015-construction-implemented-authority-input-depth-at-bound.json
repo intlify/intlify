@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-implemented-authority-input-depth-at-bound",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-implemented-authority-input-depth-at-bound.json",
+    "digest": "sha256:818faa13eb834e4248245572cf15c0bff0c36a2c28d2d6f36d464ce63e50e2b8"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "construction-authority-not-implemented",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.all.implemented-authority"
+    ],
+    "checkIds": []
+  }
+}

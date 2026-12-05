@@ -39,5 +39,19 @@
     "checkIds": [
       "artifact.member.single-occurrence"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "mutation",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked",
+      "class": "requiredPolicies"
+    },
+    {
+      "role": "mutation",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked",
+      "class": "requiredPolicies"
+    }
+  ]
 }

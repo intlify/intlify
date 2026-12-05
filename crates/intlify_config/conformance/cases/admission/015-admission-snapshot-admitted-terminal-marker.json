@@ -1,0 +1,58 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-snapshot-admitted-terminal-marker",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "programmatic-entry-snapshot",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-snapshot-admitted-terminal-marker.json",
+    "digest": "sha256:e514402483dcbe9ab5eb251b3ebd5f33eb78c0d8a5fbfa4f1c5ba0e1e5e8cc14"
+  },
+  "expected": {
+    "admitted": true,
+    "normalizedInput": {
+      "snapshot": {
+        "object": [
+          [
+            "a",
+            {
+              "number": "0"
+            }
+          ],
+          [
+            "b",
+            {
+              "string": "x"
+            }
+          ],
+          [
+            "z",
+            {
+              "marker": {
+                "reason": "bootstrap-limit-exceeded",
+                "boundPath": "bootstrapOnly.snapshot.maxNodes",
+                "witness": "4"
+              }
+            }
+          ]
+        ]
+      },
+      "digest": "sha256:01ead0066f75f2c4dd08afe0b2431622df2d2ac5fde1b76bb61c86cf8a6360e9"
+    },
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.programmatic-entry-snapshot.missing-snapshot",
+      "015.input-admission.programmatic-entry-snapshot.unsafe-host-inspection",
+      "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound",
+      "015.input-admission.programmatic-entry-snapshot.malformed-snapshot",
+      "015.input-admission.programmatic-entry-snapshot.snapshot-content-digest-mismatch"
+    ],
+    "checkIds": []
+  }
+}

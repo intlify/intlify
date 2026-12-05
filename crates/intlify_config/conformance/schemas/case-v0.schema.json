@@ -10796,6 +10796,158 @@
               "const": "conditional-obligation"
             },
             "id": {
+              "const": "015-AD-005"
+            },
+            "activation": {
+              "const": "programmatic-binding-adapter"
+            },
+            "activationState": {
+              "const": "inactive"
+            },
+            "notApplicableReason": {
+              "const": "no-programmatic-binding-adapter"
+            },
+            "verificationOwner": {
+              "const": "product-integration"
+            },
+            "traceability": {
+              "$ref": "#/definitions/traceability"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suiteRevision",
+            "manifestKind",
+            "id",
+            "activation",
+            "activationState",
+            "verificationOwner",
+            "traceability"
+          ],
+          "properties": {
+            "suiteRevision": {
+              "const": "0"
+            },
+            "manifestKind": {
+              "const": "conditional-obligation"
+            },
+            "id": {
+              "const": "015-AD-005"
+            },
+            "activation": {
+              "const": "programmatic-binding-adapter"
+            },
+            "activationState": {
+              "const": "active"
+            },
+            "verificationOwner": {
+              "const": "product-integration"
+            },
+            "traceability": {
+              "$ref": "#/definitions/traceability"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suiteRevision",
+            "manifestKind",
+            "id",
+            "activation",
+            "activationState",
+            "notApplicableReason",
+            "verificationOwner",
+            "traceability"
+          ],
+          "properties": {
+            "suiteRevision": {
+              "const": "0"
+            },
+            "manifestKind": {
+              "const": "conditional-obligation"
+            },
+            "id": {
+              "const": "015-AD-006"
+            },
+            "activation": {
+              "const": "host-delivery-graph-integration"
+            },
+            "activationState": {
+              "const": "inactive"
+            },
+            "notApplicableReason": {
+              "const": "no-host-delivery-graph-integration"
+            },
+            "verificationOwner": {
+              "const": "product-integration"
+            },
+            "traceability": {
+              "$ref": "#/definitions/traceability"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suiteRevision",
+            "manifestKind",
+            "id",
+            "activation",
+            "activationState",
+            "verificationOwner",
+            "traceability"
+          ],
+          "properties": {
+            "suiteRevision": {
+              "const": "0"
+            },
+            "manifestKind": {
+              "const": "conditional-obligation"
+            },
+            "id": {
+              "const": "015-AD-006"
+            },
+            "activation": {
+              "const": "host-delivery-graph-integration"
+            },
+            "activationState": {
+              "const": "active"
+            },
+            "verificationOwner": {
+              "const": "product-integration"
+            },
+            "traceability": {
+              "$ref": "#/definitions/traceability"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "suiteRevision",
+            "manifestKind",
+            "id",
+            "activation",
+            "activationState",
+            "notApplicableReason",
+            "verificationOwner",
+            "traceability"
+          ],
+          "properties": {
+            "suiteRevision": {
+              "const": "0"
+            },
+            "manifestKind": {
+              "const": "conditional-obligation"
+            },
+            "id": {
               "const": "015-HV-001"
             },
             "activation": {

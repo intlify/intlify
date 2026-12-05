@@ -1,0 +1,12 @@
+{
+  "integrityDigest": "sha256:ab6e3af789421cb109d49ec02e73733d65ea4e8774a168dd71d64908bc116085",
+  "members": [
+    "checkout",
+    "internal-tool",
+    "nav"
+  ],
+  "revision": "0",
+  "identity": "intlify-test-vocabulary",
+  "schemaRevision": "0",
+  "kind": "intent-surface-class-vocabulary"
+}

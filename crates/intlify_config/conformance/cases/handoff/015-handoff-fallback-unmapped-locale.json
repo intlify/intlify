@@ -1,0 +1,52 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "handoff-vector",
+  "id": "015-handoff-fallback-unmapped-locale",
+  "producerCaseId": "015-storefront-checked",
+  "producerProfileFacts": {
+    "messageFallback": {
+      "specification": {
+        "identity": "intlify-message-locale-fallback",
+        "revision": "0"
+      },
+      "mappings": {
+        "ja": [
+          "en",
+          {
+            "kind": "intent-source-locale"
+          }
+        ]
+      }
+    },
+    "projectLocales": {
+      "requestedLocales": [
+        "en",
+        "ja"
+      ],
+      "defaultRequestedLocale": "en",
+      "defaultSourceLocale": "en"
+    }
+  },
+  "producerArtifactBindings": [],
+  "consumerInputs": {
+    "json": {
+      "requestedLocale": "en",
+      "intentSourceLocale": "de"
+    }
+  },
+  "expectedRelationship": {
+    "json": {
+      "candidates": [
+        {
+          "locale": "en",
+          "kind": "requested"
+        }
+      ]
+    }
+  },
+  "verificationOwner": "020",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

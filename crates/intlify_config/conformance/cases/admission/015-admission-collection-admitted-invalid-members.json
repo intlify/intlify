@@ -1,0 +1,103 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-collection-admitted-invalid-members",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "submitted-profile-resolution-artifact-collection",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-collection-admitted-invalid-members.json",
+    "digest": "sha256:e00cb1ab28acb8b7782b3b32c1f1316cff47d8e5dc2b61ca1e676f5d88e5cc3e"
+  },
+  "expected": {
+    "admitted": true,
+    "normalizedInput": {
+      "members": [
+        {
+          "json": {
+            "kind": "approval-policy",
+            "schemaRevision": "0",
+            "specification": {
+              "identity": "intlify-design-021",
+              "revision": "0"
+            },
+            "body": {
+              "identity": "storefront-approval",
+              "revision": "1",
+              "content": {
+                "localizedApproval": "required"
+              }
+            },
+            "integrityDigest": "sha256:de5acf5b1da156c38aaa9a34563663b2b1719af9e831b6bf2ba2ecaa7e86c186"
+          }
+        },
+        {
+          "json": {
+            "kind": "trust-policy",
+            "schemaRevision": "0",
+            "specification": {
+              "identity": "intlify-design-018",
+              "revision": "0"
+            },
+            "body": {
+              "identity": "storefront-unreferenced",
+              "revision": "1",
+              "content": {
+                "authority": "untrusted"
+              }
+            },
+            "integrityDigest": "sha256:62b7bb2ec1eb75ec05aee3986300f65f069285f6904857fa9c9d862a00bc8ac2"
+          }
+        },
+        {
+          "json": {
+            "kind": "glossary-set",
+            "schemaRevision": "1",
+            "specification": {
+              "identity": "intlify-design-022",
+              "revision": "0"
+            },
+            "body": {
+              "identity": "storefront-unreferenced",
+              "revision": "1",
+              "content": {}
+            },
+            "integrityDigest": "sha256:8b03a7bd958ffbaef0db3ec71b440df6e2136236caafd5f3dc7275f08802605d"
+          }
+        },
+        {
+          "json": {
+            "kind": "approval-policy",
+            "schemaRevision": "0",
+            "specification": {
+              "identity": "intlify-design-021",
+              "revision": "0"
+            },
+            "body": {
+              "identity": "storefront-approval",
+              "revision": "1",
+              "content": {
+                "localizedApproval": "required"
+              }
+            },
+            "integrityDigest": "sha256:de5acf5b1da156c38aaa9a34563663b2b1719af9e831b6bf2ba2ecaa7e86c186"
+          }
+        }
+      ]
+    },
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.submitted-profile-resolution-artifact-collection.missing-input",
+      "015.input-admission.submitted-profile-resolution-artifact-collection.unsafe-host-inspection",
+      "015.input-admission.submitted-profile-resolution-artifact-collection.malformed-container",
+      "015.input-admission.submitted-profile-resolution-artifact-collection.formal-envelope-over-bound",
+      "015.input-admission.submitted-profile-resolution-artifact-collection.unrepresentable-member"
+    ],
+    "checkIds": []
+  }
+}

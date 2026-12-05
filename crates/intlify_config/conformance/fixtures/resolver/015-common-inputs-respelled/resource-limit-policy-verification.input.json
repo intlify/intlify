@@ -1,0 +1,17 @@
+{
+  "integrityDigest": "sha256:9d32049b75e37ee46acc8ac0651e387b18bc3b16df40f4292d50dbed00b869a6",
+  "pins": [
+    {
+      "semanticDigest": "sha256:75a72c6f0753636f3e5d31431fcd17e4c7793a1b01e2913f9aa9fc8745ed84b6",
+      "specificationRevision": "0",
+      "revision": "1",
+      "identity": "storefront-limits",
+      "kind": "resource-limit-policy"
+    }
+  ],
+  "mode": "exact-pin",
+  "revision": "0",
+  "identity": "intlify-conformance-verification-input",
+  "schemaRevision": "0",
+  "kind": "resource-limit-policy-verification-input"
+}

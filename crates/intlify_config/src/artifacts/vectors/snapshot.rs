@@ -152,6 +152,42 @@ fn markers_among_values() -> Node {
     ])
 }
 
+/// A terminal bootstrap marker as the member with the greatest key, at the
+/// first overrun of `maxNodes` past the three nodes before it in canonical
+/// traversal order.
+fn terminal_marker_last_member() -> Node {
+    object(vec![
+        ("a", number(0.0)),
+        ("b", string("x")),
+        (
+            "z",
+            Node::Marker(Marker::BootstrapLimitExceeded {
+                bound: SnapshotBound::Nodes,
+                witness: 4,
+            }),
+        ),
+    ])
+}
+
+/// The length of `S` that fills an envelope one byte past its mandatory
+/// minimum, 4096.
+const FILLED_ENVELOPE: usize = 4097;
+
+/// A terminal bootstrap marker at the first overrun of `maxNodes` past an
+/// array and a string, the string as long as makes `S` [`FILLED_ENVELOPE`]
+/// bytes: the array's frame and count take 17, the string's frame 9, and
+/// the marker's frame 99.
+fn terminal_marker_filling_the_envelope() -> Node {
+    let filler = "a".repeat(FILLED_ENVELOPE - 17 - 9 - 99);
+    Node::Array(vec![
+        string(&filler),
+        Node::Marker(Marker::BootstrapLimitExceeded {
+            bound: SnapshotBound::Nodes,
+            witness: 3,
+        }),
+    ])
+}
+
 /// The vectors document.
 pub fn document() -> Value {
     let mut snapshots = vec![
@@ -204,6 +240,14 @@ pub fn document() -> Value {
         ),
         vector("configuration", &configuration()),
         vector("markers-among-values", &markers_among_values()),
+        vector(
+            "terminal-marker-last-member",
+            &terminal_marker_last_member(),
+        ),
+        vector(
+            "terminal-marker-filling-the-envelope",
+            &terminal_marker_filling_the_envelope(),
+        ),
     ];
     for reason in MarkerReason::ALL {
         snapshots.push(vector(
@@ -299,6 +343,18 @@ mod tests {
             assert_eq!(node.digest(), case["digest"], "{}", case["id"]);
             assert_eq!(counts(&node), case["counts"], "{}", case["id"]);
         }
+    }
+
+    /// The filling marker's Snapshot frames exactly as many bytes as its
+    /// envelope allows.
+    #[test]
+    fn the_filling_marker_s_snapshot_fills_its_envelope() {
+        let node = terminal_marker_filling_the_envelope();
+        assert_eq!(node.framed().len(), FILLED_ENVELOPE);
+        assert_eq!(
+            SnapshotCounts::of(&node).envelope_canonical_bytes,
+            u64::try_from(FILLED_ENVELOPE).unwrap()
+        );
     }
 
     /// The vectors hold every variant, every ordinary reason, and a

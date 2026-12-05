@@ -182,6 +182,28 @@ mod tests {
                 json!({ "ruleIds": [], "checkIds": [] })
             );
         }
+        // Six rows wait for an adapter or an integration, the product
+        // integration's binding and graph integrations among them.
+        let adapters = OBLIGATIONS
+            .iter()
+            .filter(|(id, ..)| id.starts_with("015-AD-"))
+            .map(|&(id, activation, _, owner)| (id, activation, owner))
+            .collect::<Vec<_>>();
+        assert_eq!(adapters.len(), 6);
+        for row in [
+            (
+                "015-AD-005",
+                "programmatic-binding-adapter",
+                "product-integration",
+            ),
+            (
+                "015-AD-006",
+                "host-delivery-graph-integration",
+                "product-integration",
+            ),
+        ] {
+            assert!(adapters.contains(&row), "{row:?}");
+        }
         // Eleven rows are the handoff-consumer forms of eleven owners.
         let forms = OBLIGATIONS
             .iter()

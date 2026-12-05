@@ -1,0 +1,1 @@
+{"kind":"approval-policy","schemaRevision":"0","specification":{"identity":"intlify-design-021","revision":"0"},"body":{"identity":"storefront-approval","revision":"2","content":{"localizedApproval":"not-required"}},"integrityDigest":"sha256:eb8d4115a4ea8bfb3a49fef432f13f442039b6b5217c908d6069e9da7056cf1a"}

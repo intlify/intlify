@@ -39,5 +39,19 @@
     "checkIds": [
       "specification.coverage.supported"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "mutation",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked",
+      "class": "coverage"
+    },
+    {
+      "role": "mutation",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked",
+      "class": "coverage"
+    }
+  ]
 }

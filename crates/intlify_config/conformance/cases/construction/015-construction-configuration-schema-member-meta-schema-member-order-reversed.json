@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-configuration-schema-member-meta-schema-member-order-reversed",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-configuration-schema-member-meta-schema-member-order-reversed.json",
+    "digest": "sha256:160b4c613829f5820d534e9a3c4192b3b9a9603601c3ebdefd9d6c39fb02a7a7"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "configuration-schema-member-schema-invalid",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.configurationSchemaMember.meta-schema"
+    ],
+    "checkIds": []
+  }
+}

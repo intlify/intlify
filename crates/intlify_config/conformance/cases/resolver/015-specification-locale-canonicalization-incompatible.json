@@ -39,5 +39,19 @@
     "checkIds": [
       "specification.locale-canonicalization.supported"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "mutation",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked",
+      "class": "localeCanonicalization"
+    },
+    {
+      "role": "mutation",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked",
+      "class": "localeCanonicalization"
+    }
+  ]
 }

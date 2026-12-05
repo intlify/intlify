@@ -39,5 +39,17 @@
     "checkIds": [
       "resource-policy.resource-limits.candidate-body"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked"
+    }
+  ]
 }
