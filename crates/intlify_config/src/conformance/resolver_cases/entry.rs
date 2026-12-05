@@ -48,13 +48,13 @@ impl Storefront {
 }
 
 /// One step of a path into a configuration's tree.
-enum Step {
+pub(super) enum Step {
     Key(&'static str),
     Index(usize),
 }
 
 /// Where the selected profile's `defaultRequestedLocale` is.
-const DEFAULT: [Step; 3] = [
+pub(super) const DEFAULT: [Step; 3] = [
     Step::Key("profiles"),
     Step::Key(SELECTED),
     Step::Key("defaultRequestedLocale"),
@@ -71,7 +71,7 @@ const FIRST_REQUESTED: [Step; 4] = [
 /// The tree at `root` with the ordinary marker of `reason` in place of the
 /// node at `path`, as a binding that could not represent that value submits
 /// it.
-fn mark(mut root: Node, path: &[Step], reason: MarkerReason) -> Node {
+pub(super) fn mark(mut root: Node, path: &[Step], reason: MarkerReason) -> Node {
     let mut at = &mut root;
     for step in path {
         at = match (at, step) {
@@ -662,7 +662,9 @@ mod tests {
 
     /// A programmatic-only case names the reason its programmatic entry is
     /// programmatic-only: its Snapshot holds a marker no file spells, an
-    /// ordinary one or the terminal one of a `bootstrapOnly.snapshot` bound.
+    /// ordinary one or the terminal one of a `bootstrapOnly.snapshot` bound,
+    /// or it carries a call-site sidecar, which no file entry has, beside a
+    /// Snapshot without a marker.
     #[test]
     fn a_programmatic_only_case_names_why_its_programmatic_entry_is_programmatic_only() {
         fn holds_marker(node: &Value) -> bool {
@@ -682,13 +684,22 @@ mod tests {
                 continue;
             };
             programmatic_only += 1;
-            assert_eq!(*reason, "programmatic-entry-snapshot", "{}", case.id);
-            let snapshot = &programmatic["configuration-programmatic"]["input"]["snapshot"];
-            assert!(holds_marker(&snapshot["snapshot"]), "{}", case.id);
+            let input = &programmatic["configuration-programmatic"]["input"];
+            let marked = holds_marker(&input["snapshot"]["snapshot"]);
+            match *reason {
+                "programmatic-entry-snapshot" => assert!(marked, "{}", case.id),
+                "programmatic-call-site" => {
+                    assert!(!marked, "{}", case.id);
+                    assert!(input["callSite"].is_object(), "{}", case.id);
+                }
+                other => panic!("{}: no programmatic-only case of {other}", case.id),
+            }
         }
+        // The entry cases', and the three Snapshots and the two sidecars of
+        // the cases of what an entry submits.
         assert_eq!(
             programmatic_only,
-            SNAPSHOT_BOUNDS.len() + 1 + 2 + HOST_MARKERS.len()
+            SNAPSHOT_BOUNDS.len() + 1 + 2 + HOST_MARKERS.len() + 3 + 2
         );
     }
 }

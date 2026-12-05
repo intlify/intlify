@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 581,
-      "mapped": 581,
+      "subjects": 599,
+      "mapped": 599,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -113,8 +113,8 @@
     {
       "kind": "relation",
       "inventoried": true,
-      "subjects": 136,
-      "mapped": 136,
+      "subjects": 144,
+      "mapped": 144,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -675,6 +675,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-json-compatibility-edges",
         "015-entry-number-not-portable",
         "015-entry-snapshot-cycle",
         "015-entry-snapshot-dynamic-container",
@@ -684,6 +685,7 @@
         "015-entry-snapshot-non-finite-number",
         "015-entry-snapshot-non-string-key",
         "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ]
@@ -700,7 +702,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-entry-member-duplicate"
+        "015-entry-member-duplicate",
+        "015-entry-members-duplicate"
       ]
     },
     {
@@ -715,7 +718,12 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-entry-json-invalid"
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma"
       ]
     },
     {
@@ -865,6 +873,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-limit-witness-max",
         "015-entry-snapshot-nodes-exceeded"
       ]
     },
@@ -910,6 +919,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-single-string-exceeded"
       ]
     },
@@ -1448,6 +1458,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted"
       ]
@@ -2259,6 +2270,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-secret-canaries",
         "015-selection-selector-unknown"
       ]
     },
@@ -2807,6 +2819,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-structural-profile-field-type",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent"
       ]
     },
@@ -2837,7 +2850,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-structural-profile-field-unknown"
+        "015-structural-profile-field-unknown",
+        "015-structural-redacted-members"
       ]
     },
     {
@@ -2898,6 +2912,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-number-edges",
+        "015-entry-secret-canaries",
+        "015-structural-redacted-members",
         "015-structural-root-field-unknown"
       ]
     },
@@ -2988,6 +3005,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-structural-redacted-members",
         "015-structural-target-key-invalid"
       ]
     },
@@ -3018,7 +3036,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-structural-target-field-value"
+        "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent"
       ]
     },
     {
@@ -3048,6 +3067,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-structural-redacted-members",
         "015-structural-target-field-missing"
       ]
     },
@@ -3063,6 +3083,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
         "015-target-default-locale-not-supported"
@@ -6960,13 +6981,22 @@
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -6976,6 +7006,8 @@
         "015-entry-snapshot-single-string-at-bound",
         "015-entry-snapshot-string-bytes-at-bound",
         "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -7165,6 +7197,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -7178,6 +7211,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -7308,17 +7342,23 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-json-compatibility-edges",
+        "015-entry-limit-witness-max",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -7330,6 +7370,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -7344,7 +7385,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -7533,6 +7577,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -7546,6 +7591,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -7663,19 +7709,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -7687,6 +7745,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -7701,7 +7760,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -7891,6 +7953,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -7904,6 +7967,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -8020,19 +8084,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -8044,6 +8120,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -8058,7 +8135,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -8248,6 +8328,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -8261,6 +8342,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -8377,19 +8459,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -8401,6 +8495,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -8415,7 +8510,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -8605,6 +8703,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -8618,6 +8717,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -8735,19 +8835,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -8759,6 +8871,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -8773,7 +8886,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -8963,6 +9079,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -8976,6 +9093,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -9092,19 +9210,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -9116,6 +9246,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -9130,7 +9261,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -9320,6 +9454,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -9333,6 +9468,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -9470,13 +9606,22 @@
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -9486,6 +9631,8 @@
         "015-entry-snapshot-single-string-at-bound",
         "015-entry-snapshot-string-bytes-at-bound",
         "015-entry-snapshot-traversal-units-at-bound",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -9675,6 +9822,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -9688,6 +9836,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -9817,17 +9966,23 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-json-compatibility-edges",
+        "015-entry-limit-witness-max",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -9839,6 +9994,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -9853,7 +10009,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -10042,6 +10201,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -10055,6 +10215,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -10171,19 +10332,31 @@
         "015-coverage-surface-selectors-exceeded",
         "015-delivery-empty",
         "015-delivery-omitted",
+        "015-entry-call-site-checked",
+        "015-entry-call-site-spans",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
         "015-entry-depth-exceeded",
         "015-entry-file-bytes-at-bound",
         "015-entry-file-bytes-exceeded",
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-compatibility-edges",
         "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma",
+        "015-entry-limit-witness-max",
         "015-entry-member-duplicate",
+        "015-entry-members-duplicate",
         "015-entry-nodes-at-bound",
         "015-entry-nodes-exceeded",
+        "015-entry-number-edges",
         "015-entry-number-not-portable",
         "015-entry-parser-tokens-at-bound",
         "015-entry-parser-tokens-exceeded",
+        "015-entry-secret-canaries",
         "015-entry-single-string-at-bound",
         "015-entry-single-string-exceeded",
         "015-entry-snapshot-collection-entries-at-bound",
@@ -10195,6 +10368,7 @@
         "015-entry-snapshot-dynamic-property",
         "015-entry-snapshot-envelope-at-bound",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-at-bound",
@@ -10209,7 +10383,10 @@
         "015-entry-snapshot-string-bytes-exceeded",
         "015-entry-snapshot-traversal-units-at-bound",
         "015-entry-snapshot-traversal-units-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
+        "015-entry-sources-unmarked",
+        "015-entry-sources-unmarked-regrouped",
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
@@ -10399,6 +10576,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
@@ -10412,6 +10590,7 @@
         "015-structural-target-field-type",
         "015-structural-target-field-unknown",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
         "015-target-default-override-absent",
@@ -10499,10 +10678,12 @@
         "015-bootstrap-metadata-scan-exceeded",
         "015-bootstrap-validation-work-exceeded",
         "015-entry-file-bytes-exceeded",
+        "015-entry-limit-witness-max",
         "015-entry-parser-tokens-exceeded",
         "015-entry-snapshot-collection-entries-exceeded",
         "015-entry-snapshot-depth-exceeded",
         "015-entry-snapshot-envelope-exceeded",
+        "015-entry-snapshot-key-over-string-bound",
         "015-entry-snapshot-markers-exceeded",
         "015-entry-snapshot-nodes-exceeded",
         "015-entry-snapshot-single-marker-exceeded",
@@ -10595,6 +10776,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted"
       ]
@@ -10631,6 +10813,7 @@
       "evidence": [
         "015-structural-group-field-type",
         "015-structural-profile-field-type",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-type",
         "015-structural-root-not-object",
@@ -10654,8 +10837,10 @@
         "015-structural-group-key-invalid",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-redacted-members",
         "015-structural-root-field-value",
         "015-structural-target-field-value",
+        "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid"
       ]
     },
@@ -10753,6 +10938,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-json-compatibility-edges",
         "015-entry-number-not-portable",
         "015-entry-snapshot-cycle",
         "015-entry-snapshot-dynamic-container",
@@ -10762,6 +10948,7 @@
         "015-entry-snapshot-non-finite-number",
         "015-entry-snapshot-non-string-key",
         "015-entry-snapshot-sparse-array",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
         "015-entry-string-not-unicode"
       ]
@@ -10799,7 +10986,12 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-entry-json-invalid"
+        "015-entry-file-empty",
+        "015-entry-file-invalid-utf8",
+        "015-entry-json-comment",
+        "015-entry-json-invalid",
+        "015-entry-json-single-quote",
+        "015-entry-json-trailing-comma"
       ]
     },
     {
@@ -10814,7 +11006,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-entry-member-duplicate"
+        "015-entry-member-duplicate",
+        "015-entry-members-duplicate"
       ]
     },
     {
@@ -11049,6 +11242,7 @@
       "evidence": [
         "015-structural-group-field-missing",
         "015-structural-profile-field-missing",
+        "015-structural-redacted-members",
         "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-schema-version-missing",
@@ -11222,6 +11416,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-secret-canaries",
         "015-selection-selector-unknown"
       ]
     },
@@ -11290,6 +11485,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
         "015-target-default-locale-not-supported"
@@ -11352,8 +11548,11 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-number-edges",
+        "015-entry-secret-canaries",
         "015-structural-group-field-unknown",
         "015-structural-profile-field-unknown",
+        "015-structural-redacted-members",
         "015-structural-root-field-unknown",
         "015-structural-target-field-unknown"
       ]
@@ -11823,7 +12022,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-entry-snapshot-dynamic-container"
+        "015-entry-snapshot-dynamic-container",
+        "015-entry-snapshot-undeclared-markers"
       ]
     },
     {
@@ -11853,6 +12053,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-json-compatibility-edges",
         "015-entry-string-not-unicode"
       ]
     },
@@ -11883,6 +12084,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-json-compatibility-edges",
         "015-entry-number-not-portable"
       ]
     },
@@ -11930,6 +12132,7 @@
       "evidence": [
         "015-entry-snapshot-markers-at-bound",
         "015-entry-snapshot-markers-exceeded",
+        "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type"
       ]
     },
@@ -12372,6 +12575,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted"
       ]
@@ -17449,6 +17653,38 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-entry-call-site-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-call-site-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-call-site-spans"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-call-site-spans",
+        "locale.default-requested.member",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-entry-collection-entries-at-bound"
       },
       "classes": [
@@ -17542,6 +17778,70 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-entry-file-empty"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-file-empty",
+        "entry.input.well-formed-json"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-file-invalid-utf8"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-file-invalid-utf8",
+        "entry.input.well-formed-json"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-json-comment"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-json-comment",
+        "entry.input.well-formed-json"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-json-compatibility-edges"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-json-compatibility-edges",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-entry-json-invalid"
       },
       "classes": [
@@ -17558,6 +17858,54 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-entry-json-single-quote"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-json-single-quote",
+        "entry.input.well-formed-json"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-json-trailing-comma"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-json-trailing-comma",
+        "entry.input.well-formed-json"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-limit-witness-max"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-limit-witness-max",
+        "entry.input.within-snapshot-nodes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-entry-member-duplicate"
       },
       "classes": [
@@ -17568,6 +17916,22 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-member-duplicate",
+        "entry.input.unique-members"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-members-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-members-duplicate",
         "entry.input.unique-members"
       ]
     },
@@ -17600,6 +17964,22 @@
       "evidence": [
         "015-entry-nodes-exceeded",
         "entry.input.within-nodes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-number-edges"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-number-edges",
+        "structural.root.known-field"
       ]
     },
     {
@@ -17647,6 +18027,23 @@
       "evidence": [
         "015-entry-parser-tokens-exceeded",
         "entry.input.within-parser-tokens"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-secret-canaries"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-secret-canaries",
+        "selection.selector.declared",
+        "structural.root.known-field"
       ]
     },
     {
@@ -17819,6 +18216,22 @@
       "evidence": [
         "015-entry-snapshot-envelope-exceeded",
         "entry.input.within-snapshot-envelope-canonical-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-snapshot-key-over-string-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-key-over-string-bound",
+        "entry.input.within-snapshot-single-string-bytes"
       ]
     },
     {
@@ -18045,6 +18458,22 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-entry-snapshot-undeclared-markers"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-snapshot-undeclared-markers",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-entry-snapshot-unsupported-type"
       },
       "classes": [
@@ -18056,6 +18485,36 @@
       "evidence": [
         "015-entry-snapshot-unsupported-type",
         "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-sources-unmarked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-entry-sources-unmarked-regrouped"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked-regrouped"
       ]
     },
     {
@@ -21066,6 +21525,26 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-structural-redacted-members"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-redacted-members",
+        "structural.profile.field-type",
+        "structural.profile.known-field",
+        "structural.root.known-field",
+        "structural.target-key.field-value",
+        "structural.target.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-structural-required-members-absent"
       },
       "classes": [
@@ -21269,6 +21748,22 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-structural-target-field-value",
+        "structural.target.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-target-field-value-other-parent"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-target-field-value-other-parent",
         "structural.target.field-value"
       ]
     },
@@ -23851,6 +24346,51 @@
     {
       "subject": {
         "kind": "relation",
+        "id": "015-entry-call-site-checked/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-call-site-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-call-site-checked/materialized-input-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-call-site-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-call-site-checked/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-call-site-checked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
         "id": "015-entry-file-bytes-at-bound/invocation-stale/015-storefront-checked"
       },
       "classes": [
@@ -23906,6 +24446,81 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-json-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-sources-unmarked-regrouped/invocation-stale/015-entry-sources-unmarked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked-regrouped"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-sources-unmarked-regrouped/materialized-input-equal/015-entry-sources-unmarked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked-regrouped"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-sources-unmarked-regrouped/profile-equal/015-entry-sources-unmarked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked-regrouped"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-sources-unmarked/materialized-input-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-sources-unmarked/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-sources-unmarked"
       ]
     },
     {

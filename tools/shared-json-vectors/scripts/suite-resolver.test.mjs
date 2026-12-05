@@ -1,6 +1,17 @@
 import { expect, test } from 'vite-plus/test'
 
-import { TWINS, sameSharedResult, sharedTerminalStates, twinProblems } from './suite-resolver.mjs'
+import { createHash } from 'node:crypto'
+
+import {
+  CANARIES,
+  ENTRY_FAILURES,
+  TWINS,
+  heldCanaries,
+  loneEntryProblems,
+  sameSharedResult,
+  sharedTerminalStates,
+  twinProblems
+} from './suite-resolver.mjs'
 
 const ENTRY = { domain: 'entry', cause: 'entry-cause' }
 const SHARED = { domain: 'shared', cause: 'shared-cause' }
@@ -104,4 +115,73 @@ test('compares only the sides both pair, and reports a twin that pairs none', ()
       fileOnly
     )
   ).toEqual(none)
+})
+
+/**
+ * A manifest's entries with one side left unpaired for `reason`.
+ *
+ * @param side - The side left unpaired.
+ * @param reason - Its reason.
+ * @returns The entries.
+ */
+const unpaired = (side, reason) => ({
+  [side]: { unpaired: { reason, verificationOwner: 'intlify_config' } }
+})
+
+test('lists the reasons a lone entry fails at entry admission', () => {
+  expect([...ENTRY_FAILURES]).toEqual([
+    'raw-json-syntax',
+    'duplicate-object-member',
+    'malformed-encoding',
+    'programmatic-entry-snapshot'
+  ])
+  expect(ENTRY_FAILURES.has('programmatic-call-site')).toBe(false)
+})
+
+test('reports Shared evidence beside a lone entry that fails at entry admission', () => {
+  const none = expected('blocked', null, [])
+  const shared = expected('blocked', { selected: 'app' }, [])
+  expect(
+    loneEntryProblems('case.json', unpaired('programmatic', 'raw-json-syntax'), { file: none })
+  ).toEqual([])
+  expect(
+    loneEntryProblems('case.json', unpaired('programmatic', 'malformed-encoding'), {
+      file: shared
+    })
+  ).toEqual([
+    'case.json: a file-only case left unpaired for malformed-encoding expects Shared evidence for its file entry'
+  ])
+  expect(
+    loneEntryProblems('case.json', unpaired('file', 'programmatic-entry-snapshot'), {
+      programmatic: shared
+    })
+  ).toEqual([
+    'case.json: a programmatic-only case left unpaired for programmatic-entry-snapshot expects Shared evidence for its programmatic entry'
+  ])
+})
+
+test('lets a lone entry beside a call-site sidecar reach its value', () => {
+  const shared = expected('checked', { selected: 'app' }, [])
+  expect(
+    loneEntryProblems('case.json', unpaired('file', 'programmatic-call-site'), {
+      programmatic: shared
+    })
+  ).toEqual([])
+  expect(loneEntryProblems('case.json', {}, { file: shared, programmatic: shared })).toEqual([])
+  expect(loneEntryProblems('case.json', unpaired('programmatic', 'raw-json-syntax'), {})).toEqual(
+    []
+  )
+})
+
+test('lists the suite canaries', () => {
+  expect(CANARIES).toHaveLength(4)
+  expect(CANARIES.every(canary => canary.startsWith('intlify-canary-'))).toBe(true)
+})
+
+test('finds a canary as given or as its SHA-256, and no other', () => {
+  const [first, second, third] = ['alpha-canary', 'beta-canary', 'gamma-canary']
+  const hashed = createHash('sha256').update(second, 'utf8').digest('hex')
+  const text = JSON.stringify({ a: first, b: { token: `sha256:${hashed}` } })
+  expect(heldCanaries(text, [first, second, third])).toEqual([first, second])
+  expect(heldCanaries('{}', [first])).toEqual([])
 })

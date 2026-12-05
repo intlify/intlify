@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-limit-witness-max",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-limit-witness-max.common.json",
+    "digest": "sha256:7ebb8a6b91093796bd6dd7b2401459d370896c2a38f8d961bc323c2c8fe58c88"
+  },
+  "entries": {
+    "file": {
+      "unpaired": {
+        "reason": "programmatic-entry-snapshot",
+        "verificationOwner": "intlify_config"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-limit-witness-max.programmatic-input.json",
+        "digest": "sha256:d78475c86ef554956c9f694eb32f191feed68703fd6ed917f3b1c8bb19c9f8d4"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-limit-witness-max.programmatic-expected.json",
+        "digest": "sha256:0892812c8a1c2c821ee220b8438dd18e990a100e5d612b023c9d8d6bef94e533"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.entry.input.within-snapshot-nodes"
+    ],
+    "checkIds": [
+      "entry.input.within-snapshot-nodes"
+    ]
+  }
+}

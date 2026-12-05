@@ -7,9 +7,13 @@
  * spelled the set: the file and programmatic entries of a case that spell
  * one value under one selector, and a twin, which spells its original's
  * configuration in other bytes, and its original, which also agree on their
- * outcome on each side both pair.
+ * outcome on each side both pair. The one entry of a file-only or
+ * programmatic-only case that fails at entry admission reaches no value and
+ * so has no Shared evidence, and no expected outcome holds a secret an
+ * entry submits without marking it non-secret.
  */
 
+import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 
 /** The two entry sides of a Resolver Case. */
@@ -79,3 +83,70 @@ export function twinProblems(id, original, own, other) {
         `${own.path}: its ${side} entry does not expect the outcome, Shared projection, and Shared terminal state of ${original}`
     )
 }
+
+/**
+ * The closed reasons an entry is left unpaired for because the one entry its
+ * case runs fails at entry admission and so reaches no value: raw JSON
+ * syntax, a repeated member, bytes that are no UTF-8, and a Snapshot that
+ * holds a marker. An entry left alone for another reason, as beside the
+ * call-site sidecar only a programmatic entry carries, may reach its value.
+ */
+export const ENTRY_FAILURES = new Set([
+  'raw-json-syntax',
+  'duplicate-object-member',
+  'malformed-encoding',
+  'programmatic-entry-snapshot'
+])
+
+/**
+ * What is wrong with the one entry a file-only or programmatic-only case
+ * runs: Shared evidence beside an entry failure, which reaches no value.
+ *
+ * @param path - The case's path, for messages.
+ * @param entries - The manifest's entries by side.
+ * @param outcomes - The expected outcomes by side.
+ * @returns The problems, none when each lone entry keeps the rule.
+ */
+export function loneEntryProblems(path, entries, outcomes) {
+  return SIDES.flatMap(side => {
+    const other = SIDES.find(each => each !== side)
+    const reason = entries?.[other]?.unpaired?.reason
+    const outcome = outcomes[side]
+    if (
+      outcome === undefined ||
+      !ENTRY_FAILURES.has(reason) ||
+      outcome.resolutionEvidence?.shared === null
+    ) {
+      return []
+    }
+    return [
+      `${path}: a ${side}-only case left unpaired for ${reason} expects Shared evidence for its ${side} entry`
+    ]
+  })
+}
+
+/**
+ * The secrets the suite's entries submit without marking them non-secret:
+ * two identities, a selector, and the name of a member no schema declares.
+ */
+export const CANARIES = [
+  'intlify-canary-file-4b1d07',
+  'intlify-canary-programmatic-9e2a51',
+  'intlify-canary-selector-c7f0e3',
+  'intlify-canary-member-58e3aa'
+]
+
+/**
+ * The canaries a text holds, as given or as the lowercase hexadecimal SHA-256
+ * of their UTF-8 bytes.
+ *
+ * @param text - The text, such as an expected outcome's.
+ * @param canaries - The canaries.
+ * @returns Each canary the text holds, in the canaries' order.
+ */
+export const heldCanaries = (text, canaries) =>
+  canaries.filter(
+    canary =>
+      text.includes(canary) ||
+      text.includes(createHash('sha256').update(canary, 'utf8').digest('hex'))
+  )

@@ -1765,6 +1765,16 @@
       "digest": "sha256:af7f436c09b46a264cead035afd083959922ae7058cffeb592a0abcf556d1e51"
     },
     {
+      "id": "015-entry-call-site-checked",
+      "path": "cases/resolver/015-entry-call-site-checked.json",
+      "digest": "sha256:4d8d762ed7df2cef585aadbef2dfbae1e6382f24cd7be536089e841053d835b4"
+    },
+    {
+      "id": "015-entry-call-site-spans",
+      "path": "cases/resolver/015-entry-call-site-spans.json",
+      "digest": "sha256:d3b87f9aaf09994feb5c2d8bc474f37b6255f52e38f3385a2104f295c64f338a"
+    },
+    {
       "id": "015-entry-collection-entries-at-bound",
       "path": "cases/resolver/015-entry-collection-entries-at-bound.json",
       "digest": "sha256:172067f163c898c7e91f8351e1c31aa7b683d86ecf359f5250b89b66cfafbb22"
@@ -1795,14 +1805,54 @@
       "digest": "sha256:f6659fa93d39dd3020c6ab94de6f79cc2ba9f051f87b42500b7cd189d6c9dd48"
     },
     {
+      "id": "015-entry-file-empty",
+      "path": "cases/resolver/015-entry-file-empty.json",
+      "digest": "sha256:b3a1826f7b5ec2060621c6f58e7fc5e22c712222eaf1cdd7cb8de0a6bdea356b"
+    },
+    {
+      "id": "015-entry-file-invalid-utf8",
+      "path": "cases/resolver/015-entry-file-invalid-utf8.json",
+      "digest": "sha256:806a180eeb1473533029b21728b681072e3b2e1049075a1e93c7209a189ba1b8"
+    },
+    {
+      "id": "015-entry-json-comment",
+      "path": "cases/resolver/015-entry-json-comment.json",
+      "digest": "sha256:0e93709ebaf9f6b177eba52bc9362dbdc59448d3aca80ccc98c6160d747d6e61"
+    },
+    {
+      "id": "015-entry-json-compatibility-edges",
+      "path": "cases/resolver/015-entry-json-compatibility-edges.json",
+      "digest": "sha256:8596cf530dd3b66f33b030162f678c1800315dc3a098bd1912ca6a9214680011"
+    },
+    {
       "id": "015-entry-json-invalid",
       "path": "cases/resolver/015-entry-json-invalid.json",
       "digest": "sha256:621728fe24b025a2913d1c48fa771e83d6a5989b48742dc8ea2cf875623eae36"
     },
     {
+      "id": "015-entry-json-single-quote",
+      "path": "cases/resolver/015-entry-json-single-quote.json",
+      "digest": "sha256:a555a1868bdd549b02e029f325ad0335cf3ce6cc63b4327c9ab303eaea626e92"
+    },
+    {
+      "id": "015-entry-json-trailing-comma",
+      "path": "cases/resolver/015-entry-json-trailing-comma.json",
+      "digest": "sha256:dd28be459067637ff04ea19c6f20faab2477e3146c87675d0d0d69d74573b27c"
+    },
+    {
+      "id": "015-entry-limit-witness-max",
+      "path": "cases/resolver/015-entry-limit-witness-max.json",
+      "digest": "sha256:ed534c9af747ebc96347c6deace8ead156bbdf3a81e84ecc7c98026560eb76cb"
+    },
+    {
       "id": "015-entry-member-duplicate",
       "path": "cases/resolver/015-entry-member-duplicate.json",
       "digest": "sha256:c1f755dcfa8e192314f54e5877bc6375b9df3e8afad915c7883bc28416ff00c9"
+    },
+    {
+      "id": "015-entry-members-duplicate",
+      "path": "cases/resolver/015-entry-members-duplicate.json",
+      "digest": "sha256:9bb3b858dc0aa1d0d0c7f3c52a5dbc0bb1ebe615761d2d40120f84f3b8d8f5e9"
     },
     {
       "id": "015-entry-nodes-at-bound",
@@ -1813,6 +1863,11 @@
       "id": "015-entry-nodes-exceeded",
       "path": "cases/resolver/015-entry-nodes-exceeded.json",
       "digest": "sha256:29ba3e0d57da55dcf25082863fa3eca0576fffebe9cf83736c250b62daaf2d82"
+    },
+    {
+      "id": "015-entry-number-edges",
+      "path": "cases/resolver/015-entry-number-edges.json",
+      "digest": "sha256:1d09cd33c482028a0a91e10b4d2c450e12a57a9bf8dcbfc424c2e24dd8b9acd0"
     },
     {
       "id": "015-entry-number-not-portable",
@@ -1828,6 +1883,11 @@
       "id": "015-entry-parser-tokens-exceeded",
       "path": "cases/resolver/015-entry-parser-tokens-exceeded.json",
       "digest": "sha256:7672e72e53ea8f5e3fbdd8f2894040b39bf4cc04a41173ea7d8bc30a84e7a058"
+    },
+    {
+      "id": "015-entry-secret-canaries",
+      "path": "cases/resolver/015-entry-secret-canaries.json",
+      "digest": "sha256:c1ec5777f94ac2f1d1c0e26f488358377a8948263a02221059936706468de3a8"
     },
     {
       "id": "015-entry-single-string-at-bound",
@@ -1883,6 +1943,11 @@
       "id": "015-entry-snapshot-envelope-exceeded",
       "path": "cases/resolver/015-entry-snapshot-envelope-exceeded.json",
       "digest": "sha256:61b5de1a3e5a48a75b84a9b858ba25a25463cc4389f263403a9bf4eef930b206"
+    },
+    {
+      "id": "015-entry-snapshot-key-over-string-bound",
+      "path": "cases/resolver/015-entry-snapshot-key-over-string-bound.json",
+      "digest": "sha256:e12bea20da3c1ce66a1dd94cbef10b0bcccc5cbe87e580171a1178b897e372f9"
     },
     {
       "id": "015-entry-snapshot-markers-at-bound",
@@ -1955,9 +2020,24 @@
       "digest": "sha256:fb753b3a4928686464289ec1d4c26693b5bbaab1d91127968374ae99357b8d9f"
     },
     {
+      "id": "015-entry-snapshot-undeclared-markers",
+      "path": "cases/resolver/015-entry-snapshot-undeclared-markers.json",
+      "digest": "sha256:c00184ffa84fea08600dcb220e2e0e70cdb2e878b3eded8edada2b6ab1e36e06"
+    },
+    {
       "id": "015-entry-snapshot-unsupported-type",
       "path": "cases/resolver/015-entry-snapshot-unsupported-type.json",
       "digest": "sha256:0fc70ed86d2e8dbeac5708b79deac9a3b8b09061c26e7f5daeb96f274631f0b9"
+    },
+    {
+      "id": "015-entry-sources-unmarked",
+      "path": "cases/resolver/015-entry-sources-unmarked.json",
+      "digest": "sha256:ae9c8fad3efb9cb44942bfb88317caaa93502e6e5bd62264ec9d298edf0cedd3"
+    },
+    {
+      "id": "015-entry-sources-unmarked-regrouped",
+      "path": "cases/resolver/015-entry-sources-unmarked-regrouped.json",
+      "digest": "sha256:8586125cd2e2584992701133a72a16e56bf76ed23a8384771503f02b5df1078d"
     },
     {
       "id": "015-entry-string-bytes-at-bound",
@@ -2905,6 +2985,11 @@
       "digest": "sha256:72bd9979200709470a171faf1c32dbe6d3c50eae52ab10d4545e808f52f9d745"
     },
     {
+      "id": "015-structural-redacted-members",
+      "path": "cases/resolver/015-structural-redacted-members.json",
+      "digest": "sha256:d656e0bf60242bd0bd97533f1d06e3031beda775e59c3a61812cb5620263760a"
+    },
+    {
       "id": "015-structural-required-members-absent",
       "path": "cases/resolver/015-structural-required-members-absent.json",
       "digest": "sha256:f1dbd2e041ad144900acb980a972aa65ab04f4d940e94c5fdc36ea444d7cb13a"
@@ -2968,6 +3053,11 @@
       "id": "015-structural-target-field-value",
       "path": "cases/resolver/015-structural-target-field-value.json",
       "digest": "sha256:be5f925249465865d32ae9fc6845aa81b471fcdb2eca4e33a8920b3c359e866c"
+    },
+    {
+      "id": "015-structural-target-field-value-other-parent",
+      "path": "cases/resolver/015-structural-target-field-value-other-parent.json",
+      "digest": "sha256:7de6479b47af9fd009af84160fa12ab5502490d3166e02f029250f448c1eed40"
     },
     {
       "id": "015-structural-target-key-invalid",

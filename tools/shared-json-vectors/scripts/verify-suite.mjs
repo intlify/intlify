@@ -32,11 +32,14 @@
  * expected outcome names the vector's identity and keeps 015's rules for an
  * outcome, its Shared evidence and causes, its rows without an owner, and
  * its bindings' order, that the case traces each check its expected outcomes
- * report under the check's rule, and that its paired entries agree where 015
- * makes them agree; each relation names a listed case that pairs one of its
- * sides, and each twin, which spells its original's configuration in other
+ * report under the check's rule, that its paired entries agree where 015
+ * makes them agree, and that a lone entry that fails at entry admission has
+ * no Shared evidence; each relation names a listed case that pairs one of its
+ * sides, each twin, which spells its original's configuration in other
  * bytes, expects its original's outcome, Shared projection, and Shared
- * terminal state on each side both pair. Each Handoff Vector names a listed
+ * terminal state on each side both pair, and each secret an entry submits
+ * without marking it non-secret is in an entry fixture and in no expected
+ * outcome, neither as given nor as its SHA-256. Each Handoff Vector names a listed
  * Resolver Case whose every expected outcome is checked and gives the
  * vector's facts and bindings, each Group ID selection vector concludes what
  * 015's selection rules conclude from its selectors, each negotiation vector
@@ -66,7 +69,15 @@ import {
   rowCaseId,
   vectorNotation
 } from './suite-admission.mjs'
-import { SIDES, TWINS, sameSharedResult, twinProblems } from './suite-resolver.mjs'
+import {
+  CANARIES,
+  SIDES,
+  TWINS,
+  heldCanaries,
+  loneEntryProblems,
+  sameSharedResult,
+  twinProblems
+} from './suite-resolver.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -1463,6 +1474,9 @@ let relations = 0
 // Each listed Resolver Case by its ID: its path, construction case, expected
 // outcomes by side, and relations.
 const resolverListing = new Map()
+// The text of every entry fixture of the Resolver Cases and of each body it
+// references, where the canaries are submitted.
+const entryTexts = []
 
 /**
  * The Finding rows of an expected outcome's projections.
@@ -1627,12 +1641,19 @@ for (const entry of index.value.resolverCases ?? []) {
       fail(`${entry.path}: its ${side} side does not submit through its own adapter`)
     }
     values[side] = submitted(input, side)
+    entryTexts.push(
+      JSON.stringify(input),
+      ...references(input ?? {}).map(body => JSON.stringify(named(body) ?? null))
+    )
     referenced(own?.expectedOutcomeFixture, entry.path)
     const expected = named(own?.expectedOutcomeFixture)
     if (expected === undefined) {
       continue
     }
     expectedOutcomes += 1
+    for (const canary of heldCanaries(JSON.stringify(expected), CANARIES)) {
+      fail(`${own.expectedOutcomeFixture.path}: holds the canary ${canary} or its SHA-256`)
+    }
     const wrong = outcomeWrong(expected)
     if (wrong !== undefined) {
       fail(`${own.expectedOutcomeFixture.path}: ${wrong}`)
@@ -1666,21 +1687,10 @@ for (const entry of index.value.resolverCases ?? []) {
   ) {
     fail(`${entry.path}: does not trace the checks its expected outcomes show under their rules`)
   }
+  for (const problem of loneEntryProblems(entry.path, manifest.entries, outcomes)) {
+    fail(problem)
+  }
   const { file, programmatic } = outcomes
-  if (
-    manifest.entries?.programmatic?.unpaired !== undefined &&
-    file?.resolutionEvidence?.shared !== null
-  ) {
-    fail(`${entry.path}: a file-only case expects Shared evidence for its file entry`)
-  }
-  if (
-    manifest.entries?.file?.unpaired !== undefined &&
-    programmatic?.resolutionEvidence?.shared !== null
-  ) {
-    fail(
-      `${entry.path}: a programmatic-only case expects Shared evidence for its programmatic entry`
-    )
-  }
   if (file === undefined || programmatic === undefined) {
     continue
   }
@@ -1762,6 +1772,14 @@ for (const own of resolverListing.values()) {
         )
       }
     }
+  }
+}
+
+// Each canary is submitted by an entry fixture, so that no expected outcome
+// holding it shows the resolver leaves it out.
+for (const canary of CANARIES) {
+  if (!entryTexts.some(text => text.includes(canary))) {
+    fail(`index: no entry fixture submits the canary ${canary}`)
   }
 }
 
