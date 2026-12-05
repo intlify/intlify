@@ -1,0 +1,13 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "conditional-obligation",
+  "id": "015-AD-006",
+  "activation": "host-delivery-graph-integration",
+  "activationState": "inactive",
+  "notApplicableReason": "no-host-delivery-graph-integration",
+  "verificationOwner": "product-integration",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

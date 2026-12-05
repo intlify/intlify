@@ -104,9 +104,9 @@
     {
       "kind": "conditional-obligation",
       "inventoried": true,
-      "subjects": 19,
+      "subjects": 21,
       "mapped": 0,
-      "notApplicable": 19,
+      "notApplicable": 21,
       "ownedElsewhere": 0,
       "gaps": 0
     },
@@ -22740,6 +22740,36 @@
       "verificationOwner": "product-integration",
       "evidence": [
         "015-AD-004"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "conditional-obligation",
+        "id": "015-AD-005"
+      },
+      "classes": [
+        "conditional-obligation"
+      ],
+      "verificationStatus": "not-applicable",
+      "reason": "no-programmatic-binding-adapter",
+      "verificationOwner": "product-integration",
+      "evidence": [
+        "015-AD-005"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "conditional-obligation",
+        "id": "015-AD-006"
+      },
+      "classes": [
+        "conditional-obligation"
+      ],
+      "verificationStatus": "not-applicable",
+      "reason": "no-host-delivery-graph-integration",
+      "verificationOwner": "product-integration",
+      "evidence": [
+        "015-AD-006"
       ]
     },
     {

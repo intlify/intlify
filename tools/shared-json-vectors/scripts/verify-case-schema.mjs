@@ -297,6 +297,18 @@ const OBLIGATIONS = [
   ],
   ['015-AD-004', 'cli-adapter', 'no-cli-adapter', 'product-integration'],
   [
+    '015-AD-005',
+    'programmatic-binding-adapter',
+    'no-programmatic-binding-adapter',
+    'product-integration'
+  ],
+  [
+    '015-AD-006',
+    'host-delivery-graph-integration',
+    'no-host-delivery-graph-integration',
+    'product-integration'
+  ],
+  [
     '015-HV-001',
     'negotiation-adapter-resource-section',
     'no-negotiation-adapter-resource-section',
@@ -673,7 +685,7 @@ const table = OBLIGATIONS.flatMap(([id, activation, reason, owner]) => [
   [id, activation, 'active', null, owner]
 ])
 if (!isDeepStrictEqual(states, table)) {
-  fail("schema: the conditional obligations are not design 015's nineteen rows")
+  fail("schema: the conditional obligations are not design 015's twenty-one rows")
 }
 
 // An admitted Snapshot's markers.

@@ -13,7 +13,7 @@
 //! construction failure reasons, each boundary kind's failure reasons and the
 //! form of its admitted input, the slots of the two
 //! admission steps' failures, the closed reasons of an unpaired entry, the
-//! relations, the verification owners, and the nineteen rows of the
+//! relations, the verification owners, and the twenty-one rows of the
 //! obligation table. Each vocabulary is written from this crate's own: the
 //! construction reasons and bounds, the Safe Origin Kinds, the semantic
 //! groups, the artifact kinds, and the Snapshot marker reasons.
@@ -66,7 +66,7 @@ pub(crate) const PATH: &str = "schemas/case-v0.schema.json";
 
 /// The Case Schema's file digest, which the runner pins.
 pub(crate) const DIGEST: &str =
-    "sha256:a82af8befce907b8ef317f586ea9a1999c5d6d6e8f95dc96ea93e637862a871a";
+    "sha256:e7b8a6678d68e245ffb2ee3e43deb676d80d47bf3da286abadb40c879e3340a1";
 
 /// A case or Handoff Vector ID: `015-` and lowercase kebab-case.
 pub(crate) const CASE_ID_PATTERN: &str = "^015-[a-z0-9]+(?:-[a-z0-9]+)*$";
@@ -614,7 +614,7 @@ impl RelationKind {
 /// the not-applicable reason, and the verification owner of each row.
 /// Rows `015-HV-003` to `015-HV-013` wait, one for each
 /// Handoff Vector owner, until that owner defines the form of its vectors.
-pub(crate) const OBLIGATIONS: [(&str, &str, &str, &str); 19] = [
+pub(crate) const OBLIGATIONS: [(&str, &str, &str, &str); 21] = [
     (
         "015-XV-001",
         "second-configuration-schema-revision",
@@ -649,6 +649,18 @@ pub(crate) const OBLIGATIONS: [(&str, &str, &str, &str); 19] = [
         "015-AD-004",
         "cli-adapter",
         "no-cli-adapter",
+        "product-integration",
+    ),
+    (
+        "015-AD-005",
+        "programmatic-binding-adapter",
+        "no-programmatic-binding-adapter",
+        "product-integration",
+    ),
+    (
+        "015-AD-006",
+        "host-delivery-graph-integration",
+        "no-host-delivery-graph-integration",
         "product-integration",
     ),
     (
@@ -2813,7 +2825,7 @@ mod tests {
         assert!(HANDOFF_OWNERS
             .iter()
             .all(|owner| VERIFICATION_OWNERS.contains(owner)));
-        assert_eq!(OBLIGATIONS.len(), 19);
+        assert_eq!(OBLIGATIONS.len(), 21);
         let classes = OBLIGATIONS
             .iter()
             .map(|(id, ..)| &id[4..6])

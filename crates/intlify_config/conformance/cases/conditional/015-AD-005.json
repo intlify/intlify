@@ -1,0 +1,13 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "conditional-obligation",
+  "id": "015-AD-005",
+  "activation": "programmatic-binding-adapter",
+  "activationState": "inactive",
+  "notApplicableReason": "no-programmatic-binding-adapter",
+  "verificationOwner": "product-integration",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

@@ -78,7 +78,7 @@
     "identity": "intlify-project-profile-conformance-case",
     "revision": "0",
     "path": "schemas/case-v0.schema.json",
-    "digest": "sha256:a82af8befce907b8ef317f586ea9a1999c5d6d6e8f95dc96ea93e637862a871a"
+    "digest": "sha256:e7b8a6678d68e245ffb2ee3e43deb676d80d47bf3da286abadb40c879e3340a1"
   },
   "registryPackage": {
     "identity": "intlify-project-profile-resolver-registry-package",
@@ -3507,6 +3507,16 @@
       "id": "015-AD-004",
       "path": "cases/conditional/015-AD-004.json",
       "digest": "sha256:8427edb7eb76ac595a8ceff9d537d5ede15cbbaff561973fe100b9cc91892a1e"
+    },
+    {
+      "id": "015-AD-005",
+      "path": "cases/conditional/015-AD-005.json",
+      "digest": "sha256:6f72fc716081b317477cdce68761c9fdc69bc2e7709c0223f7fb6c997bf11e8d"
+    },
+    {
+      "id": "015-AD-006",
+      "path": "cases/conditional/015-AD-006.json",
+      "digest": "sha256:62de69e396bd34dd4390233b5a1a41b1f5b6c579e57a7089536ab0a8d46e97a2"
     },
     {
       "id": "015-HV-001",
