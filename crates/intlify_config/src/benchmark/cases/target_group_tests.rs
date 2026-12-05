@@ -513,14 +513,19 @@ fn the_target_id_bound_is_phase_7_s_too_and_one_less_leaves_its_target_waiting()
             })
             .collect::<Vec<_>>()
     };
-    assert!(profiles(&held).iter().all(|(_, units)| units.is_none()));
-    for (id, units) in profiles(&over) {
-        assert_eq!(
-            units,
-            (id.as_str() == "browser").then(|| vec![cause.clone()]),
-            "{id}"
-        );
-    }
+    // Both targets are retained, and past the bound `browser` alone holds
+    // the member check's cause.
+    assert_eq!(
+        profiles(&held),
+        [("browser".to_owned(), None), ("ssr".to_owned(), None)]
+    );
+    assert_eq!(
+        profiles(&over),
+        [
+            ("browser".to_owned(), Some(vec![cause.clone()])),
+            ("ssr".to_owned(), None)
+        ]
+    );
     for check in checks {
         let Some(Status::NotEvaluated(causes)) =
             over.evaluation.status(&of_target("browser", check))

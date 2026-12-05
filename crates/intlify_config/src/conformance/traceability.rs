@@ -590,7 +590,7 @@ struct Benchmark {
 struct BenchmarkPair {
     id: String,
     boundaries: Vec<String>,
-    evidence: BTreeSet<String>,
+    evidence: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -598,7 +598,7 @@ struct BenchmarkPair {
 struct BenchmarkCase {
     id: String,
     pairs: Vec<String>,
-    evidence: BTreeSet<String>,
+    evidence: Vec<String>,
 }
 
 /// Benchmark pairs and cases, read from the benchmark's traceability
@@ -607,8 +607,9 @@ struct BenchmarkCase {
 /// # Errors
 ///
 /// Returns the failure to read `bytes` as a revision-`"0"` document: a
-/// member out of its form, a pair that no boundary measures, or a case that
-/// no listed pair measures.
+/// member out of its form, a pair or a case listed twice, a pair that no
+/// boundary measures or that measures no case, a case that no listed pair
+/// measures, or evidence that repeats an item or is out of byte order.
 fn benchmark(bytes: &[u8], traced: &mut Vec<Traced>) -> Result<(), serde_json::Error> {
     let refused = |message: String| <serde_json::Error as serde::de::Error>::custom(message);
     let document: Benchmark = serde_json::from_slice(bytes)?;
@@ -618,7 +619,28 @@ fn benchmark(bytes: &[u8], traced: &mut Vec<Traced>) -> Result<(), serde_json::E
             "the benchmark's document is of revision {revision:?}, not \"0\""
         )));
     }
-    let listed: BTreeSet<&str> = document.pairs.iter().map(|pair| pair.id.as_str()).collect();
+    let mut listed = BTreeSet::new();
+    if let Some(pair) = document
+        .pairs
+        .iter()
+        .find(|pair| !listed.insert(pair.id.as_str()))
+    {
+        return Err(refused(format!(
+            "the benchmark pair {} is listed twice",
+            pair.id
+        )));
+    }
+    let mut named = BTreeSet::new();
+    if let Some(case) = document
+        .cases
+        .iter()
+        .find(|case| !named.insert(case.id.as_str()))
+    {
+        return Err(refused(format!(
+            "the benchmark case {} is listed twice",
+            case.id
+        )));
+    }
     if let Some(pair) = document
         .pairs
         .iter()
@@ -637,12 +659,38 @@ fn benchmark(bytes: &[u8], traced: &mut Vec<Traced>) -> Result<(), serde_json::E
             case.id
         )));
     }
+    let measuring: BTreeSet<&str> = document
+        .cases
+        .iter()
+        .flat_map(|case| case.pairs.iter().map(String::as_str))
+        .collect();
+    if let Some(pair) = document
+        .pairs
+        .iter()
+        .find(|pair| !measuring.contains(pair.id.as_str()))
+    {
+        return Err(refused(format!(
+            "the benchmark pair {} measures no case",
+            pair.id
+        )));
+    }
+    if let Some(id) = document
+        .pairs
+        .iter()
+        .map(|pair| (&pair.id, &pair.evidence))
+        .chain(document.cases.iter().map(|case| (&case.id, &case.evidence)))
+        .find_map(|(id, evidence)| (!ascending(evidence)).then_some(id))
+    {
+        return Err(refused(format!(
+            "the evidence of the benchmark subject {id} repeats an item or is out of byte order"
+        )));
+    }
     for pair in document.pairs {
         traced.push(mapped(
             "benchmark-pair",
             pair.id,
             &[IMPLEMENTATION],
-            pair.evidence,
+            pair.evidence.into_iter().collect(),
         ));
     }
     for case in document.cases {
@@ -650,10 +698,16 @@ fn benchmark(bytes: &[u8], traced: &mut Vec<Traced>) -> Result<(), serde_json::E
             "benchmark-case",
             case.id,
             &[IMPLEMENTATION],
-            case.evidence,
+            case.evidence.into_iter().collect(),
         ));
     }
     Ok(())
+}
+
+/// Whether each item of `evidence` follows the one before it in unsigned
+/// byte order, so that none repeats. No evidence is a gap, not a refusal.
+fn ascending(evidence: &[String]) -> bool {
+    evidence.windows(2).all(|pair| pair[0] < pair[1])
 }
 
 /// The class of the subjects a manifest array holds.
@@ -1068,11 +1122,66 @@ mod tests {
             ("/cases/0/evidence", json!("test")),
             ("/cases/0/extra", json!(true)),
             ("/cases/0/pairs", json!(["phase/cost", "phase/unlisted"])),
+            ("/pairs/0/evidence", json!(["test", "test"])),
+            ("/pairs/0/evidence", json!(["test", "command"])),
+            ("/cases/0/evidence", json!(["test", "test"])),
+            ("/cases/0/evidence", json!(["test", "command"])),
         ] {
             let mut changed = document.clone();
             let (parent, name) = pointer.rsplit_once('/').unwrap();
             changed.pointer_mut(parent).unwrap()[name] = value;
             assert!(benchmark_of(&changed).is_err(), "{pointer}");
         }
+    }
+
+    /// A document lists each pair and each case once, and each pair
+    /// measures a case: one the generator would write twice, or with no case
+    /// behind it, is refused rather than written.
+    #[test]
+    fn a_benchmark_subject_listed_twice_or_measuring_nothing_is_refused() {
+        let pair =
+            |id: &str| json!({ "id": id, "boundaries": ["boundary/0"], "evidence": ["test"] });
+        let case =
+            |id: &str, pairs: &[&str]| json!({ "id": id, "pairs": pairs, "evidence": ["test"] });
+        let document = |pairs: Vec<Value>, cases: Vec<Value>| json!({ "revision": "0", "pairs": pairs, "cases": cases });
+        let refusal = |document: &Value| {
+            benchmark_of(document)
+                .err()
+                .expect("the document is refused")
+                .to_string()
+        };
+        // A pair and a case may share an ID.
+        let shared = document(
+            vec![pair("phase/cost")],
+            vec![case("phase/cost", &["phase/cost"])],
+        );
+        assert_eq!(benchmark_of(&shared).unwrap().len(), 2);
+        assert!(refusal(&document(
+            vec![pair("phase/cost"), pair("phase/cost")],
+            vec![case("operation/recipe", &["phase/cost"])],
+        ))
+        .contains("the benchmark pair phase/cost is listed twice"));
+        assert!(refusal(&document(
+            vec![pair("phase/cost")],
+            vec![
+                case("operation/recipe", &["phase/cost"]),
+                case("operation/recipe", &["phase/cost"]),
+            ],
+        ))
+        .contains("the benchmark case operation/recipe is listed twice"));
+        assert!(refusal(&document(
+            vec![pair("phase/cost"), pair("phase/other")],
+            vec![case("operation/recipe", &["phase/cost"])],
+        ))
+        .contains("the benchmark pair phase/other measures no case"));
+        assert!(refusal(&document(
+            vec![pair("phase/cost")],
+            vec![json!({ "id": "operation/recipe", "pairs": ["phase/cost"], "evidence": ["b", "a"] })],
+        ))
+        .contains("the evidence of the benchmark subject operation/recipe repeats an item or is out of byte order"));
+        assert!(ascending(&[]));
+        assert!(ascending(&["a".to_owned(), "b".to_owned()]));
+        assert!(!ascending(&["a".to_owned(), "a".to_owned()]));
+        assert!(!ascending(&["b".to_owned(), "a".to_owned()]));
     }
 }

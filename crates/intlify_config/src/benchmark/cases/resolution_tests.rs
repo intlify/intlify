@@ -1295,7 +1295,10 @@ fn the_work_holds_back_a_target_s_spellings_only_past_the_target_id_bound() {
     use crate::benchmark::operation::{observer, Prepared};
     use crate::benchmark::work::LogicalWork;
     use crate::input_limits::Bound;
+    use crate::resolver::evaluation::Check;
     use crate::resolver::limits::ConfirmedPolicy;
+    use crate::resolver::locales::unit;
+    use std::collections::BTreeMap;
 
     // `browser`, the longer Target ID, is seven bytes.
     for (bound, blocked) in [(7, false), (6, true)] {
@@ -1326,6 +1329,37 @@ fn the_work_holds_back_a_target_s_spellings_only_past_the_target_id_bound() {
         assert_eq!(
             resolved.evaluation.issues().next().is_some(),
             blocked,
+            "{bound}"
+        );
+        // Every target's spellings are canonicalized but `browser`'s past
+        // its bound, counted here: the work's own comparison passes a count
+        // of none.
+        let Ok(policies) = &resolved.result else {
+            panic!("{bound}: no policies");
+        };
+        let mut spellings = BTreeMap::<&str, (usize, usize)>::new();
+        for occurrence in &policies.locales.occurrences {
+            let (LocaleSubject::TargetRequestedLocale(id, _)
+            | LocaleSubject::TargetDefaultRequestedLocale(id)) = &occurrence.subject
+            else {
+                continue;
+            };
+            let status = resolved
+                .evaluation
+                .status(&unit(occurrence.subject.clone(), Check::CanonicalLocale));
+            let (all, canonicalized) = spellings.entry(id.as_str()).or_default();
+            *all += 1;
+            *canonicalized += usize::from(status == Some(&Status::Evaluated));
+        }
+        // Each target listed has a spelling: whether all, or none, are
+        // canonicalized.
+        let targets = spellings
+            .into_iter()
+            .map(|(id, (all, canonicalized))| (id, canonicalized == all, canonicalized == 0))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            targets,
+            [("browser", !blocked, blocked), ("server", true, false)],
             "{bound}"
         );
         assert!(

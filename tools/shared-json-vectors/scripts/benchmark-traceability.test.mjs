@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { expect, test } from 'vite-plus/test'
 
-import { BENCHMARK_DOCUMENT, benchmarkSubjects } from './benchmark-traceability.mjs'
+import { BENCHMARK_DOCUMENT, SMOKE, benchmarkSubjects } from './benchmark-traceability.mjs'
 
 const committed = new URL(
   `../../../crates/intlify_config/conformance/${BENCHMARK_DOCUMENT}`,
@@ -10,6 +10,8 @@ const committed = new URL(
 )
 const duration = 'cargo bench -p owner --bench smoke -- --validate'
 const memory = 'cargo bench -p owner_memory --bench smoke -- --validate'
+const smoke = { duration, memory }
+const repository = new URL('../../../package.json', import.meta.url)
 
 /**
  * A document of two pairs, one measured by duration and one by memory, and
@@ -27,7 +29,7 @@ function document() {
         evidence: [duration, 'owner::module::tests::the_pair_is_verified']
       },
       {
-        id: 'phase_two/cost_two',
+        id: 'phase_two/cost_peak_live_memory',
         boundaries: ['file-boundary/0', 'programmatic-boundary/0'],
         evidence: [memory, 'owner::module::tests::the_peak_is_verified']
       }
@@ -35,7 +37,7 @@ function document() {
     cases: [
       {
         id: 'operation-one/recipe',
-        pairs: ['phase_one/cost_one', 'phase_two/cost_two'],
+        pairs: ['phase_one/cost_one', 'phase_two/cost_peak_live_memory'],
         evidence: [duration, memory, 'owner::module::tests::every_case_is_verified']
       },
       {
@@ -56,14 +58,14 @@ function document() {
 function problemsAfter(change) {
   const changed = document()
   change(changed)
-  return benchmarkSubjects(changed).problems
+  return benchmarkSubjects(changed, smoke).problems
 }
 
 test('gives each pair and each case with its evidence', () => {
-  const { pairs, cases, problems } = benchmarkSubjects(document())
+  const { pairs, cases, problems } = benchmarkSubjects(document(), smoke)
   expect(problems).toEqual([])
-  expect([...pairs.keys()]).toEqual(['phase_one/cost_one', 'phase_two/cost_two'])
-  expect(pairs.get('phase_two/cost_two')).toEqual([
+  expect([...pairs.keys()]).toEqual(['phase_one/cost_one', 'phase_two/cost_peak_live_memory'])
+  expect(pairs.get('phase_two/cost_peak_live_memory')).toEqual([
     memory,
     'owner::module::tests::the_peak_is_verified'
   ])
@@ -76,12 +78,12 @@ test('gives each pair and each case with its evidence', () => {
 })
 
 test('refuses a document of another revision or form', () => {
-  expect(benchmarkSubjects({ ...document(), revision: '1' }).problems).toHaveLength(1)
-  expect(benchmarkSubjects({ ...document(), extra: true }).problems).toHaveLength(1)
-  expect(benchmarkSubjects({ revision: '0', pairs: [], cases: [] }).problems).toEqual([
+  expect(benchmarkSubjects({ ...document(), revision: '1' }, smoke).problems).toHaveLength(1)
+  expect(benchmarkSubjects({ ...document(), extra: true }, smoke).problems).toHaveLength(1)
+  expect(benchmarkSubjects({ revision: '0', pairs: [], cases: [] }, smoke).problems).toEqual([
     'lists no pair or no case'
   ])
-  expect(benchmarkSubjects(null).problems).toHaveLength(1)
+  expect(benchmarkSubjects(null, smoke).problems).toHaveLength(1)
 })
 
 test('refuses a pair out of its form, repeated, or measured by no boundary', () => {
@@ -126,13 +128,76 @@ test('refuses evidence that is empty, repeated, out of byte order, of no form, o
   }
 })
 
+test('refuses an ID that is no string, though a pattern would read it as one', () => {
+  expect(problemsAfter(doc => (doc.pairs[0].id = ['phase_one/cost_one']))).toContain(
+    'pair ["phase_one/cost_one"]: is no pair of its form'
+  )
+  expect(problemsAfter(doc => (doc.cases[1].id = ['operation-one/recipe/bound/exact']))).toEqual([
+    'case ["operation-one/recipe/bound/exact"]: is no case of its form'
+  ])
+})
+
+test('refuses evidence whose commands are not the smoke commands that measure it', () => {
+  const tests = ['owner::module::tests::every_case_is_verified']
+  for (const { subject, change } of [
+    {
+      subject: 'pair phase_one/cost_one',
+      change: doc =>
+        (doc.pairs[0].evidence = [memory, 'owner::module::tests::the_pair_is_verified'])
+    },
+    {
+      subject: 'pair phase_two/cost_peak_live_memory',
+      change: doc =>
+        (doc.pairs[1].evidence = [duration, 'owner::module::tests::the_peak_is_verified'])
+    },
+    {
+      subject: 'case operation-one/recipe',
+      change: doc => (doc.cases[0].evidence = [duration, ...tests])
+    },
+    {
+      subject: 'case operation-one/recipe',
+      change: doc => (doc.cases[0].evidence = [memory, ...tests])
+    },
+    {
+      subject: 'case operation-one/recipe/bound/exact',
+      change: doc => (doc.cases[1].evidence = [duration, memory, ...tests])
+    },
+    {
+      // Another command as long as the one that measures the pair.
+      subject: 'pair phase_one/cost_one',
+      change: doc =>
+        (doc.pairs[0].evidence = [
+          duration.replace('owner', 'other'),
+          'owner::module::tests::the_pair_is_verified'
+        ])
+    }
+  ]) {
+    // A subject refused for its evidence leaves its pairs or cases with
+    // problems of their own.
+    expect(problemsAfter(change), String(change)).toContain(
+      `${subject}: its evidence names other commands than the smoke commands that measure it`
+    )
+  }
+})
+
+test('tells evidence that names no command from evidence that names others', () => {
+  expect(
+    problemsAfter(doc => (doc.cases[1].evidence = ['owner::module::tests::every_case_is_verified']))
+  ).toEqual(['case operation-one/recipe/bound/exact: its evidence names no command'])
+})
+
+test('takes each smoke command from the repository smoke script', () => {
+  const { scripts } = JSON.parse(readFileSync(repository, 'utf8'))
+  expect(scripts['bench:config:smoke'].split(' && ')).toEqual([SMOKE.duration, SMOKE.memory])
+})
+
 test('refuses a pair that measures no case', () => {
   expect(
     problemsAfter(doc => {
       doc.cases[0].pairs = ['phase_one/cost_one']
       doc.cases[0].evidence = [duration, 'owner::module::tests::every_case_is_verified']
     })
-  ).toEqual(['pair phase_two/cost_two: measures no case'])
+  ).toEqual(['pair phase_two/cost_peak_live_memory: measures no case'])
 })
 
 test('orders evidence by its UTF-8 bytes, not by locale', () => {

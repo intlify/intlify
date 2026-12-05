@@ -126,9 +126,9 @@ impl Holding {
 pub(super) enum Edge {
     /// The Workload Profile cases at the edge, by their IDs. A first-over
     /// case is held by the one bound whose check refuses it. An exact case
-    /// is held by the bound its kind tests and, where the case sets one
-    /// value in both, by the bound of the same name the other authority
-    /// sets.
+    /// is held by the bound its kind tests, and one that sets one value in
+    /// both authorities' bounds of a name also by the other authority's
+    /// bound where that bound's edge has no case of its own.
     Held(&'static [&'static str]),
     /// No case is at the edge.
     Missing(Reason),
@@ -972,6 +972,35 @@ mod tests {
                 assert_eq!(held, [kind.bound()], "{id}");
             }
         }
+    }
+
+    /// An edge the registry gives a reason for lacking a case has none at
+    /// its boundary: no case of its bound at that edge, not even an exact
+    /// case that sets the value of the other authority's bound of its name,
+    /// which a registry dropping that holder would otherwise hide.
+    #[test]
+    fn no_edge_missing_its_case_has_one() {
+        let profile = workload_profile();
+        let mut missing = 0;
+        for entry in &REGISTRY {
+            for holding in entry.registration.holdings() {
+                for (edge, held) in holding.edges() {
+                    let Edge::Missing(_) = held else {
+                        continue;
+                    };
+                    missing += 1;
+                    for case in &profile {
+                        assert!(
+                            case.operation.boundary() != holding.boundary
+                                || !is_case_of(case, edge, entry.bound),
+                            "{}: {entry:?}",
+                            case.id()
+                        );
+                    }
+                }
+            }
+        }
+        assert!(missing > 0);
     }
 
     /// A bound only compared is one the capability sets, whose value its

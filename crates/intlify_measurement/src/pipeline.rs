@@ -101,6 +101,12 @@ pub fn produce<O: OwnerRun>(run: &O) -> Result<Artifacts, Failure> {
 /// the Evidence Set whenever the owner document resolves, whether or not any
 /// case is projected into it, then the Run Evaluation's, then the structured
 /// report's.
+///
+/// No identity `source` draws may be one the run's Plan already holds. A
+/// source started again from the values that issued the Plan draws the
+/// Plan's record identity first, and the records are then refused as an
+/// identity conflict. Pass the source that issued the Plan, which goes on
+/// past the values it drew.
 pub fn produce_from<O: OwnerRun>(
     run: &O,
     source: &mut dyn InstanceSource,

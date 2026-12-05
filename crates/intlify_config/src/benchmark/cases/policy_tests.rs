@@ -510,12 +510,15 @@ fn each_authority_edge_holds_at_its_count_and_is_the_first_bound_one_under() {
                     ) && units[0].check == Check::WithinCapability,
                     "{kind:?}"
                 );
-                // Past the first, only the admitted policy's recheck.
+                // Past the first, the recheck of an admitted policy, and
+                // nothing past a policy that was not admitted.
                 let admitted = outcome(over).diagnostics.is_some();
+                assert_eq!(units.len() > 1, admitted, "{kind:?}");
                 assert!(
-                    units[1..].iter().all(|later| admitted
-                        && later.check == Check::WithinBound
-                        && later.subject != units[0].subject),
+                    units[1..]
+                        .iter()
+                        .all(|later| later.check == Check::WithinBound
+                            && later.subject != units[0].subject),
                     "{kind:?}"
                 );
             }
