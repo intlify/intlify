@@ -1,0 +1,33 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-selector-admitted-invalid-type-null",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "external-profile-selector-binding",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-selector-admitted-invalid-type-null.json",
+    "digest": "sha256:6ccdccac0f83c3d79d5c2e3049eaa6655150ca7371c14f4ed2063971ef07d18b"
+  },
+  "expected": {
+    "admitted": true,
+    "normalizedInput": {
+      "selector": {
+        "report": "invalid-type",
+        "type": "null"
+      }
+    },
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.external-profile-selector-binding.unsafe-host-inspection",
+      "015.input-admission.external-profile-selector-binding.unrepresentable-selector",
+      "015.input-admission.external-profile-selector-binding.malformed-normalized-selector"
+    ],
+    "checkIds": []
+  }
+}

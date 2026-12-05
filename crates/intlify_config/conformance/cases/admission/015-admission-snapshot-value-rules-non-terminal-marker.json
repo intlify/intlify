@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-snapshot-value-rules-non-terminal-marker",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "programmatic-entry-snapshot",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-snapshot-value-rules-non-terminal-marker.json",
+    "digest": "sha256:eff3871c514a2feeb35057b94aa882dbfbab457ec8c79c9ee07bd18dc9c4c56e"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "snapshot-envelope-over-bound",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.programmatic-entry-snapshot.snapshot-envelope-over-bound"
+    ],
+    "checkIds": []
+  }
+}

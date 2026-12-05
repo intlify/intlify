@@ -18,13 +18,15 @@
  * constructing, the committed construction vector's identity. For each input
  * admission case of a boundary kind it checks the same closure, that the
  * case names a constructing case with that identity, that each kind
- * has its admitted case and one case for each row of its failure precedence
- * in the Case Schema, each expecting its row's reason under its pair's rule
- * ID, and that the admitted case expects the normalized input this script
+ * has its admitted case and a case for each row of its failure precedence
+ * in the Case Schema, and variations named by one of those cases and their
+ * own name, each refused one expecting its row's reason under its pair's rule
+ * ID, and that each admitted one expects the normalized input this script
  * derives from the fixture: a decoded input with its members in byte order,
- * a revision this script computes over the bytes, a Snapshot that is one of
- * the committed vectors with its digest, and a call-site sidecar with its
- * mappings in canonical order. For each Resolver Case it checks the same
+ * a revision this script computes over the bytes, a Snapshot that stands for
+ * one of the committed vectors, read by value, with its digest, and a
+ * call-site sidecar with its mappings in canonical order and its locator
+ * only when admitted. For each Resolver Case it checks the same
  * closure for its common input, entry, and expected outcome fixtures, that
  * the locale data it submits is the committed ICU4X artifact, that each
  * expected outcome names the vector's identity and keeps 015's rules for an
@@ -53,6 +55,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 import { encode, digest as semanticDigest } from './framing.mjs'
 import { repeatsMember } from './strict-json.mjs'
+import { normalizeReference, parseReference, recompose } from './uri.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -159,6 +162,9 @@ const OBLIGATION_ID_PATTERN = '^015-(?:XV|AD|HV)-[0-9]{3}$'
 /** The same ID forms, as this script's own regular expressions. */
 const CASE_ID = /^015-[\da-z]+(?:-[\da-z]+)*$/
 const OBLIGATION_ID = /^015-(?:XV|AD|HV)-\d{3}$/
+
+/** A JSON number's text, the form a fixture writes a Snapshot number in. */
+const DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i
 
 /**
  * Each manifest array, with the `manifestKind` of the manifests it lists and
@@ -737,11 +743,12 @@ for (const entry of index.value.resolverConstructionCases ?? []) {
 
 // Each input admission case of a boundary kind names the constructing case
 // with the committed vector's identity, and its fixture and every body the
-// fixture references have their digests. Each kind has one admitted case,
-// which traces each pair of the kind and expects the normalized input this
-// script derives from the fixture, and one case for each row of the kind's
-// failure precedence in the Case Schema, which its ID names and whose reason
-// and pair it expects.
+// fixture references have their digests. Each kind has its admitted case and
+// a case for each row of the kind's failure precedence in the Case Schema,
+// and variations beside them, each named by the admitted case or a row's
+// case and then its name. An admitted one traces each pair of the kind and
+// expects the normalized input this script derives from the fixture, and a
+// refused one the reason and pair of the one row its ID names.
 const caseSchemaBody = named(index.value.caseSchema)
 const boundaryPrecedence = Object.fromEntries(
   Object.entries(caseSchemaBody?.failurePrecedence ?? {}).filter(([, rows]) => Array.isArray(rows))
@@ -775,6 +782,16 @@ const rowCaseId = (kind, row, rows) =>
   rows.filter(other => other.check === row.check).length > 1
     ? `015-admission-${SHORT[kind]}-${row.check}-${row.reason}`
     : `015-admission-${SHORT[kind]}-${row.check}`
+
+/**
+ * Whether a case ID names a case: it is that case's ID, or that ID and a
+ * variation's name.
+ *
+ * @param id - The case ID.
+ * @param named - The named case's ID.
+ * @returns Whether it does.
+ */
+const namesCase = (id, named) => id === named || id.startsWith(`${named}-`)
 
 /**
  * Order two strings by their UTF-8 bytes.
@@ -919,6 +936,89 @@ const committedSnapshot = snapshot =>
       vector.digest === snapshot?.digest &&
       isDeepStrictEqual(vector.snapshot, vectorNotation(snapshot?.snapshot))
   )
+
+/**
+ * Whether a fixture's Snapshot node stands for a vector's node: a number
+ * written as a JSON number of the same binary64 value however long, negative
+ * zero as zero, an object's [key, node] pairs under unique keys in any order,
+ * and every other node as the vector writes it.
+ *
+ * @param node - The fixture's node, in the Case Schema's notation.
+ * @param vector - The vector's node.
+ * @returns Whether it does.
+ */
+function sameNode(node, vector) {
+  if (node === null || typeof node !== 'object' || Object.keys(node).length !== 1) {
+    return false
+  }
+  const [[kind, own]] = Object.entries(node)
+  const other = vector?.[kind]
+  if (other === undefined) {
+    return false
+  }
+  switch (kind) {
+    case 'number':
+      return typeof own === 'string' && DECIMAL.test(own) && Number(own) === Number(other)
+    case 'array':
+      return (
+        Array.isArray(own) &&
+        own.length === other.length &&
+        own.every((item, at) => sameNode(item, other[at]))
+      )
+    case 'object':
+      return (
+        Array.isArray(own) &&
+        own.length === other.length &&
+        own.every(pair => Array.isArray(pair) && pair.length === 2) &&
+        new Set(own.map(pair => pair[0])).size === own.length &&
+        other.every(([key, value]) => {
+          const pair = own.find(candidate => candidate[0] === key)
+          return pair !== undefined && sameNode(pair[1], value)
+        })
+      )
+    default:
+      return isDeepStrictEqual(vectorNotation(node), vector)
+  }
+}
+
+/**
+ * A vector's node in the Case Schema's notation, which names a terminal
+ * marker's bound path `boundPath`.
+ *
+ * @param node - The node in the vectors' notation.
+ * @returns The node in the Case Schema's notation.
+ */
+function caseNotation(node) {
+  if (Array.isArray(node)) {
+    return node.map(caseNotation)
+  }
+  if (node === null || typeof node !== 'object') {
+    return node
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([name, value]) => [
+      name === 'bound' ? 'boundPath' : name,
+      caseNotation(value)
+    ])
+  )
+}
+
+/**
+ * The admitted Snapshot of a fixture whose Snapshot stands for a committed
+ * vector with that vector's digest: the vector's canonical tree and digest.
+ *
+ * @param snapshot - The fixture's Snapshot.
+ * @returns The admitted Snapshot, or undefined.
+ */
+function canonicalSnapshot(snapshot) {
+  const vector = snapshotVectors.find(
+    candidate =>
+      candidate.digest === snapshot?.digest && sameNode(snapshot?.snapshot, candidate.snapshot)
+  )
+  return vector === undefined
+    ? undefined
+    : { snapshot: caseNotation(vector.snapshot), digest: vector.digest }
+}
 const ROLES = ['node', 'member-key', 'member-value']
 
 /**
@@ -971,13 +1071,15 @@ function canonicalMappings(left, right) {
 }
 
 /**
- * The admitted sidecar of a fixture's call-site input.
+ * The admitted sidecar of a fixture's call-site input, under the capability
+ * that bounds its locator.
  *
  * @param input - The fixture's input.
+ * @param capability - The capability value.
  * @returns The sidecar, or undefined when its source is not UTF-8 or its
  *   revision is not the source's.
  */
-function callSite(input) {
+function callSite(input, capability) {
   const bytes = rawBytes(input?.source)
   const source = utf8(bytes)
   if (source === undefined || input.revision !== contentRevision(domains.callSiteSource, bytes)) {
@@ -996,8 +1098,9 @@ function callSite(input) {
       }))
       .sort(canonicalMappings)
   }
-  if (input.locator !== undefined) {
-    value.locator = { [input.locator.variant]: input.locator.payload }
+  const locator = locatorOf(input.locator, capability, programmaticLocator)
+  if (locator !== null) {
+    value.locator = locator
   }
   return json(value)
 }
@@ -1032,9 +1135,9 @@ const NORMALIZED = {
     committedSnapshot(fixture.input?.snapshot)
       ? pairOf(fixture.input)
       : undefined,
-  'programmatic-entry-snapshot': fixture =>
-    committedSnapshot(fixture.input) ? fixture.input : undefined,
-  'programmatic-call-site-evidence-input': fixture => callSite(fixture.input),
+  'programmatic-entry-snapshot': fixture => canonicalSnapshot(fixture.input),
+  'programmatic-call-site-evidence-input': fixture =>
+    callSite(fixture.input, fixture.capability?.json),
   'implementation-capability': fixture => ({ json: fixture.input?.json }),
   'safe-origin-kind': fixture =>
     fixture.candidate === fixture.slot ? { safeOriginKind: fixture.slot } : undefined,
@@ -1110,6 +1213,55 @@ function relativePath(payload) {
   )
 }
 
+/** Each scheme's default port, which a `safe-uri` leaves out. */
+const DEFAULT_PORTS = { http: '80', ws: '80', https: '443', wss: '443' }
+
+/**
+ * Whether a payload is a canonical `safe-uri`: an absolute URI with no query
+ * or fragment, of a scheme other than `file`, whose authority, when it has
+ * one, holds no user information, escapes no byte past ASCII, and has no
+ * port or the shortest decimal of one that is not its scheme's default, and
+ * which RFC 3986's syntax-based normalization leaves as it is.
+ *
+ * @param payload - The payload.
+ * @returns Whether it is.
+ */
+function safeUri(payload) {
+  const uri = parseReference(payload)
+  if (
+    uri === null ||
+    uri.scheme === undefined ||
+    uri.query !== undefined ||
+    uri.fragment !== undefined ||
+    uri.scheme === 'file'
+  ) {
+    return false
+  }
+  if (uri.authority !== undefined) {
+    const host = uri.authority.slice(uri.authority.lastIndexOf(']') + 1)
+    const port = host.includes(':') ? host.slice(host.indexOf(':') + 1) : undefined
+    if (
+      uri.authority.includes('@') ||
+      /%[89a-f]/i.test(uri.authority) ||
+      (port !== undefined && (!/^(?:0|[1-9]\d*)$/.test(port) || DEFAULT_PORTS[uri.scheme] === port))
+    ) {
+      return false
+    }
+  }
+  return recompose(normalizeReference(uri)) === payload
+}
+
+/**
+ * Whether a programmatic entry or a call-site sidecar admits a locator: a
+ * non-empty `safe-label` or a canonical `safe-uri`.
+ *
+ * @param variant - The candidate's variant.
+ * @param payload - Its payload.
+ * @returns Whether it does.
+ */
+const programmaticLocator = (variant, payload) =>
+  (variant === 'safe-label' && payload !== '') || (variant === 'safe-uri' && safeUri(payload))
+
 /**
  * An entry's admitted locator: the candidate, marked non-secret and within
  * the capability's locator bound, of a variant and payload the entry admits.
@@ -1156,7 +1308,7 @@ function commonNormalized(fixture) {
  * sidecar or its absence; and the selector's report.
  *
  * @param fixture - The step's fixture.
- * @returns The set, or undefined. A `safe-uri` locator is not derived here.
+ * @returns The set, or undefined.
  */
 function entryNormalized(fixture) {
   const entry = fixture.entry ?? {}
@@ -1189,11 +1341,10 @@ function entryNormalized(fixture) {
   const programmatic = entry['configuration-programmatic']
   const selector = entry['profile-selector-programmatic']
   const input = programmatic?.input ?? {}
-  const sidecar = input.callSite === undefined ? null : callSite(input.callSite)
+  const sidecar = input.callSite === undefined ? null : callSite(input.callSite, capability)
   if (
     programmatic?.candidate !== 'configuration-programmatic' ||
     selector?.candidate !== 'profile-selector-programmatic' ||
-    input.locator?.variant === 'safe-uri' ||
     !committedSnapshot(input.snapshot) ||
     input.revision !== input.snapshot?.digest ||
     sidecar === undefined
@@ -1205,11 +1356,7 @@ function entryNormalized(fixture) {
       snapshot: input.snapshot.snapshot,
       digest: input.snapshot.digest,
       ...pairOf(input),
-      locator: locatorOf(
-        input.locator,
-        capability,
-        (variant, payload) => variant === 'safe-label' && payload !== ''
-      ),
+      locator: locatorOf(input.locator, capability, programmaticLocator),
       callSite: sidecar
     },
     'profile-selector-programmatic': { selector: selector.input }
@@ -1347,7 +1494,7 @@ for (const entry of index.value.resolverInputAdmissionCases ?? []) {
   if (expected?.admitted === true) {
     const normalized = NORMALIZED[kind]?.(fixture)
     if (
-      entry.id !== `015-admission-${SHORT[kind]}-admitted` ||
+      !namesCase(entry.id, `015-admission-${SHORT[kind]}-admitted`) ||
       !isDeepStrictEqual(rules, [...new Set(rows.map(row => pair(row.reason)))]) ||
       normalized === undefined ||
       JSON.stringify(expected.normalizedInput) !== JSON.stringify(normalized)
@@ -1356,22 +1503,23 @@ for (const entry of index.value.resolverInputAdmissionCases ?? []) {
     }
     continue
   }
-  const row = rows.find(own => rowCaseId(kind, own, rows) === entry.id)
+  const matched = rows.filter(own => namesCase(entry.id, rowCaseId(kind, own, rows)))
   if (
-    row === undefined ||
-    expected?.failureReason !== row.reason ||
-    !isDeepStrictEqual(rules, [pair(row.reason)])
+    matched.length !== 1 ||
+    expected?.failureReason !== matched[0].reason ||
+    !isDeepStrictEqual(rules, [pair(matched[0].reason)])
   ) {
     fail(`${entry.path}: does not expect what the row its ID names refuses with`)
   }
 }
 for (const [kind, rows] of Object.entries(boundaryPrecedence)) {
-  const ids = [
+  const ids = new Set(admissionIds.get(kind) ?? [])
+  const own = [
     `015-admission-${SHORT[kind]}-admitted`,
     ...rows.map(row => rowCaseId(kind, row, rows))
-  ].sort(byBytes)
-  if (!isDeepStrictEqual([...(admissionIds.get(kind) ?? [])].sort(byBytes), ids)) {
-    fail(`index: ${kind} does not have its admitted case and one case for each row`)
+  ]
+  if (!own.every(id => ids.has(id))) {
+    fail(`index: ${kind} does not have its admitted case and a case for each row`)
   }
 }
 for (const form of Object.keys(STEP_FORMS)) {

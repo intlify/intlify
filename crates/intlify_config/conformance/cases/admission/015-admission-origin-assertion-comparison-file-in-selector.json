@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-origin-assertion-comparison-file-in-selector",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "safe-origin-kind",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-origin-assertion-comparison-file-in-selector.json",
+    "digest": "sha256:4878a54c1ad32fed784d5ae8b4b9c9f92810ce3c84cfe67c8eadb0d67c5ed33d"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "evidence-kind-incompatible",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.safe-origin-kind.evidence-kind-incompatible"
+    ],
+    "checkIds": []
+  }
+}

@@ -443,6 +443,11 @@
       "digest": "sha256:b504c0956bdc6cc317acaffc8df87c264f22a47a13323e5a164b58afa8bfc2d5"
     },
     {
+      "id": "015-admission-call-site-admitted-key-before-index",
+      "path": "cases/admission/015-admission-call-site-admitted-key-before-index.json",
+      "digest": "sha256:344d94f11fbfd0a35210183255e5cbd392ce23da310a3e1d314bac21015a8c05"
+    },
+    {
       "id": "015-admission-call-site-assertion-comparison",
       "path": "cases/admission/015-admission-call-site-assertion-comparison.json",
       "digest": "sha256:d48cc08cd7cb0446dbeba39e52c28b934317d9d99453679e20306c3c9bb6bcd1"
@@ -456,6 +461,21 @@
       "id": "015-admission-call-site-closed-shape-malformed-input",
       "path": "cases/admission/015-admission-call-site-closed-shape-malformed-input.json",
       "digest": "sha256:43b9c6976649c125bc72763a4f3795e351d0321092e3643cc685f41611763d20"
+    },
+    {
+      "id": "015-admission-call-site-closed-shape-malformed-input-index-fractional",
+      "path": "cases/admission/015-admission-call-site-closed-shape-malformed-input-index-fractional.json",
+      "digest": "sha256:d31b3212441aec793bb3c42c8ff60495917deffc246dcc6c17cbdd6df9c6a421"
+    },
+    {
+      "id": "015-admission-call-site-closed-shape-malformed-input-index-negative",
+      "path": "cases/admission/015-admission-call-site-closed-shape-malformed-input-index-negative.json",
+      "digest": "sha256:409c484c3fdad3493a4a638e5aa195045e396f5e0295adad885e531f8aca958b"
+    },
+    {
+      "id": "015-admission-call-site-closed-shape-malformed-input-index-past-u64",
+      "path": "cases/admission/015-admission-call-site-closed-shape-malformed-input-index-past-u64.json",
+      "digest": "sha256:896d5666b07c7b54060cb6d7c1899bea8bff2c2c054714ff7bf5a7ede5f9f2b2"
     },
     {
       "id": "015-admission-call-site-count-bounds",
@@ -503,6 +523,11 @@
       "digest": "sha256:8c3b7f66a75ee757018fe6b7204821dd5c8f8902f710ff77d443aca74528ec43"
     },
     {
+      "id": "015-admission-capability-admitted-minimum-vector",
+      "path": "cases/admission/015-admission-capability-admitted-minimum-vector.json",
+      "digest": "sha256:8472888e6893f4cc5f31e6b1b360b0dad9be8f57a0b6e8ddd4ec82eb0669659e"
+    },
+    {
       "id": "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch",
       "path": "cases/admission/015-admission-capability-assertion-comparison-capability-specification-identity-mismatch.json",
       "digest": "sha256:33c1fae16e3eb540ae9aa4e8e1622d7031c91e18cb56437cec0b1a85237d8e90"
@@ -528,6 +553,16 @@
       "digest": "sha256:9cc199110b5a90f04c0b51bf363d54bbd0fb89630ad1caa1d271801c273bfdf8"
     },
     {
+      "id": "015-admission-capability-value-rules-below-bootstrap-minimum-reserve",
+      "path": "cases/admission/015-admission-capability-value-rules-below-bootstrap-minimum-reserve.json",
+      "digest": "sha256:c82247f428002edc86afa1ce6b279c3af4dfe8163ff0c349581769cf9dc2a2de"
+    },
+    {
+      "id": "015-admission-capability-value-rules-below-bootstrap-minimum-single-marker",
+      "path": "cases/admission/015-admission-capability-value-rules-below-bootstrap-minimum-single-marker.json",
+      "digest": "sha256:be7b07fe3995e002a1773426b5184030ced3a150776bb09c779097137fca73ca"
+    },
+    {
       "id": "015-admission-capability-value-rules-incomplete-capability",
       "path": "cases/admission/015-admission-capability-value-rules-incomplete-capability.json",
       "digest": "sha256:9130bc2e2981559ebf68e12737f43409cd1699ccaa39576a4d223860f3466bc3"
@@ -543,6 +578,11 @@
       "digest": "sha256:141305875fbe8b013af4ea8c8995001e0d576ee2aa85fe58b798a955e2795028"
     },
     {
+      "id": "015-admission-capability-value-rules-non-canonical-bound-number",
+      "path": "cases/admission/015-admission-capability-value-rules-non-canonical-bound-number.json",
+      "digest": "sha256:38e684ff6506334115d72996d61b395e0f9cd9ff98507a73e5f4cf4898c6371a"
+    },
+    {
       "id": "015-admission-capability-value-rules-non-positive-bound",
       "path": "cases/admission/015-admission-capability-value-rules-non-positive-bound.json",
       "digest": "sha256:f014b77a6bef43306a993f522e0c0c35d16ebce8b67000e34b7a7047a54a7ff6"
@@ -556,6 +596,11 @@
       "id": "015-admission-collection-admitted",
       "path": "cases/admission/015-admission-collection-admitted.json",
       "digest": "sha256:ac3068516bbe05866afcc0aa6652f1744e159617bbb18d79d624a0be39edb617"
+    },
+    {
+      "id": "015-admission-collection-admitted-invalid-members",
+      "path": "cases/admission/015-admission-collection-admitted-invalid-members.json",
+      "digest": "sha256:e80ed3de7d7119ee635ff98f4bf1e3de873110d58de97168622ddaeeb0d9a7b1"
     },
     {
       "id": "015-admission-collection-container-form",
@@ -643,6 +688,66 @@
       "digest": "sha256:255a645951ea805746e64c092a8b7d3fc7f1c484e9559e67ba30530f829ed81f"
     },
     {
+      "id": "015-admission-entry-file-locator-absent-absolute",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-absolute.json",
+      "digest": "sha256:40101b60878803d8f3a8abf65951b05efa3bff9de53abf59df8c58e0d11e4e83"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-backslash",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-backslash.json",
+      "digest": "sha256:efa07529496f1327ec9daf6d82548b9cbd16d22e2f7b16484f3d166e5756794d"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-dot-segment",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-dot-segment.json",
+      "digest": "sha256:39e06bad9ad5d9fee2d36618869ed7d4ee53fb642779007263fd963192b991b3"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-drive-prefixed",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-drive-prefixed.json",
+      "digest": "sha256:4383da178e7e887b06a0829a1ba412443afa8c4f929900d46d65c0de9fe3f0f1"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-empty-segment",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-empty-segment.json",
+      "digest": "sha256:060fe58173f802c554587c07910232d934474da4cbb3e35b00265ac1cb0b9096"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-nul",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-nul.json",
+      "digest": "sha256:8f6266eb7b7f935b6b9ef160bbc37e993b586810d5ead7a0ca35291979d6e180"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-over-bound",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-over-bound.json",
+      "digest": "sha256:c833dac13a8893ce53432f23c824f62d5ee8bafba18a113acb58628f9ad4fe1b"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-rooted",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-rooted.json",
+      "digest": "sha256:43dd78793dd376ba0e3dfd9db96c3fd822738955e5bfaa5f4547a3041add7383"
+    },
+    {
+      "id": "015-admission-entry-file-locator-absent-unclassified",
+      "path": "cases/admission/015-admission-entry-file-locator-absent-unclassified.json",
+      "digest": "sha256:31069683ab9972d565dcbc8fcf961be072ae7ae8e17634429a30341f868b4349"
+    },
+    {
+      "id": "015-admission-entry-file-locator-at-max-bytes",
+      "path": "cases/admission/015-admission-entry-file-locator-at-max-bytes.json",
+      "digest": "sha256:f4a30cb2760693f6da7e8d6b2edd53c679dc79985b9fbce7f0bb5c2570ee5166"
+    },
+    {
+      "id": "015-admission-entry-file-locator-colon-and-non-ascii",
+      "path": "cases/admission/015-admission-entry-file-locator-colon-and-non-ascii.json",
+      "digest": "sha256:09bfcd6e33d3cde93e070217a771114564434661e83315026f52017bb57be2ec"
+    },
+    {
+      "id": "015-admission-entry-file-origin-before-value",
+      "path": "cases/admission/015-admission-entry-file-origin-before-value.json",
+      "digest": "sha256:81047c9f4df13eb04e3ed56f6e944f2f064862b59eea2340c26e3e9a62a9145d"
+    },
+    {
       "id": "015-admission-entry-file-rank-order",
       "path": "cases/admission/015-admission-entry-file-rank-order.json",
       "digest": "sha256:839a1f0670526c63a235682b3a79b5eb42840b504eeeef530d14126c05ce0dbc"
@@ -658,9 +763,29 @@
       "digest": "sha256:5a3ac49ecfd9a07bc0bbefeaa9ff72344c44f764436f1fd43e0931aecb47ce05"
     },
     {
+      "id": "015-admission-entry-file-refused-capability-unevaluated",
+      "path": "cases/admission/015-admission-entry-file-refused-capability-unevaluated.json",
+      "digest": "sha256:43e7e2127ca34b0832c91e1958b47eba6fc368b9fdc9689c9e1da5e706db5dbb"
+    },
+    {
       "id": "015-admission-entry-programmatic-admitted",
       "path": "cases/admission/015-admission-entry-programmatic-admitted.json",
       "digest": "sha256:2662bd35aaac6deca8ac5a799ac51eab3d83ea2b69480ad70b93cb565204c5f4"
+    },
+    {
+      "id": "015-admission-entry-programmatic-label-empty-beside-sidecar",
+      "path": "cases/admission/015-admission-entry-programmatic-label-empty-beside-sidecar.json",
+      "digest": "sha256:528bbb6f19ee17622bd48555388ad885508a3b408748c55b6618bec6a29b5d12"
+    },
+    {
+      "id": "015-admission-entry-programmatic-labels-composed-decomposed",
+      "path": "cases/admission/015-admission-entry-programmatic-labels-composed-decomposed.json",
+      "digest": "sha256:4c7402fbe54ee81ef2daf2934227a8c9887c41ffd0c08b679fd09cbeef50886a"
+    },
+    {
+      "id": "015-admission-entry-programmatic-labels-unclassified-and-canary",
+      "path": "cases/admission/015-admission-entry-programmatic-labels-unclassified-and-canary.json",
+      "digest": "sha256:ad9198f7b0eab1769825400b65290bec41bb65a319da08a3ede26a00227318b4"
     },
     {
       "id": "015-admission-entry-programmatic-no-call-site",
@@ -671,6 +796,56 @@
       "id": "015-admission-entry-programmatic-refused-snapshot",
       "path": "cases/admission/015-admission-entry-programmatic-refused-snapshot.json",
       "digest": "sha256:e4c6710e07ea13b98cba44afea6f486719a8719ef7caec5a52a7b3656d5a45a0"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-admitted",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-admitted.json",
+      "digest": "sha256:f0cb5f498716b07fb43045a3884e769c00996328efb17e6e807f0d05f017ed8c"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials.json",
+      "digest": "sha256:0b9edb21341ed9e90ae76e560139bf89f78e0ba2d42c74f2b72bb0c1e7db21c3"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port.json",
+      "digest": "sha256:096e623cc3607fa2d2814f3e5375ba3b5963f2e65ee4ed2a82adfb3030bece71"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved.json",
+      "digest": "sha256:afdcc630f197fdc76cd91defe8da6636d7a137ba9d5e1916c20cbb33e0ff65b2"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape.json",
+      "digest": "sha256:374dee0b58cdec809538f06c9e6cd0cfd11769c3edd81bd88c6b73d644f59e4d"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-over-bound",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-over-bound.json",
+      "digest": "sha256:700bcd23200538dda20ef8cbfd456a3d1e6f86c554cec286fe02aedafcca3622"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-query-and-fragment.json",
+      "digest": "sha256:ebeb9e47373f01237fd5d0cfbc0232027e2537538ace52d46b9b58a035f9e1df"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo.json",
+      "digest": "sha256:78216a231d74e3fe2af9817537f4c21f3741d6e8745320f3fd62bff3c3617e40"
+    },
+    {
+      "id": "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+      "path": "cases/admission/015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host.json",
+      "digest": "sha256:ecd756c351fde1c3b41ea644ee44d6d57b57fac7d6a461271d6e4d70740f62c9"
+    },
+    {
+      "id": "015-admission-entry-programmatic-sidecar-label-over-bound",
+      "path": "cases/admission/015-admission-entry-programmatic-sidecar-label-over-bound.json",
+      "digest": "sha256:08feb2fc30f3ef527e3760595d753db830dcd5c9b883ced04dcfa28c0683ef46"
     },
     {
       "id": "015-admission-entry-programmatic-value-order",
@@ -723,6 +898,16 @@
       "digest": "sha256:36f31b67ad0f21b900af0794d6522dbc60366d2b87a760aecc06e5a979864f6f"
     },
     {
+      "id": "015-admission-file-source-admitted-payload-colon",
+      "path": "cases/admission/015-admission-file-source-admitted-payload-colon.json",
+      "digest": "sha256:68a5c8414fc003e6679a90b7708224dc6dc2aa450709100da1089f92287a4a1b"
+    },
+    {
+      "id": "015-admission-file-source-admitted-versioned-tag",
+      "path": "cases/admission/015-admission-file-source-admitted-versioned-tag.json",
+      "digest": "sha256:f5f9d4a16819756122118405b58afbd444a36e8cc3f18f0f082a263c911e5b77"
+    },
+    {
       "id": "015-admission-file-source-assertion-comparison",
       "path": "cases/admission/015-admission-file-source-assertion-comparison.json",
       "digest": "sha256:3568851362d63c0ddd3bf782a1b60fcc8ab2ebe762dfb60805a56f2ad7ee6255"
@@ -756,6 +941,51 @@
       "id": "015-admission-file-source-value-rules-unstable-source-identity",
       "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity.json",
       "digest": "sha256:c883bd87d82afaaf02663db5207dfde5d7fffb8961f964eb4599c3387cb3993c"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen.json",
+      "digest": "sha256:f909b8dadbe2c4776699e4bf0390253c3d71d4779b97d6126a39f48e71fd7a62"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-empty-name",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-empty-name.json",
+      "digest": "sha256:6b11545cc5c14c6a75f42bfdf9625d8c57761980ecf84b3bb0f63232bd0297d1"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-empty-payload",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-empty-payload.json",
+      "digest": "sha256:cf4df7372cb44775ed9acd5fa473294f498874c1a4e107b7be3311dad90915f0"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version.json",
+      "digest": "sha256:4c30a4a4b3781e1f9f85725b368491118bcd4faba49e2fcb017de2f9fe6a0c29"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-no-colon",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-no-colon.json",
+      "digest": "sha256:dd6caf9a393bd169a152fe28ab97a25b3c41a6455af2b68bb4b992658fd8aaa8"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-path",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-path.json",
+      "digest": "sha256:a93eb4d4b65827dee98712ea573be4dd6a7557fb2dfa2ddca423b8971f85b01b"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-underscore",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-underscore.json",
+      "digest": "sha256:9015cdb125e3b09e6f178b8fa157a978449277664b687c2905a4a269e82f44e5"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-uppercase",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-uppercase.json",
+      "digest": "sha256:b45aca35eff6680141f15df0155fbaa95dfd17e068092810a5c597fd812f2680"
+    },
+    {
+      "id": "015-admission-file-source-value-rules-unstable-source-identity-uri",
+      "path": "cases/admission/015-admission-file-source-value-rules-unstable-source-identity-uri.json",
+      "digest": "sha256:84f1d39ef94aade8957d8ecdd57d7cf432fe0cd2252afa2d0b5a6eb49ffa1393"
     },
     {
       "id": "015-admission-locale-data-admitted",
@@ -803,6 +1033,16 @@
       "digest": "sha256:e22f26680d2e1faf132d3367cac954509d92f8485af4d9c8b6dddcf616dfda41"
     },
     {
+      "id": "015-admission-origin-assertion-comparison-capability-in-collection",
+      "path": "cases/admission/015-admission-origin-assertion-comparison-capability-in-collection.json",
+      "digest": "sha256:2e05ebae58430ada9aebfd8bc2b4dd877f9034f601e1d1235ca66bafec6d124c"
+    },
+    {
+      "id": "015-admission-origin-assertion-comparison-file-in-selector",
+      "path": "cases/admission/015-admission-origin-assertion-comparison-file-in-selector.json",
+      "digest": "sha256:1424eb21411e4f04d4642658815b2c59075f96d1f098774e1698b74ef9253348"
+    },
+    {
       "id": "015-admission-origin-closed-shape",
       "path": "cases/admission/015-admission-origin-closed-shape.json",
       "digest": "sha256:e6515b38828fff8b96df0370f42a8bb06390a70fbe114cba5f1bda17cae03bb6"
@@ -818,6 +1058,11 @@
       "digest": "sha256:0514e7cdd3b8399325f367531b36fe80b0b0ff2b9f6631706a93c9b9d505559f"
     },
     {
+      "id": "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot",
+      "path": "cases/admission/015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot.json",
+      "digest": "sha256:1c7152d1fbfcd91e77f3cd1cc24b5476983e88a680534fb67ce91fdc73be7eac"
+    },
+    {
       "id": "015-admission-origin-value-rules-unknown-safe-origin-kind",
       "path": "cases/admission/015-admission-origin-value-rules-unknown-safe-origin-kind.json",
       "digest": "sha256:dafb72b7979e55696ef9be15868b65e80b97150cfcb567aa944297e04cc94b9f"
@@ -826,6 +1071,31 @@
       "id": "015-admission-selector-admitted",
       "path": "cases/admission/015-admission-selector-admitted.json",
       "digest": "sha256:73f4c5bca0462ee67636270483530fd06f9aadf995572b1809f14f59d750fa20"
+    },
+    {
+      "id": "015-admission-selector-admitted-invalid-type-array",
+      "path": "cases/admission/015-admission-selector-admitted-invalid-type-array.json",
+      "digest": "sha256:e2ffca6691affe1bedd10efc92c12276a2383d32bf55fe5cf44b7168b691370f"
+    },
+    {
+      "id": "015-admission-selector-admitted-invalid-type-boolean",
+      "path": "cases/admission/015-admission-selector-admitted-invalid-type-boolean.json",
+      "digest": "sha256:31b08441fe2bdb7fdea7016b42777bae6b69bd9da1465fa34695fae91a45d3cd"
+    },
+    {
+      "id": "015-admission-selector-admitted-invalid-type-null",
+      "path": "cases/admission/015-admission-selector-admitted-invalid-type-null.json",
+      "digest": "sha256:9eb2fea53b30072ca85394d4544cf5072fd0529348f6a02a2a936eadce1b5726"
+    },
+    {
+      "id": "015-admission-selector-admitted-invalid-type-number",
+      "path": "cases/admission/015-admission-selector-admitted-invalid-type-number.json",
+      "digest": "sha256:113ec2b5f6d82b63a17b194e28a6161a48d3e936904dc778bb00e9c5ee32fd56"
+    },
+    {
+      "id": "015-admission-selector-admitted-invalid-type-object",
+      "path": "cases/admission/015-admission-selector-admitted-invalid-type-object.json",
+      "digest": "sha256:1c12d5b675d27ba5f627d6431189c56608b8455c0958e9611397bca4c40c0cc9"
     },
     {
       "id": "015-admission-selector-closed-shape",
@@ -848,6 +1118,21 @@
       "digest": "sha256:d7d7424cda146d722a5d011594d084eafffcfb2b097444384543ff12deb58101"
     },
     {
+      "id": "015-admission-snapshot-admitted-exact-reserve",
+      "path": "cases/admission/015-admission-snapshot-admitted-exact-reserve.json",
+      "digest": "sha256:face43fc9ffba73bb711405738f373a1b25026d38b4b4f6c3485c08e7d475179"
+    },
+    {
+      "id": "015-admission-snapshot-admitted-non-shortest-number",
+      "path": "cases/admission/015-admission-snapshot-admitted-non-shortest-number.json",
+      "digest": "sha256:40551a6204a87733a86504952b7c06897c1b3e364c928cd35d70c98915c52ec5"
+    },
+    {
+      "id": "015-admission-snapshot-admitted-terminal-marker",
+      "path": "cases/admission/015-admission-snapshot-admitted-terminal-marker.json",
+      "digest": "sha256:5bb07cdb27a6d84158c9654a1d23efafc4765097cfbdc1681c7c300062d63d66"
+    },
+    {
       "id": "015-admission-snapshot-assertion-comparison",
       "path": "cases/admission/015-admission-snapshot-assertion-comparison.json",
       "digest": "sha256:6f1ebe4278bf8ed4f7374e59dac5d0281b98b43a62aa66eecf3205f826bb97bf"
@@ -868,6 +1153,11 @@
       "digest": "sha256:8e56a8f0f2ec9cd33cacdc35f5827a9874da720f0c04e8f70a49b4dd9656a96f"
     },
     {
+      "id": "015-admission-snapshot-raw-bounds-marker-past-reserve",
+      "path": "cases/admission/015-admission-snapshot-raw-bounds-marker-past-reserve.json",
+      "digest": "sha256:6298eca0898cdcbe4b813b7e688b3f8e5bb56cc60c80711a7be84aca41111d1e"
+    },
+    {
       "id": "015-admission-snapshot-unsafe-host-inspection",
       "path": "cases/admission/015-admission-snapshot-unsafe-host-inspection.json",
       "digest": "sha256:6d3936901da6ac2d7e0191ad7c91e4441820de9fcb3a39d30daced4484e3e173"
@@ -876,6 +1166,26 @@
       "id": "015-admission-snapshot-value-rules",
       "path": "cases/admission/015-admission-snapshot-value-rules.json",
       "digest": "sha256:bc21eedefc4e1644ffb6d62044ca760b33fcdaafa444f12e4eda789beaaec6b9"
+    },
+    {
+      "id": "015-admission-snapshot-value-rules-non-finite-number",
+      "path": "cases/admission/015-admission-snapshot-value-rules-non-finite-number.json",
+      "digest": "sha256:ffcafdf080a1467027070ae0f355c7d54f6058732a33b530140b4c2b3011e6b3"
+    },
+    {
+      "id": "015-admission-snapshot-value-rules-non-terminal-marker",
+      "path": "cases/admission/015-admission-snapshot-value-rules-non-terminal-marker.json",
+      "digest": "sha256:cb7a473033cb989880d9ad8ad2f3c18c54ebd74a76e13a3310854d1b45041234"
+    },
+    {
+      "id": "015-admission-snapshot-value-rules-repeated-key",
+      "path": "cases/admission/015-admission-snapshot-value-rules-repeated-key.json",
+      "digest": "sha256:84393b3cb47926c1323b0e14f25e1e3e42cf6f59dc5fd8b7f138de60d7fefae9"
+    },
+    {
+      "id": "015-admission-snapshot-value-rules-wrong-witness",
+      "path": "cases/admission/015-admission-snapshot-value-rules-wrong-witness.json",
+      "digest": "sha256:016cd39e409cbfa662e7c9d101ec7be757c1f7d5df9aafac5925ddfa86b4babb"
     },
     {
       "id": "015-admission-specification-admitted",

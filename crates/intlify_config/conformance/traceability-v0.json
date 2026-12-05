@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 492,
-      "mapped": 492,
+      "subjects": 554,
+      "mapped": 554,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -3898,9 +3898,38 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-selector-admitted",
+        "015-admission-selector-admitted-invalid-type-array",
+        "015-admission-selector-admitted-invalid-type-boolean",
+        "015-admission-selector-admitted-invalid-type-null",
+        "015-admission-selector-admitted-invalid-type-number",
+        "015-admission-selector-admitted-invalid-type-object",
         "015-admission-selector-value-rules"
       ]
     },
@@ -3918,9 +3947,38 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-selector-admitted",
+        "015-admission-selector-admitted-invalid-type-array",
+        "015-admission-selector-admitted-invalid-type-boolean",
+        "015-admission-selector-admitted-invalid-type-null",
+        "015-admission-selector-admitted-invalid-type-number",
+        "015-admission-selector-admitted-invalid-type-object",
         "015-admission-selector-closed-shape"
       ]
     },
@@ -3938,11 +3996,40 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-file-rank-order",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-programmatic-value-order",
         "015-admission-selector-admitted",
+        "015-admission-selector-admitted-invalid-type-array",
+        "015-admission-selector-admitted-invalid-type-boolean",
+        "015-admission-selector-admitted-invalid-type-null",
+        "015-admission-selector-admitted-invalid-type-number",
+        "015-admission-selector-admitted-invalid-type-object",
         "015-admission-selector-unsafe-host-inspection"
       ]
     },
@@ -3960,7 +4047,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-missing-input-missing-source-identity"
       ]
     },
@@ -3978,7 +4078,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-missing-input-missing-source-revision"
       ]
     },
@@ -3996,7 +4109,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-raw-bounds-over-bound-source-identity"
       ]
     },
@@ -4014,7 +4140,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-raw-bounds-over-bound-source-revision"
       ]
     },
@@ -4032,7 +4171,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-assertion-comparison"
       ]
     },
@@ -4050,7 +4202,20 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-value-rules-unbound-source-revision"
       ]
     },
@@ -4068,9 +4233,32 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
+        "015-admission-entry-file-origin-before-value",
         "015-admission-entry-file-rank-order",
         "015-admission-file-source-admitted",
-        "015-admission-file-source-value-rules-unstable-source-identity"
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
+        "015-admission-file-source-value-rules-unstable-source-identity",
+        "015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen",
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-name",
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-payload",
+        "015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version",
+        "015-admission-file-source-value-rules-unstable-source-identity-no-colon",
+        "015-admission-file-source-value-rules-unstable-source-identity-path",
+        "015-admission-file-source-value-rules-unstable-source-identity-underscore",
+        "015-admission-file-source-value-rules-unstable-source-identity-uppercase",
+        "015-admission-file-source-value-rules-unstable-source-identity-uri"
       ]
     },
     {
@@ -4086,7 +4274,10 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-value-rules-below-bootstrap-minimum",
+        "015-admission-capability-value-rules-below-bootstrap-minimum-reserve",
+        "015-admission-capability-value-rules-below-bootstrap-minimum-single-marker",
         "015-admission-common-admitted"
       ]
     },
@@ -4103,6 +4294,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch",
         "015-admission-common-admitted"
       ]
@@ -4120,6 +4312,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-assertion-comparison-capability-specification-revision-mismatch",
         "015-admission-common-admitted"
       ]
@@ -4137,6 +4330,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-value-rules-incomplete-capability",
         "015-admission-common-admitted"
       ]
@@ -4154,6 +4348,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-closed-shape",
         "015-admission-capability-value-rules-malformed-capability",
         "015-admission-common-admitted",
@@ -4173,6 +4368,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-missing-input",
         "015-admission-common-admitted"
       ]
@@ -4190,7 +4386,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-value-rules-non-canonical-bound",
+        "015-admission-capability-value-rules-non-canonical-bound-number",
         "015-admission-common-admitted"
       ]
     },
@@ -4207,6 +4405,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-value-rules-non-positive-bound",
         "015-admission-common-admitted"
       ]
@@ -4224,6 +4423,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-value-rules-unrepresentable-bound",
         "015-admission-common-admitted"
       ]
@@ -4502,9 +4702,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-repeated-member",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4520,9 +4734,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-closed-shape-invalid-utf8-source",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-programmatic-value-order"
       ]
     },
@@ -4539,9 +4767,26 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-closed-shape-malformed-input",
+        "015-admission-call-site-closed-shape-malformed-input-index-fractional",
+        "015-admission-call-site-closed-shape-malformed-input-index-negative",
+        "015-admission-call-site-closed-shape-malformed-input-index-past-u64",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4557,9 +4802,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-value-rules-missing-source-identity",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4575,9 +4834,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-value-rules-missing-source-revision",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4593,10 +4866,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-count-bounds",
         "015-admission-call-site-raw-bounds",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4612,9 +4899,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-assertion-comparison",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4630,9 +4931,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-value-rules-unbound-source-revision",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4648,9 +4963,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-unsafe-host-inspection",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4666,9 +4995,23 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-value-rules-unstable-source-identity",
         "015-admission-entry-programmatic-admitted",
-        "015-admission-entry-programmatic-no-call-site"
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
+        "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -4684,7 +5027,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-missing-input-missing-entry-identity"
       ]
@@ -4702,7 +5058,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-missing-input-missing-entry-revision"
       ]
@@ -4720,7 +5089,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-raw-bounds-over-bound-entry-identity"
       ]
@@ -4738,7 +5120,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-raw-bounds-over-bound-entry-revision"
       ]
@@ -4756,7 +5151,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-assertion-comparison"
       ]
@@ -4774,7 +5182,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-value-rules-unbound-entry-revision"
       ]
@@ -4792,7 +5213,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-programmatic-value-order",
         "015-admission-entry-source-admitted",
         "015-admission-entry-source-value-rules-unstable-entry-identity"
@@ -4811,9 +5245,25 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
         "015-admission-entry-programmatic-refused-snapshot",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-closed-shape"
       ]
     },
@@ -4830,8 +5280,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-missing-input"
       ]
     },
@@ -4848,8 +5314,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-assertion-comparison"
       ]
     },
@@ -4866,10 +5348,31 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-raw-bounds",
-        "015-admission-snapshot-value-rules"
+        "015-admission-snapshot-raw-bounds-marker-past-reserve",
+        "015-admission-snapshot-value-rules",
+        "015-admission-snapshot-value-rules-non-finite-number",
+        "015-admission-snapshot-value-rules-non-terminal-marker",
+        "015-admission-snapshot-value-rules-repeated-key",
+        "015-admission-snapshot-value-rules-wrong-witness"
       ]
     },
     {
@@ -4885,8 +5388,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-unsafe-host-inspection"
       ]
     },
@@ -5128,10 +5647,36 @@
         "015-admission-common-admitted",
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-origin-admitted",
-        "015-admission-origin-assertion-comparison"
+        "015-admission-origin-assertion-comparison",
+        "015-admission-origin-assertion-comparison-capability-in-collection",
+        "015-admission-origin-assertion-comparison-file-in-selector"
       ]
     },
     {
@@ -5151,8 +5696,32 @@
         "015-admission-common-rank-order",
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-origin-admitted",
         "015-admission-origin-missing-input"
       ]
@@ -5173,10 +5742,36 @@
         "015-admission-common-rank-order",
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
+        "015-admission-entry-file-origin-before-value",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-origin-admitted",
-        "015-admission-origin-value-rules-non-canonical-safe-origin-kind"
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot"
       ]
     },
     {
@@ -5195,9 +5790,33 @@
         "015-admission-common-refused-capability",
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
         "015-admission-entry-file-refused-capability-origin",
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-origin-admitted",
         "015-admission-origin-closed-shape",
         "015-admission-origin-value-rules-unknown-safe-origin-kind"
@@ -5216,6 +5835,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-raw-bounds",
         "015-admission-common-admitted"
       ]
@@ -5233,6 +5853,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-container-form",
         "015-admission-common-admitted"
       ]
@@ -5250,6 +5871,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-missing-input",
         "015-admission-common-admitted"
       ]
@@ -5267,6 +5889,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-strict-syntax",
         "015-admission-collection-value-rules",
         "015-admission-common-admitted"
@@ -5285,6 +5908,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-unsafe-host-inspection",
         "015-admission-common-admitted"
       ]
@@ -5893,6 +6517,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-selector-admitted",
+        "015-admission-selector-admitted-invalid-type-array",
+        "015-admission-selector-admitted-invalid-type-boolean",
+        "015-admission-selector-admitted-invalid-type-null",
+        "015-admission-selector-admitted-invalid-type-number",
+        "015-admission-selector-admitted-invalid-type-object",
         "015-admission-selector-closed-shape",
         "015-admission-selector-unsafe-host-inspection",
         "015-admission-selector-value-rules"
@@ -5911,13 +6540,24 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-file-source-admitted",
+        "015-admission-file-source-admitted-payload-colon",
+        "015-admission-file-source-admitted-versioned-tag",
         "015-admission-file-source-assertion-comparison",
         "015-admission-file-source-missing-input-missing-source-identity",
         "015-admission-file-source-missing-input-missing-source-revision",
         "015-admission-file-source-raw-bounds-over-bound-source-identity",
         "015-admission-file-source-raw-bounds-over-bound-source-revision",
         "015-admission-file-source-value-rules-unbound-source-revision",
-        "015-admission-file-source-value-rules-unstable-source-identity"
+        "015-admission-file-source-value-rules-unstable-source-identity",
+        "015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen",
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-name",
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-payload",
+        "015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version",
+        "015-admission-file-source-value-rules-unstable-source-identity-no-colon",
+        "015-admission-file-source-value-rules-unstable-source-identity-path",
+        "015-admission-file-source-value-rules-unstable-source-identity-underscore",
+        "015-admission-file-source-value-rules-unstable-source-identity-uppercase",
+        "015-admission-file-source-value-rules-unstable-source-identity-uri"
       ]
     },
     {
@@ -5933,14 +6573,18 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-capability-admitted",
+        "015-admission-capability-admitted-minimum-vector",
         "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch",
         "015-admission-capability-assertion-comparison-capability-specification-revision-mismatch",
         "015-admission-capability-closed-shape",
         "015-admission-capability-missing-input",
         "015-admission-capability-value-rules-below-bootstrap-minimum",
+        "015-admission-capability-value-rules-below-bootstrap-minimum-reserve",
+        "015-admission-capability-value-rules-below-bootstrap-minimum-single-marker",
         "015-admission-capability-value-rules-incomplete-capability",
         "015-admission-capability-value-rules-malformed-capability",
         "015-admission-capability-value-rules-non-canonical-bound",
+        "015-admission-capability-value-rules-non-canonical-bound-number",
         "015-admission-capability-value-rules-non-positive-bound",
         "015-admission-capability-value-rules-unrepresentable-bound"
       ]
@@ -6023,9 +6667,13 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-admitted",
+        "015-admission-call-site-admitted-key-before-index",
         "015-admission-call-site-assertion-comparison",
         "015-admission-call-site-closed-shape-invalid-utf8-source",
         "015-admission-call-site-closed-shape-malformed-input",
+        "015-admission-call-site-closed-shape-malformed-input-index-fractional",
+        "015-admission-call-site-closed-shape-malformed-input-index-negative",
+        "015-admission-call-site-closed-shape-malformed-input-index-past-u64",
         "015-admission-call-site-count-bounds",
         "015-admission-call-site-raw-bounds",
         "015-admission-call-site-repeated-member",
@@ -6071,12 +6719,20 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-snapshot-admitted",
+        "015-admission-snapshot-admitted-exact-reserve",
+        "015-admission-snapshot-admitted-non-shortest-number",
+        "015-admission-snapshot-admitted-terminal-marker",
         "015-admission-snapshot-assertion-comparison",
         "015-admission-snapshot-closed-shape",
         "015-admission-snapshot-missing-input",
         "015-admission-snapshot-raw-bounds",
+        "015-admission-snapshot-raw-bounds-marker-past-reserve",
         "015-admission-snapshot-unsafe-host-inspection",
-        "015-admission-snapshot-value-rules"
+        "015-admission-snapshot-value-rules",
+        "015-admission-snapshot-value-rules-non-finite-number",
+        "015-admission-snapshot-value-rules-non-terminal-marker",
+        "015-admission-snapshot-value-rules-repeated-key",
+        "015-admission-snapshot-value-rules-wrong-witness"
       ]
     },
     {
@@ -6140,9 +6796,12 @@
       "evidence": [
         "015-admission-origin-admitted",
         "015-admission-origin-assertion-comparison",
+        "015-admission-origin-assertion-comparison-capability-in-collection",
+        "015-admission-origin-assertion-comparison-file-in-selector",
         "015-admission-origin-closed-shape",
         "015-admission-origin-missing-input",
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot",
         "015-admission-origin-value-rules-unknown-safe-origin-kind"
       ]
     },
@@ -6159,6 +6818,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted",
+        "015-admission-collection-admitted-invalid-members",
         "015-admission-collection-container-form",
         "015-admission-collection-missing-input",
         "015-admission-collection-raw-bounds",
@@ -6181,14 +6841,29 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
+        "015-admission-entry-file-origin-before-value",
         "015-admission-entry-file-rank-order",
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
+        "015-admission-entry-file-refused-capability-unevaluated",
         "015-admission-origin-admitted",
         "015-admission-origin-assertion-comparison",
+        "015-admission-origin-assertion-comparison-file-in-selector",
         "015-admission-origin-closed-shape",
         "015-admission-origin-missing-input",
         "015-admission-origin-value-rules-non-canonical-safe-origin-kind",
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot",
         "015-admission-origin-value-rules-unknown-safe-origin-kind",
         "015-artifact-collection-reordered",
         "015-artifact-conflict-group-conflicting-content",
@@ -6500,8 +7175,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
         "015-admission-entry-programmatic-refused-snapshot",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-programmatic-value-order",
         "015-admission-origin-assertion-comparison",
         "015-artifact-collection-reordered",
@@ -6831,6 +7519,7 @@
         "015-admission-common-origin-before-value",
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
+        "015-admission-origin-assertion-comparison-capability-in-collection",
         "015-artifact-collection-reordered",
         "015-artifact-conflict-group-conflicting-content",
         "015-artifact-member-duplicate-envelope",
@@ -7821,6 +8510,7 @@
         "015-admission-common-origin-before-value",
         "015-admission-common-rank-order",
         "015-admission-common-refused-capability",
+        "015-admission-origin-assertion-comparison-capability-in-collection",
         "015-artifact-collection-reordered",
         "015-artifact-conflict-group-conflicting-content",
         "015-artifact-member-duplicate-envelope",
@@ -8479,9 +9169,23 @@
       "evidence": [
         "015-admission-entry-file-admitted",
         "015-admission-entry-file-locator-absence",
+        "015-admission-entry-file-locator-absent-absolute",
+        "015-admission-entry-file-locator-absent-backslash",
+        "015-admission-entry-file-locator-absent-dot-segment",
+        "015-admission-entry-file-locator-absent-drive-prefixed",
+        "015-admission-entry-file-locator-absent-empty-segment",
+        "015-admission-entry-file-locator-absent-nul",
+        "015-admission-entry-file-locator-absent-over-bound",
+        "015-admission-entry-file-locator-absent-rooted",
+        "015-admission-entry-file-locator-absent-unclassified",
+        "015-admission-entry-file-locator-at-max-bytes",
+        "015-admission-entry-file-locator-colon-and-non-ascii",
+        "015-admission-entry-file-origin-before-value",
         "015-admission-entry-file-rank-order",
         "015-admission-entry-file-refused-capability",
         "015-admission-entry-file-refused-capability-origin",
+        "015-admission-entry-file-refused-capability-unevaluated",
+        "015-admission-origin-assertion-comparison-file-in-selector",
         "015-artifact-collection-reordered",
         "015-artifact-conflict-group-conflicting-content",
         "015-artifact-member-duplicate-envelope",
@@ -8792,8 +9496,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted",
+        "015-admission-entry-programmatic-label-empty-beside-sidecar",
+        "015-admission-entry-programmatic-labels-composed-decomposed",
+        "015-admission-entry-programmatic-labels-unclassified-and-canary",
         "015-admission-entry-programmatic-no-call-site",
         "015-admission-entry-programmatic-refused-snapshot",
+        "015-admission-entry-programmatic-safe-uri-admitted",
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials",
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port",
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved",
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape",
+        "015-admission-entry-programmatic-safe-uri-over-bound",
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment",
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo",
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host",
+        "015-admission-entry-programmatic-sidecar-label-over-bound",
         "015-admission-entry-programmatic-value-order",
         "015-artifact-collection-reordered",
         "015-artifact-conflict-group-conflicting-content",
@@ -11500,6 +12217,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-call-site-admitted-key-before-index"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-call-site-admitted-key-before-index"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-call-site-assertion-comparison"
       },
       "classes": [
@@ -11540,6 +12272,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-call-site-closed-shape-malformed-input"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-call-site-closed-shape-malformed-input-index-fractional"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-call-site-closed-shape-malformed-input-index-fractional"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-call-site-closed-shape-malformed-input-index-negative"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-call-site-closed-shape-malformed-input-index-negative"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-call-site-closed-shape-malformed-input-index-past-u64"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-call-site-closed-shape-malformed-input-index-past-u64"
       ]
     },
     {
@@ -11680,6 +12457,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-capability-admitted-minimum-vector"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-capability-admitted-minimum-vector"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-capability-assertion-comparison-capability-specification-identity-mismatch"
       },
       "classes": [
@@ -11755,6 +12547,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-capability-value-rules-below-bootstrap-minimum-reserve"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-capability-value-rules-below-bootstrap-minimum-reserve"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-capability-value-rules-below-bootstrap-minimum-single-marker"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-capability-value-rules-below-bootstrap-minimum-single-marker"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-capability-value-rules-incomplete-capability"
       },
       "classes": [
@@ -11800,6 +12622,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-capability-value-rules-non-canonical-bound-number"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-capability-value-rules-non-canonical-bound-number"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-capability-value-rules-non-positive-bound"
       },
       "classes": [
@@ -11840,6 +12677,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-collection-admitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-collection-admitted-invalid-members"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-collection-admitted-invalid-members"
       ]
     },
     {
@@ -12100,6 +12952,186 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-absolute"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-absolute"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-backslash"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-backslash"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-dot-segment"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-dot-segment"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-drive-prefixed"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-drive-prefixed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-empty-segment"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-empty-segment"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-nul"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-nul"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-over-bound"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-over-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-rooted"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-rooted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-absent-unclassified"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-absent-unclassified"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-at-max-bytes"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-at-max-bytes"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-locator-colon-and-non-ascii"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-locator-colon-and-non-ascii"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-file-origin-before-value"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-origin-before-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-entry-file-rank-order"
       },
       "classes": [
@@ -12145,6 +13177,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-entry-file-refused-capability-unevaluated"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-file-refused-capability-unevaluated"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-entry-programmatic-admitted"
       },
       "classes": [
@@ -12155,6 +13202,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-admitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-label-empty-beside-sidecar"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-label-empty-beside-sidecar"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-labels-composed-decomposed"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-labels-composed-decomposed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-labels-unclassified-and-canary"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-labels-unclassified-and-canary"
       ]
     },
     {
@@ -12185,6 +13277,156 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-entry-programmatic-refused-snapshot"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-admitted"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-admitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-dot-segment-and-credentials"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-file-scheme-and-default-port"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-lowercase-escape-and-encoded-unreserved"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-non-shortest-port-and-malformed-escape"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-over-bound"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-over-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-query-and-fragment"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-query-and-fragment"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-unicode-host-and-userinfo"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-safe-uri-uppercase-scheme-and-uppercase-host"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-entry-programmatic-sidecar-label-over-bound"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-entry-programmatic-sidecar-label-over-bound"
       ]
     },
     {
@@ -12340,6 +13582,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-file-source-admitted-payload-colon"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-admitted-payload-colon"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-admitted-versioned-tag"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-admitted-versioned-tag"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-file-source-assertion-comparison"
       },
       "classes": [
@@ -12440,6 +13712,141 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-file-source-value-rules-unstable-source-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-edge-hyphen"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-empty-name"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-name"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-empty-payload"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-empty-payload"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-leading-zero-version"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-no-colon"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-no-colon"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-path"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-path"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-underscore"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-underscore"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-uppercase"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-uppercase"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-file-source-value-rules-unstable-source-identity-uri"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-file-source-value-rules-unstable-source-identity-uri"
       ]
     },
     {
@@ -12580,6 +13987,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-origin-assertion-comparison-capability-in-collection"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-origin-assertion-comparison-capability-in-collection"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-origin-assertion-comparison-file-in-selector"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-origin-assertion-comparison-file-in-selector"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-origin-closed-shape"
       },
       "classes": [
@@ -12625,6 +14062,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-origin-value-rules-non-canonical-safe-origin-kind-other-slot"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-origin-value-rules-unknown-safe-origin-kind"
       },
       "classes": [
@@ -12650,6 +14102,81 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-selector-admitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-selector-admitted-invalid-type-array"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-selector-admitted-invalid-type-array"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-selector-admitted-invalid-type-boolean"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-selector-admitted-invalid-type-boolean"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-selector-admitted-invalid-type-null"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-selector-admitted-invalid-type-null"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-selector-admitted-invalid-type-number"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-selector-admitted-invalid-type-number"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-selector-admitted-invalid-type-object"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-selector-admitted-invalid-type-object"
       ]
     },
     {
@@ -12715,6 +14242,51 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-snapshot-admitted-exact-reserve"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-admitted-exact-reserve"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-admitted-non-shortest-number"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-admitted-non-shortest-number"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-admitted-terminal-marker"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-admitted-terminal-marker"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-snapshot-assertion-comparison"
       },
       "classes": [
@@ -12775,6 +14347,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-admission-snapshot-raw-bounds-marker-past-reserve"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-raw-bounds-marker-past-reserve"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-admission-snapshot-unsafe-host-inspection"
       },
       "classes": [
@@ -12800,6 +14387,66 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-admission-snapshot-value-rules"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-value-rules-non-finite-number"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-value-rules-non-finite-number"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-value-rules-non-terminal-marker"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-value-rules-non-terminal-marker"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-value-rules-repeated-key"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-value-rules-repeated-key"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-admission-snapshot-value-rules-wrong-witness"
+      },
+      "classes": [
+        "resolver-input-admission"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-admission-snapshot-value-rules-wrong-witness"
       ]
     },
     {

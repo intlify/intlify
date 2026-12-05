@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-call-site-closed-shape-malformed-input-index-negative",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "programmatic-call-site-evidence-input",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-call-site-closed-shape-malformed-input-index-negative.json",
+    "digest": "sha256:9a9ed0925b5c41c943d32c6de61238b7f77d8190cb4858e5016054ba10250cf9"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "malformed-input",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.programmatic-call-site-evidence-input.malformed-input"
+    ],
+    "checkIds": []
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-capability-value-rules-below-bootstrap-minimum-reserve",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "implementation-capability",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-capability-value-rules-below-bootstrap-minimum-reserve.json",
+    "digest": "sha256:848ee46da12c5cf9cd482a45b2c69e49ce167c0621fcdedc0eb4c2996030cb75"
+  },
+  "expected": {
+    "admitted": false,
+    "normalizedInput": null,
+    "failureReason": "below-bootstrap-minimum",
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.implementation-capability.below-bootstrap-minimum"
+    ],
+    "checkIds": []
+  }
+}

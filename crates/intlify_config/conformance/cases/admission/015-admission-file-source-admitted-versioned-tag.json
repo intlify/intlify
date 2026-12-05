@@ -1,0 +1,36 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-input-admission",
+  "id": "015-admission-file-source-admitted-versioned-tag",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "boundaryKind": "file-source-identity-revision",
+  "inputFixture": {
+    "path": "fixtures/admission/015-admission-file-source-admitted-versioned-tag.json",
+    "digest": "sha256:51cfb4d1ac4be8c36a696a9d5431ff16dd07bc2aeede6802a30f99bdba92c2dd"
+  },
+  "expected": {
+    "admitted": true,
+    "normalizedInput": {
+      "identity": "x.y-z.v3:a",
+      "nonSecret": true,
+      "revision": "sha256:66bb712931d10dbd02539ce2c61126543e7623228c938e48a746bad813223ac4"
+    },
+    "resolverInvoked": false
+  },
+  "verificationOwner": "intlify_config",
+  "traceability": {
+    "ruleIds": [
+      "015.input-admission.file-source-identity-revision.missing-source-identity",
+      "015.input-admission.file-source-identity-revision.missing-source-revision",
+      "015.input-admission.file-source-identity-revision.over-bound-source-identity",
+      "015.input-admission.file-source-identity-revision.over-bound-source-revision",
+      "015.input-admission.file-source-identity-revision.unstable-source-identity",
+      "015.input-admission.file-source-identity-revision.unbound-source-revision",
+      "015.input-admission.file-source-identity-revision.source-snapshot-mismatch"
+    ],
+    "checkIds": []
+  }
+}

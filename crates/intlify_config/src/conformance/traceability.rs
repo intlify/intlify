@@ -1013,7 +1013,7 @@ mod tests {
         for kind in KINDS {
             assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
-        assert_eq!(summary("case")["subjects"], 492);
+        assert_eq!(summary("case")["subjects"], 554);
         assert_eq!(summary("relation")["subjects"], 10);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
