@@ -3,12 +3,14 @@
  *
  * The Rust crate writes the conformance suite's traceability report beside
  * the Suite Index. This script shares no code with it. It reads the report,
- * the suite, the committed registries and construction-admission body, and
- * the Case Schema's boundary precedence. It builds its own list of every
- * subject of each kind, and checks that each has exactly one record or one
- * gap, that each record has the form of its status, that a record is
- * mapped exactly where its own reading of the suite finds evidence, and
- * that the summary counts each kind's records and gaps.
+ * the suite, the committed registries and construction-admission body, the
+ * Case Schema's boundary precedence, and the benchmark's traceability
+ * document beside the report. It builds its own list of every subject of
+ * each kind, and checks that each has exactly one record or one gap, that
+ * each record has the form of its status, that a record is mapped exactly
+ * where its own reading of the suite, or of the benchmark's document, finds
+ * evidence, that only a benchmark subject is an implementation's to verify,
+ * and that the summary counts each kind's records and gaps.
  */
 
 import { readFileSync } from 'node:fs'
@@ -16,6 +18,11 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
+import {
+  BENCHMARK_DOCUMENT,
+  BENCHMARK_KINDS,
+  benchmarkSubjects
+} from './benchmark-traceability.mjs'
 import { repeatsMember } from './strict-json.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -39,14 +46,15 @@ const KINDS = [
   'benchmark-pair',
   'benchmark-case'
 ]
-const NOT_INVENTORIED = ['benchmark-pair', 'benchmark-case']
 const SELF = 'intlify_config'
+const IMPLEMENTATION = 'implementation-validation'
 const CLASSES = [
   'resolver-construction',
   'resolver-input-admission',
   'resolver',
   'handoff-vector',
-  'conditional-obligation'
+  'conditional-obligation',
+  IMPLEMENTATION
 ]
 const ARRAYS = {
   resolverConstructionCases: 'resolver-construction',
@@ -318,9 +326,21 @@ const obligations = new Map(
     .filter(manifest => manifest.array === 'conditionalObligations')
     .map(manifest => [manifest.value.id, manifest.value])
 )
+// The benchmark's pairs and cases, each with the tests and commands its
+// document names.
+const benchmark = benchmarkSubjects(
+  read(process.env.BENCHMARK_TRACEABILITY_DOCUMENT ?? BENCHMARK_DOCUMENT).value
+)
+benchmark.problems.forEach(problem => fail(`${BENCHMARK_DOCUMENT}: ${problem}`))
+for (const [id, evidence] of benchmark.pairs) {
+  expect('benchmark-pair', id, evidence)
+}
+for (const [id, evidence] of benchmark.cases) {
+  expect('benchmark-case', id, evidence)
+}
 
 // The report.
-const report = read('traceability-v0.json').value
+const report = read(process.env.TRACEABILITY_REPORT ?? 'traceability-v0.json').value
 const seen = new Map(KINDS.map(kind => [kind, new Map()]))
 for (const record of report.records ?? []) {
   const { kind, id } = record.subject ?? {}
@@ -350,6 +370,15 @@ for (const record of report.records ?? []) {
     if (!isDeepStrictEqual(classes, [kindClass])) {
       fail(`record ${kind}/${id}: does not have the class of its manifest's kind`)
     }
+  }
+  // An implementation test or command verifies a benchmark subject, and
+  // nothing else.
+  if (
+    BENCHMARK_KINDS.includes(kind)
+      ? !isDeepStrictEqual(classes, [IMPLEMENTATION])
+      : Array.isArray(classes) && classes.includes(IMPLEMENTATION)
+  ) {
+    fail(`record ${kind}/${id}: is an implementation's to verify exactly where it is a benchmark's`)
   }
   if (kind === 'handoff-vector') {
     const owner = manifests.find(manifest => manifest.value.id === id)?.value.verificationOwner
@@ -394,13 +423,7 @@ if (
   fail("summary: does not list the report's subject kinds in order")
 }
 for (const row of summary) {
-  if (NOT_INVENTORIED.includes(row.kind)) {
-    if (
-      !isDeepStrictEqual(row, { kind: row.kind, inventoried: false }) ||
-      seen.get(row.kind).size > 0
-    ) {
-      fail(`summary ${row.kind}: is not inventoried yet`)
-    }
+  if (!seen.has(row.kind)) {
     continue
   }
   const held = [...seen.get(row.kind).values()]

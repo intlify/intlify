@@ -10,7 +10,7 @@
 use intlify_measurement::identity::VersionedIdentity;
 
 /// The exact tool that produced this owner's common records.
-pub(super) fn producing_tool() -> VersionedIdentity {
+pub(in crate::benchmark) fn producing_tool() -> VersionedIdentity {
     VersionedIdentity::new(
         "intlify-config-minimum-measurement",
         env!("CARGO_PKG_VERSION"),

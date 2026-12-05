@@ -110,7 +110,22 @@ impl ObservedEnvironment {
     pub(super) fn acquire(instrument: InstrumentDescription) -> Result<Self, EnvironmentIssue> {
         // The host views are the shared acquisition's, so every owner reads
         // the same machine the same way. This owner's codec frames them.
-        let host = HostView::acquire();
+        Self::observe(HostView::acquire(), instrument)
+    }
+
+    /// The environment of a host view a test fixes instead of acquiring it.
+    #[cfg(test)]
+    pub(super) fn fixed(
+        host: HostView,
+        instrument: InstrumentDescription,
+    ) -> Result<Self, EnvironmentIssue> {
+        Self::observe(host, instrument)
+    }
+
+    fn observe(
+        host: HostView,
+        instrument: InstrumentDescription,
+    ) -> Result<Self, EnvironmentIssue> {
         let (clock, memory_observer) = match instrument {
             InstrumentDescription::Clock(clock) => (Some(clock.observation()), None),
             InstrumentDescription::Observer(observer) => {

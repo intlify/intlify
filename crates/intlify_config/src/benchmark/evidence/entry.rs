@@ -284,6 +284,9 @@ mod tests {
                 R::Malformed => assert!(findings > 0 && occurrences > 0 && causes > 0),
                 R::Inadmissible => assert!(findings == 2 && occurrences > 2 && causes > 0),
                 R::Truncated => unreachable!("only the Shared domain's bound exhausts it"),
+                R::SelectorPastPolicy | R::UnsupportedProfileRevision | R::NoPolicy => {
+                    unreachable!("only an edge's case runs an authority's recipe")
+                }
             }
         }
     }

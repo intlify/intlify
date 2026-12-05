@@ -269,6 +269,9 @@ mod tests {
                 R::Storefront | R::Blocked | R::Dense => {
                     assert!(outcome.shared.unwrap().terminal.is_none(), "{recipe:?}");
                 }
+                R::SelectorPastPolicy | R::UnsupportedProfileRevision | R::NoPolicy => {
+                    unreachable!("only an edge's case runs an authority's recipe")
+                }
             }
         }
     }

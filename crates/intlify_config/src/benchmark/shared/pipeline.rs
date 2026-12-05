@@ -19,13 +19,15 @@ pub(in crate::benchmark) use intlify_measurement::pipeline::{
 
 // Submitting owner documents other than this run's own, and admitting produced
 // artifacts directly, are how the negative fixtures below reach the pipeline.
+// A fixed-value run draws its record identities from the source it is handed.
 #[cfg(test)]
-pub(in crate::benchmark) use intlify_measurement::pipeline::{produce_with_owner, validate};
+pub(in crate::benchmark) use intlify_measurement::pipeline::{
+    produce_from, produce_with_owner, validate,
+};
 
 use super::identity::{OwnerRecordIdentity, RecordIdentity, VersionedIdentity};
 use super::measurement::{self, EvidenceBody, ExpectedOwner};
 use super::plan::{CaseProjection, RunPlanRecord};
-use super::record::producing_tool;
 use crate::benchmark::clock::ClockFailure;
 use crate::benchmark::collect::CollectionFailure;
 use crate::benchmark::descriptor::Descriptors;
@@ -103,7 +105,7 @@ impl OwnerRun for RecordedRun {
     }
 
     fn producing_tool(&self) -> VersionedIdentity {
-        producing_tool()
+        self.tool().clone()
     }
 
     fn encode(&self) -> Result<Vec<u8>, OwnerFailure> {

@@ -438,6 +438,85 @@ fn locale_data_is_resident_but_has_no_mutable_scratch_or_output_buffer() {
     );
 }
 
+/// Each execution state field holds only the value of the state the case
+/// runs in: every other value the common vocabulary names for it is refused,
+/// on a case with an output buffer and on one without, whether another
+/// process, engine, preparation, cache, runtime compilation, managed heap,
+/// or scratch state, or an output buffer of another ownership or reuse, or
+/// none where the case has one, or one where it has none.
+#[test]
+fn every_other_value_of_each_execution_state_field_is_refused() {
+    const FIELDS: [(&str, &[&str]); 7] = [
+        ("processState", &["fresh-process", "reused-process"]),
+        ("engineState", &["fresh", "reused"]),
+        ("initialPreparationState", &["absent", "resident"]),
+        ("cacheState", &["disabled", "enabled"]),
+        (
+            "runtimeCompilationState",
+            &[
+                "not-applicable",
+                "ahead-of-time",
+                "interpreter",
+                "jit-cold",
+                "jit-warmed",
+                "platform-managed",
+            ],
+        ),
+        (
+            "managedHeapState",
+            &[
+                "not-applicable",
+                "natural",
+                "forced-collection-before-case",
+                "forced-collection-before-sample",
+                "declared-precondition",
+            ],
+        ),
+        (
+            "scratchReuseState",
+            &["not-applicable", "fresh", "reset-reused"],
+        ),
+    ];
+    let mut buffers = vec![json!({"state": "not-applicable"})];
+    for ownership in ["producer-owned", "caller-owned", "recycle-pool"] {
+        for reuse in ["fresh", "reset-reused"] {
+            buffers.push(json!({"state": "applicable", "ownership": ownership, "reuse": reuse}));
+        }
+    }
+    for operation in [
+        Operation::ProfileSelection,
+        Operation::LocaleCanonicalization,
+    ] {
+        let operation = &prepared(operation);
+        let original =
+            serde_json::to_value(Descriptors::for_acquisition(operation, clock(1))).unwrap();
+        let values = FIELDS
+            .iter()
+            .flat_map(|(field, values)| values.iter().map(|value| (*field, json!(value))))
+            .chain(
+                buffers
+                    .iter()
+                    .map(|buffer| ("outputBufferState", buffer.clone())),
+            );
+        let mut refused = 0;
+        for (field, value) in values {
+            let own = original["execution"][field] == value;
+            let mut changed = original.clone();
+            changed["execution"][field] = value;
+            let changed: Descriptors = serde_json::from_value(changed).unwrap();
+            let issues = changed.validate(operation, clock(1));
+            if own {
+                assert!(issues.is_empty(), "{field}");
+            } else {
+                assert_eq!(issues, [DescriptorIssue::ExecutionMismatch], "{field}");
+                refused += 1;
+            }
+        }
+        // Of the 29 values, each field's own one holds.
+        assert_eq!(refused, 21, "{:?}", operation.operation());
+    }
+}
+
 #[test]
 fn icu4x_descriptors_record_the_engine_state_and_the_admitted_binding() {
     use crate::benchmark::cases::prepare::prepare;

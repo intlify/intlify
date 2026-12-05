@@ -33,10 +33,9 @@ use crate::benchmark::observation::{Digest, Observation};
 use crate::benchmark::operation::PeakMemory;
 
 use super::identity::{
-    CaseIdentity, NativeChecksum, OwnerLabel, OwnerRecordIdentity, Token, VersionedIdentity,
-    LOCAL_RUNNER_DOMAIN,
+    CaseIdentity, InstanceSource, NativeChecksum, OwnerLabel, OwnerRecordIdentity, Token,
+    VersionedIdentity, LOCAL_RUNNER_DOMAIN,
 };
-use super::record::producing_tool;
 use crate::benchmark::work::LogicalWork;
 
 pub(in crate::benchmark) fn record_schema() -> Result<serde_json::Value, serde_json::Error> {
@@ -335,27 +334,48 @@ impl CaseProjection {
 /// The issued Plan of this owner's projections.
 pub(in crate::benchmark) type IssuedRunPlan = plan::IssuedRunPlan<CaseProjection>;
 
-/// Issue one Plan for the cases this owner's registry declares.
+/// Issue one Plan the way an ordinary run does.
+#[cfg(test)]
 pub(in crate::benchmark) fn issue(
     registry: &Registry,
     context: &CaptureContext,
 ) -> Result<IssuedRunPlan, PlanFailure> {
+    issue_from(
+        registry,
+        context,
+        &mut super::identity::SystemEntropy,
+        &super::record::producing_tool(),
+    )
+}
+
+/// Issue one Plan for the cases this owner's registry declares, produced by
+/// `producing_tool`, drawing from `source` its runner instance's identity and
+/// then the Plan's own two.
+pub(in crate::benchmark) fn issue_from(
+    registry: &Registry,
+    context: &CaptureContext,
+    source: &mut dyn InstanceSource,
+    producing_tool: &VersionedIdentity,
+) -> Result<IssuedRunPlan, PlanFailure> {
     let (profile_identity, profile_revision) = context.profile().identity_revision();
-    plan::IssuedRunPlan::issue(Issuance {
-        projections: CaseProjection::all(registry, profile_revision, context.instrument())?,
-        measurement_profile: VersionedIdentity::new(profile_identity, profile_revision)?,
-        verification_subject: subject(),
-        build_identity: BuildIdentity {
-            owner_schema: OwnerLabel::literal("intlify-config-build-observation/0"),
-            algorithm: OwnerLabel::literal("blake3"),
-            framing: OwnerLabel::literal("intlify-config-minimum-observation/0"),
-            domain: OwnerLabel::literal("build-observation"),
-            checksum: NativeChecksum::from_bytes(context.build_checksum().bytes()),
+    plan::IssuedRunPlan::issue_from(
+        Issuance {
+            projections: CaseProjection::all(registry, profile_revision, context.instrument())?,
+            measurement_profile: VersionedIdentity::new(profile_identity, profile_revision)?,
+            verification_subject: subject(),
+            build_identity: BuildIdentity {
+                owner_schema: OwnerLabel::literal("intlify-config-build-observation/0"),
+                algorithm: OwnerLabel::literal("blake3"),
+                framing: OwnerLabel::literal("intlify-config-minimum-observation/0"),
+                domain: OwnerLabel::literal("build-observation"),
+                checksum: NativeChecksum::from_bytes(context.build_checksum().bytes()),
+            },
+            planned_runner_class: None,
+            runner_instance_identity: OwnerRecordIdentity::fresh_from(LOCAL_RUNNER_DOMAIN, source)?,
+            producing_tool: producing_tool.clone(),
         },
-        planned_runner_class: None,
-        runner_instance_identity: OwnerRecordIdentity::fresh(LOCAL_RUNNER_DOMAIN)?,
-        producing_tool: producing_tool(),
-    })
+        source,
+    )
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

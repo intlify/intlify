@@ -66,7 +66,9 @@ impl LogicalWork {
         }
         // A spelling reached Phase 7's provider when its subject's unit was
         // evaluated: none of them over the occurrence bound, every one Phase 7
-        // spells within it.
+        // spells within it, but a target's that the target bounds Phase 7
+        // checks first hold back: every target's past the map's bound, and
+        // a target's whose Target ID is past its bound.
         let evaluation = &resolved.evaluation;
         let canonicalized = count(
             locales
@@ -78,8 +80,19 @@ impl LogicalWork {
                 })
                 .count(),
         )?;
+        let grouping = &prepared.policy.limits().target_grouping;
+        let targets = &declaration.target_profiles;
+        let mapped = count(targets.len())? <= grouping.max_target_profiles.get();
+        let mut withheld = 0;
+        for (id, target) in targets.iter() {
+            if !mapped || count(id.as_str().len())? > grouping.max_target_id_bytes.get() {
+                withheld += target.requested_locales.as_slice().len()
+                    + usize::from(target.default_requested_locale.as_option().is_some());
+            }
+        }
         if canonicalized != 0
-            && Some(canonicalized) != occurrences.checked_sub(count(literals + selectors)?)
+            && Some(canonicalized)
+                != occurrences.checked_sub(count(literals + selectors + withheld)?)
         {
             return Err(WorkFailure::InvalidOrdinaryResult);
         }

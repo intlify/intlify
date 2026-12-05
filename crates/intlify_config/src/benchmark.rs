@@ -12,6 +12,8 @@ pub mod facade;
 #[cfg(feature = "benchmark")]
 mod artifact_collection;
 #[cfg(feature = "benchmark")]
+mod bounds;
+#[cfg(feature = "benchmark")]
 mod build;
 #[cfg(feature = "benchmark")]
 mod cases;
@@ -56,6 +58,8 @@ mod profile;
 #[cfg(feature = "benchmark")]
 mod profile_selection;
 #[cfg(feature = "benchmark")]
+mod projection_fixtures;
+#[cfg(feature = "benchmark")]
 mod reresolution;
 #[cfg(feature = "benchmark")]
 mod resolved_binding;
@@ -76,9 +80,13 @@ mod structural_admission;
 #[cfg(feature = "benchmark")]
 mod target_group;
 #[cfg(feature = "benchmark")]
+mod traceability;
+#[cfg(feature = "benchmark")]
 mod work;
 #[cfg(feature = "benchmark")]
 mod workflow;
+#[cfg(feature = "benchmark")]
+mod workload_dimensions;
 
 #[cfg(feature = "benchmark")]
 pub(crate) fn run_plan_schema() -> Result<serde_json::Value, serde_json::Error> {
@@ -105,6 +113,8 @@ pub(crate) fn report_schema() -> Result<serde_json::Value, serde_json::Error> {
     shared::measurement::report_schema()
 }
 
+#[cfg(all(test, feature = "benchmark"))]
+mod canonical_fixtures;
 #[cfg(all(test, feature = "benchmark"))]
 mod inventory_tests;
 #[cfg(all(test, feature = "benchmark"))]

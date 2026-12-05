@@ -39,7 +39,7 @@ fn actual_owner_run_projects_all_twenty_pairs_and_raw_samples_through_report_adm
             checked.measured_cases,
             checked.non_measured_cases
         ),
-        (490, 490, 0)
+        (572, 572, 0)
     );
     let evidence = value(artifacts.evidence.as_ref().unwrap());
     let evaluation = value(&artifacts.evaluation);
@@ -166,7 +166,7 @@ fn missing_unsupported_malformed_and_duplicate_native_inputs_keep_the_complete_n
         assert_eq!(admitted.outcome, outcome);
         assert_eq!(
             (admitted.measured_cases, admitted.non_measured_cases),
-            (0, 490)
+            (0, 572)
         );
         assert!(artifacts.evidence.is_none());
         let evaluation = value(&artifacts.evaluation);
@@ -180,7 +180,7 @@ fn missing_unsupported_malformed_and_duplicate_native_inputs_keep_the_complete_n
                 .as_array()
                 .unwrap()
                 .len(),
-            490
+            572
         );
         let report = value(&artifacts.report);
         assert_eq!(report["body"]["sections"][0]["rows"], json!([]));
@@ -189,7 +189,7 @@ fn missing_unsupported_malformed_and_duplicate_native_inputs_keep_the_complete_n
                 .as_array()
                 .unwrap()
                 .len(),
-            490
+            572
         );
     }
 }
@@ -214,11 +214,44 @@ fn self_rehashed_common_content_never_replaces_the_independently_acquired_owner_
             "/body/cases/0/ownerAttempt/reference/localRecordIdentity",
             json!("attempt-999"),
         ),
+        // The owner result is this owner's schema at its revision, under
+        // its benchmark profile at its revision, and no other.
+        (
+            "/body/ownerResult/resultSchema",
+            json!("intlify-config-owner-run-result/1"),
+        ),
+        (
+            "/body/ownerResult/benchmarkProfile/identity",
+            json!("another-benchmark-profile"),
+        ),
+        ("/body/ownerResult/benchmarkProfile/revision", json!("1")),
     ] {
         let mut changed = artifacts.clone();
         let mut evidence = value(changed.evidence.as_ref().unwrap());
         *evidence.pointer_mut(pointer).expect(pointer) = replacement;
         changed.evidence = Some(reseal(&mut evidence));
+        assert!(validate(&run, &changed).is_err(), "{pointer}");
+    }
+    // Nor does an evaluation that expects another owner result schema or
+    // benchmark profile.
+    for (pointer, replacement) in [
+        (
+            "/body/ownerResultInput/expected/resultSchema",
+            json!("intlify-config-owner-run-result/1"),
+        ),
+        (
+            "/body/ownerResultInput/expected/benchmarkProfile/identity",
+            json!("another-benchmark-profile"),
+        ),
+        (
+            "/body/ownerResultInput/expected/benchmarkProfile/revision",
+            json!("1"),
+        ),
+    ] {
+        let mut changed = artifacts.clone();
+        let mut evaluation = value(&changed.evaluation);
+        *evaluation.pointer_mut(pointer).expect(pointer) = replacement;
+        changed.evaluation = reseal(&mut evaluation);
         assert!(validate(&run, &changed).is_err(), "{pointer}");
     }
     for (pointer, replacement) in [

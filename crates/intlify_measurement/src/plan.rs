@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::encoding::{self, Domain, EncodingFailure};
 use crate::identity::{
-    CaseIdentity, CommonDomain, IdentityFailure, NativeChecksum, OwnerLabel, OwnerRecordIdentity,
-    RecordIdentity, Token, VersionedIdentity,
+    CaseIdentity, CommonDomain, Entropy, IdentityFailure, InstanceSource, NativeChecksum,
+    OwnerLabel, OwnerRecordIdentity, RecordIdentity, Token, VersionedIdentity,
 };
 use crate::measurement::CommonDimensions;
 use crate::record::{Record, RunPlanKind};
@@ -210,6 +210,15 @@ pub struct IssuedRunPlan<P> {
 impl<P: CaseProjection> IssuedRunPlan<P> {
     /// Issue one Plan before any capture begins.
     pub fn issue(inputs: Issuance<P>) -> Result<Self, PlanFailure> {
+        Self::issue_from(inputs, &mut Entropy)
+    }
+
+    /// Issue one Plan before any capture begins, drawing its two new instance
+    /// identities from `source`: the record's own, then the measurement run's.
+    pub fn issue_from(
+        inputs: Issuance<P>,
+        source: &mut dyn InstanceSource,
+    ) -> Result<Self, PlanFailure> {
         let mut seen = BTreeSet::new();
         let mut case_inventory = Vec::new();
         for (index, projection) in inputs.projections.iter().enumerate() {
@@ -223,12 +232,14 @@ impl<P: CaseProjection> IssuedRunPlan<P> {
                 requirement: Required::Value,
             });
         }
+        let identity = RecordIdentity::fresh_from(CommonDomain::Record, source)?;
+        let measurement_run = RecordIdentity::fresh_from(CommonDomain::Run, source)?;
         let record = RunPlanRecord::seal(
             RunPlanKind::Value,
-            RecordIdentity::fresh(CommonDomain::Record)?,
+            identity,
             &inputs.producing_tool,
             Body {
-                measurement_run: RecordIdentity::fresh(CommonDomain::Run)?,
+                measurement_run,
                 measurement_profile: inputs.measurement_profile,
                 verification_subject: inputs.verification_subject,
                 build_identity: inputs.build_identity,
@@ -283,6 +294,7 @@ impl<P: CaseProjection> IssuedRunPlan<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::identity::Sequence;
     use crate::measurement::{Aggregation, Category, Metric, OperationClass, Surface};
     use serde_json::json;
 
@@ -379,6 +391,48 @@ mod tests {
             assert_eq!(entry.case_identity, case_identity(projected).unwrap());
         }
         assert!(plan.document().verify_integrity().unwrap());
+    }
+
+    #[test]
+    fn a_plan_issued_from_a_source_draws_its_record_identity_then_its_run_identity() {
+        let issue = |source: &mut Sequence| {
+            let mut inputs = issuance(vec![projection("one"), projection("two")]);
+            inputs.runner_instance_identity =
+                OwnerRecordIdentity::fresh_from("intlify-measurement-test-runner-v0", source)
+                    .unwrap();
+            IssuedRunPlan::issue_from(inputs, source)
+        };
+        let plan = issue(&mut Sequence::new(3)).unwrap();
+        assert_eq!(
+            serde_json::to_value(plan.document().identity()).unwrap(),
+            json!({"domain": "intlify-verification-record-v0", "value": "02".repeat(32)})
+        );
+        assert_eq!(
+            serde_json::to_value(&plan.document().body.measurement_run).unwrap(),
+            json!({"domain": "intlify-measurement-run-v0", "value": "03".repeat(32)})
+        );
+        assert!(plan.document().verify_integrity().unwrap());
+        // The same values issue the same Plan, byte for byte.
+        assert_eq!(
+            issue(&mut Sequence::new(3)).unwrap().encode().unwrap(),
+            plan.encode().unwrap()
+        );
+        // A source with nothing left for the run identity issues no Plan.
+        assert_eq!(
+            issue(&mut Sequence::new(2)).map(|_| ()),
+            Err(PlanFailure::Identity(IdentityFailure::EntropyUnavailable))
+        );
+    }
+
+    #[test]
+    fn plans_issued_the_ordinary_way_draw_fresh_identities() {
+        let issue = || IssuedRunPlan::issue(issuance(vec![projection("one")])).unwrap();
+        let (first, second) = (issue(), issue());
+        assert_ne!(first.document().identity(), second.document().identity());
+        assert_ne!(
+            first.document().body.measurement_run,
+            second.document().body.measurement_run
+        );
     }
 
     #[test]

@@ -82,8 +82,8 @@ impl ImplementationCapability {
     }
 
     /// The same capability with its `artifactBootstrap` bounds replaced, for
-    /// the tests of the bootstrap's work.
-    #[cfg(test)]
+    /// the tests and the measurements of the bootstrap's work.
+    #[cfg(any(test, feature = "benchmark"))]
     pub(crate) fn with_artifact_bootstrap(
         mut self,
         limits: crate::resolver::capability::ArtifactBootstrapLimits,

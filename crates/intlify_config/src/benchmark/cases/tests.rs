@@ -12,7 +12,7 @@ use crate::resolver::structural_admission::CAPABILITY;
 use crate::structural::selection::{InvalidSelectorType, Selection, SelectorInput};
 use crate::structural::StructuralLimits;
 
-use super::prepare::{configuration_schema, prepare, PreparationFailure};
+use super::prepare::{canonicalization_edge, configuration_schema, prepare, PreparationFailure};
 use super::*;
 
 fn limits() -> StructuralLimits {
@@ -26,7 +26,7 @@ fn limits() -> StructuralLimits {
 #[test]
 fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 572);
     assert_eq!(cases, declarations());
     let mut identities = BTreeSet::new();
     for case in &cases {
@@ -82,6 +82,7 @@ fn declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary() {
             LimitKind::HydrationRelations,
             LimitKind::HydrationEndpointBytes,
         ])
+        .chain(super::policy_inputs::EDGES.map(|(limit, _)| limit))
     {
         // Phase 7 counts its occurrences over two recipes: the project's
         // locales, and every occurrence role.
@@ -376,6 +377,56 @@ fn raw_scaling_and_member_permutation_preserve_logical_input_but_not_source_iden
     );
 }
 
+/// The Unicode-heavy file's names and values are non-ASCII scalars of every
+/// UTF-8 width, each name ending with its index; the escape-heavy file is
+/// ASCII alone, and its strings decode to every character an escape spells
+/// in turn, beside the index each name ends with.
+#[test]
+fn the_unicode_heavy_and_escape_heavy_files_hold_what_their_names_say() {
+    let parse = |recipe: Recipe| {
+        let value: serde_json::Value = serde_json::from_slice(&recipe.source()).unwrap();
+        let serde_json::Value::Object(members) = value else {
+            panic!("{recipe:?} is an object");
+        };
+        assert_eq!(members.len(), 64, "{recipe:?}");
+        members
+    };
+    let mut widths = BTreeSet::new();
+    for (index, (name, value)) in parse(Recipe::UnicodeHeavy).into_iter().enumerate() {
+        let (scalars, suffix) = name.rsplit_once('-').unwrap();
+        assert_eq!(suffix, index.to_string());
+        let value = value.as_str().unwrap();
+        assert_eq!(value.chars().count(), 64);
+        for scalar in scalars.chars().chain(value.chars()) {
+            assert!(!scalar.is_ascii(), "{scalar:?}");
+            widths.insert(scalar.len_utf8());
+        }
+    }
+    assert_eq!(widths, BTreeSet::from([2, 3, 4]));
+    let source = Recipe::EscapeHeavy.source();
+    assert!(source.is_ascii());
+    let escaped = ['"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u'];
+    let spelled = String::from_utf8(source.to_vec()).unwrap();
+    for form in escaped {
+        assert!(spelled.contains(&format!("{}{form}", '\\')), "{form}");
+    }
+    let unicode = [0x08, 0x0c, 0x00, 0x1f, 0xe9, 0x65e5, 0x1_f600]
+        .map(|scalar| char::from_u32(scalar).unwrap());
+    let decodes: BTreeSet<char> = ['"', '\\', '/', '\n', '\r', '\t', 'A']
+        .into_iter()
+        .chain(unicode)
+        .collect();
+    let mut decoded = BTreeSet::new();
+    for (index, (name, value)) in parse(Recipe::EscapeHeavy).into_iter().enumerate() {
+        assert!(name.ends_with(&index.to_string()), "{name:?}");
+        let value = value.as_str().unwrap();
+        assert_eq!(value.chars().count(), 64);
+        decoded.extend(name.chars().filter(|each| !each.is_ascii_digit()));
+        decoded.extend(value.chars());
+    }
+    assert_eq!(decoded, decodes);
+}
+
 #[test]
 fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edges() {
     use crate::benchmark::clock::tests::ScriptedClock;
@@ -446,8 +497,13 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert!(resolved.result.as_ref().unwrap().is_err());
                     }
                     // Each spelling past the identifier bound is held back by
-                    // its exact length, one past the bound, raw or canonical.
+                    // its exact length, raw or canonical: the count the case
+                    // declares, one past the bound the case sets under it.
                     Output::Canonicalization(Ok(answers)) => {
+                        let Recipe::LocaleCanonicalization(recipe) = declaration.fixture else {
+                            panic!("not a canonicalization recipe {declaration:?}");
+                        };
+                        let declared = canonicalization_edge(kind, recipe).unwrap();
                         let held = answers.iter().filter_map(|answer| answer.as_ref().err());
                         let mut count = 0;
                         for blocking in held {
@@ -456,7 +512,8 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                             else {
                                 panic!("wrong canonicalization issue {declaration:?}");
                             };
-                            assert_eq!(exceeded.actual, Actual::Exact(exceeded.limit.get() + 1));
+                            assert_eq!(exceeded.limit.get(), declared - 1, "{declaration:?}");
+                            assert_eq!(exceeded.actual, Actual::Exact(declared), "{declaration:?}");
                             count += 1;
                         }
                         assert!(count > 0, "{declaration:?}");
@@ -476,20 +533,8 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                             assert_eq!(actual, exceeded.limit.get() + 1);
                         }
                     }
-                    // The target map's bound is Phase 7's, which runs before
-                    // the interval: nothing in it is blocked, and what needs
-                    // the targets waits. A Target ID key's bytes are Phase
-                    // 7's too, but Phase 12 checks each member's own, below.
-                    Output::TargetAndGroup(resolved)
-                        if matches!(kind, LimitKind::TargetProfiles) =>
-                    {
-                        let evaluation = &resolved.evaluation;
-                        assert_eq!(evaluation.issues().count(), 0);
-                        assert!(evaluation.statuses().any(|(_, status)| matches!(
-                            status,
-                            crate::resolver::evaluation::Status::NotEvaluated(_)
-                        )));
-                    }
+                    // A Target ID key's bytes are Phase 7's, but Phase 12
+                    // checks each member's own.
                     Output::TargetAndGroup(resolved) => {
                         // Only the bound itself, one past its value.
                         let evaluation = &resolved.evaluation;
@@ -520,18 +565,27 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
                         assert_eq!(exceeded.actual, expected);
                     }
                     Output::ResourcePolicy(resolved) => {
-                        // Only the bound itself, one past its value; the
-                        // selector keeps only that smallest witness.
+                        // Only the bound itself, one past its value, under
+                        // the capability or the policy, or the bootstrap's
+                        // work past its bound; a key that stands for several
+                        // values keeps only that smallest witness.
                         use crate::resolver::evaluation::Actual;
 
                         let evaluation = &resolved.evaluation;
                         assert!(evaluation.issues().next().is_some());
                         for issue in evaluation.issues() {
-                            let exceeded = evaluation.limit(issue).unwrap();
+                            let (limit, actual) = match (
+                                evaluation.limit(issue),
+                                evaluation.bootstrap_limit(issue),
+                            ) {
+                                (Some(exceeded), _) => (exceeded.limit, exceeded.actual),
+                                (None, Some(exceeded)) => (exceeded.limit, exceeded.actual),
+                                (None, None) => panic!("{declaration:?} {issue:?}"),
+                            };
                             assert!(matches!(
-                                exceeded.actual,
+                                actual,
                                 Actual::Exact(actual) | Actual::AtLeast(actual)
-                                    if actual == exceeded.limit.get() + 1
+                                    if actual == limit.get() + 1
                             ));
                         }
                     }
@@ -584,7 +638,7 @@ fn every_finite_case_prepares_its_exact_result_and_work_including_all_limit_edge
             }
         }
     }
-    assert_eq!(edges, 169);
+    assert_eq!(edges, 249);
 }
 
 #[test]
@@ -676,5 +730,5 @@ fn every_declared_case_is_admitted_against_fixed_input_result_and_work_expectati
                 .matches_expected(fixture.expected_work())
         );
     }
-    assert_eq!(contexts.len(), 490);
+    assert_eq!(contexts.len(), 572);
 }

@@ -31,6 +31,9 @@ export default defineConfig({
       // Construction artifacts and the meta-schema are pinned by their exact bytes.
       'crates/intlify_config/conformance/**',
       'crates/intlify_config/data/**',
+      // The measurement schemas' canonical fixtures are compared byte for byte
+      // with a fixed-value run.
+      'crates/intlify_config/schema/fixtures/**',
       // The JSON Schema Test Suite's files stay as the suite publishes them.
       'crates/intlify_config/fixtures/json-schema-test-suite/tests/**'
     ]

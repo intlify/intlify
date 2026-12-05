@@ -31,7 +31,7 @@ fn observed(operation: Operation, recipe: ConstructionRecipe) -> Observation {
 #[test]
 fn construction_cases_keep_the_304_rows_and_append_after_them() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 572);
     assert!(cases[..304].iter().all(|case| !matches!(
         case.operation,
         Operation::ConstructionAuthorityAdmission | Operation::ConstructionIdentity
@@ -218,7 +218,10 @@ fn bound_edges_keep_the_318_rows_and_append_after_them() {
     // fresh, and a reused-after-blocked resolver; then the admission of each
     // Snapshot recipe, and the edges of the Snapshot bounds; then a
     // programmatic entry's complete invocation in each state, and the three
-    // Evidence stages over that entry; then each replay recipe.
+    // Evidence stages over that entry; then each replay recipe; then the
+    // edges of the bounds those rows leave without them, Phase 4's, the
+    // Entry projection stage's, and the Shared projection stage's; then
+    // the materialization of a Unicode-heavy and an escape-heavy file.
     let stages: Vec<Operation> = cases[start..].iter().map(|case| case.operation).collect();
     assert_eq!(
         stages,
@@ -235,6 +238,10 @@ fn bound_edges_keep_the_318_rows_and_append_after_them() {
             &[Operation::EntryEvidence; 4],
             &[Operation::OutcomeFinalization; 5],
             &[Operation::MaterializedReresolution; 3],
+            &[Operation::ResourcePolicyBootstrap; 50],
+            &[Operation::EntryEvidence; 16],
+            &[Operation::SharedEvidence; 14],
+            &[Operation::FileMaterialization; 2],
         ]
         .concat()
     );

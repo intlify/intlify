@@ -33,7 +33,7 @@ use super::super::operation::{
 use super::super::profile_selection::PreparedSelection;
 use super::super::structural_admission::{PreparedStage, Resolved as StructuralResolved};
 use super::super::work::LogicalWork;
-use super::policy_inputs::{capacity, tuple_of};
+use super::policy_inputs::{capacity, tuple_of, PolicyBound, PolicyBounds};
 use super::{
     declarations, Declaration, Engine, ExpectedKind, HydrationRecipe, LimitEdge, LimitKind,
     LocalePolicyResolutionRecipe, Recipe, ResourcePolicyRecipe, Selector, TargetAndGroupRecipe,
@@ -219,6 +219,31 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::BootstrapArtifacts
             | LimitKind::RecheckArtifacts
             | LimitKind::RecheckProfileIdBytes
+            | LimitKind::BootstrapPolicyArtifacts
+            | LimitKind::BootstrapTargetProfileArtifacts
+            | LimitKind::BootstrapArtifactReferences
+            | LimitKind::BootstrapSingleArtifactCanonicalBytes
+            | LimitKind::BootstrapTotalArtifactCanonicalBytes
+            | LimitKind::BootstrapSingleReferenceCanonicalBytes
+            | LimitKind::BootstrapTotalReferenceCanonicalBytes
+            | LimitKind::ArtifactBootstrapEnvelopeDepth
+            | LimitKind::ArtifactBootstrapDecodedAllocationBytes
+            | LimitKind::ArtifactBootstrapMetadataScanUnits
+            | LimitKind::ArtifactBootstrapValidationWorkUnits
+            | LimitKind::RecheckNodes
+            | LimitKind::RecheckDepth
+            | LimitKind::RecheckCollectionEntries
+            | LimitKind::RecheckTotalStringBytes
+            | LimitKind::RecheckSingleStringBytes
+            | LimitKind::RecheckProfiles
+            | LimitKind::RecheckStructuralUnits
+            | LimitKind::RecheckPolicyArtifacts
+            | LimitKind::RecheckTargetProfileArtifacts
+            | LimitKind::RecheckArtifactReferences
+            | LimitKind::RecheckSingleArtifactCanonicalBytes
+            | LimitKind::RecheckTotalArtifactCanonicalBytes
+            | LimitKind::RecheckSingleReferenceCanonicalBytes
+            | LimitKind::RecheckTotalReferenceCanonicalBytes
             | LimitKind::TargetProfiles
             | LimitKind::TargetIdBytes
             | LimitKind::DeploymentGroups
@@ -249,6 +274,13 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::SharedSuppressionCauseOccurrences
             | LimitKind::SharedRecords
             | LimitKind::SharedTotalCanonicalBytes
+            | LimitKind::CapabilitySharedFindingOccurrences
+            | LimitKind::CapabilitySharedFindings
+            | LimitKind::CapabilitySharedEvaluationStatusEntries
+            | LimitKind::CapabilitySharedSuppressionCausesPerStatus
+            | LimitKind::CapabilitySharedSuppressionCauseOccurrences
+            | LimitKind::CapabilitySharedRecords
+            | LimitKind::CapabilitySharedTotalCanonicalBytes
             | LimitKind::SharedScopeSubjectOccurrences
             | LimitKind::SharedScopeTokenInputs
             | LimitKind::SharedScopeMetadataWorkUnits
@@ -263,6 +295,15 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::EntrySuppressionCauseOccurrences
             | LimitKind::EntryRecords
             | LimitKind::EntryTotalCanonicalBytes
+            | LimitKind::PolicyEntryFindingOccurrences
+            | LimitKind::PolicyEntryFindings
+            | LimitKind::PolicyEntryRelatedEvidencePerOccurrenceGroup
+            | LimitKind::PolicyEntryRelatedEvidenceOccurrences
+            | LimitKind::PolicyEntrySingleEvidenceBytes
+            | LimitKind::PolicyEntryTotalEvidenceBytes
+            | LimitKind::PolicyEntryEvaluationStatusEntries
+            | LimitKind::CapabilityEntryRecords
+            | LimitKind::CapabilityEntryTotalCanonicalBytes
             | LimitKind::InvocationLogicalPathSegments
             | LimitKind::InvocationLogicalPathCanonicalBytes
             | LimitKind::InvocationSubjectOccurrences
@@ -313,6 +354,31 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::BootstrapArtifacts
             | LimitKind::RecheckArtifacts
             | LimitKind::RecheckProfileIdBytes
+            | LimitKind::BootstrapPolicyArtifacts
+            | LimitKind::BootstrapTargetProfileArtifacts
+            | LimitKind::BootstrapArtifactReferences
+            | LimitKind::BootstrapSingleArtifactCanonicalBytes
+            | LimitKind::BootstrapTotalArtifactCanonicalBytes
+            | LimitKind::BootstrapSingleReferenceCanonicalBytes
+            | LimitKind::BootstrapTotalReferenceCanonicalBytes
+            | LimitKind::ArtifactBootstrapEnvelopeDepth
+            | LimitKind::ArtifactBootstrapDecodedAllocationBytes
+            | LimitKind::ArtifactBootstrapMetadataScanUnits
+            | LimitKind::ArtifactBootstrapValidationWorkUnits
+            | LimitKind::RecheckNodes
+            | LimitKind::RecheckDepth
+            | LimitKind::RecheckCollectionEntries
+            | LimitKind::RecheckTotalStringBytes
+            | LimitKind::RecheckSingleStringBytes
+            | LimitKind::RecheckProfiles
+            | LimitKind::RecheckStructuralUnits
+            | LimitKind::RecheckPolicyArtifacts
+            | LimitKind::RecheckTargetProfileArtifacts
+            | LimitKind::RecheckArtifactReferences
+            | LimitKind::RecheckSingleArtifactCanonicalBytes
+            | LimitKind::RecheckTotalArtifactCanonicalBytes
+            | LimitKind::RecheckSingleReferenceCanonicalBytes
+            | LimitKind::RecheckTotalReferenceCanonicalBytes
             | LimitKind::TargetProfiles
             | LimitKind::TargetIdBytes
             | LimitKind::DeploymentGroups
@@ -343,6 +409,13 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::SharedSuppressionCauseOccurrences
             | LimitKind::SharedRecords
             | LimitKind::SharedTotalCanonicalBytes
+            | LimitKind::CapabilitySharedFindingOccurrences
+            | LimitKind::CapabilitySharedFindings
+            | LimitKind::CapabilitySharedEvaluationStatusEntries
+            | LimitKind::CapabilitySharedSuppressionCausesPerStatus
+            | LimitKind::CapabilitySharedSuppressionCauseOccurrences
+            | LimitKind::CapabilitySharedRecords
+            | LimitKind::CapabilitySharedTotalCanonicalBytes
             | LimitKind::SharedScopeSubjectOccurrences
             | LimitKind::SharedScopeTokenInputs
             | LimitKind::SharedScopeMetadataWorkUnits
@@ -357,6 +430,15 @@ pub(in crate::benchmark) fn prepare(
             | LimitKind::EntrySuppressionCauseOccurrences
             | LimitKind::EntryRecords
             | LimitKind::EntryTotalCanonicalBytes
+            | LimitKind::PolicyEntryFindingOccurrences
+            | LimitKind::PolicyEntryFindings
+            | LimitKind::PolicyEntryRelatedEvidencePerOccurrenceGroup
+            | LimitKind::PolicyEntryRelatedEvidenceOccurrences
+            | LimitKind::PolicyEntrySingleEvidenceBytes
+            | LimitKind::PolicyEntryTotalEvidenceBytes
+            | LimitKind::PolicyEntryEvaluationStatusEntries
+            | LimitKind::CapabilityEntryRecords
+            | LimitKind::CapabilityEntryTotalCanonicalBytes
             | LimitKind::InvocationLogicalPathSegments
             | LimitKind::InvocationLogicalPathCanonicalBytes
             | LimitKind::InvocationSubjectOccurrences
@@ -539,7 +621,7 @@ fn prepare_canonicalization(declaration: &Declaration) -> Result<Candidate, Prep
 
 /// The independently specified count of the identifier bound over its fixed
 /// recipe; never derived from the resolver under test.
-fn canonicalization_edge(
+pub(super) fn canonicalization_edge(
     kind: LimitKind,
     recipe: LocalePolicyResolutionRecipe,
 ) -> Result<u64, PreparationFailure> {
@@ -627,9 +709,9 @@ fn prepared_locales(
     };
     // Locale resolution's three bounds as the case gives them, and its two
     // target bounds and the eight of locale policy resolution at a capacity
-    // no recipe reaches: the scales declare 256 targets of four-byte IDs.
-    // The canonicalizer is bound under the policy's identifier bound, as
-    // specification admission binds it.
+    // no recipe reaches, but the one an edge replaces: the scales declare
+    // 256 targets of four-byte IDs. The canonicalizer is bound under the
+    // policy's identifier bound, as specification admission binds it.
     let bound = |value| Bound::new(value).expect("explicit finite resolution capacity");
     let mut limits = fixture_policy(
         bounds.identifier_bytes,
@@ -642,7 +724,7 @@ fn prepared_locales(
     limits.target_grouping.max_target_id_bytes = bound(64);
     policy_capacity(&mut limits.locale_resolution);
     if let Some((kind, bound)) = bounds.policy {
-        policy_bound(&mut limits.locale_resolution, kind, bound);
+        policy_bound(&mut limits, kind, bound);
     }
     let policy = ConfirmedPolicy::fixture_owned(limits);
     let limit = policy
@@ -690,8 +772,11 @@ fn resolution_edge(
         (LimitKind::ResolutionLocaleOccurrences, R::Multi) => 7,
         (LimitKind::ResolutionLocaleOccurrences, R::EveryRole) => 21,
         (LimitKind::ResolutionRequestedLocales, R::Multi) => 4,
-        // `en`, and `und-u-ca-islamicc`'s canonical `und-u-ca-islamic-civil`.
-        (LimitKind::ResolutionRawIdentifierBytes, R::Minimal) => 2,
+        // `en`; and `browser` and `server`, the two targets of every
+        // role's declaration.
+        (LimitKind::ResolutionRawIdentifierBytes, R::Minimal)
+        | (LimitKind::TargetProfiles, R::EveryRole) => 2,
+        // `und-u-ca-islamicc`'s canonical `und-u-ca-islamic-civil`.
         (LimitKind::ResolutionCanonicalIdentifierBytes, R::ExpandingAlias) => 22,
         _ => return Err(PreparationFailure::UndeclaredCase),
     })
@@ -731,12 +816,18 @@ fn policy_capacity(limits: &mut crate::resolver::limits::LocaleResolutionLimits)
     limits.max_coverage_rule_cell_comparisons = bound(65_536);
 }
 
-/// The Phase 8 bound a case's edge replaces.
+/// The policy bound a case's edge replaces: one of Phase 8's, or the target
+/// map's, which Phase 7 counts.
 fn policy_bound(
-    limits: &mut crate::resolver::limits::LocaleResolutionLimits,
+    limits: &mut crate::resolver::limits::ResolutionLimits,
     kind: LimitKind,
     bound: Bound,
 ) {
+    if kind == LimitKind::TargetProfiles {
+        limits.target_grouping.max_target_profiles = bound;
+        return;
+    }
+    let limits = &mut limits.locale_resolution;
     match kind {
         LimitKind::ResolutionNegotiationAliases => limits.max_negotiation_aliases = bound,
         LimitKind::ResolutionFallbackSources => limits.max_fallback_sources = bound,
@@ -821,18 +912,141 @@ fn prepare_resolution(declaration: &Declaration) -> Result<Candidate, Preparatio
     })
 }
 
-/// The independently specified count of a bound over its fixed recipe; never
-/// derived from the resolver under test.
-fn policy_edge(kind: LimitKind, recipe: ResourcePolicyRecipe) -> Result<u64, PreparationFailure> {
-    use ResourcePolicyRecipe as R;
+/// The count a Phase 4 bound counts over a case's prepared input, read from
+/// the input rather than from the resolver under test: the submitted members,
+/// by the kinds they declare and their canonical bytes; the selected
+/// declaration's references, as the earlier phases left them; what the
+/// earlier phases measured of the configuration; and the selected policy,
+/// which every recipe submits first, by its envelope's nesting and its
+/// content's keys and strings. `None` for any other bound.
+fn policy_count(
+    kind: LimitKind,
+    prepared: &crate::benchmark::resource_policy::PreparedPolicy,
+) -> Option<u64> {
+    use crate::artifacts::envelope::{ArtifactKind, Declaration, FormalMember};
+    use LimitKind as K;
 
-    Ok(match (kind, recipe) {
-        // The selected policy, a Target Profile, and an Approval Policy; and
-        // the bytes of the selector and the only declared Profile ID, `app`.
-        (LimitKind::BootstrapArtifacts | LimitKind::RecheckArtifacts, R::Mixed)
-        | (LimitKind::RecheckProfileIdBytes, R::PolicyOnly) => 3,
-        _ => return Err(PreparationFailure::UndeclaredCase),
+    let inputs = prepared.inputs()?;
+    let members = prepared.collection.members();
+    let len = |count: usize| u64::try_from(count).ok();
+    let declared = |wanted: fn(ArtifactKind) -> bool| {
+        let declared = members.iter().filter(
+            |member| matches!(member.declaration(), Declaration::Admitted(kind) if wanted(kind)),
+        );
+        len(declared.count())
+    };
+    let artifact_bytes = members.iter().map(FormalMember::canonical_bytes);
+    let references = inputs
+        .references
+        .iter()
+        .filter(|reference| reference.occurs);
+    let reference_bytes = references
+        .clone()
+        .filter_map(|reference| reference.bytes.as_ref().ok().copied());
+    let value = inputs.measures.value.as_ref().ok()?;
+    let selected = members.first()?.value();
+    Some(match kind {
+        K::BootstrapArtifacts | K::RecheckArtifacts => len(members.len())?,
+        K::BootstrapPolicyArtifacts | K::RecheckPolicyArtifacts => {
+            declared(ArtifactKind::is_policy)?
+        }
+        K::BootstrapTargetProfileArtifacts | K::RecheckTargetProfileArtifacts => {
+            declared(|kind| kind == ArtifactKind::TargetProfile)?
+        }
+        K::BootstrapArtifactReferences | K::RecheckArtifactReferences => len(references.count())?,
+        K::BootstrapSingleArtifactCanonicalBytes | K::RecheckSingleArtifactCanonicalBytes => {
+            artifact_bytes.max()?
+        }
+        K::BootstrapTotalArtifactCanonicalBytes | K::RecheckTotalArtifactCanonicalBytes => {
+            artifact_bytes.sum()
+        }
+        K::BootstrapSingleReferenceCanonicalBytes | K::RecheckSingleReferenceCanonicalBytes => {
+            reference_bytes.max()?
+        }
+        K::BootstrapTotalReferenceCanonicalBytes | K::RecheckTotalReferenceCanonicalBytes => {
+            reference_bytes.sum()
+        }
+        K::ArtifactBootstrapEnvelopeDepth => nesting(selected),
+        K::ArtifactBootstrapDecodedAllocationBytes => decoded_bytes(&selected["body"]["content"]),
+        // Each member is an envelope whose five tuple fields are strings.
+        K::ArtifactBootstrapMetadataScanUnits => 5 * len(members.len())?,
+        // The body's four rules, and with the section the closed shapes of
+        // the section, `diagnostics`, and the six groups, and the 52 bounds.
+        K::ArtifactBootstrapValidationWorkUnits => 64,
+        K::RecheckNodes => value.nodes,
+        K::RecheckDepth => value.depth,
+        K::RecheckCollectionEntries => value.collection_entries,
+        K::RecheckTotalStringBytes => value.total_string_bytes,
+        K::RecheckSingleStringBytes => value.single_string_bytes,
+        K::RecheckProfiles => *inputs.measures.declarations.as_ref().ok()?,
+        // The longest declared Profile ID, which the selector names too.
+        K::RecheckProfileIdBytes => {
+            let ids = inputs.measures.profile_ids.as_ref().ok()?;
+            len(ids.iter().map(|id| id.as_str().len()).max()?)?
+        }
+        K::RecheckStructuralUnits => *inputs.measures.structural_units.as_ref().ok()?,
+        _ => return None,
     })
+}
+
+/// The deepest object or array nesting of `value`, itself at one; a string
+/// or another scalar adds no level.
+fn nesting(value: &Value) -> u64 {
+    let deepest = match value {
+        Value::Object(members) => members.values().map(nesting).max(),
+        Value::Array(items) => items.iter().map(nesting).max(),
+        _ => return 0,
+    };
+    1 + deepest.unwrap_or(0)
+}
+
+/// The UTF-8 bytes of every key and string value in `value`, at every
+/// occurrence.
+fn decoded_bytes(value: &Value) -> u64 {
+    let bytes = |text: &str| u64::try_from(text.len()).unwrap_or(u64::MAX);
+    match value {
+        Value::String(text) => bytes(text),
+        Value::Array(items) => items.iter().map(decoded_bytes).sum(),
+        Value::Object(members) => members
+            .iter()
+            .map(|(key, value)| bytes(key) + decoded_bytes(value))
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// The bounds a Phase 4 case runs under: the capacity, or at an edge the
+/// bound its limit names at the count of the input prepared under it, or one
+/// under that count. The selected policy spells its own bounds, so the count
+/// of its bytes depends on the value it spells: each value is prepared again
+/// until the input it gives counts that value back.
+fn policy_bounds(
+    declaration: &Declaration,
+    recipe: ResourcePolicyRecipe,
+) -> Result<PolicyBounds, PreparationFailure> {
+    let capacity = PolicyBounds::capacity();
+    let Some((kind, edge)) = declaration.limit else {
+        return Ok(capacity);
+    };
+    let bound = PolicyBound::of(kind).ok_or(PreparationFailure::UndeclaredCase)?;
+    let mut bounds = capacity.clone();
+    for _ in 0..4 {
+        let prepared = policy_input(recipe, declaration.selector, &bounds)?;
+        let count =
+            policy_count(kind, &prepared).ok_or(PreparationFailure::PrerequisiteUnavailable)?;
+        let value = match edge {
+            LimitEdge::Exact => Some(count),
+            LimitEdge::FirstOver => count.checked_sub(1),
+        }
+        .and_then(Bound::new)
+        .ok_or(PreparationFailure::UnrepresentableCounterEdge)?;
+        let next = capacity.with(bound, value);
+        if next == bounds {
+            return Ok(bounds);
+        }
+        bounds = next;
+    }
+    Err(PreparationFailure::UnrepresentableCounterEdge)
 }
 
 /// The caller's finite limits on the collection at 015's pre-invocation
@@ -843,56 +1057,47 @@ pub(super) const COLLECTION_LIMITS: CollectionLimits = CollectionLimits {
     depth: 64,
 };
 
-fn prepare_policy(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
-    use crate::benchmark::resource_policy::{resolve, PreparedPolicy};
-
-    let Recipe::ResourcePolicy(recipe) = declaration.fixture else {
-        return Err(PreparationFailure::UndeclaredCase);
-    };
-    let (input_limits, _) = fixture_capacity();
-    let mut capability = capacity();
-    let mut policy = capability.clone();
-    if let Some((kind, edge)) = declaration.limit {
-        let exact = policy_edge(kind, recipe)?;
-        let bound = Bound::new(match edge {
-            LimitEdge::Exact => exact,
-            LimitEdge::FirstOver => exact - 1,
-        })
-        .ok_or(PreparationFailure::UnrepresentableCounterEdge)?;
-        match kind {
-            LimitKind::BootstrapArtifacts => {
-                // A compatible policy needs no more than the capability.
-                capability.artifact_admission.max_artifacts = bound;
-                policy.artifact_admission.max_artifacts = bound;
-            }
-            LimitKind::RecheckArtifacts => policy.artifact_admission.max_artifacts = bound,
-            LimitKind::RecheckProfileIdBytes => {
-                policy.configuration_input.structural.max_profile_id_bytes = bound;
-            }
-            _ => unreachable!(),
-        }
-    }
-    let fixture = recipe.fixture(&policy);
+/// Phase 4's input over `recipe` under `bounds`: the configuration whose
+/// reference names the selected policy setting the policy's bounds, through
+/// Phases 1 to 3 and selected with `selector`, its file admitted under the
+/// capability's bounds, the members, and the capability.
+fn policy_input(
+    recipe: ResourcePolicyRecipe,
+    selector: Selector,
+    bounds: &PolicyBounds,
+) -> Result<crate::benchmark::resource_policy::PreparedPolicy, PreparationFailure> {
+    let fixture = recipe.fixture(&bounds.policy);
     let SelectedConfig {
         analysis,
         source,
         config,
         selector,
         selected,
-    } = select_config(&fixture.config, declaration.selector)?;
+    } = select_config(&fixture.config, selector)?;
     let collection = submitted(&fixture.members)?;
     let profile_ids = config.profiles().iter().map(|(id, _)| id.clone()).collect();
-    let prepared = PreparedPolicy {
+    Ok(crate::benchmark::resource_policy::PreparedPolicy {
         analysis,
         source,
-        fixture: FileFixture::new(&capability),
+        fixture: FileFixture::new(&bounds.capability),
         config,
         selected,
         selector,
-        capability: ImplementationCapability::fixture_owned(capability),
+        capability: bounds.capability(),
         collection,
         profile_ids,
+    })
+}
+
+fn prepare_policy(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
+    use crate::benchmark::resource_policy::resolve;
+
+    let Recipe::ResourcePolicy(recipe) = declaration.fixture else {
+        return Err(PreparationFailure::UndeclaredCase);
     };
+    let (input_limits, _) = fixture_capacity();
+    let bounds = policy_bounds(declaration, recipe)?;
+    let prepared = policy_input(recipe, declaration.selector, &bounds)?;
     let inputs = prepared
         .inputs()
         .ok_or(PreparationFailure::PrerequisiteUnavailable)?;
@@ -1040,12 +1245,7 @@ fn target_group_edge(
 
     Ok(match (kind, recipe) {
         // `browser` and `ssr`, both members of `web`, the one group.
-        (
-            LimitKind::TargetProfiles
-            | LimitKind::MembersPerGroup
-            | LimitKind::MembershipOccurrences,
-            R::Storefront,
-        ) => 2,
+        (LimitKind::MembersPerGroup | LimitKind::MembershipOccurrences, R::Storefront) => 2,
         // `browser`, the longer Target ID, and `web`.
         (LimitKind::TargetIdBytes, R::Storefront) => 7,
         (LimitKind::GroupIdBytes, R::Storefront) => 3,
@@ -1077,7 +1277,6 @@ fn prepare_targets(declaration: &Declaration) -> Result<Candidate, PreparationFa
         .ok_or(PreparationFailure::UnrepresentableCounterEdge)?;
         let grouping = &mut limits.target_grouping;
         match kind {
-            LimitKind::TargetProfiles => grouping.max_target_profiles = bound,
             LimitKind::TargetIdBytes => grouping.max_target_id_bytes = bound,
             LimitKind::DeploymentGroups => grouping.max_deployment_groups = bound,
             LimitKind::GroupIdBytes => grouping.max_group_id_bytes = bound,
@@ -1393,10 +1592,11 @@ fn prepare_evidence(declaration: &Declaration) -> Result<Candidate, PreparationF
                 .ok_or(PreparationFailure::UndeclaredCase)
         })
         .transpose()?;
+    let own = (recipe.capability_limits(), recipe.limits());
     let (limits, metadata) = match edge {
-        None => (recipe.limits(), unbounded()),
+        None => (own, unbounded()),
         Some((bound, work, edge)) => {
-            let baseline = evidence_inputs(recipe, selector, recipe.limits(), unbounded())?;
+            let baseline = evidence_inputs(recipe, selector, own, unbounded())?;
             let (prepared, output) = if declaration.operation == Operation::EntryEvidence {
                 let resolved = baseline
                     .resolve_entry()
@@ -1424,7 +1624,8 @@ fn prepare_evidence(declaration: &Declaration) -> Result<Candidate, PreparationF
             }
             .and_then(Bound::new)
             .ok_or(PreparationFailure::UnrepresentableCounterEdge)?;
-            bound.limits(recipe, limit)
+            let (capability, policy, metadata) = bound.limits(recipe, limit);
+            ((capability, policy), metadata)
         }
     };
     let (input, _) = fixture_capacity();
@@ -1719,33 +1920,37 @@ fn prepare_snapshot(declaration: &Declaration) -> Result<Candidate, PreparationF
 }
 
 /// The invocation's inputs over `recipe`'s configuration under `selector`:
-/// the capability and the selected policy setting `limits`, the capability's
-/// `evidenceMetadata` bounds `metadata`, and the fixture provider, the
-/// specifications, the Verification Input, and the vocabulary.
-fn evidence_inputs(
+/// the capability setting the first of `limits` and the selected policy the
+/// second, the capability's `evidenceMetadata` bounds `metadata`, and the
+/// fixture provider, the recipe's specifications, the Verification Input,
+/// and the vocabulary.
+pub(super) fn evidence_inputs(
     recipe: super::EvidenceRecipe,
     selector: Selector,
-    limits: crate::resolver::limits::ResolutionLimits,
+    (limits, policy): (
+        crate::resolver::limits::ResolutionLimits,
+        crate::resolver::limits::ResolutionLimits,
+    ),
     metadata: crate::resolver::capability::EvidenceMetadataLimits,
 ) -> Result<crate::benchmark::evidence::PreparedEvidence, PreparationFailure> {
     use crate::benchmark::evidence::{self, PreparedEvidence};
     use crate::boundary::verification::VerificationInput;
 
-    let fixture = recipe.fixture(&limits);
+    let fixture = recipe.fixture(&policy);
     let (input, structural) = fixture_capacity();
     let selected = fixture
         .members
         .first()
         .ok_or(PreparationFailure::CoreInvariant)?;
     Ok(PreparedEvidence {
-        source: Arc::from(recipe.source(&limits)),
+        source: Arc::from(recipe.source(&policy)),
         input,
         snapshot: None,
         structural,
         schema: configuration_schema().clone(),
         selector: selector_input(selector, structural.max_profile_id_bytes),
         supported: evidence::supported().ok_or(PreparationFailure::CoreInvariant)?,
-        specifications: evidence::specifications(),
+        specifications: recipe.specifications(),
         verification: VerificationInput::fixture_owned([tuple_of(selected)]),
         collection: submitted(&fixture.members)?,
         vocabulary: evidence::vocabulary().ok_or(PreparationFailure::CoreInvariant)?,

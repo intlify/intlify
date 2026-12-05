@@ -1,9 +1,10 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Feature-isolated developer facade for completed observations. It accepts no
-//! project settings, arbitrary measured callbacks, or partial Profile state.
-//! Revalidation retains the original independent capture authority privately.
+//! Feature-isolated developer facade for completed observations and for the
+//! benchmark's traceability document. It accepts no project settings,
+//! arbitrary measured callbacks, or partial Profile state. Revalidation retains
+//! the original independent capture authority privately.
 
 use intlify_measurement::acquisition::memory::{MemoryObserver, ObserverDescription};
 
@@ -60,7 +61,7 @@ pub struct CompletedObservation {
     artifacts: pipeline::Artifacts,
 }
 
-/// Execute the fixed 490-case, twenty-boundary native observational smoke profile.
+/// Execute the fixed 572-case, twenty-boundary native observational smoke profile.
 /// POSIX clock acquisition is supported on Linux/macOS; unsupported acquisition
 /// fails explicitly rather than selecting an undeclared alternative method.
 pub fn observe_smoke() -> Result<CompletedObservation, ObservationError> {
@@ -79,6 +80,19 @@ pub fn observe_memory_smoke(
     description: ObserverDescription,
 ) -> Result<CompletedObservation, ObservationError> {
     complete(PreparedRun::acquire_memory(observer, description))
+}
+
+/// The benchmark's traceability document: each active phase/cost pair with
+/// the boundaries that measure it and the tests and commands that verify it,
+/// and each case of the Workload Profile with the pairs that measure it and
+/// the tests and commands that verify it. The conformance suite's
+/// traceability report reads its committed copy. Nothing is measured.
+///
+/// # Errors
+///
+/// Returns the failure to serialize the document, which its form rules out.
+pub fn traceability_document() -> Result<String, serde_json::Error> {
+    super::traceability::document()
 }
 
 fn complete(
@@ -168,8 +182,8 @@ mod tests {
             summary,
             ObservationSummary {
                 outcome: ObservationOutcome::Complete,
-                planned_cases: 490,
-                measured_cases: 490,
+                planned_cases: 572,
+                measured_cases: 572,
                 non_measured_cases: 0
             }
         );

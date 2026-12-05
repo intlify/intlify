@@ -99,7 +99,7 @@ fn issues(resolved: &Resolved) -> Vec<(String, Code)> {
 #[test]
 fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 572);
     let resolution = |cases: &[Declaration]| {
         cases
             .iter()
@@ -117,9 +117,10 @@ fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
         .iter()
         .all(|case| case.operation != Operation::LocalePolicyResolution));
     // Phase 8's workloads follow the Phase 9 rows: the finite recipes, the
-    // eight bounds' edges on every role, and the ICU4X scales.
-    assert!(resolution(&cases[213..252]));
-    assert!(cases[244..252].iter().all(|case| matches!(
+    // eight bounds' edges on every role and the target map's, and the ICU4X
+    // scales.
+    assert!(resolution(&cases[213..254]));
+    assert!(cases[246..254].iter().all(|case| matches!(
         case.fixture,
         Recipe::Icu4xLocalePolicyResolution { input, .. }
             if R::POLICY_ICU4X.contains(&input)
@@ -129,8 +130,8 @@ fn resolution_cases_keep_their_rows_and_append_after_the_icu4x_rows() {
         (&cases[141..150], 2),
         (&cases[150..160], 0),
         (&cases[213..228], 0),
-        (&cases[228..244], 16),
-        (&cases[244..252], 0),
+        (&cases[228..246], 18),
+        (&cases[246..254], 0),
     ] {
         assert_eq!(
             rows.iter().filter(|case| case.limit.is_some()).count(),
@@ -1253,6 +1254,118 @@ fn phase_8_bounds_count_every_role_at_their_exact_values_and_first_over() {
                 "{kind:?}"
             );
         }
+    }
+}
+
+/// The policy's `maxTargetProfiles` counts every role's two targets in
+/// Phase 7, inside the interval: at that count nothing is blocked, and one
+/// under it blocks only the target map's unit, with the bound, its value, and
+/// the total.
+#[test]
+fn the_target_map_bound_counts_every_roles_targets_at_its_exact_value_and_first_over() {
+    let edge = |edge| {
+        declarations()
+            .into_iter()
+            .find(|case| case.limit == Some((LimitKind::TargetProfiles, edge)))
+            .unwrap()
+    };
+    let exact = edge(LimitEdge::Exact);
+    assert_eq!(exact.operation, Operation::LocalePolicyResolution);
+    assert_eq!(exact.fixture, Recipe::LocalePolicyResolution(R::EveryRole));
+    assert!(resolved(&exact).evaluation.issues().next().is_none());
+    let over = resolved(&edge(LimitEdge::FirstOver));
+    assert_eq!(
+        issues(&over),
+        [("targets".to_owned(), Code::ResourceLimitExceeded)]
+    );
+    let issue = over.evaluation.issues().next().unwrap();
+    let exceeded = over.evaluation.limit(issue).unwrap();
+    assert_eq!(
+        (exceeded.bound.name, exceeded.limit.get(), exceeded.actual),
+        ("maxTargetProfiles", 1, Actual::Exact(2))
+    );
+}
+
+/// A target whose Target ID is at the bound's value is within the bound, so
+/// its spellings are among those canonicalized, and one byte over it holds
+/// them back: locale policy resolution's work agrees with either.
+#[test]
+fn the_work_holds_back_a_target_s_spellings_only_past_the_target_id_bound() {
+    use crate::benchmark::locale_resolution::{resolve, Canonicalizers};
+    use crate::benchmark::operation::{observer, Prepared};
+    use crate::benchmark::work::LogicalWork;
+    use crate::input_limits::Bound;
+    use crate::resolver::evaluation::Check;
+    use crate::resolver::limits::ConfirmedPolicy;
+    use crate::resolver::locales::unit;
+    use std::collections::BTreeMap;
+
+    // `browser`, the longer Target ID, is seven bytes.
+    for (bound, blocked) in [(7, false), (6, true)] {
+        let mut candidate = prepare(&case(R::EveryRole)).unwrap();
+        let output = {
+            let Prepared::LocalePolicyResolution(prepared) = &mut candidate.prepared else {
+                unreachable!()
+            };
+            let mut limits = prepared.policy.limits().clone();
+            limits.target_grouping.max_target_id_bytes = Bound::new(bound).unwrap();
+            prepared.policy = ConfirmedPolicy::fixture_owned(limits);
+            let fields = prepared.fields().unwrap();
+            let file = prepared.file.file();
+            let observer = observer(&prepared.analysis, &file, &prepared.selected).unwrap();
+            let Canonicalizers::Finite(core) = &prepared.canonicalizer else {
+                unreachable!()
+            };
+            Output::LocalePolicyResolution(resolve(
+                &prepared.policy,
+                &prepared.inputs,
+                core.as_ref(),
+                (&fields, &observer),
+            ))
+        };
+        let Output::LocalePolicyResolution(resolved) = &output else {
+            unreachable!()
+        };
+        assert_eq!(
+            resolved.evaluation.issues().next().is_some(),
+            blocked,
+            "{bound}"
+        );
+        // Every target's spellings are canonicalized but `browser`'s past
+        // its bound, counted here: the work's own comparison passes a count
+        // of none.
+        let Ok(policies) = &resolved.result else {
+            panic!("{bound}: no policies");
+        };
+        let mut spellings = BTreeMap::<&str, (usize, usize)>::new();
+        for occurrence in &policies.locales.occurrences {
+            let (LocaleSubject::TargetRequestedLocale(id, _)
+            | LocaleSubject::TargetDefaultRequestedLocale(id)) = &occurrence.subject
+            else {
+                continue;
+            };
+            let status = resolved
+                .evaluation
+                .status(&unit(occurrence.subject.clone(), Check::CanonicalLocale));
+            let (all, canonicalized) = spellings.entry(id.as_str()).or_default();
+            *all += 1;
+            *canonicalized += usize::from(status == Some(&Status::Evaluated));
+        }
+        // Each target listed has a spelling: whether all, or none, are
+        // canonicalized.
+        let targets = spellings
+            .into_iter()
+            .map(|(id, (all, canonicalized))| (id, canonicalized == all, canonicalized == 0))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            targets,
+            [("browser", !blocked, blocked), ("server", true, false)],
+            "{bound}"
+        );
+        assert!(
+            LogicalWork::observe(&candidate.prepared, &output).is_ok(),
+            "{bound}"
+        );
     }
 }
 

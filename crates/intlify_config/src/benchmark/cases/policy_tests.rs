@@ -8,7 +8,7 @@ use crate::benchmark::operation::{Output, Prepared};
 use crate::benchmark::resource_policy::Resolved;
 use crate::benchmark::work::LogicalWork;
 use crate::input_limits::Bound;
-use crate::resolver::evaluation::{Actual, Check, Code, Reason, Status, Unit};
+use crate::resolver::evaluation::{Actual, Check, Code, IssueKey, Reason, Status, Unit};
 use crate::resolver::limits::{BoundId, Group};
 use crate::resolver::resource_policy::{unit, ArtifactSubject, PolicyOutcome, PolicySubject};
 use crate::structural::selection::StringLengthFact;
@@ -68,7 +68,7 @@ fn artifact_bound(name: &'static str) -> BoundId {
 #[test]
 fn policy_cases_keep_the_160_rows_and_append_after_them() {
     let cases = declarations();
-    assert_eq!(cases.len(), 490);
+    assert_eq!(cases.len(), 572);
     assert!(cases[..160]
         .iter()
         .all(|case| case.operation != Operation::ResourcePolicyBootstrap));
@@ -411,6 +411,189 @@ fn each_bound_edge_holds_at_its_exact_value_and_blocks_one_below() {
     }
 }
 
+/// The bound, its value, and the total an issue of Phase 4 reports: one past
+/// a bound under the capability or the policy, or the bootstrap's work past
+/// a `bootstrapOnly` bound.
+fn crossed(resolved: &Resolved, key: &IssueKey) -> (&'static str, u64, Actual) {
+    let evaluation = &resolved.evaluation;
+    match (evaluation.limit(key), evaluation.bootstrap_limit(key)) {
+        (Some(exceeded), _) => (exceeded.bound.name, exceeded.limit.get(), exceeded.actual),
+        (None, Some(exceeded)) => (exceeded.bound.name, exceeded.limit.get(), exceeded.actual),
+        (None, None) => panic!("{key:?} names no bound"),
+    }
+}
+
+/// Each Phase 4 bound the first rows leave without edges has them after the
+/// 490 rows, on its recipe: it holds at the count of the recipe's input, and
+/// one under it is the first bound the case exceeds. Under the capability,
+/// before any policy, the bound's own unit is the first blocked, and where
+/// its count holds no decision back, the admitted policy's recheck at the
+/// same value follows it; under the capability's `artifactBootstrap`, the
+/// bound's own work check is the one blocked, and no policy is admitted;
+/// and under the policy, the capability keeps its capacity, the comparison
+/// holds, and only the rechecks of the bound are blocked. The small counts
+/// are the recipes' own: two Policy kinds, 63 Target Profiles, six
+/// references, two declarations, and the selected policy's six levels, five
+/// tuple fields, and 64 validation rules.
+#[test]
+fn each_authority_edge_holds_at_its_count_and_is_the_first_bound_one_under() {
+    use super::policy_inputs::{PolicyBound, PolicyBounds, EDGES};
+    use crate::resolver::bootstrap::work::WorkBound;
+    use LimitKind as K;
+
+    let cases = declarations();
+    let appended = EDGES
+        .iter()
+        .flat_map(|&(kind, recipe)| {
+            [LimitEdge::Exact, LimitEdge::FirstOver].map(|edge| (kind, recipe, edge))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(appended.len(), 50);
+    for (declaration, &(kind, recipe, edge)) in cases[490..540].iter().zip(&appended) {
+        assert_eq!(declaration.operation, Operation::ResourcePolicyBootstrap);
+        assert_eq!(declaration.fixture, Recipe::ResourcePolicy(recipe));
+        assert_eq!(declaration.selector, Selector::App);
+        assert_eq!(declaration.limit, Some((kind, edge)));
+    }
+    let anchors = [
+        (K::BootstrapPolicyArtifacts, 2),
+        (K::BootstrapTargetProfileArtifacts, 63),
+        (K::BootstrapArtifactReferences, 6),
+        (K::ArtifactBootstrapEnvelopeDepth, 6),
+        (K::ArtifactBootstrapMetadataScanUnits, 5),
+        (K::ArtifactBootstrapValidationWorkUnits, 64),
+        (K::RecheckProfiles, 2),
+        (K::RecheckPolicyArtifacts, 2),
+        (K::RecheckTargetProfileArtifacts, 63),
+        (K::RecheckArtifactReferences, 6),
+    ];
+    for (kind, _) in EDGES {
+        let held = resolved(&edge(kind, LimitEdge::Exact));
+        assert!(outcome(&held).confirmed.is_ok(), "{kind:?}");
+        assert!(issues(&held).is_empty(), "{kind:?}");
+        let candidate = prepare(&edge(kind, LimitEdge::FirstOver)).unwrap();
+        let Prepared::ResourcePolicy(prepared) = &candidate.prepared else {
+            unreachable!()
+        };
+        let Output::ResourcePolicy(over) = &candidate.output else {
+            unreachable!()
+        };
+        assert!(outcome(over).confirmed.is_err(), "{kind:?}");
+        let keys = over.evaluation.issues().collect::<Vec<_>>();
+        let first = keys.first().unwrap_or_else(|| panic!("{kind:?} holds"));
+        // Every issue is the bound itself, one past its value.
+        let (name, limit, actual) = crossed(over, first);
+        assert!(matches!(
+            actual,
+            Actual::Exact(count) | Actual::AtLeast(count) if count == limit + 1
+        ));
+        for key in &keys {
+            assert_eq!(crossed(over, key), (name, limit, actual), "{kind:?}");
+        }
+        if let Some(&(_, count)) = anchors.iter().find(|(anchored, _)| *anchored == kind) {
+            assert_eq!(limit + 1, count, "{kind:?}");
+        }
+        let units = keys
+            .iter()
+            .map(|key| key.unit().clone())
+            .collect::<Vec<_>>();
+        let capability = prepared.capability.policy_comparable();
+        match PolicyBound::of(kind).unwrap() {
+            PolicyBound::Capability(id) => {
+                assert_eq!(name, id.name, "{kind:?}");
+                assert!(
+                    matches!(
+                        &units[0].subject,
+                        crate::resolver::evaluation::Subject::ResourcePolicy(
+                            PolicySubject::Capability(_)
+                        )
+                    ) && units[0].check == Check::WithinCapability,
+                    "{kind:?}"
+                );
+                // Past the first, the recheck of an admitted policy, and
+                // nothing past a policy that was not admitted.
+                let admitted = outcome(over).diagnostics.is_some();
+                assert_eq!(units.len() > 1, admitted, "{kind:?}");
+                assert!(
+                    units[1..]
+                        .iter()
+                        .all(|later| later.check == Check::WithinBound
+                            && later.subject != units[0].subject),
+                    "{kind:?}"
+                );
+            }
+            PolicyBound::Bootstrap(work) => {
+                let check = match work {
+                    WorkBound::EnvelopeDepth => Check::WithinEnvelopeDepth,
+                    WorkBound::DecodedAllocation => Check::WithinDecodedAllocation,
+                    WorkBound::MetadataScan => Check::WithinMetadataScan,
+                    WorkBound::ValidationWork => Check::WithinValidationWork,
+                };
+                assert_eq!(units, [unit(PolicySubject::ResourceLimits, check)]);
+                assert_eq!(name, work.id().name, "{kind:?}");
+                assert!(outcome(over).diagnostics.is_none(), "{kind:?}");
+                assert_eq!(*capability, capacity(), "{kind:?}");
+            }
+            PolicyBound::Recheck(id) => {
+                assert_eq!(name, id.name, "{kind:?}");
+                assert_eq!(*capability, capacity(), "{kind:?}");
+                assert_eq!(
+                    prepared.capability.bootstrap_only().artifact_bootstrap,
+                    PolicyBounds::capacity().bootstrap,
+                    "{kind:?}"
+                );
+                assert_eq!(
+                    over.evaluation.status(&unit(
+                        PolicySubject::ResourceLimits,
+                        Check::CompatiblePolicy
+                    )),
+                    Some(&Status::Evaluated),
+                    "{kind:?}"
+                );
+                assert!(
+                    units.iter().all(|unit| unit.check == Check::WithinBound),
+                    "{kind:?}"
+                );
+            }
+        }
+    }
+}
+
+/// The file a Phase 4 case resolves is admitted under the capability's
+/// bounds, as entry admission admits it before any policy: past the policy's
+/// Profile ID bound, the recheck's Finding still observes the declared ID
+/// `app` at its exact pointer, since the capability's bound classifies the
+/// key non-secret; the policy's would redact it.
+#[test]
+fn the_profile_id_recheck_observes_the_id_the_capability_admits() {
+    use crate::resolver::evaluation::Subject;
+
+    let candidate = prepare(&edge(
+        LimitKind::RecheckProfileIdBytes,
+        LimitEdge::FirstOver,
+    ))
+    .unwrap();
+    let Output::ResourcePolicy(over) = &candidate.output else {
+        unreachable!()
+    };
+    let observed = over
+        .evaluation
+        .occurrence_candidates()
+        .iter()
+        .find(|candidate| {
+            matches!(
+                &candidate.finding.unit().subject,
+                Subject::ResourcePolicy(PolicySubject::ProfileId(_))
+            )
+        })
+        .unwrap();
+    let primary = format!("{:?}", observed.primary);
+    assert!(
+        primary.contains("ExactJsonPointer(\"/profiles/app\")"),
+        "{primary}"
+    );
+}
+
 #[test]
 fn the_inputs_hand_phase_4_what_the_earlier_phases_measured() {
     use std::sync::Arc;
@@ -502,5 +685,27 @@ fn the_input_context_refuses_a_candidate_bound_to_another_input() {
             change < 2 || change == 3,
             "change {change}"
         );
+    }
+}
+
+/// The input context binds the capability's `artifactBootstrap` bounds, which
+/// the bootstrap counts its work under, as it binds its `policyComparable`
+/// ones: the same case under another value of one is another input.
+#[test]
+fn the_input_context_binds_the_capabilitys_bootstrap_bounds() {
+    use super::context::observe;
+    use super::policy_inputs::{PolicyBound, PolicyBounds};
+    use crate::resolver::bootstrap::work::WorkBound;
+
+    for work in WorkBound::ALL {
+        let mut candidate = prepare(&case(R::PolicyOnly)).unwrap();
+        let original = observe(&candidate).unwrap();
+        let Prepared::ResourcePolicy(prepared) = &mut candidate.prepared else {
+            unreachable!()
+        };
+        let bounds =
+            PolicyBounds::capacity().with(PolicyBound::Bootstrap(work), Bound::new(7).unwrap());
+        prepared.capability = bounds.capability();
+        assert_ne!(observe(&candidate).unwrap(), original, "{work:?}");
     }
 }
