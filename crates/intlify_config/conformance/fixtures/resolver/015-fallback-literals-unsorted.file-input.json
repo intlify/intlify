@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-fallback-literals-unsorted/configuration-file.input.bytes.json",
+        "digest": "sha256:fc78baca0f1a8ef3b918c20c4b257ec89d61403924a0d8aeb89fe90d2b040693"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:60875926009f7b738a66b182cc68cdc98b530a6effc1693e8155be5e267b87c8",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

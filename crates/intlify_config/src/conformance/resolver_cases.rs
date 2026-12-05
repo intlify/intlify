@@ -60,6 +60,7 @@ mod locale_policy;
 mod locales;
 mod policy_bounds;
 mod references;
+mod relations;
 mod selection;
 mod slots;
 mod structural;
@@ -70,8 +71,8 @@ mod vocabulary;
 const CASES: &str = "cases/resolver";
 const FIXTURES: &str = "fixtures/resolver";
 
-/// The storefront, whose bodies the other cases share and with which every
-/// relation compares a case.
+/// The storefront, whose bodies the other cases share and with which most
+/// relations compare a case.
 pub(crate) const STOREFRONT: &str = "015-storefront-checked";
 
 /// The storefront with a second group.
@@ -399,6 +400,22 @@ impl Storefront {
         });
     }
 
+    /// Replace in the collection the member the selected declaration
+    /// references at the JSON Pointer `at` with `member`, and reference it
+    /// there.
+    fn replace(&mut self, at: &str, member: Value) {
+        let reference = self.config["profiles"][SELECTED]
+            .pointer_mut(at)
+            .expect("the declaration references a member there");
+        let held = self
+            .members
+            .iter()
+            .position(|held| reference_value(&tuple_of(held)) == *reference)
+            .expect("the collection holds what the declaration references");
+        *reference = reference_value(&tuple_of(&member));
+        self.members[held] = member;
+    }
+
     /// The storefront whose implementation capability sets the bootstrap
     /// bound `name` of `group` to `value`.
     fn with_bootstrap(mut self, group: &str, name: &str, value: u64) -> Self {
@@ -406,6 +423,14 @@ impl Storefront {
         assert!(bound.is_string(), "{group}.{name} is a bootstrap bound");
         *bound = json!(value.to_string());
         self
+    }
+
+    /// The storefront whose project default, `fr`, is outside its requested
+    /// locales.
+    fn outside_default() -> Self {
+        let mut storefront = Self::new();
+        storefront.config["profiles"][SELECTED]["defaultRequestedLocale"] = json!("fr");
+        storefront
     }
 
     /// The storefront with a second group, `jobs`, whose one member `worker`
@@ -715,36 +740,39 @@ struct Case {
     relations: Vec<Related>,
 }
 
-/// A relation a case declares to the storefront: its role, its kind, and
-/// for a mutation the semantic group it changes.
+/// A relation a case declares to another case: its role, its kind, the other
+/// case, and for a mutation the semantic group it changes.
 struct Related {
     role: &'static str,
     kind: RelationKind,
+    case: &'static str,
     class: Option<&'static str>,
 }
 
 impl Related {
-    /// The relations of a change that leaves the profile unchanged, each of
-    /// `kinds`.
-    fn equivalence(kinds: &[RelationKind]) -> Vec<Self> {
+    /// The relations to the case `case` of a change that leaves the profile
+    /// unchanged, each of `kinds`.
+    fn equivalence(case: &'static str, kinds: &[RelationKind]) -> Vec<Self> {
         kinds
             .iter()
             .map(|&kind| Self {
                 role: "equivalence",
                 kind,
+                case,
                 class: None,
             })
             .collect()
     }
 
-    /// The relations of a change to the semantic group `class`, each of
-    /// `kinds`.
-    fn mutation(class: &'static str, kinds: &[RelationKind]) -> Vec<Self> {
+    /// The relations to the case `case` of a change to the semantic group
+    /// `class`, each of `kinds`.
+    fn mutation(case: &'static str, class: &'static str, kinds: &[RelationKind]) -> Vec<Self> {
         kinds
             .iter()
             .map(|&kind| Self {
                 role: "mutation",
                 kind,
+                case,
                 class: Some(class),
             })
             .collect()
@@ -752,7 +780,7 @@ impl Related {
 
     /// The relation as a manifest lists it.
     fn view(&self) -> Value {
-        let mut view = json!({ "role": self.role, "kind": self.kind.id(), "case": STOREFRONT });
+        let mut view = json!({ "role": self.role, "kind": self.kind.id(), "case": self.case });
         if let Some(class) = self.class {
             view["class"] = json!(class);
         }
@@ -818,16 +846,19 @@ fn paired(
 /// each counting bound of locale policy resolution one past and at the
 /// storefront's count ([`locale_policy::cases`]); each refusal of the
 /// artifact collection or of a Policy or Target Profile reference
-/// ([`references::cases`]); and each refusal of a target, a group, or a
+/// ([`references::cases`]); each refusal of a target, a group, or a
 /// hydration relation, and each counting bound of target grouping one past
-/// and at the storefront's count ([`targets::cases`]). Each relation
-/// compares its case with the storefront.
+/// and at the storefront's count ([`targets::cases`]); and the cases that
+/// change only what no semantic group holds or one group, each with the
+/// relations it declares, beside the relations of the earlier cases whose
+/// change is one of these ([`relations::cases`], [`relations::relate`]).
+/// Each relation compares its case with the storefront or with the case it
+/// changes.
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
     let common = storefront.common(constructed);
-    let mut default = Storefront::new();
-    default.config["profiles"][SELECTED]["defaultRequestedLocale"] = json!("fr");
+    let default = Storefront::outside_default();
     let entry = Storefront::at(records_at(Group::DiagnosticsEntry, ENTRY_RECORDS));
     let shared = Storefront::at(records_at(Group::DiagnosticsShared, SHARED_RECORDS));
     let mut reordered = common.clone();
@@ -849,11 +880,14 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             programmatic: Side::Paired(storefront.programmatic()),
             checks: &[],
             // The collection is keyed by its members, not their positions.
-            relations: Related::equivalence(&[
-                Kind::ProfileEqual,
-                Kind::InvocationNotStale,
-                Kind::MaterializedInputEqual,
-            ]),
+            relations: Related::equivalence(
+                STOREFRONT,
+                &[
+                    Kind::ProfileEqual,
+                    Kind::InvocationNotStale,
+                    Kind::MaterializedInputEqual,
+                ],
+            ),
         },
         Case {
             id: "015-entry-json-invalid",
@@ -872,7 +906,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
                 "locale.default-requested.member",
                 "target.effective-default.supported",
             ],
-            relations: Related::mutation("projectLocales", &changed),
+            relations: Related::mutation(STOREFRONT, "projectLocales", &changed),
         },
         Case {
             id: "015-locale-requested-added",
@@ -882,6 +916,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             // A project locale no target requests is no coverage debt.
             checks: &[],
             relations: Related::mutation(
+                STOREFRONT,
                 "projectLocales",
                 &[
                     Kind::ProfileChanged,
@@ -904,7 +939,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             file: Side::Paired(shared.file()),
             programmatic: Side::Paired(shared.programmatic()),
             checks: &["reporting.diagnostic-domain.complete"],
-            relations: Related::mutation("requiredPolicies", &changed),
+            relations: Related::mutation(STOREFRONT, "requiredPolicies", &changed),
         },
         Case {
             id: "015-storefront-checked",
@@ -973,6 +1008,8 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(locale_policy::cases(constructed));
     cases.extend(references::cases(constructed));
     cases.extend(targets::cases(constructed));
+    cases.extend(relations::cases(constructed));
+    relations::relate(&mut cases);
     cases.sort_by_key(|case| case.id);
     cases
 }
@@ -1536,6 +1573,36 @@ mod tests {
         }
     }
 
+    /// A replaced member takes the place of the member the declaration
+    /// referenced, and the reference names it.
+    #[test]
+    fn a_replaced_member_takes_its_place_and_its_reference() {
+        let kind = ArtifactKind::TrustPolicy;
+        let member = envelope_of(kind, "storefront-trust-rotated", "1", sample(kind));
+        let mut storefront = Storefront::new();
+        let at = storefront
+            .members
+            .iter()
+            .position(|held| tuple_of(held).identity.as_str() == "storefront-trust")
+            .unwrap();
+        storefront.replace("/policies/trust", member.clone());
+        assert_eq!(storefront.members[at], member);
+        assert_eq!(storefront.members.len(), Storefront::new().members.len());
+        assert_eq!(
+            storefront.config["profiles"][SELECTED]["policies"]["trust"],
+            reference_value(&tuple_of(&member))
+        );
+    }
+
+    /// A reference no member of the collection has replaces nothing.
+    #[test]
+    #[should_panic(expected = "the collection holds what the declaration references")]
+    fn a_reference_without_its_member_is_not_replaced() {
+        let mut storefront = Storefront::new();
+        storefront.config["profiles"][SELECTED]["policies"]["trust"]["revision"] = json!("9");
+        storefront.replace("/policies/trust", json!({}));
+    }
+
     /// A file-only case names the reason its file entry is file-only: a
     /// case of raw JSON syntax submits bytes that are no JSON, and one of a
     /// duplicate member bytes that strict JSON reads but strict file entry
@@ -1644,15 +1711,14 @@ mod tests {
         }
     }
 
-    /// Each relation holds on every side both cases pair, and the cases
-    /// together show each of 015's six kinds; a case that relates to the
-    /// storefront changes its inputs, an equivalence never changes the
+    /// Each relation holds on every side both cases pair, at least one, and
+    /// the cases together show each of 015's six kinds; a case changes the
+    /// inputs of the case it relates to, an equivalence never changes the
     /// profile, and a mutation names a semantic group.
     #[test]
     fn each_relation_holds_on_every_side_both_cases_pair() {
         use crate::conformance::resolution::related;
         let constructed = committed();
-        let (storefront, base) = run_of(STOREFRONT);
         let input = |side: &Side| match side {
             Side::Paired(input) => Some(input.clone()),
             Side::Unpaired(_) => None,
@@ -1666,21 +1732,29 @@ mod tests {
         };
         let mut kinds = Vec::new();
         for (case, done) in runs() {
-            assert!(
-                case.relations.is_empty() || inputs(case) != inputs(storefront),
-                "{} changes no input",
-                case.id
-            );
             for relation in &case.relations {
+                let (other, base) = run_of(relation.case);
+                assert!(
+                    inputs(case) != inputs(other),
+                    "{} changes no input of {}",
+                    case.id,
+                    other.id
+                );
+                let mut sides = 0;
                 for (side, later) in done {
-                    let (_, earlier) = base.iter().find(|(own, _)| own == side).unwrap();
+                    let Some((_, earlier)) = base.iter().find(|(own, _)| own == side) else {
+                        continue;
+                    };
+                    sides += 1;
                     assert!(
                         related(relation.kind, earlier, later, constructed),
-                        "{} {} {side}",
+                        "{} {} {} {side}",
                         case.id,
-                        relation.kind.id()
+                        relation.kind.id(),
+                        other.id
                     );
                 }
+                assert!(sides > 0, "{} and {} pair no side", case.id, other.id);
                 assert!(
                     relation.role != "equivalence" || relation.kind != RelationKind::ProfileChanged
                 );

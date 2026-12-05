@@ -39,5 +39,22 @@
     "checkIds": [
       "coverage.locale.canonical"
     ]
-  }
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "profile-equal",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "materialized-input-changed",
+      "case": "015-storefront-checked"
+    }
+  ]
 }

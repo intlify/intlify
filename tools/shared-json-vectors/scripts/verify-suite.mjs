@@ -33,18 +33,21 @@
  * outcome, its Shared evidence and causes, its rows without an owner, and
  * its bindings' order, that the case traces each check its expected outcomes
  * report under the check's rule, and that its paired entries agree where 015
- * makes them agree. Each Handoff Vector names a listed Resolver Case whose
- * every expected outcome is checked and gives the vector's facts and
- * bindings, each Group ID selection vector concludes what 015's selection
- * rules conclude from its selectors, each negotiation vector what 015's
- * portable lookup concludes from its preferences, each source-locale vector
- * the source locale 015's rules give its Intent, each fallback vector the
- * complete fallback order, and each coverage vector what 015's coverage
- * rules conclude for its requirement; each vector belongs to one of those
- * families and its consumer inputs have the members and forms the family
- * gives them. Each row of the obligation table is one
- * inactive manifest, and nothing activates an evaluated row. It does not read
- * the design document.
+ * makes them agree; each relation names a listed case that pairs one of its
+ * sides, and each twin, which spells its original's configuration in other
+ * bytes, expects its original's outcome, Shared projection, and Shared
+ * terminal state on each side both pair. Each Handoff Vector names a listed
+ * Resolver Case whose every expected outcome is checked and gives the
+ * vector's facts and bindings, each Group ID selection vector concludes what
+ * 015's selection rules conclude from its selectors, each negotiation vector
+ * what 015's portable lookup concludes from its preferences, each
+ * source-locale vector the source locale 015's rules give its Intent, each
+ * fallback vector the complete fallback order, and each coverage vector what
+ * 015's coverage rules conclude for its requirement; each vector belongs to
+ * one of those families and its consumer inputs have the members and forms
+ * the family gives them. Each row of the obligation table is one inactive
+ * manifest, and nothing activates an evaluated row. It does not read the
+ * design document.
  */
 
 import { createHash } from 'node:crypto'
@@ -1871,8 +1874,6 @@ for (const entry of index.value.resolverCases ?? []) {
   )
   const reached = materialized(file) && materialized(programmatic)
   const oneSet = oneSpelling && reached
-  const sharedStates = outcome =>
-    (outcome.resolutionEvidence?.terminalStates ?? []).filter(state => state.domain === 'shared')
   const bothComplete =
     file.resolutionEvidence?.complete === true && programmatic.resolutionEvidence?.complete === true
   if (
@@ -1883,7 +1884,7 @@ for (const entry of index.value.resolverCases ?? []) {
         file.resolutionEvidence?.shared,
         programmatic.resolutionEvidence?.shared
       ) ||
-        !isDeepStrictEqual(sharedStates(file), sharedStates(programmatic)))) ||
+        !isDeepStrictEqual(sharedTerminalStates(file), sharedTerminalStates(programmatic)))) ||
     (oneSet &&
       bothComplete &&
       ['outcome', 'profile', 'resolvedProfileArtifactBindings'].some(
@@ -1905,6 +1906,27 @@ function materialized(outcome) {
   const shared = outcome?.resolutionEvidence?.shared
   return shared !== null && typeof shared === 'object'
 }
+
+/**
+ * The Shared terminal states of an expected outcome.
+ *
+ * @param outcome - The expected outcome.
+ * @returns The terminal states of the Shared domain.
+ */
+function sharedTerminalStates(outcome) {
+  return (outcome?.resolutionEvidence?.terminalStates ?? []).filter(
+    state => state?.domain === 'shared'
+  )
+}
+
+/**
+ * Each twin of the suite, which spells its original's configuration in other
+ * bytes and so reaches its original's Materialized Resolution Input Set, by
+ * its ID, with its original's.
+ */
+const TWINS = new Map([
+  ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project']
+])
 
 // Each relation names a listed case under the same construction case that
 // pairs one of the declaring case's sides. On each such side, a
@@ -1942,6 +1964,35 @@ for (const own of resolverListing.values()) {
           `${own.path}: its ${String(relation.kind)} relation to ${String(relation.case)} cannot hold for the ${side} entries' expected outcomes`
         )
       }
+    }
+  }
+}
+
+// Each twin is listed beside its original, and on each side both pair it
+// expects its original's outcome, Shared projection, and Shared terminal
+// state, which no relation compares: one set gives one Shared result,
+// whatever bytes spelled it.
+for (const [id, original] of TWINS) {
+  const own = resolverListing.get(id)
+  const other = resolverListing.get(original)
+  const sides = SIDES.filter(
+    side => own?.outcomes[side] !== undefined && other?.outcomes[side] !== undefined
+  )
+  if (sides.length === 0) {
+    fail(`index: the twin ${id} and its original ${original} are not listed with a side both pair`)
+    continue
+  }
+  for (const side of sides) {
+    const twin = own.outcomes[side]
+    const base = other.outcomes[side]
+    if (
+      twin.outcome !== base.outcome ||
+      !isDeepStrictEqual(twin.resolutionEvidence?.shared, base.resolutionEvidence?.shared) ||
+      !isDeepStrictEqual(sharedTerminalStates(twin), sharedTerminalStates(base))
+    ) {
+      fail(
+        `${own.path}: its ${side} entry does not expect the outcome, Shared projection, and Shared terminal state of ${original}`
+      )
     }
   }
 }

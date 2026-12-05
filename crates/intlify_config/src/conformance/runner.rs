@@ -2239,8 +2239,12 @@ mod tests {
             ]
         );
         assert!(outcomes.iter().all(Outcome::passed));
+        // Alone in its suite, the file-only case relates to no case.
         let file_only = "015-entry-json-invalid";
-        let outcomes = outcomes_of(&resolver_suite(file_only, |_, _| {}), file_only);
+        let alone = resolver_suite(file_only, |_, manifest| {
+            manifest.as_object_mut().unwrap().remove("relations");
+        });
+        let outcomes = outcomes_of(&alone, file_only);
         assert_eq!(outcomes.len(), 2);
         assert!(outcomes.iter().all(Outcome::passed));
         let construction = |case: &str| {

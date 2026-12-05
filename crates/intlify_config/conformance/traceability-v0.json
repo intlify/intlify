@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 554,
-      "mapped": 554,
+      "subjects": 565,
+      "mapped": 565,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -113,8 +113,8 @@
     {
       "kind": "relation",
       "inventoried": true,
-      "subjects": 10,
-      "mapped": 10,
+      "subjects": 97,
+      "mapped": 97,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -1448,7 +1448,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted"
       ]
     },
     {
@@ -3061,6 +3062,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-target-default-locale-not-supported"
       ]
     },
@@ -6923,6 +6925,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -6973,6 +6977,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7036,6 +7041,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -7066,6 +7072,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -7091,6 +7100,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -7099,6 +7109,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -7151,8 +7162,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -7250,6 +7263,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -7315,6 +7330,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7378,6 +7394,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -7408,6 +7425,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -7432,6 +7452,7 @@
         "015-recheck-target-profile-artifacts-exceeded",
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -7440,6 +7461,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -7492,8 +7514,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -7578,6 +7602,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -7645,6 +7671,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7708,6 +7735,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -7738,6 +7766,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -7763,6 +7794,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -7771,6 +7803,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -7823,8 +7856,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -7908,6 +7943,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -7975,6 +8012,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8038,6 +8076,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -8068,6 +8107,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -8093,6 +8135,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -8101,6 +8144,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -8153,8 +8197,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -8238,6 +8284,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -8305,6 +8353,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8368,6 +8417,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -8398,6 +8448,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -8423,6 +8476,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -8431,6 +8485,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -8483,8 +8538,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -8569,6 +8626,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -8636,6 +8695,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8699,6 +8759,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -8729,6 +8790,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -8754,6 +8818,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -8762,6 +8827,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -8814,8 +8880,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -8899,6 +8967,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -8966,6 +9036,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9029,6 +9100,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -9059,6 +9131,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -9084,6 +9159,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -9092,6 +9168,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -9144,8 +9221,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9244,6 +9323,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -9294,6 +9375,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9357,6 +9439,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -9387,6 +9470,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -9412,6 +9498,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -9420,6 +9507,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -9472,8 +9560,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9570,6 +9660,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -9635,6 +9727,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9698,6 +9791,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -9728,6 +9822,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -9752,6 +9849,7 @@
         "015-recheck-target-profile-artifacts-exceeded",
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -9760,6 +9858,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -9812,8 +9911,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -9897,6 +9998,8 @@
         "015-capability-target-profile-artifacts-at-bound",
         "015-capability-target-profile-artifacts-exceeded",
         "015-capability-target-profile-reference-exceeded",
+        "015-common-inputs-respelled",
+        "015-configuration-reformatted",
         "015-coverage-cells-at-bound",
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
@@ -9964,6 +10067,7 @@
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
+        "015-fallback-literals-unsorted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -10027,6 +10131,7 @@
         "015-locale-data-validity-groups-at-bound",
         "015-locale-data-validity-groups-exceeded",
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-requested-invalid",
         "015-locale-default-requested-non-canonical",
@@ -10057,6 +10162,9 @@
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
         "015-locale-target-requested-non-canonical",
+        "015-mutation-policy-references",
+        "015-mutation-project-identity",
+        "015-mutation-target-and-group-ids",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination",
         "015-negotiation-aliases-at-bound",
@@ -10082,6 +10190,7 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reporting-entry-limit-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-schema-uri-changed",
         "015-selection-profile-id-at-bound",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-at-bound",
@@ -10090,6 +10199,7 @@
         "015-selection-selector-invalid",
         "015-selection-selector-required",
         "015-selection-selector-unknown",
+        "015-sets-reordered",
         "015-specification-coverage-incompatible",
         "015-specification-coverage-missing",
         "015-specification-coverage-unsupported",
@@ -10142,8 +10252,10 @@
         "015-structural-target-field-value",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-override-absent",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
+        "015-target-profile-physical-change",
         "015-vocabulary-body-integrity-invalid",
         "015-vocabulary-digest-mismatch",
         "015-vocabulary-identity-mismatch",
@@ -10321,7 +10433,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted"
       ]
     },
     {
@@ -11014,6 +11127,7 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted",
         "015-target-default-locale-not-supported"
       ]
     },
@@ -12094,7 +12208,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-default-not-in-project"
+        "015-locale-default-not-in-project",
+        "015-locale-default-not-in-project-reformatted"
       ]
     },
     {
@@ -15821,6 +15936,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-common-inputs-respelled"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-common-inputs-respelled"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-configuration-reformatted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-configuration-reformatted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-bounds"
       },
       "classes": [
@@ -17805,6 +17950,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-fallback-literals-unsorted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literals-unsorted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-fallback-sequence-at-bound"
       },
       "classes": [
@@ -18800,6 +18960,23 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-default-not-in-project-reformatted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-not-in-project-reformatted",
+        "locale.default-requested.member",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-default-requested-identifier-exceeded"
       },
       "classes": [
@@ -19276,6 +19453,51 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-mutation-policy-references"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-policy-references"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-mutation-project-identity"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-project-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-mutation-target-and-group-ids"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-target-and-group-ids"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-negotiation-alias-conflicting-destination"
       },
       "classes": [
@@ -19678,6 +19900,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-schema-uri-changed"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-schema-uri-changed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-selection-profile-id-at-bound"
       },
       "classes": [
@@ -19799,6 +20036,21 @@
       "evidence": [
         "015-selection-selector-unknown",
         "selection.selector.declared"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-sets-reordered"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-sets-reordered"
       ]
     },
     {
@@ -20649,6 +20901,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-target-default-override-absent"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-override-absent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-target-locale-direction-missing"
       },
       "classes": [
@@ -20676,6 +20943,21 @@
       "evidence": [
         "015-target-locales-not-subset",
         "target.requested-locales.project-subset"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-profile-physical-change"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-profile-physical-change"
       ]
     },
     {
@@ -22428,6 +22710,471 @@
     {
       "subject": {
         "kind": "relation",
+        "id": "015-artifact-member-duplicate-envelope/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-artifact-member-duplicate-envelope/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-artifact-member-duplicate-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-bootstrap-body-integrity-invalid/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-bootstrap-body-integrity-invalid/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-bootstrap-body-integrity-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-common-inputs-respelled/invocation-not-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-common-inputs-respelled"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-common-inputs-respelled/materialized-input-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-common-inputs-respelled"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-common-inputs-respelled/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-common-inputs-respelled"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-configuration-reformatted/materialized-input-equal/015-storefront-fallback"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-configuration-reformatted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-configuration-reformatted/profile-equal/015-storefront-fallback"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-configuration-reformatted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-locale-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-locale-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-locale-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-locale-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-file-bytes-at-bound/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-file-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-file-bytes-at-bound/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-file-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-file-bytes-at-bound/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-file-bytes-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-entry-json-invalid/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-entry-json-invalid"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-candidate-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-candidate-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-candidate-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-candidate-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-literals-unsorted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literals-unsorted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-literals-unsorted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literals-unsorted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-literals-unsorted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-literals-unsorted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-destination-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-destination-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-destination-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-destination-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-destination-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-destination-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-key-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-key-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-key-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-data-semantic-digest-mismatch/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-semantic-digest-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-data-semantic-digest-mismatch/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-data-semantic-digest-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-not-in-project-reformatted/materialized-input-equal/015-locale-default-not-in-project"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-not-in-project-reformatted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
         "id": "015-locale-default-not-in-project/invocation-stale/015-storefront-checked"
       },
       "classes": [
@@ -22453,6 +23200,186 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-not-in-project"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-requested-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-requested-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-requested-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-fallback-key-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-fallback-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-fallback-key-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-fallback-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-fallback-key-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-fallback-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-identifier-at-bound/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-identifier-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-identifier-at-bound/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-identifier-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-identifier-at-bound/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-identifier-at-bound"
       ]
     },
     {
@@ -22503,6 +23430,276 @@
     {
       "subject": {
         "kind": "relation",
+        "id": "015-locale-requested-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-requested-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-requested-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-default-requested-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-default-requested-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-default-requested-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-default-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-requested-non-canonical/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-requested-non-canonical/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-target-requested-non-canonical/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-target-requested-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-policy-references/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-policy-references"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-policy-references/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-policy-references"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-policy-references/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-policy-references"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-project-identity/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-project-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-project-identity/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-project-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-project-identity/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-project-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-target-and-group-ids/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-target-and-group-ids"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-target-and-group-ids/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-target-and-group-ids"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-mutation-target-and-group-ids/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-mutation-target-and-group-ids"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
         "id": "015-reporting-shared-limit-exceeded/invocation-stale/015-storefront-checked"
       },
       "classes": [
@@ -22528,6 +23725,396 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-reporting-shared-limit-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-schema-uri-changed/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-schema-uri-changed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-schema-uri-changed/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-schema-uri-changed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-schema-uri-changed/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-schema-uri-changed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-sets-reordered/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-sets-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-sets-reordered/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-sets-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-sets-reordered/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-sets-reordered"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-coverage-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-coverage-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-coverage-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-coverage-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-delivery-graph-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-delivery-graph-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-delivery-graph-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-delivery-graph-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-delivery-placement-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-delivery-placement-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-delivery-placement-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-delivery-placement-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-locale-canonicalization-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-locale-canonicalization-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-locale-canonicalization-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-locale-canonicalization-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-locale-negotiation-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-locale-negotiation-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-locale-negotiation-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-locale-negotiation-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-message-locale-fallback-incompatible/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-message-locale-fallback-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-specification-message-locale-fallback-incompatible/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-specification-message-locale-fallback-incompatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-default-override-absent/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-override-absent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-default-override-absent/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-override-absent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-default-override-absent/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-override-absent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-profile-physical-change/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-profile-physical-change"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-profile-physical-change/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-profile-physical-change"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-target-profile-physical-change/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-profile-physical-change"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-vocabulary-identity-mismatch/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-identity-mismatch"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-vocabulary-identity-mismatch/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-vocabulary-identity-mismatch"
       ]
     },
     {

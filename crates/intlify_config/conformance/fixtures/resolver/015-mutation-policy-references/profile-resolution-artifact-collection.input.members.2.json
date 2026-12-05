@@ -1,0 +1,1 @@
+{"kind":"source-admission-policy","schemaRevision":"0","specification":{"identity":"intlify-design-018","revision":"0"},"body":{"identity":"storefront-source","revision":"1","content":{"sourceApproval":"required"}},"integrityDigest":"sha256:cb0838a2f3857d4dfee7ac9cf9ef768b1994aa8e05fb65820526a0403d2a87a7"}

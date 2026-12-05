@@ -1,0 +1,158 @@
+{
+  "$schema": "\u0068ttps://invalid.example/editor-only-schema",
+  "profiles": {
+    "app": {
+      "coverage": {
+        "rules": [
+          {
+            "mode": "\u0066allback-allowed",
+            "requestedLocales": [
+              "\u006aa"
+            ]
+          },
+          {
+            "mode": "\u0064irect-required",
+            "intentSurfaceClasses": [
+              "\u0063heckout"
+            ]
+          },
+          {
+            "mode": "\u0066allback-allowed",
+            "intentSurfaceClasses": [
+              "\u0063heckout"
+            ],
+            "requestedLocales": [
+              "\u006aa"
+            ]
+          }
+        ],
+        "defaultMode": "\u0064irect-required"
+      },
+      "messageFallback": {
+        "en": [
+          "\u0066r"
+        ],
+        "ja": [
+          "\u0065n"
+        ],
+        "ja-JP": [
+          "\u006aa",
+          {
+            "kind": "\u0069ntent-source-locale"
+          }
+        ]
+      },
+      "localeNegotiation": {
+        "aliases": {
+          "de": "\u0065n"
+        }
+      },
+      "delivery": {
+        "placement": "\u0064uplicate"
+      },
+      "deploymentGroups": {
+        "web": {
+          "hydrationRelations": [
+            {
+              "client": "\u0062rowser",
+              "server": "\u0073erver"
+            }
+          ],
+          "members": [
+            "\u0062rowser",
+            "\u0073erver"
+          ]
+        }
+      },
+      "targetProfiles": {
+        "server": {
+          "requestedLocales": [
+            "\u006aa",
+            "\u0065n"
+          ],
+          "profile": {
+            "semanticDigest": "\u0073ha256:22dad492f9200328b031d37368bba9002ce10523355980fce0c866acc6cb9727",
+            "specificationRevision": "\u0030",
+            "revision": "\u0031",
+            "identity": "\u0073torefront-server",
+            "kind": "\u0074arget-profile"
+          }
+        },
+        "browser": {
+          "defaultRequestedLocale": "\u0065n",
+          "requestedLocales": [
+            "\u006aa",
+            "\u0065n"
+          ],
+          "profile": {
+            "semanticDigest": "\u0073ha256:772fc476dd8a937e76f44fedf8294a1823a0794096ebd4e068368ec02fdf985d",
+            "specificationRevision": "\u0030",
+            "revision": "\u0031",
+            "identity": "\u0073torefront-browser",
+            "kind": "\u0074arget-profile"
+          }
+        }
+      },
+      "policies": {
+        "glossarySet": {
+          "semanticDigest": "\u0073ha256:b06d726976c649c0a3738b991b1bd9740789d29f850e7ec56158994a74031dd4",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-glossary",
+          "kind": "\u0067lossary-set"
+        },
+        "providerRouting": {
+          "semanticDigest": "\u0073ha256:aff8acbb9d527ee19a96ebceeeec0961b16d279d87305b7b3481cf65efcc68ff",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-routing",
+          "kind": "\u0070rovider-routing-policy"
+        },
+        "selection": {
+          "semanticDigest": "\u0073ha256:29563e4b67b6e74c5b310ec93d8978a0cafb9e1fd1201926724606ce042528f0",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-selection",
+          "kind": "\u0073election-policy"
+        },
+        "approval": {
+          "semanticDigest": "\u0073ha256:8f68e2d21a8227fceefad9b796a081352fe119965733775adddad71e1f660107",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-approval",
+          "kind": "\u0061pproval-policy"
+        },
+        "sourceAdmission": {
+          "semanticDigest": "\u0073ha256:d6480b62bff394301869975b4a1bf8f983e0eaf17b6af5bd1a38e740301c2ec8",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-source",
+          "kind": "\u0073ource-admission-policy"
+        },
+        "trust": {
+          "semanticDigest": "\u0073ha256:84cbcd61a2d9b3a5e4b346ccc884ec36524dc7b7b927d0d752fdc1d103a57d4c",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-trust",
+          "kind": "\u0074rust-policy"
+        },
+        "resourceLimits": {
+          "semanticDigest": "\u0073ha256:75a72c6f0753636f3e5d31431fcd17e4c7793a1b01e2913f9aa9fc8745ed84b6",
+          "specificationRevision": "\u0030",
+          "revision": "\u0031",
+          "identity": "\u0073torefront-limits",
+          "kind": "\u0072esource-limit-policy"
+        }
+      },
+      "defaultRequestedLocale": "\u0065n",
+      "requestedLocales": [
+        "\u006aa",
+        "\u0065n",
+        "\u006aa-JP"
+      ],
+      "selectionScope": "\u0073torefront.production",
+      "projectId": "\u0073torefront"
+    }
+  },
+  "schemaVersion": "\u0030"
+}
