@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-cross-authority-rules-association-revision",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-cross-authority-rules-association-revision.json",
+    "digest": "sha256:f6a137b0c74ad74df77bec2a6115ef454686c05ad8d64023c98c18d729278c47"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "construction-cross-authority-reference-invalid",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.all.cross-authority-rules"
+    ],
+    "checkIds": []
+  }
+}

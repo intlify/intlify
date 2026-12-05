@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 474,
-      "mapped": 474,
+      "subjects": 492,
+      "mapped": 492,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -3107,7 +3107,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-bounds",
-        "015-construction-revision-0"
+        "015-construction-bounds-configuration-schemas-exceeded",
+        "015-construction-bounds-single-string-exceeded",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3123,7 +3127,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-cross-authority-rules",
-        "015-construction-revision-0"
+        "015-construction-cross-authority-rules-association-identity",
+        "015-construction-cross-authority-rules-association-revision",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3139,7 +3147,14 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-implemented-authority",
-        "015-construction-revision-0"
+        "015-construction-implemented-authority-configuration-schemas-at-bound",
+        "015-construction-implemented-authority-input-depth-at-bound",
+        "015-construction-implemented-authority-schema-names-other-specification",
+        "015-construction-implemented-authority-schema-section-added",
+        "015-construction-implemented-authority-two-schema-versions",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3155,7 +3170,10 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-envelope",
-        "015-construction-revision-0"
+        "015-construction-configuration-schema-authority-set-envelope-mapping-association",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3171,7 +3189,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3187,7 +3207,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3203,7 +3225,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-missing",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3219,7 +3243,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3235,7 +3261,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-member-dialect",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3251,7 +3279,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-member-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3267,7 +3297,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-member-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3283,7 +3315,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-member-meta-schema",
-        "015-construction-revision-0"
+        "015-construction-configuration-schema-member-meta-schema-member-order",
+        "015-construction-configuration-schema-member-meta-schema-member-order-reversed",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3299,7 +3335,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-member-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3315,7 +3353,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-body-schema",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3331,7 +3371,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-envelope",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3347,7 +3389,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3363,7 +3407,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3379,7 +3425,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-missing",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3395,7 +3443,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3411,7 +3461,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-semantic-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3427,7 +3479,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-envelope",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3443,7 +3497,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3459,7 +3515,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3475,7 +3533,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-meta-schema",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3491,7 +3551,10 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-missing",
-        "015-construction-revision-0"
+        "015-construction-profile-specification-schema-missing-several-invalid-components",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3507,7 +3570,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-profile-specification-schema-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3523,7 +3588,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-member-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3539,7 +3606,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-member-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3555,7 +3624,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-member-member-schema",
-        "015-construction-revision-0"
+        "015-construction-registry-member-member-schema-role-order",
+        "015-construction-registry-member-member-schema-role-order-reversed",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3571,7 +3644,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-member-missing",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3587,7 +3662,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-member-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3603,7 +3680,10 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-cross-references",
-        "015-construction-revision-0"
+        "015-construction-registry-package-cross-references-duplicate-rank",
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3619,7 +3699,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-envelope",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3635,7 +3717,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3651,7 +3735,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3667,7 +3753,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-missing",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3683,7 +3771,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3699,7 +3789,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-body-schema",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3715,7 +3807,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-envelope",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3731,7 +3825,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-file-digest",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3747,7 +3843,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-identity",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3763,7 +3861,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-missing",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -3779,7 +3879,9 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-resolver-capability-specification-revision",
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -5259,7 +5361,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-configuration-schema-authority-set-envelope"
+        "015-construction-configuration-schema-authority-set-envelope",
+        "015-construction-configuration-schema-authority-set-envelope-mapping-association"
       ]
     },
     {
@@ -5334,7 +5437,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-configuration-schema-member-meta-schema"
+        "015-construction-configuration-schema-member-meta-schema",
+        "015-construction-configuration-schema-member-meta-schema-member-order",
+        "015-construction-configuration-schema-member-meta-schema-member-order-reversed"
       ]
     },
     {
@@ -5349,7 +5454,12 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-implemented-authority"
+        "015-construction-implemented-authority",
+        "015-construction-implemented-authority-configuration-schemas-at-bound",
+        "015-construction-implemented-authority-input-depth-at-bound",
+        "015-construction-implemented-authority-schema-names-other-specification",
+        "015-construction-implemented-authority-schema-section-added",
+        "015-construction-implemented-authority-two-schema-versions"
       ]
     },
     {
@@ -5364,7 +5474,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-cross-authority-rules"
+        "015-construction-cross-authority-rules",
+        "015-construction-cross-authority-rules-association-identity",
+        "015-construction-cross-authority-rules-association-revision"
       ]
     },
     {
@@ -5379,7 +5491,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-bounds"
+        "015-construction-bounds",
+        "015-construction-bounds-configuration-schemas-exceeded",
+        "015-construction-bounds-single-string-exceeded"
       ]
     },
     {
@@ -5517,7 +5631,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-profile-specification-schema-missing"
+        "015-construction-profile-specification-schema-missing",
+        "015-construction-profile-specification-schema-missing-several-invalid-components"
       ]
     },
     {
@@ -5547,7 +5662,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-registry-package-cross-references"
+        "015-construction-registry-package-cross-references",
+        "015-construction-registry-package-cross-references-duplicate-rank"
       ]
     },
     {
@@ -5607,7 +5723,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-registry-member-member-schema"
+        "015-construction-registry-member-member-schema",
+        "015-construction-registry-member-member-schema-role-order",
+        "015-construction-registry-member-member-schema-role-order-reversed"
       ]
     },
     {
@@ -11274,7 +11392,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -11289,7 +11409,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -11304,7 +11426,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -11319,7 +11443,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -11334,7 +11460,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -11349,7 +11477,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-construction-revision-0"
+        "015-construction-revision-0",
+        "015-construction-revision-0-profile-specification-respelled",
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {
@@ -14059,6 +14189,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-construction-bounds-configuration-schemas-exceeded"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-bounds-configuration-schemas-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-bounds-single-string-exceeded"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-bounds-single-string-exceeded"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-configuration-schema-authority-set-envelope"
       },
       "classes": [
@@ -14069,6 +14229,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-configuration-schema-authority-set-envelope"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-configuration-schema-authority-set-envelope-mapping-association"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-configuration-schema-authority-set-envelope-mapping-association"
       ]
     },
     {
@@ -14194,6 +14369,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-construction-configuration-schema-member-meta-schema-member-order"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-configuration-schema-member-meta-schema-member-order"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-configuration-schema-member-meta-schema-member-order-reversed"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-configuration-schema-member-meta-schema-member-order-reversed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-configuration-schema-member-revision"
       },
       "classes": [
@@ -14224,6 +14429,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-construction-cross-authority-rules-association-identity"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-cross-authority-rules-association-identity"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-cross-authority-rules-association-revision"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-cross-authority-rules-association-revision"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-implemented-authority"
       },
       "classes": [
@@ -14234,6 +14469,81 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-implemented-authority"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-implemented-authority-configuration-schemas-at-bound"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority-configuration-schemas-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-implemented-authority-input-depth-at-bound"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority-input-depth-at-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-implemented-authority-schema-names-other-specification"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority-schema-names-other-specification"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-implemented-authority-schema-section-added"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority-schema-section-added"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-implemented-authority-two-schema-versions"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-implemented-authority-two-schema-versions"
       ]
     },
     {
@@ -14404,6 +14714,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-construction-profile-specification-schema-missing-several-invalid-components"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-profile-specification-schema-missing-several-invalid-components"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-profile-specification-schema-revision"
       },
       "classes": [
@@ -14479,6 +14804,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-construction-registry-member-member-schema-role-order"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-registry-member-member-schema-role-order"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-registry-member-member-schema-role-order-reversed"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-registry-member-member-schema-role-order-reversed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-construction-registry-member-missing"
       },
       "classes": [
@@ -14519,6 +14874,21 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-registry-package-cross-references"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-registry-package-cross-references-duplicate-rank"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-registry-package-cross-references-duplicate-rank"
       ]
     },
     {
@@ -14699,6 +15069,36 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-construction-revision-0"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-revision-0-profile-specification-respelled"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-revision-0-profile-specification-respelled"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-construction-revision-0-single-string-at-bound"
+      },
+      "classes": [
+        "resolver-construction"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-construction-revision-0-single-string-at-bound"
       ]
     },
     {

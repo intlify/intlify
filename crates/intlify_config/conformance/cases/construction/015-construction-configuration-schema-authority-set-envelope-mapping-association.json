@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-configuration-schema-authority-set-envelope-mapping-association",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-configuration-schema-authority-set-envelope-mapping-association.json",
+    "digest": "sha256:3fafb5a7871b314aeb520f1a66d75135505a125fa4157736b8c14888dc4780f2"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "configuration-schema-authority-set-schema-invalid",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.configurationSchemaAuthoritySet.envelope"
+    ],
+    "checkIds": []
+  }
+}

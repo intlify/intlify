@@ -131,9 +131,24 @@
       "digest": "sha256:ab70b3870d85e1395cbac5bc6c0c408d397d0daa42b66513c26bb50f80ae97fa"
     },
     {
+      "id": "015-construction-bounds-configuration-schemas-exceeded",
+      "path": "cases/construction/015-construction-bounds-configuration-schemas-exceeded.json",
+      "digest": "sha256:7f2077ee00a6746032773a171923a48efa455b90d4cecf1dae217bd951a1ec14"
+    },
+    {
+      "id": "015-construction-bounds-single-string-exceeded",
+      "path": "cases/construction/015-construction-bounds-single-string-exceeded.json",
+      "digest": "sha256:f009564ffecee2356dc3dbd1c292ab0f0cb4bb5b8b6e9c61241fa3b8699bad79"
+    },
+    {
       "id": "015-construction-configuration-schema-authority-set-envelope",
       "path": "cases/construction/015-construction-configuration-schema-authority-set-envelope.json",
       "digest": "sha256:91ace8b8b1f78f69c02def851ee1e15b89f9d4f24b3494e3dd32c9c3423fbdb6"
+    },
+    {
+      "id": "015-construction-configuration-schema-authority-set-envelope-mapping-association",
+      "path": "cases/construction/015-construction-configuration-schema-authority-set-envelope-mapping-association.json",
+      "digest": "sha256:23939c8c20ec2213d8f4305eb05a1614485276edb4f0d1e04c73970017021266"
     },
     {
       "id": "015-construction-configuration-schema-authority-set-file-digest",
@@ -176,6 +191,16 @@
       "digest": "sha256:20b50938456f899d8943b5f74c2465c6449ccdfd723c70630d800fdaf5f2dc56"
     },
     {
+      "id": "015-construction-configuration-schema-member-meta-schema-member-order",
+      "path": "cases/construction/015-construction-configuration-schema-member-meta-schema-member-order.json",
+      "digest": "sha256:9d9ec863c6db96c6949cb1f7df97ffcf9ed7420ef6e7f71ade7df4c5123b3199"
+    },
+    {
+      "id": "015-construction-configuration-schema-member-meta-schema-member-order-reversed",
+      "path": "cases/construction/015-construction-configuration-schema-member-meta-schema-member-order-reversed.json",
+      "digest": "sha256:daec592f877d660c73310dc6949caa11da4e83ecb97801c65352ab4b27d18e38"
+    },
+    {
       "id": "015-construction-configuration-schema-member-revision",
       "path": "cases/construction/015-construction-configuration-schema-member-revision.json",
       "digest": "sha256:601cd8ad60d3ace4fc655663b5b138790cbcebdf4695afa0f4cd5a6f94829a3e"
@@ -186,9 +211,44 @@
       "digest": "sha256:0da3ca584d66a4316d0a0e0c271c2a7700282186f663c3c2cd648620900eb240"
     },
     {
+      "id": "015-construction-cross-authority-rules-association-identity",
+      "path": "cases/construction/015-construction-cross-authority-rules-association-identity.json",
+      "digest": "sha256:1a4bfdb4e185147da8064e2c46dad926b492bc8d420bd7d207a0004ee508a11c"
+    },
+    {
+      "id": "015-construction-cross-authority-rules-association-revision",
+      "path": "cases/construction/015-construction-cross-authority-rules-association-revision.json",
+      "digest": "sha256:93f398d16676378cf1fc844bfe9e8dba0f0abe5159a9c4035b7870a82c7fb95d"
+    },
+    {
       "id": "015-construction-implemented-authority",
       "path": "cases/construction/015-construction-implemented-authority.json",
       "digest": "sha256:72b5ac4e2bebbedcb4a2f3e8329aafc651b7bc3495205c99870b66210d8df182"
+    },
+    {
+      "id": "015-construction-implemented-authority-configuration-schemas-at-bound",
+      "path": "cases/construction/015-construction-implemented-authority-configuration-schemas-at-bound.json",
+      "digest": "sha256:37ba3b85107a3d888f23ecf24efb7814407b7d4e358b91bc6a044ce54acff94d"
+    },
+    {
+      "id": "015-construction-implemented-authority-input-depth-at-bound",
+      "path": "cases/construction/015-construction-implemented-authority-input-depth-at-bound.json",
+      "digest": "sha256:c01945ed37347f37d18f081d0e10c368201476d2077142eef100218f837fef91"
+    },
+    {
+      "id": "015-construction-implemented-authority-schema-names-other-specification",
+      "path": "cases/construction/015-construction-implemented-authority-schema-names-other-specification.json",
+      "digest": "sha256:1dac5a365f184b2300e855d740ccfe3d77903caedceb75ba75c737f44f849f67"
+    },
+    {
+      "id": "015-construction-implemented-authority-schema-section-added",
+      "path": "cases/construction/015-construction-implemented-authority-schema-section-added.json",
+      "digest": "sha256:27424ea4b821f15f6a537b222354bd41831e2385ddddde869d0069aec7378429"
+    },
+    {
+      "id": "015-construction-implemented-authority-two-schema-versions",
+      "path": "cases/construction/015-construction-implemented-authority-two-schema-versions.json",
+      "digest": "sha256:73399920b2506250463d96f57b72b5c14ec9d6080111c86bb9c4819272804e89"
     },
     {
       "id": "015-construction-profile-specification-body-schema",
@@ -246,6 +306,11 @@
       "digest": "sha256:d70932d84d04dde9745a725edb25dcad99fecc6d31a7c948a61a7f9b029bb8d5"
     },
     {
+      "id": "015-construction-profile-specification-schema-missing-several-invalid-components",
+      "path": "cases/construction/015-construction-profile-specification-schema-missing-several-invalid-components.json",
+      "digest": "sha256:86fa053353c2c3cc88f39c69bf79d7c129807fdcc8605d48ef2cc24f2e050215"
+    },
+    {
       "id": "015-construction-profile-specification-schema-revision",
       "path": "cases/construction/015-construction-profile-specification-schema-revision.json",
       "digest": "sha256:5af345f0c4cf80cfb10fd587c6a196335087552bea017ba61c941497bdaa617c"
@@ -271,6 +336,16 @@
       "digest": "sha256:3d1ec995db0120351b78424ea195d9918e0f73af580b2a7f150231b22a9f14df"
     },
     {
+      "id": "015-construction-registry-member-member-schema-role-order",
+      "path": "cases/construction/015-construction-registry-member-member-schema-role-order.json",
+      "digest": "sha256:1b84622708325341bf6a5c86023305cdb504031b121a3252052c806b8f72736f"
+    },
+    {
+      "id": "015-construction-registry-member-member-schema-role-order-reversed",
+      "path": "cases/construction/015-construction-registry-member-member-schema-role-order-reversed.json",
+      "digest": "sha256:e5beb718a0ae1b60e6f271a85f4addca62db1098659a881e2f62f6bd5d78909b"
+    },
+    {
       "id": "015-construction-registry-member-missing",
       "path": "cases/construction/015-construction-registry-member-missing.json",
       "digest": "sha256:44872bed14e7d507b84c6cca228184564c68675c9ec41cb7c6842d9c5653f86f"
@@ -284,6 +359,11 @@
       "id": "015-construction-registry-package-cross-references",
       "path": "cases/construction/015-construction-registry-package-cross-references.json",
       "digest": "sha256:f7020e168403732c4ce2e22af84b8b09025f69d95fbe7c01327d34eff7414a2b"
+    },
+    {
+      "id": "015-construction-registry-package-cross-references-duplicate-rank",
+      "path": "cases/construction/015-construction-registry-package-cross-references-duplicate-rank.json",
+      "digest": "sha256:b24dc64eb14ad83897e2cfa49dbd3a57752c865b3074a105b3c8dbab587255f8"
     },
     {
       "id": "015-construction-registry-package-envelope",
@@ -344,6 +424,16 @@
       "id": "015-construction-revision-0",
       "path": "cases/construction/015-construction-revision-0.json",
       "digest": "sha256:cb32c0e2a7d5590644405bd4e524b01c814d188eff0b39b4c9c54a7648f65646"
+    },
+    {
+      "id": "015-construction-revision-0-profile-specification-respelled",
+      "path": "cases/construction/015-construction-revision-0-profile-specification-respelled.json",
+      "digest": "sha256:1fe9d0883223565616411c4c10c8177fb4e8c68651073ddd0d83a0cf00c3748b"
+    },
+    {
+      "id": "015-construction-revision-0-single-string-at-bound",
+      "path": "cases/construction/015-construction-revision-0-single-string-at-bound.json",
+      "digest": "sha256:dc2d8541f2552329c572de3bf8b90f69e2631c3bc33f346c662272bd1e88926b"
     }
   ],
   "resolverInputAdmissionCases": [

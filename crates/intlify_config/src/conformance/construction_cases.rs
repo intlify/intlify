@@ -3,28 +3,36 @@
 
 //! The suite's Resolver Construction Cases: one that constructs from the
 //! committed input, and one for each row of the construction-failure
-//! precedence, refused with that row's reason.
+//! precedence, refused with that row's reason; and beside them, variations,
+//! each named by the case it varies and what it shows: more inputs a row
+//! refuses, inputs at or past a construction-root bound, and other inputs
+//! that construct.
 //!
 //! Each fixture is a complete five-component Resolver Construction Input Set,
 //! changed only where its row looks, so that every row before it
-//! holds. A body the case does not change is a reference to the
+//! holds. The few variations that break more than their row checks, to
+//! show which one reason construction reports, are listed with why; the
+//! generator writes no other case that does. A body the case does not
+//! change is a reference to the
 //! committed file below the suite root; one it changes is a file of its own
 //! beside the fixture, or its bytes in lowercase hexadecimal when they are
 //! not strict UTF-8 JSON. A failing case expects its row's
 //! reason, and the construction-root bounds' row also the bound the input
-//! exceeds. The constructing case expects the identity of the committed
+//! exceeds. A constructing case expects the identity of the committed
 //! construction vector, which an independent checker derives, so no case's
 //! expectation is what the construction it checks computes.
 //!
-//! Each case traces, as its rule ID, the row's
-//! `015.construction.<component>.<check>`; the constructing case traces
+//! Each failing case traces, as its rule ID, the row's
+//! `015.construction.<component>.<check>`; a constructing case traces
 //! every row's, the positive case of each rule.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
 use crate::construction::admission::{ConstructionBoundId, DRAFT_7};
 use crate::construction::component::{file_digest, strict_json};
-use crate::construction::failure::{PrecedenceRow, PRECEDENCE};
+use crate::construction::failure::{self, Check, PrecedenceRow, PRECEDENCE};
 use crate::construction::generate::{self, Artifact};
 use crate::construction::registry::{self, RegistryRole};
 use crate::construction::{authority_set, capability, profile};
@@ -48,9 +56,21 @@ const FIXTURES: &str = "fixtures/construction";
 const VECTORS: &[u8] =
     include_bytes!("../../conformance/construction/construction-vectors-v0.json");
 
-/// The construction-root bounds' `input.maxDepth`, which the bounds' case
-/// exceeds by one.
-const MAX_DEPTH: usize = 64;
+/// The `schemaVersion` the committed set maps.
+const MAPPED: &str = CONFIGURATION_SCHEMA_VERSION;
+
+/// A `schemaVersion` the committed set does not map.
+const UNMAPPED: &str = "1";
+
+/// The registry members the cases change.
+const ORIGINS: &str = "safe-origin-kind-registry";
+const FINDINGS: &str = "finding-registry";
+
+/// The construction root's value of `bound`, which the bounds' cases meet
+/// or exceed by one.
+fn limit(bound: ConstructionBoundId) -> usize {
+    usize::try_from(bound.value().get()).expect("a construction bound fits in memory")
+}
 
 /// The cases this crate writes: their files, and the index entries that list
 /// their manifests.
@@ -243,6 +263,110 @@ impl Input {
     fn remove(&mut self, part: Part) {
         self.0[part as usize] = None;
     }
+
+    /// What this input changes of `committed`: each component it changes, in
+    /// the order of the input set, with the keys of the container members it
+    /// changes.
+    fn changes(&self, committed: &Self) -> Vec<(Part, BTreeSet<String>)> {
+        Part::ALL
+            .into_iter()
+            .zip(self.0.iter().zip(&committed.0))
+            .filter(|(_, (own, other))| own != other)
+            .map(|(part, (own, other))| (part, changed_members(own.as_ref(), other.as_ref())))
+            .collect()
+    }
+}
+
+/// The keys of the members `own` changes of `other`, two states of one
+/// component: each member whose bytes, or whose record in the container's
+/// body, differ, or that only one of them has.
+fn changed_members(own: Option<&Component>, other: Option<&Component>) -> BTreeSet<String> {
+    let (own_bodies, other_bodies) = (member_bodies(own), member_bodies(other));
+    let (own_records, other_records) = (member_records(own), member_records(other));
+    own_bodies
+        .keys()
+        .copied()
+        .chain(other_bodies.keys().copied())
+        .chain(own_records.keys().map(String::as_str))
+        .chain(other_records.keys().map(String::as_str))
+        .filter(|key| {
+            own_bodies.get(key) != other_bodies.get(key)
+                || own_records.get(*key) != other_records.get(*key)
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A container's member bodies by key, none for another component.
+fn member_bodies(component: Option<&Component>) -> BTreeMap<&str, &Body> {
+    component
+        .and_then(|component| component.members.as_ref())
+        .into_iter()
+        .flatten()
+        .map(|(key, body)| (key.as_str(), body))
+        .collect()
+}
+
+/// The records a container's body holds for its members, none for a body
+/// that is no JSON object with members.
+fn member_records(component: Option<&Component>) -> Map<String, Value> {
+    component
+        .and_then(|component| strict_json(component.body.bytes()))
+        .and_then(|body| body.get("members").and_then(Value::as_object).cloned())
+        .unwrap_or_default()
+}
+
+/// The component of the input set a row checks, `None` for a row that checks
+/// the whole input.
+const fn checked_part(component: failure::Component) -> Option<Part> {
+    use failure::Component as C;
+    match component {
+        C::All => None,
+        C::ProfileSpecificationSchema => Some(Part::Schema),
+        C::ProfileSpecification => Some(Part::Specification),
+        C::ConfigurationSchemaAuthoritySet | C::ConfigurationSchemaMember => Some(Part::Set),
+        C::ResolverCapabilitySpecification => Some(Part::Capability),
+        C::RegistryPackage | C::RegistryMember => Some(Part::Package),
+    }
+}
+
+/// Whether a case that `row` refuses, with `changes` of the committed input,
+/// changes only what the row checks: one component, the row's own unless the
+/// row checks the whole input, and at a row of a container's members, one
+/// member.
+fn changes_only(row: PrecedenceRow, changes: &[(Part, BTreeSet<String>)]) -> bool {
+    let [(part, members)] = changes else {
+        return false;
+    };
+    let member_row = matches!(
+        row.component,
+        failure::Component::ConfigurationSchemaMember | failure::Component::RegistryMember
+    );
+    checked_part(row.component).is_none_or(|own| own == *part)
+        && (!member_row || members.len() == 1)
+}
+
+/// Hold the refused case `id` to its row: it changes only what `row` checks
+/// exactly when `several`, the reason it breaks more, is absent.
+///
+/// # Panics
+///
+/// Panics when it does not, so the generator writes no case that breaks more
+/// than its row checks without saying why, and gives no reason for one that
+/// does not.
+fn defects(
+    id: &str,
+    row: PrecedenceRow,
+    changes: &[(Part, BTreeSet<String>)],
+    several: Option<&str>,
+) {
+    let only = changes_only(row, changes);
+    assert!(
+        only != several.is_some(),
+        "{id} changes {} than its row checks, but {}",
+        if only { "no more" } else { "more" },
+        several.map_or_else(|| "says no reason".to_owned(), |why| format!("says {why}")),
+    );
 }
 
 /// `bytes` read as JSON, changed, and written again.
@@ -270,14 +394,12 @@ const NOT_JSON: &[u8] = b"{";
 #[rustfmt::skip]
 fn changes() -> [fn(&mut Input); 43] {
     use Part::{Capability, Package, Schema, Set, Specification};
-    const ORIGINS: &str = "safe-origin-kind-registry";
-    const FINDINGS: &str = "finding-registry";
-    const MAPPED: &str = CONFIGURATION_SCHEMA_VERSION;
     [
         // 1: an array nested past the construction root's depth.
         |input| {
-            let open = "[".repeat(MAX_DEPTH + 1);
-            let close = "]".repeat(MAX_DEPTH + 1);
+            let levels = limit(ConstructionBoundId::InputMaxDepth) + 1;
+            let open = "[".repeat(levels);
+            let close = "]".repeat(levels);
             let schema = input.part(Schema);
             schema.body = Body::Changed(format!("{open}{close}\n").into_bytes());
             schema.declare();
@@ -363,6 +485,355 @@ fn changes() -> [fn(&mut Input); 43] {
     ]
 }
 
+/// Where a variation lands: refused by a row, with the bound its input
+/// exceeds at the bounds' row, or constructing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lands {
+    Refused(PrecedenceRow, Option<ConstructionBoundId>),
+    Constructs,
+}
+
+/// How a case's fixture writes its objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// Each object's members in the order the generator builds them.
+    Built,
+    /// Each object's members in reverse order, at every depth.
+    Reversed,
+}
+
+/// A case beside the rows' own: the name its ID ends with, where it lands,
+/// its change of the committed input, how its fixture is written, and, for
+/// one that breaks more than its row checks, why.
+struct Variation {
+    name: &'static str,
+    lands: Lands,
+    change: fn(&mut Input),
+    layout: Layout,
+    several: Option<&'static str>,
+}
+
+/// The row of the precedence that checks `check` on `component`.
+fn row(component: failure::Component, check: Check) -> PrecedenceRow {
+    PRECEDENCE
+        .into_iter()
+        .find(|row| row.component == component && row.check == check)
+        .expect("the precedence has the row")
+}
+
+/// Why the cases that show which of several defects construction reports
+/// break more than their row checks.
+const SEVERAL_COMPONENTS: &str =
+    "two components are invalid, to show that only the first row's reason is reported";
+const SEVERAL_MAPPED: &str = "two mapped schemas are invalid, the first at its last row and the \
+                              second at its first, to show that each is checked through its rows \
+                              in schemaVersion order";
+const SEVERAL_MEMBERS: &str = "two registry members are invalid, the first at its last row and \
+                               the second at its first, to show that each is checked through its \
+                               rows in role order";
+const REVERSED: &str = "it is its base's input with every object of its fixture in reverse \
+                        order, to show that no order of members selects another reason";
+
+/// Every variation: inputs that break more than their row checks, more
+/// inputs a row refuses, and inputs at or past a construction-root bound.
+fn variations() -> Vec<Variation> {
+    let mut variations = several_variations();
+    variations.extend(refused_variations());
+    variations.extend(bound_variations());
+    variations
+}
+
+/// Refused by the row that checks `check` on `component`.
+fn refused_by(component: failure::Component, check: Check) -> Lands {
+    Lands::Refused(row(component, check), None)
+}
+
+/// Refused by the bounds' row for `bound`.
+fn exceeding(bound: ConstructionBoundId) -> Lands {
+    Lands::Refused(
+        row(failure::Component::All, Check::ConstructionBounds),
+        Some(bound),
+    )
+}
+
+/// A variation that changes only what its row checks, or constructs.
+const fn one(name: &'static str, lands: Lands, change: fn(&mut Input)) -> Variation {
+    Variation {
+        name,
+        lands,
+        change,
+        layout: Layout::Built,
+        several: None,
+    }
+}
+
+/// The variations that break more than their row checks, each with why: two
+/// invalid components, two invalid mapped schemas, and two invalid registry
+/// members, the last two also with their fixtures in reverse order.
+fn several_variations() -> Vec<Variation> {
+    use failure::Component as C;
+    let several = |name, lands, change, layout, why| Variation {
+        name,
+        lands,
+        change,
+        layout,
+        several: Some(why),
+    };
+    let member_order = refused_by(C::ConfigurationSchemaMember, Check::MetaSchema);
+    let role_order = refused_by(C::RegistryMember, Check::MemberSchema);
+    vec![
+        several(
+            "several-invalid-components",
+            refused_by(C::ProfileSpecificationSchema, Check::Presence),
+            several_invalid,
+            Layout::Built,
+            SEVERAL_COMPONENTS,
+        ),
+        several(
+            "member-order",
+            member_order,
+            member_order_change,
+            Layout::Built,
+            SEVERAL_MAPPED,
+        ),
+        several(
+            "member-order-reversed",
+            member_order,
+            member_order_change,
+            Layout::Reversed,
+            REVERSED,
+        ),
+        several(
+            "role-order",
+            role_order,
+            role_order_change,
+            Layout::Built,
+            SEVERAL_MEMBERS,
+        ),
+        several(
+            "role-order-reversed",
+            role_order,
+            role_order_change,
+            Layout::Reversed,
+            REVERSED,
+        ),
+    ]
+}
+
+/// More inputs a row refuses: the set's envelope, the cross-authority rules,
+/// the registry cross-references, and the implemented authority after every
+/// other row holds; and a Profile Specification in other bytes, which
+/// constructs.
+fn refused_variations() -> Vec<Variation> {
+    use failure::Component as C;
+    let rules = refused_by(C::All, Check::CrossAuthorityRules);
+    let implemented = refused_by(C::All, Check::ImplementedAuthority);
+    vec![
+        one(
+            "profile-specification-respelled",
+            Lands::Constructs,
+            respelled,
+        ),
+        one(
+            "mapping-association",
+            refused_by(C::ConfigurationSchemaAuthoritySet, Check::Envelope),
+            |input| {
+                input.part(Part::Set).edit(|set| {
+                    let association = set["profileSpecification"].clone();
+                    set["members"][MAPPED]["profileSpecification"] = association;
+                });
+            },
+        ),
+        one("association-identity", rules, |input| {
+            input.part(Part::Set).edit(|set| {
+                set["profileSpecification"]["identity"] = json!("intlify-other");
+            });
+        }),
+        one("association-revision", rules, |input| {
+            input
+                .part(Part::Set)
+                .edit(|set| set["profileSpecification"]["revision"] = json!("1"));
+        }),
+        one(
+            "duplicate-rank",
+            refused_by(C::RegistryPackage, Check::CrossReferences),
+            |input| {
+                let package = input.part(Part::Package);
+                let origins = edited(package.member(ORIGINS).bytes(), |registry| {
+                    registry["rows"][1]["rank"] = registry["rows"][0]["rank"].clone();
+                });
+                package.replace(ORIGINS, origins);
+            },
+        ),
+        one("two-schema-versions", implemented, |input| mapped(input, 2)),
+        one("schema-names-other-specification", implemented, |input| {
+            mapped_schema(input, |schema| {
+                schema["profileSpecification"] = json!({
+                    "identity": "intlify-other",
+                    "revision": "1",
+                    "semanticDigest": other(),
+                });
+            });
+        }),
+        one("schema-section-added", implemented, |input| {
+            mapped_schema(input, |schema| {
+                schema["properties"]["formatter"] = json!({ "type": "object" });
+            });
+        }),
+    ]
+}
+
+/// Inputs at a construction-root bound, which pass it, and one past it,
+/// which it refuses: a schema's depth, the mapped schemas, and one string.
+fn bound_variations() -> Vec<Variation> {
+    use ConstructionBoundId as B;
+    let implemented = refused_by(failure::Component::All, Check::ImplementedAuthority);
+    vec![
+        one("input-depth-at-bound", implemented, depth_at_bound),
+        one("configuration-schemas-at-bound", implemented, |input| {
+            mapped(input, limit(B::SchemaMaxConfigurationSchemas));
+        }),
+        one(
+            "configuration-schemas-exceeded",
+            exceeding(B::SchemaMaxConfigurationSchemas),
+            |input| mapped(input, limit(B::SchemaMaxConfigurationSchemas) + 1),
+        ),
+        one("single-string-at-bound", Lands::Constructs, |input| {
+            unmapped_string(input, limit(B::InputMaxSingleStringBytes));
+        }),
+        one(
+            "single-string-exceeded",
+            exceeding(B::InputMaxSingleStringBytes),
+            |input| unmapped_string(input, limit(B::InputMaxSingleStringBytes) + 1),
+        ),
+    ]
+}
+
+/// No Profile Specification Schema, and a Resolver Capability Specification
+/// declared under another identity, which a later row refuses.
+fn several_invalid(input: &mut Input) {
+    input.remove(Part::Schema);
+    input.part(Part::Capability).tuple["identity"] = json!("intlify-other");
+}
+
+/// Two mapped schemas: `"0"`, whose bytes are no JSON value, refused at its
+/// last row, and `"1"`, the committed schema under another identity, which
+/// its first row would refuse.
+fn member_order_change(input: &mut Input) {
+    let set = input.part(Part::Set);
+    let schema = set.member(MAPPED).clone();
+    let digest = json!(file_digest(schema.bytes()).as_str());
+    set.replace(MAPPED, NOT_JSON.to_vec());
+    set.edit(|body| {
+        let mut record = body["members"][MAPPED].clone();
+        record["identity"] = json!("intlify-other");
+        record["digest"] = digest;
+        body["members"][UNMAPPED] = record;
+    });
+    set.members
+        .get_or_insert_with(Vec::new)
+        .push((UNMAPPED.to_owned(), schema));
+}
+
+/// Two registry members: the first role's, a schema without `$schema`,
+/// refused at its last row, and the second role's, whose bytes are absent,
+/// which its first row would refuse.
+fn role_order_change(input: &mut Input) {
+    let [first, second, ..] = RegistryRole::ALL;
+    let package = input.part(Part::Package);
+    let schema = generate::write(&json!({ "type": "object" })).expect("a JSON value serializes");
+    package.replace(first.name(), schema);
+    if let Some(members) = &mut package.members {
+        members.retain(|(role, _)| role != second.name());
+    }
+}
+
+/// The Profile Specification in other bytes, every object's members reversed
+/// and no whitespace, declared with their file digest beside the committed
+/// semantic digest.
+fn respelled(input: &mut Input) {
+    let specification = input.part(Part::Specification);
+    let body = strict_json(specification.body.bytes()).expect("a committed body is strict JSON");
+    let bytes = serde_json::to_vec(&reversed(&body)).expect("a JSON value serializes");
+    specification.body = Body::Changed(bytes);
+    specification.declare();
+}
+
+/// The Profile Specification Schema as deep as the construction root allows:
+/// the committed schema with arrays nested in its `examples` down to the
+/// last level.
+fn depth_at_bound(input: &mut Input) {
+    let levels = limit(ConstructionBoundId::InputMaxDepth) - 1;
+    input
+        .part(Part::Schema)
+        .edit(|schema| schema["examples"] = nested(levels));
+}
+
+/// `levels` arrays, each the only element of the one around it.
+fn nested(levels: usize) -> Value {
+    (1..levels).fold(json!([]), |inner, _| json!([inner]))
+}
+
+/// The set mapping `count` `schemaVersion`s, in ascending unsigned UTF-8
+/// order, each to the committed configuration schema under its committed
+/// record.
+fn mapped(input: &mut Input, count: usize) {
+    let set = input.part(Part::Set);
+    let schema = set.member(MAPPED).clone();
+    let mut versions = (0..count)
+        .map(|version| version.to_string())
+        .collect::<Vec<_>>();
+    versions.sort();
+    set.edit(|body| {
+        let record = body["members"][MAPPED].clone();
+        body["members"] = versions
+            .iter()
+            .map(|version| (version.clone(), record.clone()))
+            .collect::<Map<_, _>>()
+            .into();
+    });
+    set.members = Some(
+        versions
+            .into_iter()
+            .map(|version| (version, schema.clone()))
+            .collect(),
+    );
+}
+
+/// The schema mapped to `"0"` after `change`, declared in its set.
+fn mapped_schema(input: &mut Input, change: impl FnOnce(&mut Value)) {
+    let set = input.part(Part::Set);
+    let schema = edited(set.member(MAPPED).bytes(), change);
+    set.replace(MAPPED, schema);
+}
+
+/// Bytes beside the set for a `schemaVersion` it does not map: one string of
+/// `length` bytes, which the construction-root bounds count and no later row
+/// reads.
+fn unmapped_string(input: &mut Input, length: usize) {
+    let bytes = generate::write(&json!("a".repeat(length))).expect("a JSON value serializes");
+    input
+        .part(Part::Set)
+        .members
+        .get_or_insert_with(Vec::new)
+        .push((UNMAPPED.to_owned(), Body::Changed(bytes)));
+}
+
+/// `value` with every object's members in reverse order, at every depth.
+fn reversed(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => Value::Object(
+            members
+                .iter()
+                .rev()
+                .map(|(key, member)| (key.clone(), reversed(member)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(reversed).collect()),
+        other => other.clone(),
+    }
+}
+
 /// A row's component and check, as the construction-admission body spells
 /// them.
 fn spelled(row: PrecedenceRow) -> Result<(String, String), serde_json::Error> {
@@ -401,16 +872,14 @@ fn case_id(row: PrecedenceRow) -> Result<String, serde_json::Error> {
     Ok(format!("015-construction-{kebab}-{check}"))
 }
 
-/// What a case expects of a row: no identity and the row's reason, the
-/// bounds' row also the bound its input exceeds.
-fn refused(row: PrecedenceRow) -> Value {
-    use crate::construction::failure::Check;
+/// What a case expects of a row: no identity and the row's reason, and at
+/// the bounds' row, `bound`, the bound its input exceeds.
+fn refused(row: PrecedenceRow, bound: Option<ConstructionBoundId>) -> Value {
     let mut expected = Map::new();
     expected.insert("constructed".into(), json!(false));
     expected.insert("resolverConstructionIdentity".into(), Value::Null);
     expected.insert("failureReason".into(), json!(row.reason));
-    if row.check == Check::ConstructionBounds {
-        let bound = ConstructionBoundId::InputMaxDepth;
+    if let Some(bound) = bound {
         expected.insert("failureDetails".into(), json!({ "boundId": bound }));
     }
     expected.insert("resolverInvoked".into(), json!(false));
@@ -458,8 +927,9 @@ fn raw(id: &str, name: &str, body: &Body, files: &mut Vec<SuiteFile>) -> Value {
     }
 }
 
-/// Case `id`'s fixture of `input`, and the files of the bodies it changed.
-fn fixture(id: &str, input: &Input, files: &mut Vec<SuiteFile>) -> Value {
+/// Case `id`'s fixture of `input`, written in `layout`, and the files of the
+/// bodies it changed.
+fn fixture(id: &str, input: &Input, layout: Layout, files: &mut Vec<SuiteFile>) -> Value {
     let mut fixture = Map::new();
     for (part, component) in Part::ALL.into_iter().zip(&input.0) {
         let Some(component) = component else {
@@ -480,39 +950,87 @@ fn fixture(id: &str, input: &Input, files: &mut Vec<SuiteFile>) -> Value {
         }
         fixture.insert(part.name().into(), Value::Object(value));
     }
-    Value::Object(fixture)
+    let fixture = Value::Object(fixture);
+    match layout {
+        Layout::Built => fixture,
+        Layout::Reversed => reversed(&fixture),
+    }
 }
 
-/// One case before it is written: its ID, input, expected outcome, and the
-/// rules it traces.
+/// One case before it is written: its ID, input, expected outcome, the
+/// rules it traces, and how its fixture is written.
 struct Case {
     id: String,
     input: Input,
     expected: Value,
     rules: Vec<String>,
+    layout: Layout,
 }
 
-/// Every case: the constructing one, and one for each row.
+/// Every row's rule, which a constructing case traces.
+fn every_rule() -> Result<Vec<String>, serde_json::Error> {
+    PRECEDENCE.into_iter().map(rule).collect()
+}
+
+/// Every case: the constructing one, one for each row, and the variations.
 fn all() -> Result<Vec<Case>, serde_json::Error> {
     let committed = Input::committed()?;
     let mut cases = vec![Case {
         id: CONSTRUCTED.to_owned(),
         input: committed.clone(),
         expected: constructed()?,
-        rules: PRECEDENCE.into_iter().map(rule).collect::<Result<_, _>>()?,
+        rules: every_rule()?,
+        layout: Layout::Built,
     }];
     for (row, change) in PRECEDENCE.into_iter().zip(changes()) {
         let mut input = committed.clone();
         change(&mut input);
+        let id = case_id(row)?;
+        defects(&id, row, &input.changes(&committed), None);
+        let bound =
+            (row.check == Check::ConstructionBounds).then_some(ConstructionBoundId::InputMaxDepth);
         cases.push(Case {
-            id: case_id(row)?,
+            id,
             input,
-            expected: refused(row),
+            expected: refused(row, bound),
             rules: vec![rule(row)?],
+            layout: Layout::Built,
         });
+    }
+    for variation in variations() {
+        cases.push(varied(&variation, &committed)?);
     }
     cases.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(cases)
+}
+
+/// The case of `variation`, whose ID is the ID of the case it varies and its
+/// name: the committed input after its change, which a refused one changes
+/// only where its row looks unless it says why not.
+fn varied(variation: &Variation, committed: &Input) -> Result<Case, serde_json::Error> {
+    let mut input = committed.clone();
+    (variation.change)(&mut input);
+    let layout = variation.layout;
+    match variation.lands {
+        Lands::Refused(row, bound) => {
+            let id = format!("{}-{}", case_id(row)?, variation.name);
+            defects(&id, row, &input.changes(committed), variation.several);
+            Ok(Case {
+                id,
+                input,
+                expected: refused(row, bound),
+                rules: vec![rule(row)?],
+                layout,
+            })
+        }
+        Lands::Constructs => Ok(Case {
+            id: format!("{CONSTRUCTED}-{}", variation.name),
+            input,
+            expected: constructed()?,
+            rules: every_rule()?,
+            layout,
+        }),
+    }
 }
 
 /// The suite's construction cases, in ascending unsigned byte order of their
@@ -527,7 +1045,7 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
     let mut files = Vec::new();
     let mut listing = Vec::new();
     for case in all()? {
-        let fixture = generate::write(&fixture(&case.id, &case.input, &mut files))?;
+        let fixture = generate::write(&fixture(&case.id, &case.input, case.layout, &mut files))?;
         let fixture_path = format!("{FIXTURES}/{}.json", case.id);
         let manifest = generate::write(&json!({
             "suiteRevision": REVISION,
@@ -563,13 +1081,12 @@ pub(crate) fn cases() -> Result<Cases, serde_json::Error> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
     use std::path::PathBuf;
 
     use super::*;
     use crate::conformance::construction;
     use crate::conformance::fixture::Bodies;
-    use crate::construction::component::Refusal;
+    use crate::construction::bounds;
     use crate::construction::flow::construct;
     use crate::construction::root::ConstructionRoot;
 
@@ -590,7 +1107,7 @@ mod tests {
                 file.path
             );
         }
-        assert_eq!(cases.listing.len(), 44);
+        assert_eq!(cases.listing.len(), 1 + 43 + 18);
     }
 
     /// The bodies a case's input has, by the paths its fixture references.
@@ -610,28 +1127,31 @@ mod tests {
         bodies
     }
 
-    /// Each failing case's input is refused by exactly its row, which no
-    /// other case's is, and the constructing case's input constructs: a
-    /// reason two rows share cannot hide a case that fails before its row.
+    /// The input a case's fixture materializes, as the runner reads it.
+    fn materialized(case: &Case) -> crate::construction::flow::ConstructionInput {
+        let mut files = Vec::new();
+        let fixture = fixture(&case.id, &case.input, case.layout, &mut files);
+        construction::input(&fixture, &bodies(&case.input, &files))
+    }
+
+    /// Each failing case's input is refused by exactly its row, each row
+    /// refuses at least one case, and each constructing case's input
+    /// constructs: a reason two rows share cannot hide a case that fails
+    /// before its row.
     #[test]
     fn each_case_is_refused_by_its_own_row() {
         let root = ConstructionRoot::built_in().unwrap();
         let mut rows = BTreeSet::new();
         for case in all().unwrap() {
-            let mut files = Vec::new();
-            let fixture = fixture(&case.id, &case.input, &mut files);
-            let input = construction::input(&fixture, &bodies(&case.input, &files));
-            let refusal = construct(root, &input).err();
-            if case.id == CONSTRUCTED {
-                assert_eq!(refusal, None);
-                assert_eq!(case.rules.len(), PRECEDENCE.len());
-                continue;
-            }
-            let number = refusal.map(Refusal::number).unwrap_or_default();
-            let row = PRECEDENCE[number - 1];
-            assert_eq!(case.rules, [rule(row).unwrap()], "{}", case.id);
+            let input = materialized(&case);
             assert_eq!(construction::outcome(&input), case.expected, "{}", case.id);
-            assert!(rows.insert(number), "{}", case.id);
+            let Err(refusal) = construct(root, &input) else {
+                assert_eq!(case.rules, every_rule().unwrap(), "{}", case.id);
+                continue;
+            };
+            let row = PRECEDENCE[refusal.number() - 1];
+            assert_eq!(case.rules, [rule(row).unwrap()], "{}", case.id);
+            rows.insert(refusal.number());
         }
         assert_eq!(rows.len(), PRECEDENCE.len());
     }
@@ -647,14 +1167,14 @@ mod tests {
         assert_eq!(construction::outcome(&input), expected);
     }
 
-    /// The IDs are unique, in the case-ID grammar, and name their rows.
+    /// The IDs are unique, in the case-ID grammar, and name their rows; a
+    /// variation's is the ID of the case it varies, then its name.
     #[test]
     fn the_ids_name_their_rows() {
         let ids = PRECEDENCE
             .into_iter()
             .map(|row| case_id(row).unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(ids.iter().collect::<BTreeSet<_>>().len(), ids.len());
         assert_eq!(ids[0], "015-construction-bounds");
         assert_eq!(
             ids[1],
@@ -662,8 +1182,21 @@ mod tests {
         );
         assert_eq!(ids[38], "015-construction-registry-member-file-digest");
         assert_eq!(ids[42], "015-construction-implemented-authority");
+        let committed = Input::committed().unwrap();
+        let mut every = ids.clone();
+        every.push(CONSTRUCTED.to_owned());
+        for variation in variations() {
+            let id = varied(&variation, &committed).unwrap().id;
+            let base = match variation.lands {
+                Lands::Refused(row, _) => case_id(row).unwrap(),
+                Lands::Constructs => CONSTRUCTED.to_owned(),
+            };
+            assert_eq!(id, format!("{base}-{}", variation.name));
+            every.push(id);
+        }
+        assert_eq!(every.iter().collect::<BTreeSet<_>>().len(), every.len());
         // `015-` and lowercase kebab-case, as the Case Schema's grammar has it.
-        assert!(ids.iter().all(|id| {
+        assert!(every.iter().all(|id| {
             id.starts_with("015-")
                 && id.split('-').all(|word| {
                     !word.is_empty()
@@ -673,5 +1206,316 @@ mod tests {
                 })
         }));
         assert!(!ids.contains(&CONSTRUCTED.to_owned()));
+    }
+
+    /// What an input changes is counted by component and, for a container,
+    /// by member: a member whose bytes or record change, which is added, or
+    /// which is removed.
+    #[test]
+    fn a_change_is_counted_by_component_and_member() {
+        let committed = Input::committed().unwrap();
+        let changes = |change: fn(&mut Input)| {
+            let mut input = committed.clone();
+            change(&mut input);
+            input.changes(&committed)
+        };
+        let keys = |keys: &[&str]| {
+            keys.iter()
+                .map(|&key| key.to_owned())
+                .collect::<BTreeSet<_>>()
+        };
+        assert_eq!(changes(|_| {}), []);
+        assert_eq!(
+            changes(|input| input.remove(Part::Schema)),
+            [(Part::Schema, keys(&[]))]
+        );
+        assert_eq!(
+            changes(several_invalid),
+            [(Part::Schema, keys(&[])), (Part::Capability, keys(&[]))]
+        );
+        assert_eq!(
+            changes(|input| input.part(Part::Set).record(MAPPED, |record| {
+                record["revision"] = json!("1");
+            })),
+            [(Part::Set, keys(&[MAPPED]))]
+        );
+        assert_eq!(
+            changes(|input| input.part(Part::Set).replace(MAPPED, NOT_JSON.to_vec())),
+            [(Part::Set, keys(&[MAPPED]))]
+        );
+        assert_eq!(
+            changes(|input| unmapped_string(input, 1)),
+            [(Part::Set, keys(&[UNMAPPED]))]
+        );
+        assert_eq!(
+            changes(member_order_change),
+            [(Part::Set, keys(&[MAPPED, UNMAPPED]))]
+        );
+        assert_eq!(
+            changes(|input| {
+                if let Some(members) = &mut input.part(Part::Package).members {
+                    members.retain(|(role, _)| role != FINDINGS);
+                }
+            }),
+            [(Part::Package, keys(&[FINDINGS]))]
+        );
+        let [first, second, ..] = RegistryRole::ALL.map(RegistryRole::name);
+        assert_eq!(
+            changes(role_order_change),
+            [(Part::Package, keys(&[first, second]))]
+        );
+        // A body that is no JSON value has no records, so only its bytes
+        // change.
+        assert_eq!(
+            changes(|input| input.part(Part::Set).body = Body::Changed(NOT_JSON.to_vec())),
+            [(Part::Set, keys(&[MAPPED]))]
+        );
+    }
+
+    /// A refused case changes only what its row checks: one component, the
+    /// row's own unless the row checks the whole input, and at a row of a
+    /// container's members, one member.
+    #[test]
+    fn only_its_row_s_component_and_one_member_may_change() {
+        use failure::Component as C;
+        let keys = |keys: &[&str]| {
+            keys.iter()
+                .map(|&key| key.to_owned())
+                .collect::<BTreeSet<_>>()
+        };
+        let only = |component, check, changes: &[(Part, BTreeSet<String>)]| {
+            changes_only(row(component, check), changes)
+        };
+        // One component, and nothing else.
+        assert!(!only(C::All, Check::ImplementedAuthority, &[]));
+        assert!(!only(
+            C::All,
+            Check::ImplementedAuthority,
+            &[(Part::Schema, keys(&[])), (Part::Set, keys(&[]))]
+        ));
+        // Any component at a row that checks the whole input.
+        for part in Part::ALL {
+            assert!(only(
+                C::All,
+                Check::ConstructionBounds,
+                &[(part, keys(&[MAPPED, UNMAPPED]))]
+            ));
+        }
+        // The row's own component elsewhere, whatever its members.
+        let schema = C::ProfileSpecificationSchema;
+        assert!(only(schema, Check::Presence, &[(Part::Schema, keys(&[]))]));
+        assert!(!only(
+            schema,
+            Check::Presence,
+            &[(Part::Specification, keys(&[]))]
+        ));
+        let set = C::ConfigurationSchemaAuthoritySet;
+        assert!(only(
+            set,
+            Check::Envelope,
+            &[(Part::Set, keys(&[MAPPED, UNMAPPED]))]
+        ));
+        let package = C::RegistryPackage;
+        assert!(only(
+            package,
+            Check::CrossReferences,
+            &[(Part::Package, keys(&[ORIGINS]))]
+        ));
+        assert!(!only(
+            package,
+            Check::CrossReferences,
+            &[(Part::Set, keys(&[]))]
+        ));
+        // One member of the container at a row of its members.
+        let member = C::ConfigurationSchemaMember;
+        assert!(only(
+            member,
+            Check::MetaSchema,
+            &[(Part::Set, keys(&[MAPPED]))]
+        ));
+        assert!(!only(member, Check::MetaSchema, &[(Part::Set, keys(&[]))]));
+        assert!(!only(
+            member,
+            Check::MetaSchema,
+            &[(Part::Set, keys(&[MAPPED, UNMAPPED]))]
+        ));
+        assert!(!only(
+            member,
+            Check::MetaSchema,
+            &[(Part::Package, keys(&[ORIGINS]))]
+        ));
+        let registry_member = C::RegistryMember;
+        assert!(only(
+            registry_member,
+            Check::Identity,
+            &[(Part::Package, keys(&[FINDINGS]))]
+        ));
+        assert!(!only(
+            registry_member,
+            Check::Identity,
+            &[(Part::Package, keys(&[ORIGINS, FINDINGS]))]
+        ));
+        assert!(!only(
+            registry_member,
+            Check::Identity,
+            &[(Part::Set, keys(&[MAPPED]))]
+        ));
+        // Each component a row checks is its own.
+        assert_eq!(checked_part(C::All), None);
+        assert_eq!(
+            checked_part(C::ProfileSpecification),
+            Some(Part::Specification)
+        );
+        assert_eq!(
+            checked_part(C::ResolverCapabilitySpecification),
+            Some(Part::Capability)
+        );
+    }
+
+    /// The generator writes no case that breaks more than its row checks
+    /// without saying why.
+    #[test]
+    #[should_panic(expected = "015-x changes more than its row checks, but says no reason")]
+    fn the_generator_refuses_a_case_that_breaks_more_unexplained() {
+        let committed = Input::committed().unwrap();
+        let mut input = committed.clone();
+        several_invalid(&mut input);
+        let row = row(
+            failure::Component::ProfileSpecificationSchema,
+            Check::Presence,
+        );
+        defects("015-x", row, &input.changes(&committed), None);
+    }
+
+    /// The generator gives no reason for a case that breaks no more than its
+    /// row checks.
+    #[test]
+    #[should_panic(expected = "015-x changes no more than its row checks, but says why")]
+    fn the_generator_refuses_a_reason_for_a_case_that_breaks_no_more() {
+        let committed = Input::committed().unwrap();
+        let mut input = committed.clone();
+        input.remove(Part::Schema);
+        let row = row(
+            failure::Component::ProfileSpecificationSchema,
+            Check::Presence,
+        );
+        defects("015-x", row, &input.changes(&committed), Some("why"));
+    }
+
+    /// The cases that break more than their row checks are the five that
+    /// show which reason of several construction reports, and each is
+    /// refused by its row.
+    #[test]
+    fn the_listed_cases_show_one_reason_of_several() {
+        let listed = variations()
+            .into_iter()
+            .filter(|variation| variation.several.is_some())
+            .map(|variation| variation.name)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            listed,
+            [
+                "several-invalid-components",
+                "member-order",
+                "member-order-reversed",
+                "role-order",
+                "role-order-reversed",
+            ]
+        );
+        let reasons = all()
+            .unwrap()
+            .into_iter()
+            .filter(|case| case.id.ends_with("-order") || case.id.ends_with("-components"))
+            .map(|case| case.expected["failureReason"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            reasons,
+            [
+                json!("configuration-schema-member-schema-invalid"),
+                json!("profile-specification-schema-missing"),
+                json!("registry-member-schema-invalid"),
+            ]
+        );
+    }
+
+    /// A reversed case's fixture is its base's with every object's members
+    /// in reverse order: other bytes, which materialize the same input.
+    #[test]
+    fn a_reversed_case_writes_its_base_s_fixture_in_reverse() {
+        let cases = all().unwrap();
+        let case = |id: &str| cases.iter().find(|case| case.id == id).unwrap();
+        for base in [
+            "015-construction-configuration-schema-member-meta-schema-member-order",
+            "015-construction-registry-member-member-schema-role-order",
+        ] {
+            let (base, twin) = (case(base), case(&format!("{base}-reversed")));
+            assert_eq!(base.input, twin.input);
+            let written =
+                |case: &Case| fixture(&case.id, &case.input, case.layout, &mut Vec::new());
+            let (forward, backward) = (written(base), written(twin));
+            assert_ne!(
+                serde_json::to_string(&forward).unwrap(),
+                serde_json::to_string(&backward).unwrap()
+            );
+            let renamed = fixture(&base.id, &twin.input, Layout::Reversed, &mut Vec::new());
+            assert_eq!(
+                serde_json::to_string(&renamed).unwrap(),
+                serde_json::to_string(&reversed(&forward)).unwrap()
+            );
+            assert_eq!(materialized(base), materialized(twin));
+        }
+        assert_eq!(
+            reversed(&json!({ "a": [{ "b": 1, "c": 2 }], "d": 3 })).to_string(),
+            r#"{"d":3,"a":[{"c":2,"b":1}]}"#
+        );
+    }
+
+    /// Each bound case counts exactly the construction root's value of its
+    /// bound, or one more.
+    #[test]
+    fn each_bound_case_meets_its_bound_or_exceeds_it_by_one() {
+        let root = ConstructionRoot::built_in().unwrap();
+        let cases = all().unwrap();
+        for (name, bound, over) in [
+            (
+                "implemented-authority-input-depth-at-bound",
+                ConstructionBoundId::InputMaxDepth,
+                0,
+            ),
+            ("bounds", ConstructionBoundId::InputMaxDepth, 1),
+            (
+                "implemented-authority-configuration-schemas-at-bound",
+                ConstructionBoundId::SchemaMaxConfigurationSchemas,
+                0,
+            ),
+            (
+                "bounds-configuration-schemas-exceeded",
+                ConstructionBoundId::SchemaMaxConfigurationSchemas,
+                1,
+            ),
+            (
+                "revision-0-single-string-at-bound",
+                ConstructionBoundId::InputMaxSingleStringBytes,
+                0,
+            ),
+            (
+                "bounds-single-string-exceeded",
+                ConstructionBoundId::InputMaxSingleStringBytes,
+                1,
+            ),
+        ] {
+            let case = cases
+                .iter()
+                .find(|case| case.id == format!("015-construction-{name}"))
+                .unwrap();
+            let totals = bounds::totals(root, &materialized(case));
+            assert_eq!(
+                totals.get(bound),
+                Some(bound.value().get() + over),
+                "{name}"
+            );
+        }
+        assert_eq!(nested(1), json!([]));
+        assert_eq!(nested(3), json!([[[]]]));
     }
 }

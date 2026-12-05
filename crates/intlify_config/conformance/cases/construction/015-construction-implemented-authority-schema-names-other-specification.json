@@ -1,0 +1,21 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver-construction",
+  "id": "015-construction-implemented-authority-schema-names-other-specification",
+  "constructionInputFixture": {
+    "path": "fixtures/construction/015-construction-implemented-authority-schema-names-other-specification.json",
+    "digest": "sha256:b02cc043f2f7b4f3485efe16d6ba44df002ecd0150353cd941d9e4dded5d01ed"
+  },
+  "expected": {
+    "constructed": false,
+    "resolverConstructionIdentity": null,
+    "failureReason": "construction-authority-not-implemented",
+    "resolverInvoked": false
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.construction.all.implemented-authority"
+    ],
+    "checkIds": []
+  }
+}
