@@ -58,6 +58,7 @@ mod entry;
 mod locale_data;
 mod locale_policy;
 mod locales;
+mod omissions;
 mod policy_bounds;
 mod references;
 mod relations;
@@ -904,9 +905,11 @@ fn paired(
 /// and at the storefront's count ([`targets::cases`]); and the cases that
 /// change only what no semantic group holds or one group, each with the
 /// relations it declares, beside the relations of the earlier cases whose
-/// change is one of these ([`relations::cases`], [`relations::relate`]).
-/// Each relation compares its case with the storefront or with the case it
-/// changes.
+/// change is one of these ([`relations::cases`], [`relations::relate`]);
+/// and each optional member left out, written empty, or written as its
+/// default, the blueprint, and the required members left out
+/// ([`omissions::cases`]). Each relation compares its case with the
+/// storefront or with the case it changes.
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -1081,6 +1084,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(references::cases(constructed));
     cases.extend(targets::cases(constructed));
     cases.extend(relations::cases(constructed));
+    cases.extend(omissions::cases(constructed));
     relations::relate(&mut cases);
     cases.sort_by_key(|case| case.id);
     cases

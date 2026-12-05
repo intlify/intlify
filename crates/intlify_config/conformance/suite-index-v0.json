@@ -1660,9 +1660,24 @@
       "digest": "sha256:86ee8ca05dd82675e85e0941f7331b3b04f01f63fc2c4e2e0434e8fe67f45d67"
     },
     {
+      "id": "015-coverage-default-explicit",
+      "path": "cases/resolver/015-coverage-default-explicit.json",
+      "digest": "sha256:32b653af3dbf3e9ea70a4db63527633fbc52e013e823cc74ec85d775a6f1b74d"
+    },
+    {
+      "id": "015-coverage-default-fallback",
+      "path": "cases/resolver/015-coverage-default-fallback.json",
+      "digest": "sha256:04837a23f939420479dc3c209016ef78510fb5c5738e8c51fa407433dd5799e1"
+    },
+    {
       "id": "015-coverage-domain-duplicate",
       "path": "cases/resolver/015-coverage-domain-duplicate.json",
       "digest": "sha256:429cd0923bd1c91c80906b009a220250f4b9ee74f4906dd276b4850dab836319"
+    },
+    {
+      "id": "015-coverage-empty",
+      "path": "cases/resolver/015-coverage-empty.json",
+      "digest": "sha256:cec29496a778e3ef68ba3a3c6861f5d6aaf72714e55707ad06d7d72115f953c8"
     },
     {
       "id": "015-coverage-locale-duplicate",
@@ -1700,6 +1715,11 @@
       "digest": "sha256:8ceef8c0f8c7ae50ac01e58ee4db66408ec6738d1492b943b4e2032a1e170a99"
     },
     {
+      "id": "015-coverage-omitted",
+      "path": "cases/resolver/015-coverage-omitted.json",
+      "digest": "sha256:284f2c53dbf4134511f2d34bdd594f671d45eee5679d02fbc5b852345d4baef3"
+    },
+    {
       "id": "015-coverage-rule-conflict",
       "path": "cases/resolver/015-coverage-rule-conflict.json",
       "digest": "sha256:ba356ddc3a20110653b40c4fef4e11a4b9838e1ad773426a2aecd958e4a8dd79"
@@ -1733,6 +1753,16 @@
       "id": "015-coverage-surface-selectors-exceeded",
       "path": "cases/resolver/015-coverage-surface-selectors-exceeded.json",
       "digest": "sha256:02e57ad9bd339ec853090b27ab8abd955197be5ef26fecb2477bbf9d441a59c4"
+    },
+    {
+      "id": "015-delivery-empty",
+      "path": "cases/resolver/015-delivery-empty.json",
+      "digest": "sha256:3bb7808e74b9268fdbbfa0b90b05271ad42a9bd865e3d7f3187a2923bd8fcae4"
+    },
+    {
+      "id": "015-delivery-omitted",
+      "path": "cases/resolver/015-delivery-omitted.json",
+      "digest": "sha256:af7f436c09b46a264cead035afd083959922ae7058cffeb592a0abcf556d1e51"
     },
     {
       "id": "015-entry-collection-entries-at-bound",
@@ -1960,6 +1990,11 @@
       "digest": "sha256:fdba031892a6b8c9c4b744ad29d13a2b8a18b7a111e59015fe07144a91d99197"
     },
     {
+      "id": "015-fallback-empty",
+      "path": "cases/resolver/015-fallback-empty.json",
+      "digest": "sha256:d3b82b5a4f10870b5c0143985a8989f722bff896a84e415dc9bffad53994d6cb"
+    },
+    {
       "id": "015-fallback-intent-source-duplicate",
       "path": "cases/resolver/015-fallback-intent-source-duplicate.json",
       "digest": "sha256:9437b7668a137cbc995a720a34911379d2982672ecd829ef9987966140bc5b40"
@@ -2123,6 +2158,11 @@
       "id": "015-hydration-relations-exceeded",
       "path": "cases/resolver/015-hydration-relations-exceeded.json",
       "digest": "sha256:53f5f4472303faa32badd829fb866145bbe5b586b2f47de65c6cfe684783abb3"
+    },
+    {
+      "id": "015-hydration-relations-omitted",
+      "path": "cases/resolver/015-hydration-relations-omitted.json",
+      "digest": "sha256:7a16000ead6463e7848450259eb1f396426adf9f1ee96b840fa0ed8ff8899c92"
     },
     {
       "id": "015-hydration-requested-locales-different",
@@ -2335,6 +2375,11 @@
       "digest": "sha256:0f7763b4e7c3be5f4110b9a5bc6334a5c4e77a1266527efbf178867172c704c2"
     },
     {
+      "id": "015-locale-default-source-omitted",
+      "path": "cases/resolver/015-locale-default-source-omitted.json",
+      "digest": "sha256:a7988476c49c52a5364774239479300be02dd565c2c77acb5b057cf4cee35c49"
+    },
+    {
       "id": "015-locale-fallback-key-identifier-exceeded",
       "path": "cases/resolver/015-locale-fallback-key-identifier-exceeded.json",
       "digest": "sha256:b434effbd04194c200e34d798a6c354de32fe022e64b553f2697a785962c33d1"
@@ -2493,6 +2538,21 @@
       "id": "015-negotiation-destination-not-requested",
       "path": "cases/resolver/015-negotiation-destination-not-requested.json",
       "digest": "sha256:1227494d7dc54c172ba08445cd7505fec64fc8690415a906313362670253d865"
+    },
+    {
+      "id": "015-negotiation-empty",
+      "path": "cases/resolver/015-negotiation-empty.json",
+      "digest": "sha256:884270d4a090e2298bf03cb4b5e0ea713c286d3990572057c27787223d84aaa1"
+    },
+    {
+      "id": "015-negotiation-omitted",
+      "path": "cases/resolver/015-negotiation-omitted.json",
+      "digest": "sha256:dbeada7491828cf1030532561d73f3cbceeb485c80656235bd06ba982146faf0"
+    },
+    {
+      "id": "015-optional-policies-null",
+      "path": "cases/resolver/015-optional-policies-null.json",
+      "digest": "sha256:e6af07590ecb0c15767249534356e64f08b2b37fa582033e2db320400cc18348"
     },
     {
       "id": "015-recheck-artifact-bytes-exceeded",
@@ -2755,6 +2815,11 @@
       "digest": "sha256:98f8b1c8eb5104604309c3a23c7789e5f6b00917aebd214282ed6adbe54b3462"
     },
     {
+      "id": "015-storefront-blueprint",
+      "path": "cases/resolver/015-storefront-blueprint.json",
+      "digest": "sha256:6759ecff6c3c60352145fef6e526ef44e21a798a6974cb6c7164e2d97e20fe60"
+    },
+    {
       "id": "015-storefront-checked",
       "path": "cases/resolver/015-storefront-checked.json",
       "digest": "sha256:8317b20a1bb14f8b77fb61476fb834dd786e797d018f6f683a510bf8c159f657"
@@ -2838,6 +2903,11 @@
       "id": "015-structural-profile-key-invalid",
       "path": "cases/resolver/015-structural-profile-key-invalid.json",
       "digest": "sha256:72bd9979200709470a171faf1c32dbe6d3c50eae52ab10d4545e808f52f9d745"
+    },
+    {
+      "id": "015-structural-required-members-absent",
+      "path": "cases/resolver/015-structural-required-members-absent.json",
+      "digest": "sha256:f1dbd2e041ad144900acb980a972aa65ab04f4d940e94c5fdc36ea444d7cb13a"
     },
     {
       "id": "015-structural-root-field-missing",

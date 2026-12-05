@@ -41,13 +41,15 @@ use super::{
 
 /// What a case declares to another: for each group a mutation changes, or
 /// none for an equivalence, the kinds that hold.
-type Declared = &'static [(Option<&'static str>, &'static [RelationKind])];
+pub(super) type Declared = &'static [(Option<&'static str>, &'static [RelationKind])];
 
 /// An equal profile from another invocation and another set.
-const SAME_PROFILE: &[RelationKind] = &[ProfileEqual, InvocationStale, MaterializedInputChanged];
+pub(super) const SAME_PROFILE: &[RelationKind] =
+    &[ProfileEqual, InvocationStale, MaterializedInputChanged];
 
 /// Another profile from another invocation and another set.
-const OTHER_PROFILE: &[RelationKind] = &[ProfileChanged, InvocationStale, MaterializedInputChanged];
+pub(super) const OTHER_PROFILE: &[RelationKind] =
+    &[ProfileChanged, InvocationStale, MaterializedInputChanged];
 
 /// Another invocation and another set, beside a blocked outcome, which has no
 /// profile to compare.
@@ -207,7 +209,7 @@ const TWIN_REVERSED: [&str; 4] = [
 ];
 
 /// The relations to the case `case` that `declared` gives.
-fn related(case: &'static str, declared: Declared) -> Vec<Related> {
+pub(super) fn related(case: &'static str, declared: Declared) -> Vec<Related> {
     declared
         .iter()
         .flat_map(|&(class, kinds)| match class {

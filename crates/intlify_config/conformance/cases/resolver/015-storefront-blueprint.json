@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-storefront-blueprint",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-storefront-blueprint.common.json",
+    "digest": "sha256:404bd56fd7d2df5438902f58866262656406b2f6c29b66ed18299e636d2fb21f"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-storefront-blueprint.file-input.json",
+        "digest": "sha256:8ed6bd0f297269fd015528fcd7276054c4ca34a2f3de29bc8c3ffe6db736c8b5"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-storefront-blueprint.file-expected.json",
+        "digest": "sha256:b7dfadd2ce28c23389ae47185819f37a0d59cc2ee1ed892db3cb264af2056e3c"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-storefront-blueprint.programmatic-input.json",
+        "digest": "sha256:9c226e2e66fca76ae87fb51f7e2852e840b603ed758dd2aa92425510e2f3a76b"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-storefront-blueprint.programmatic-expected.json",
+        "digest": "sha256:0a7e1da13b3bc648b69ce9b32d0db056f05b2249215c80ac71f993080d8e3046"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

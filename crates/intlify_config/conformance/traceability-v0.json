@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 567,
-      "mapped": 567,
+      "subjects": 581,
+      "mapped": 581,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -113,8 +113,8 @@
     {
       "kind": "relation",
       "inventoried": true,
-      "subjects": 100,
-      "mapped": 100,
+      "subjects": 136,
+      "mapped": 136,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -2806,7 +2806,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-structural-profile-field-type"
+        "015-structural-profile-field-type",
+        "015-structural-required-members-absent"
       ]
     },
     {
@@ -2851,7 +2852,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-structural-profile-field-missing"
+        "015-structural-profile-field-missing",
+        "015-structural-required-members-absent"
       ]
     },
     {
@@ -6931,7 +6933,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -6939,6 +6944,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -6946,6 +6952,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -6974,6 +6982,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -7007,6 +7016,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -7049,6 +7059,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -7081,6 +7092,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -7133,6 +7147,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7150,6 +7165,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -7271,7 +7287,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -7279,6 +7298,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -7286,6 +7306,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7329,6 +7351,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -7362,6 +7385,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -7404,6 +7428,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -7436,6 +7461,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -7487,6 +7515,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7504,6 +7533,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -7612,7 +7642,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -7620,6 +7653,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -7627,6 +7661,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -7672,6 +7708,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -7705,6 +7742,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -7747,6 +7785,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -7779,6 +7818,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -7831,6 +7873,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -7848,6 +7891,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -7955,7 +7999,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -7963,6 +8010,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -7970,6 +8018,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8015,6 +8065,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -8048,6 +8099,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -8090,6 +8142,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -8122,6 +8175,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -8174,6 +8230,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -8191,6 +8248,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -8298,7 +8356,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -8306,6 +8367,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -8313,6 +8375,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8358,6 +8422,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -8391,6 +8456,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -8433,6 +8499,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -8465,6 +8532,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -8517,6 +8587,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -8534,6 +8605,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -8642,7 +8714,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -8650,6 +8725,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -8657,6 +8733,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -8702,6 +8780,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -8735,6 +8814,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -8777,6 +8857,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -8809,6 +8890,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -8861,6 +8945,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -8878,6 +8963,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -8985,7 +9071,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -8993,6 +9082,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -9000,6 +9090,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9045,6 +9137,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -9078,6 +9171,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -9120,6 +9214,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -9152,6 +9247,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9204,6 +9302,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -9221,6 +9320,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -9343,7 +9443,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -9351,6 +9454,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -9358,6 +9462,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9386,6 +9492,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -9419,6 +9526,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -9461,6 +9569,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -9493,6 +9602,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9545,6 +9657,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -9562,6 +9675,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -9682,7 +9796,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -9690,6 +9807,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -9697,6 +9815,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -9740,6 +9860,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -9773,6 +9894,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -9815,6 +9937,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -9847,6 +9970,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -9898,6 +10024,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -9915,6 +10042,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -10022,7 +10150,10 @@
         "015-coverage-cells-exceeded",
         "015-coverage-comparisons-at-bound",
         "015-coverage-comparisons-exceeded",
+        "015-coverage-default-explicit",
+        "015-coverage-default-fallback",
         "015-coverage-domain-duplicate",
+        "015-coverage-empty",
         "015-coverage-locale-duplicate",
         "015-coverage-locale-identifier-exceeded",
         "015-coverage-locale-invalid",
@@ -10030,6 +10161,7 @@
         "015-coverage-locale-not-requested",
         "015-coverage-locale-selectors-at-bound",
         "015-coverage-locale-selectors-exceeded",
+        "015-coverage-omitted",
         "015-coverage-rule-conflict",
         "015-coverage-rules-at-bound",
         "015-coverage-rules-exceeded",
@@ -10037,6 +10169,8 @@
         "015-coverage-surface-class-unknown",
         "015-coverage-surface-selectors-at-bound",
         "015-coverage-surface-selectors-exceeded",
+        "015-delivery-empty",
+        "015-delivery-omitted",
         "015-entry-collection-entries-at-bound",
         "015-entry-collection-entries-exceeded",
         "015-entry-depth-at-bound",
@@ -10082,6 +10216,7 @@
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
+        "015-fallback-empty",
         "015-fallback-intent-source-duplicate",
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
@@ -10115,6 +10250,7 @@
         "015-hydration-relation-duplicate",
         "015-hydration-relations-at-bound",
         "015-hydration-relations-exceeded",
+        "015-hydration-relations-omitted",
         "015-hydration-requested-locales-different",
         "015-hydration-server-capability-missing",
         "015-locale-alias-destination-identifier-exceeded",
@@ -10157,6 +10293,7 @@
         "015-locale-default-source-identifier-exceeded",
         "015-locale-default-source-invalid",
         "015-locale-default-source-non-canonical",
+        "015-locale-default-source-omitted",
         "015-locale-fallback-key-identifier-exceeded",
         "015-locale-fallback-key-invalid",
         "015-locale-fallback-key-non-canonical",
@@ -10189,6 +10326,9 @@
         "015-negotiation-aliases-at-bound",
         "015-negotiation-aliases-exceeded",
         "015-negotiation-destination-not-requested",
+        "015-negotiation-empty",
+        "015-negotiation-omitted",
+        "015-optional-policies-null",
         "015-recheck-artifact-bytes-exceeded",
         "015-recheck-artifact-exceeded",
         "015-recheck-artifacts-exceeded",
@@ -10241,6 +10381,7 @@
         "015-specification-project-profile-incompatible",
         "015-specification-project-profile-missing",
         "015-specification-project-profile-unsupported",
+        "015-storefront-blueprint",
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
@@ -10258,6 +10399,7 @@
         "015-structural-profile-field-unknown",
         "015-structural-profile-field-value",
         "015-structural-profile-key-invalid",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-root-field-type",
         "015-structural-root-field-unknown",
@@ -10489,6 +10631,7 @@
       "evidence": [
         "015-structural-group-field-type",
         "015-structural-profile-field-type",
+        "015-structural-required-members-absent",
         "015-structural-root-field-type",
         "015-structural-root-not-object",
         "015-structural-schema-version-not-string",
@@ -10906,6 +11049,7 @@
       "evidence": [
         "015-structural-group-field-missing",
         "015-structural-profile-field-missing",
+        "015-structural-required-members-absent",
         "015-structural-root-field-missing",
         "015-structural-schema-version-missing",
         "015-structural-target-field-missing"
@@ -16978,6 +17122,36 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-coverage-default-explicit"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-explicit"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-default-fallback"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-fallback"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-coverage-domain-duplicate"
       },
       "classes": [
@@ -16989,6 +17163,21 @@
       "evidence": [
         "015-coverage-domain-duplicate",
         "coverage.domain.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-coverage-empty"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-empty"
       ]
     },
     {
@@ -17105,6 +17294,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-coverage-rule-conflict"
       },
       "classes": [
@@ -17210,6 +17414,36 @@
       "evidence": [
         "015-coverage-surface-selectors-exceeded",
         "coverage.surface-selectors.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-delivery-empty"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-delivery-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-omitted"
       ]
     },
     {
@@ -17922,6 +18156,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-fallback-empty"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-fallback-intent-source-duplicate"
       },
       "classes": [
@@ -18438,6 +18687,21 @@
       "evidence": [
         "015-hydration-relations-exceeded",
         "hydration.relations.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-hydration-relations-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-omitted"
       ]
     },
     {
@@ -19108,6 +19372,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-default-source-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-fallback-key-identifier-exceeded"
       },
       "classes": [
@@ -19609,6 +19888,51 @@
       "evidence": [
         "015-negotiation-destination-not-requested",
         "negotiation.destination.member"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-empty"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-negotiation-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-optional-policies-null"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-optional-policies-null"
       ]
     },
     {
@@ -20443,6 +20767,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-storefront-blueprint"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-blueprint"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-storefront-checked"
       },
       "classes": [
@@ -20722,6 +21061,23 @@
       "evidence": [
         "015-structural-profile-key-invalid",
         "structural.profile-key.field-value"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-structural-required-members-absent"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-structural-required-members-absent",
+        "structural.profile.field-type",
+        "structural.profile.required-field"
       ]
     },
     {
@@ -23180,6 +23536,141 @@
     {
       "subject": {
         "kind": "relation",
+        "id": "015-coverage-default-explicit/invocation-stale/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-explicit"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-default-explicit/materialized-input-changed/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-explicit"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-default-explicit/profile-equal/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-explicit"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-default-fallback/invocation-stale/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-fallback"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-default-fallback/materialized-input-changed/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-fallback"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-default-fallback/profile-changed/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-default-fallback"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-empty/invocation-stale/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-empty/materialized-input-changed/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-empty/profile-equal/015-coverage-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
         "id": "015-coverage-locale-non-canonical/invocation-stale/015-storefront-checked"
       },
       "classes": [
@@ -23220,6 +23711,141 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-coverage-locale-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-coverage-omitted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-coverage-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-empty/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-empty/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-empty/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-delivery-omitted/profile-equal/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-delivery-omitted"
       ]
     },
     {
@@ -23330,6 +23956,51 @@
     {
       "subject": {
         "kind": "relation",
+        "id": "015-fallback-empty/invocation-stale/015-fallback-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-empty/materialized-input-changed/015-fallback-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-empty/profile-equal/015-fallback-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
         "id": "015-fallback-literals-unsorted/invocation-stale/015-storefront-checked"
       },
       "classes": [
@@ -23415,6 +24086,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-fallback-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-hydration-relations-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-hydration-relations-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-hydration-relations-omitted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-hydration-relations-omitted"
       ]
     },
     {
@@ -23670,6 +24386,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-default-source-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-default-source-omitted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-default-source-omitted"
       ]
     },
     {
@@ -24075,6 +24836,141 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-mutation-target-and-group-ids"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-empty/invocation-stale/015-negotiation-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-empty/materialized-input-changed/015-negotiation-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-empty/profile-equal/015-negotiation-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-empty"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-negotiation-omitted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-negotiation-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-optional-policies-null/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-optional-policies-null"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-optional-policies-null/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-optional-policies-null"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-optional-policies-null/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-optional-policies-null"
       ]
     },
     {
