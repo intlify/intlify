@@ -85,6 +85,13 @@ pub(crate) const NEGOTIATION: &str = "015-storefront-negotiation";
 /// sequences.
 pub(crate) const FALLBACK: &str = "015-storefront-fallback";
 
+/// The storefront whose worker supports the locales a lookup beyond the
+/// portable one would reach.
+pub(crate) const DISTANCE: &str = "015-storefront-negotiation-distance";
+
+/// The storefront without a fallback policy.
+pub(crate) const NO_FALLBACK: &str = "015-fallback-omitted";
+
 /// Where the suite holds the committed canonicalization data, below its
 /// root.
 pub(crate) const DATA: &str = "fixtures/resolver/locale-data";
@@ -162,6 +169,13 @@ const NEGOTIATED: [&str; 6] = ["de", "en", "fr-FR", "ja", "zh", "zh-Hant"];
 /// locale of another language, the language `fr` to its supported region,
 /// and a supported locale itself to another, which an exact match precedes.
 const ALIASES: [(&str, &str); 3] = [("en-AU", "fr-FR"), ("fr", "fr-FR"), ("fr-FR", "en")];
+
+/// The locales the distance storefront requests beside its two, each what a
+/// likely-subtag, parent-locale, or best-fit lookup would reach from a
+/// preference the portable lookup does not match: `zh-TW` from
+/// `zh-Hant-TW`, `en-001` from `en-AU`, `es-419` from `es-MX`, and `pt-PT`
+/// from `pt-BR`.
+const DISTANT: [&str; 4] = ["zh-TW", "en-001", "es-419", "pt-PT"];
 
 /// The Verification Input trusted setup supplies, by identity and revision.
 const VERIFICATION: (&str, &str) = ("intlify-conformance-verification-input", "0");
@@ -468,9 +482,7 @@ impl Storefront {
     /// direction.
     fn negotiation() -> Self {
         let mut storefront = Self::new();
-        let directions = NEGOTIATED
-            .map(|locale| json!({ "locale": locale, "direction": "LTR" }))
-            .to_vec();
+        let directions = directions(&NEGOTIATED);
         let app = &mut storefront.config["profiles"][SELECTED];
         app["requestedLocales"] = json!(NEGOTIATED);
         app["localeNegotiation"]["aliases"] = ALIASES
@@ -494,6 +506,34 @@ impl Storefront {
             storefront.members[at] = member;
         }
         storefront.add_worker(&["en", "ja"]);
+        storefront
+    }
+
+    /// The storefront whose project also requests the distant locales, and
+    /// whose second group's `worker` supports them and `ja`, `ja` by
+    /// default, under a Target Profile that gives each a direction.
+    fn negotiation_distance() -> Self {
+        let mut storefront = Self::new();
+        let requested = ["en", "ja"].into_iter().chain(DISTANT).collect::<Vec<_>>();
+        storefront.config["profiles"][SELECTED]["requestedLocales"] = json!(requested);
+        let supported = std::iter::once("ja").chain(DISTANT).collect::<Vec<_>>();
+        storefront.add_worker(&supported);
+        let mut content = sample(ArtifactKind::TargetProfile);
+        content["hydration"]["roles"] = json!([]);
+        content["locale"]["directions"] = directions(&supported);
+        let (_, target, identity) = JOBS;
+        let member = envelope_of(ArtifactKind::TargetProfile, identity, "1", content);
+        storefront.replace(&format!("/targetProfiles/{target}/profile"), member);
+        storefront
+    }
+
+    /// The storefront without `messageFallback`, an empty policy.
+    fn without_fallback() -> Self {
+        let mut storefront = Self::new();
+        storefront.config["profiles"][SELECTED]
+            .as_object_mut()
+            .and_then(|app| app.remove("messageFallback"))
+            .expect("the storefront has a fallback policy");
         storefront
     }
 
@@ -613,6 +653,17 @@ impl Storefront {
     pub(crate) fn programmatic(&self) -> Value {
         snapshot_entry(&node(&self.config))
     }
+}
+
+/// The directions a Target Profile gives `locales`, each left to right, in
+/// ascending unsigned byte order.
+fn directions(locales: &[&str]) -> Value {
+    let mut locales = locales.to_vec();
+    locales.sort_unstable();
+    locales
+        .into_iter()
+        .map(|locale| json!({ "locale": locale, "direction": "LTR" }))
+        .collect()
 }
 
 /// The programmatic entry's admission input fixture for the Snapshot whose
@@ -822,7 +873,9 @@ fn paired(
 /// evidence and Shared beside a complete Entry; the storefront without a
 /// source default and with three fallback sequences, checked; the storefront
 /// negotiating among six locales, with aliases and a second group, checked;
-/// the storefront with a second group, checked; the entry's bounded and
+/// the storefront whose second group's worker supports the distant locales,
+/// checked; the storefront without a fallback policy, a mutation; the
+/// storefront with a second group, checked; the entry's bounded and
 /// incompatible inputs ([`entry::cases`]); the configurations structural
 /// admission refuses ([`structural::cases`]); the selections profile
 /// selection refuses or admits at a bound ([`selection::cases`]); the
@@ -868,6 +921,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
         .reverse();
     let two = Storefront::two_groups();
     let negotiation = Storefront::negotiation();
+    let distance = Storefront::negotiation_distance();
     let fallback = Storefront::fallback();
     let mut added = Storefront::new();
     added.config["profiles"][SELECTED]["requestedLocales"] = json!(["ja", "en", "fr"]);
@@ -985,6 +1039,24 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
             programmatic: Side::Paired(negotiation.programmatic()),
             checks: &[],
             relations: Vec::new(),
+        },
+        paired(constructed, DISTANCE, &distance, &[]),
+        Case {
+            relations: Related::mutation(
+                STOREFRONT,
+                "messageFallback",
+                &[
+                    Kind::ProfileChanged,
+                    Kind::InvocationStale,
+                    Kind::MaterializedInputChanged,
+                ],
+            ),
+            ..paired(
+                constructed,
+                NO_FALLBACK,
+                &Storefront::without_fallback(),
+                &[],
+            )
         },
         Case {
             id: TWO_GROUPS,
@@ -1601,6 +1673,43 @@ mod tests {
         let mut storefront = Storefront::new();
         storefront.config["profiles"][SELECTED]["policies"]["trust"]["revision"] = json!("9");
         storefront.replace("/policies/trust", json!({}));
+    }
+
+    /// The distance storefront is checked with a worker that supports the
+    /// distant locales and `ja`, `ja` by default, beside the storefront's
+    /// browser and server, and the storefront without a fallback policy is
+    /// checked with the empty one; a Target Profile gives its locales'
+    /// directions in ascending byte order.
+    #[test]
+    fn the_vector_producers_are_checked_with_their_facts() {
+        let profile = |id: &str| {
+            let (_, done) = run_of(id);
+            for (side, resolved) in done {
+                assert_eq!(resolved.outcome["outcome"], "checked", "{id}/{side}");
+                assert_eq!(resolved.outcome["profile"], done[0].1.outcome["profile"]);
+            }
+            done[0].1.outcome["profile"].clone()
+        };
+        let storefront = profile(STOREFRONT);
+        let distance = profile(DISTANCE);
+        let mut supported = std::iter::once("ja").chain(DISTANT).collect::<Vec<_>>();
+        supported.sort_unstable();
+        let worker = &distance["targets"]["worker"];
+        assert_eq!(worker["requestedLocales"], json!(supported));
+        assert_eq!(worker["effectiveDefaultRequestedLocale"], "ja");
+        for target in ["browser", "server"] {
+            assert_eq!(distance["targets"][target], storefront["targets"][target]);
+        }
+        let empty = profile(NO_FALLBACK);
+        assert_eq!(empty["messageFallback"]["mappings"], json!({}));
+        assert_ne!(empty["messageFallback"], storefront["messageFallback"]);
+        assert_eq!(
+            directions(&["ja", "en-001"]),
+            json!([
+                { "locale": "en-001", "direction": "LTR" },
+                { "locale": "ja", "direction": "LTR" },
+            ])
+        );
     }
 
     /// A file-only case names the reason its file entry is file-only: a

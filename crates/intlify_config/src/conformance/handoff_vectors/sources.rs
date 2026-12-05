@@ -20,17 +20,23 @@
 //! requested locale first, then the configured sequence in its order, each
 //! literal as it is and the Intent source-locale candidate as that Intent's
 //! source locale. A sequence is complete: a literal's own sequence is never
-//! spliced in, and nothing implicit is added. The fallback
-//! vectors hand over `messageFallback` and `projectLocales` beside a
-//! requested locale and an Intent's source locale, and expect the complete
-//! candidate order, each candidate with its kind. Each Intent source locale
-//! differs from the requested locale and from every literal, since 020's
-//! Linker decides how such a candidate is probed.
+//! spliced in, and nothing implicit is added: no parent locale and no
+//! project source default. The fallback vectors hand over `messageFallback`
+//! and `projectLocales` beside a requested locale and an Intent's source
+//! locale, and expect the complete candidate order, each candidate with its
+//! kind. Most come from the fallback storefront; an empty policy's from the
+//! storefront without one, and a locale no sequence maps, a parent locale,
+//! and the project's source default from the storefront and the negotiation
+//! storefront. Each Intent source locale differs from the requested locale
+//! and from every literal, since 020's Linker decides how such a candidate
+//! is probed.
 //!
 //! 016 and 020 own the form of the inputs and the relationships,
 //! which these spell in 015's words until they define it.
 
 use serde_json::{json, Value};
+
+use super::super::resolver_cases::{FALLBACK, NEGOTIATION, NO_FALLBACK, STOREFRONT};
 
 /// One Intent as 016 receives it: its owner and the source locale its
 /// authoring states, explicitly for an application Intent or as published
@@ -129,10 +135,12 @@ pub(super) const SOURCE_VECTORS: [SourceVector; 7] = {
     ]
 };
 
-/// One fallback vector: its name, the requested locale, the Intent's source
-/// locale, and the complete candidate order the table states.
+/// One fallback vector: its name, its producer, the requested locale, the
+/// Intent's source locale, and the complete candidate order the table
+/// states.
 pub(super) struct FallbackVector {
     pub(super) name: &'static str,
+    pub(super) producer: &'static str,
     pub(super) requested: &'static str,
     pub(super) intent_source: &'static str,
     pub(super) order: &'static [&'static str],
@@ -140,31 +148,58 @@ pub(super) struct FallbackVector {
 
 const fn fallback(
     name: &'static str,
+    producer: &'static str,
     requested: &'static str,
     intent_source: &'static str,
     order: &'static [&'static str],
 ) -> FallbackVector {
     FallbackVector {
         name,
+        producer,
         requested,
         intent_source,
         order,
     }
 }
 
-/// 015's example over Intents of three source locales, and two sequences
-/// that stay independent.
-pub(super) const FALLBACK_VECTORS: [FallbackVector; 5] = [
-    fallback("english-source", "ja-JP", "en", &["ja-JP", "ja", "en"]),
-    fallback("french-source", "ja-JP", "fr", &["ja-JP", "ja", "fr"]),
+/// 015's example over Intents of three source locales, two sequences that
+/// stay independent, an empty policy and a locale no sequence maps, which
+/// give the requested locale alone, and a parent locale and the project's
+/// source default, which no sequence gains.
+pub(super) const FALLBACK_VECTORS: [FallbackVector; 9] = [
+    fallback(
+        "english-source",
+        FALLBACK,
+        "ja-JP",
+        "en",
+        &["ja-JP", "ja", "en"],
+    ),
+    fallback(
+        "french-source",
+        FALLBACK,
+        "ja-JP",
+        "fr",
+        &["ja-JP", "ja", "fr"],
+    ),
     fallback(
         "german-library-source",
+        FALLBACK,
         "ja-JP",
         "de",
         &["ja-JP", "ja", "de"],
     ),
-    fallback("no-recursion", "ja", "de", &["ja", "en"]),
-    fallback("independent-sequence", "en", "de", &["en", "fr"]),
+    fallback("no-recursion", FALLBACK, "ja", "de", &["ja", "en"]),
+    fallback("independent-sequence", FALLBACK, "en", "de", &["en", "fr"]),
+    fallback("empty-policy", NO_FALLBACK, "ja", "de", &["ja"]),
+    fallback("unmapped-locale", STOREFRONT, "en", "de", &["en"]),
+    fallback("no-implicit-parent", NEGOTIATION, "fr-FR", "de", &["fr-FR"]),
+    fallback(
+        "no-project-source-default",
+        STOREFRONT,
+        "ja",
+        "de",
+        &["ja", "en", "de"],
+    ),
 ];
 
 /// The consumer inputs and the relationship of `vector` against the
@@ -331,6 +366,8 @@ mod tests {
         );
     }
 
+    /// Each order is the requested locale, then its configured sequence,
+    /// none when the policy maps no sequence to it.
     #[test]
     fn each_fallback_order_is_the_complete_configured_sequence() {
         let manifests = manifests("015-handoff-fallback-");
@@ -339,10 +376,11 @@ mod tests {
             let inputs = &manifest["consumerInputs"]["json"];
             let requested = inputs["requestedLocale"].as_str().unwrap();
             let source = &inputs["intentSourceLocale"];
-            let configured =
-                &manifest["producerProfileFacts"]["messageFallback"]["mappings"][requested];
+            let mappings = &manifest["producerProfileFacts"]["messageFallback"]["mappings"];
+            assert!(mappings.is_object(), "{}", manifest["id"]);
+            let configured = mappings[requested].as_array().into_iter().flatten();
             let mut expected = vec![json!({ "locale": requested, "kind": "requested" })];
-            for candidate in configured.as_array().unwrap() {
+            for candidate in configured {
                 expected.push(if candidate.is_string() {
                     json!({ "locale": candidate, "kind": "literal" })
                 } else {
@@ -366,6 +404,51 @@ mod tests {
             assert_eq!(locales.len(), expected.len(), "{}", manifest["id"]);
             assert_eq!(manifest["verificationOwner"], "020");
         }
+    }
+
+    /// An empty policy, a locale no sequence maps, and a locale with a
+    /// parent locale give the requested locale alone, and the project's
+    /// source default joins no sequence but as the literal a sequence
+    /// names.
+    #[test]
+    fn nothing_implicit_joins_the_requested_locale() {
+        let manifests = manifests("015-handoff-fallback-");
+        let of = |name: &str| {
+            manifests
+                .iter()
+                .find(|manifest| manifest["id"] == format!("015-handoff-fallback-{name}"))
+                .unwrap()
+        };
+        let order = |manifest: &Value| {
+            manifest["expectedRelationship"]["json"]["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|candidate| candidate["locale"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let empty = of("empty-policy");
+        assert_eq!(empty["producerCaseId"], NO_FALLBACK);
+        assert_eq!(
+            empty["producerProfileFacts"]["messageFallback"]["mappings"],
+            json!({})
+        );
+        for name in ["empty-policy", "unmapped-locale", "no-implicit-parent"] {
+            let manifest = of(name);
+            let requested = &manifest["consumerInputs"]["json"]["requestedLocale"];
+            assert_eq!(order(manifest), [requested.as_str().unwrap()], "{name}");
+        }
+        let parent = of("no-implicit-parent");
+        let requested = &parent["producerProfileFacts"]["projectLocales"]["requestedLocales"];
+        assert!(requested.as_array().unwrap().contains(&json!("fr-FR")));
+        let source = of("no-project-source-default");
+        let locales = &source["producerProfileFacts"]["projectLocales"];
+        assert_eq!(locales["defaultSourceLocale"], "en");
+        assert_eq!(order(source), ["ja", "en", "de"]);
+        assert_eq!(
+            source["producerProfileFacts"]["messageFallback"]["mappings"]["ja"][0],
+            "en"
+        );
     }
 
     /// Each locale a vector submits or expects is a canonical spelling.

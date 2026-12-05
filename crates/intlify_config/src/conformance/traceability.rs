@@ -1007,14 +1007,14 @@ mod tests {
                 .clone()
         };
         // Every vector is its owner's, and every obligation is inactive.
-        assert_eq!(summary("handoff-vector")["ownedElsewhere"], 87);
+        assert_eq!(summary("handoff-vector")["ownedElsewhere"], 104);
         assert_eq!(summary("conditional-obligation")["notApplicable"], 19);
         // Every subject has its record.
         for kind in KINDS {
             assert_eq!(summary(kind)["gaps"], 0, "{kind}");
         }
-        assert_eq!(summary("case")["subjects"], 565);
-        assert_eq!(summary("relation")["subjects"], 97);
+        assert_eq!(summary("case")["subjects"], 567);
+        assert_eq!(summary("relation")["subjects"], 100);
         assert_eq!(summary("construction-rule")["subjects"], 43);
         assert_eq!(summary("construction-reason")["subjects"], 38);
         assert_eq!(summary("boundary-kind")["subjects"], 13);

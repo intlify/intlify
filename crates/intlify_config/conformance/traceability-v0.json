@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 565,
-      "mapped": 565,
+      "subjects": 567,
+      "mapped": 567,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -95,10 +95,10 @@
     {
       "kind": "handoff-vector",
       "inventoried": true,
-      "subjects": 87,
+      "subjects": 104,
       "mapped": 0,
       "notApplicable": 0,
-      "ownedElsewhere": 87,
+      "ownedElsewhere": 104,
       "gaps": 0
     },
     {
@@ -113,8 +113,8 @@
     {
       "kind": "relation",
       "inventoried": true,
-      "subjects": 97,
-      "mapped": 97,
+      "subjects": 100,
+      "mapped": 100,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -6978,6 +6978,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7135,6 +7136,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -7331,6 +7333,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7487,6 +7490,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -7672,6 +7676,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -7829,6 +7834,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -8013,6 +8019,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8170,6 +8177,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -8354,6 +8362,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8511,6 +8520,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -8696,6 +8706,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -8853,6 +8864,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -9037,6 +9049,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9194,6 +9207,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -9376,6 +9390,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9533,6 +9548,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -9728,6 +9744,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -9884,6 +9901,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -10068,6 +10086,7 @@
         "015-fallback-literal-duplicate",
         "015-fallback-literal-self-reference",
         "015-fallback-literals-unsorted",
+        "015-fallback-omitted",
         "015-fallback-sequence-at-bound",
         "015-fallback-sequence-exceeded",
         "015-fallback-source-duplicate",
@@ -10225,6 +10244,7 @@
         "015-storefront-checked",
         "015-storefront-fallback",
         "015-storefront-negotiation",
+        "015-storefront-negotiation-distance",
         "015-storefront-two-groups",
         "015-structural-analysis-units-at-bound",
         "015-structural-analysis-units-exceeded",
@@ -17965,6 +17985,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-fallback-omitted"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-fallback-sequence-at-bound"
       },
       "classes": [
@@ -20471,6 +20506,21 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-storefront-negotiation-distance"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-storefront-negotiation-distance"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-storefront-two-groups"
       },
       "classes": [
@@ -21450,6 +21500,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-fallback-empty-policy"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-fallback-empty-policy"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-fallback-english-source"
       },
       "classes": [
@@ -21510,6 +21575,36 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-fallback-no-implicit-parent"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-fallback-no-implicit-parent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-fallback-no-project-source-default"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-fallback-no-project-source-default"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-fallback-no-recursion"
       },
       "classes": [
@@ -21525,6 +21620,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-fallback-unmapped-locale"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-fallback-unmapped-locale"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-graph-admission-cycle"
       },
       "classes": [
@@ -21535,6 +21645,21 @@
       "verificationOwner": "020",
       "evidence": [
         "015-handoff-graph-admission-cycle"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-graph-admission-dev-graph"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-graph-admission-dev-graph"
       ]
     },
     {
@@ -21690,6 +21815,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-graph-admission-production-graph"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-graph-admission-production-graph"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-graph-admission-self-edge"
       },
       "classes": [
@@ -21745,6 +21885,21 @@
       "verificationOwner": "020",
       "evidence": [
         "015-handoff-graph-admission-uncovered-target"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-graph-admission-units-permuted"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "020",
+      "evidence": [
+        "015-handoff-graph-admission-units-permuted"
       ]
     },
     {
@@ -22035,6 +22190,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-browser-exact-before-alias-after-truncation"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-browser-exact-before-alias-after-truncation"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-negotiation-browser-invalid-preference"
       },
       "classes": [
@@ -22095,6 +22265,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-browser-script-removed"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-browser-script-removed"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-negotiation-browser-transformed-extension"
       },
       "classes": [
@@ -22105,6 +22290,36 @@
       "verificationOwner": "027",
       "evidence": [
         "015-handoff-negotiation-browser-transformed-extension"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-browser-transformed-field"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-browser-transformed-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-browser-transformed-only"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-browser-transformed-only"
       ]
     },
     {
@@ -22135,6 +22350,21 @@
       "verificationOwner": "027",
       "evidence": [
         "015-handoff-negotiation-browser-unicode-extension"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-browser-variant-with-extension"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-browser-variant-with-extension"
       ]
     },
     {
@@ -22200,6 +22430,21 @@
     {
       "subject": {
         "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-worker-direct-host-choice"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-worker-direct-host-choice"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
         "id": "015-handoff-negotiation-worker-direct-unsupported"
       },
       "classes": [
@@ -22225,6 +22470,66 @@
       "verificationOwner": "027",
       "evidence": [
         "015-handoff-negotiation-worker-exhausted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-worker-no-best-fit"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-worker-no-best-fit"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-worker-no-minimization"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-worker-no-minimization"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-worker-no-parent-locale"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-worker-no-parent-locale"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "handoff-vector",
+        "id": "015-handoff-negotiation-worker-no-parent-locale-spanish"
+      },
+      "classes": [
+        "handoff-vector"
+      ],
+      "verificationStatus": "owned-elsewhere",
+      "reason": "verified-by-owner",
+      "verificationOwner": "027",
+      "evidence": [
+        "015-handoff-negotiation-worker-no-parent-locale-spanish"
       ]
     },
     {
@@ -23035,6 +23340,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-fallback-literals-unsorted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-omitted/invocation-stale/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-omitted/materialized-input-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-omitted"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-fallback-omitted/profile-changed/015-storefront-checked"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-fallback-omitted"
       ]
     },
     {

@@ -1,0 +1,110 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "handoff-vector",
+  "id": "015-handoff-graph-admission-production-graph",
+  "producerCaseId": "015-storefront-checked",
+  "producerProfileFacts": {
+    "delivery": {
+      "graph": {
+        "identity": "intlify-delivery-graph",
+        "revision": "0"
+      },
+      "placement": {
+        "identity": "intlify-delivery-placement",
+        "revision": "0"
+      },
+      "mode": "duplicate"
+    },
+    "deploymentGroups": {
+      "web": {
+        "members": [
+          "browser",
+          "server"
+        ],
+        "hydrationRelations": [
+          {
+            "server": "server",
+            "client": "browser"
+          }
+        ]
+      }
+    }
+  },
+  "producerArtifactBindings": [],
+  "consumerInputs": {
+    "json": {
+      "selectedGroupId": "web",
+      "graphs": [
+        {
+          "identity": "storefront-production",
+          "targets": [
+            "browser",
+            "server"
+          ],
+          "units": [
+            {
+              "id": [
+                "app"
+              ]
+            },
+            {
+              "id": [
+                "app",
+                "checkout"
+              ]
+            }
+          ],
+          "edges": [
+            {
+              "from": 0,
+              "to": 1
+            }
+          ],
+          "bindings": [
+            {
+              "reference": "cart-title",
+              "unit": 0
+            },
+            {
+              "reference": "checkout-title",
+              "unit": 1
+            }
+          ]
+        }
+      ],
+      "references": {
+        "browser": [
+          "cart-title",
+          "checkout-title"
+        ],
+        "server": [
+          "checkout-title"
+        ]
+      }
+    }
+  },
+  "expectedRelationship": {
+    "json": {
+      "outcome": "admitted",
+      "graphs": [
+        {
+          "identity": "storefront-production",
+          "targets": [
+            "browser",
+            "server"
+          ],
+          "roots": [
+            [
+              "app"
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "verificationOwner": "020",
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

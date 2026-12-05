@@ -24,17 +24,18 @@
 //! members of 017's Delivery Unit Graph body that these rules read,
 //! and each member's applicable reference occurrences, and its relationship
 //! is each admitted graph's targets and roots, the units without an incoming
-//! edge in their canonical order, or the one rule the graphs break. 020 owns
-//! the form of both, which these spell in 015's words until it
-//! defines it.
+//! edge in their canonical order, or the one rule the graphs break. A unit's
+//! position in the graph decides nothing, and one profile admits graphs of
+//! any build, a finely split development graph as well as a coarser
+//! production one. 020 owns the form of both, which these spell in 015's
+//! words until it defines it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
-/// One submitted graph: its identity, the targets it applies to, its units
-/// in canonical order, its edges between unit ordinals, and its reference
-/// bindings.
+/// One submitted graph: its identity, the targets it applies to, its units,
+/// its edges between unit ordinals, and its reference bindings.
 pub(super) struct Graph {
     pub(super) identity: &'static str,
     pub(super) targets: &'static [&'static str],
@@ -121,10 +122,12 @@ const fn on_web(
 }
 
 /// Each conclusion 015's graph rules give: admitted graph sets over `web`,
-/// whose `browser` and `server` form a hydration relation, and over the
-/// two-group storefront's `jobs`, which holds `worker`, and one vector for
-/// each rule a graph set breaks.
-pub(super) const VECTORS: [Vector; 18] = [
+/// whose `browser` and `server` form a hydration relation, among them one
+/// that lists another's units in another order and a development and a
+/// production graph of the same targets, and over the two-group
+/// storefront's `jobs`, which holds `worker`, and one vector for each rule a
+/// graph set breaks.
+pub(super) const VECTORS: [Vector; 21] = [
     on_web("one-graph-for-the-group", &[MAIN], None),
     on_web(
         "hydration-pair-with-different-graphs",
@@ -264,6 +267,47 @@ pub(super) const VECTORS: [Vector; 18] = [
         references: JOBS_REFERENCES,
         rejected: Some("target-outside-group"),
     },
+    // The units of `several-roots-and-components` in another order, its
+    // edge and bindings renumbered, so that a root comes after another it
+    // precedes canonically.
+    on_web(
+        "units-permuted",
+        &[Graph {
+            identity: "storefront-split",
+            targets: &["browser", "server"],
+            units: &[&["checkout"], &["checkout", "payment"], &["cart"]],
+            edges: &[(0, 1)],
+            bindings: &[("cart-title", 2), ("checkout-title", 1)],
+        }],
+        None,
+    ),
+    on_web(
+        "dev-graph",
+        &[Graph {
+            identity: "storefront-dev",
+            targets: &["browser", "server"],
+            units: &[
+                &["app"],
+                &["app", "cart"],
+                &["app", "checkout"],
+                &["app", "checkout", "payment"],
+            ],
+            edges: &[(0, 1), (0, 2), (2, 3)],
+            bindings: &[("cart-title", 1), ("checkout-title", 2)],
+        }],
+        None,
+    ),
+    on_web(
+        "production-graph",
+        &[Graph {
+            identity: "storefront-production",
+            targets: &["browser", "server"],
+            units: &[&["app"], &["app", "checkout"]],
+            edges: &[(0, 1)],
+            bindings: &[("cart-title", 0), ("checkout-title", 1)],
+        }],
+        None,
+    ),
 ];
 
 /// The selected group's partition: every graph non-empty, inside the group,
@@ -292,7 +336,8 @@ fn partition(vector: &Vector, members: &[&str]) -> Result<(), &'static str> {
 }
 
 /// One graph's roots, the units no edge enters in their canonical order,
-/// once its units, edges, and reference bindings are valid.
+/// wherever the graph lists them, once its units, edges, and reference
+/// bindings are valid.
 fn roots(vector: &Vector, graph: &Graph) -> Result<Vec<Value>, &'static str> {
     let units = graph.units.len();
     let distinct = graph.units.iter().collect::<BTreeSet<_>>();
@@ -360,10 +405,12 @@ fn roots(vector: &Vector, graph: &Graph) -> Result<Vec<Value>, &'static str> {
             _ => return Err("multiply-bound-reference"),
         }
     }
-    Ok(sources
+    let mut roots = sources
         .into_iter()
-        .map(|unit| json!(graph.units[unit]))
-        .collect())
+        .map(|unit| graph.units[unit])
+        .collect::<Vec<_>>();
+    roots.sort_unstable();
+    Ok(roots.into_iter().map(|root| json!(root)).collect())
 }
 
 /// The consumer inputs and the relationship of `vector` against the facts
@@ -371,18 +418,13 @@ fn roots(vector: &Vector, graph: &Graph) -> Result<Vec<Value>, &'static str> {
 ///
 /// # Panics
 ///
-/// Panics when the conclusion differs from the table's, or a graph's units
-/// are not in canonical order, which the table rules out.
+/// Panics when the conclusion differs from the table's, which the table
+/// rules out.
 pub(super) fn relationship(vector: &Vector, facts: &Value) -> (Value, Value) {
     let graphs = vector
         .graphs
         .iter()
         .map(|graph| {
-            assert!(
-                graph.units.windows(2).all(|pair| pair[0] <= pair[1]),
-                "{}",
-                vector.name
-            );
             json!({
                 "identity": graph.identity,
                 "targets": graph.targets,
@@ -683,6 +725,87 @@ mod tests {
             sorted.sort_unstable();
             assert_eq!(identities, sorted);
             assert_eq!(identities.len(), inputs["graphs"].as_array().unwrap().len());
+        }
+    }
+
+    /// The written graph-admission vector `name`.
+    fn manifest_of(manifests: &[Value], name: &str) -> Value {
+        manifests
+            .iter()
+            .find(|manifest| manifest["id"] == format!("015-handoff-graph-admission-{name}"))
+            .unwrap()
+            .clone()
+    }
+
+    /// A unit's position decides nothing: a graph that lists another's units
+    /// in another order, its edges and bindings renumbered, admits the other's
+    /// roots, though in the order it lists them a root comes after another it
+    /// precedes canonically.
+    #[test]
+    fn a_unit_s_position_decides_nothing() {
+        let manifests = manifests();
+        let permuted = manifest_of(&manifests, "units-permuted");
+        let original = manifest_of(&manifests, "several-roots-and-components");
+        let graph = |manifest: &Value| manifest["consumerInputs"]["json"]["graphs"][0].clone();
+        let ids = |graph: &Value| {
+            graph["units"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|unit| unit["id"].clone())
+                .collect::<Vec<_>>()
+        };
+        let (moved, kept) = (graph(&permuted), graph(&original));
+        assert_ne!(ids(&moved), ids(&kept));
+        let mut sorted = ids(&moved);
+        sorted.sort_by_key(ToString::to_string);
+        let mut other = ids(&kept);
+        other.sort_by_key(ToString::to_string);
+        assert_eq!(sorted, other);
+        assert_eq!(
+            permuted["expectedRelationship"],
+            original["expectedRelationship"]
+        );
+        let entered = moved["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| edge["to"].as_u64().unwrap())
+            .collect::<BTreeSet<_>>();
+        let listed = (0..ids(&moved).len() as u64)
+            .filter(|unit| !entered.contains(unit))
+            .map(|unit| ids(&moved)[usize::try_from(unit).unwrap()].clone())
+            .collect::<Vec<_>>();
+        let roots = &permuted["expectedRelationship"]["json"]["graphs"][0]["roots"];
+        assert_ne!(json!(listed), *roots);
+    }
+
+    /// One profile admits a finely split development graph and a coarser
+    /// production graph of the same targets, handing over the same facts.
+    #[test]
+    fn one_profile_admits_a_development_and_a_production_graph() {
+        let manifests = manifests();
+        let development = manifest_of(&manifests, "dev-graph");
+        let production = manifest_of(&manifests, "production-graph");
+        assert_eq!(
+            development["producerProfileFacts"],
+            production["producerProfileFacts"]
+        );
+        let graph = |manifest: &Value| manifest["consumerInputs"]["json"]["graphs"][0].clone();
+        assert_eq!(
+            graph(&development)["targets"],
+            graph(&production)["targets"]
+        );
+        assert!(
+            graph(&development)["units"].as_array().unwrap().len()
+                > graph(&production)["units"].as_array().unwrap().len()
+        );
+        for manifest in [&development, &production] {
+            assert_eq!(
+                manifest["expectedRelationship"]["json"]["outcome"], "admitted",
+                "{}",
+                manifest["id"]
+            );
         }
     }
 

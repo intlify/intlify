@@ -1980,6 +1980,11 @@
       "digest": "sha256:c63db5a934d8975d1507676912e8e7fcbe83165ab30fac061c7ce9eaaae60857"
     },
     {
+      "id": "015-fallback-omitted",
+      "path": "cases/resolver/015-fallback-omitted.json",
+      "digest": "sha256:6fd3da1be74c940d5834ddacec19a6e26df485a66fe6499686e888fc26107dd6"
+    },
+    {
       "id": "015-fallback-sequence-at-bound",
       "path": "cases/resolver/015-fallback-sequence-at-bound.json",
       "digest": "sha256:f2b2555f2c1dc9d7e1345db3ccb2920b3054b5f7925e3347cb046ce5032f4c26"
@@ -2765,6 +2770,11 @@
       "digest": "sha256:db678a4d612619fa6f8784b84c81e8dc3004d5f9a56a34f568591842275d5e25"
     },
     {
+      "id": "015-storefront-negotiation-distance",
+      "path": "cases/resolver/015-storefront-negotiation-distance.json",
+      "digest": "sha256:f5eca2e76a9450861431568d9e5a10bc0de181e2b2c1e32498d8838eb232dda5"
+    },
+    {
       "id": "015-storefront-two-groups",
       "path": "cases/resolver/015-storefront-two-groups.json",
       "digest": "sha256:1f8836dac6521d960328abcea5c0ef51f335cdaee44a844af1a46c028576caef"
@@ -3082,6 +3092,11 @@
       "digest": "sha256:bd9861ca9ea901829ebb7d4f0467187d38b81745512ff69358b6923f840d6608"
     },
     {
+      "id": "015-handoff-fallback-empty-policy",
+      "path": "cases/handoff/015-handoff-fallback-empty-policy.json",
+      "digest": "sha256:d8c676f5bea888feaef2a487cb44160fec18a913676f1483feb83ef50022b277"
+    },
+    {
       "id": "015-handoff-fallback-english-source",
       "path": "cases/handoff/015-handoff-fallback-english-source.json",
       "digest": "sha256:876945c6fe0ef0ca3f4f033c0fa9d8dcb60ede569a4ddf354692915ed3b73003"
@@ -3102,14 +3117,34 @@
       "digest": "sha256:ba38138ca9eef178440716e568b2e4845ff6a8f4b6b25bfade6bea73fd4aa520"
     },
     {
+      "id": "015-handoff-fallback-no-implicit-parent",
+      "path": "cases/handoff/015-handoff-fallback-no-implicit-parent.json",
+      "digest": "sha256:fdf68d4af651184bb078fec4017cd36d07f56e84ba34c4c13be667de05dbf753"
+    },
+    {
+      "id": "015-handoff-fallback-no-project-source-default",
+      "path": "cases/handoff/015-handoff-fallback-no-project-source-default.json",
+      "digest": "sha256:b882fa1a57368f76f352d435b922f243f7e2cb7c23d09ffe2ad2ec3f4251776e"
+    },
+    {
       "id": "015-handoff-fallback-no-recursion",
       "path": "cases/handoff/015-handoff-fallback-no-recursion.json",
       "digest": "sha256:de697069a940958919125f9495f26f3f74ac5e04ff0d6c20d1f53159417cc8b2"
     },
     {
+      "id": "015-handoff-fallback-unmapped-locale",
+      "path": "cases/handoff/015-handoff-fallback-unmapped-locale.json",
+      "digest": "sha256:c46eb1ee7a91bd54dc83ec88150bc4451bb5f3b3adcb733d742a5bfb73987955"
+    },
+    {
       "id": "015-handoff-graph-admission-cycle",
       "path": "cases/handoff/015-handoff-graph-admission-cycle.json",
       "digest": "sha256:75c87e46e44fc5b1c43e721c0d77370dad7fe4e540b598dbd9129f9fc72110c8"
+    },
+    {
+      "id": "015-handoff-graph-admission-dev-graph",
+      "path": "cases/handoff/015-handoff-graph-admission-dev-graph.json",
+      "digest": "sha256:e2c5e7e9a1ded88265061ba0866993c7d5063d746a590a57dba10a42bd050cfe"
     },
     {
       "id": "015-handoff-graph-admission-duplicate-edge",
@@ -3162,6 +3197,11 @@
       "digest": "sha256:e0d5de664ec0d47e61a522c27eb6737f1e43dc02e339b208d217042fa1f96d5a"
     },
     {
+      "id": "015-handoff-graph-admission-production-graph",
+      "path": "cases/handoff/015-handoff-graph-admission-production-graph.json",
+      "digest": "sha256:e3a67dd368b36b5b4e64acf20489e92bdcad5e9798a83c265ee7534673da9b05"
+    },
+    {
       "id": "015-handoff-graph-admission-self-edge",
       "path": "cases/handoff/015-handoff-graph-admission-self-edge.json",
       "digest": "sha256:ef0ae69f1a3f3b184e638be32e47f5975ee4068870307ae18e337c326704c7ae"
@@ -3180,6 +3220,11 @@
       "id": "015-handoff-graph-admission-uncovered-target",
       "path": "cases/handoff/015-handoff-graph-admission-uncovered-target.json",
       "digest": "sha256:26074c8c47304803a81f3b2fd674c897dd3a02b296519df4e68ed41971ff29c6"
+    },
+    {
+      "id": "015-handoff-graph-admission-units-permuted",
+      "path": "cases/handoff/015-handoff-graph-admission-units-permuted.json",
+      "digest": "sha256:a94616b932e47ed1832d469e649728851fc51156f993bed9166be942ecb48549"
     },
     {
       "id": "015-handoff-graph-admission-unknown-endpoint",
@@ -3277,6 +3322,11 @@
       "digest": "sha256:d4fd2d991b0be1a9232b5e915240408e3811be6b716fc3ad1a4a1bcdfe18b2a5"
     },
     {
+      "id": "015-handoff-negotiation-browser-exact-before-alias-after-truncation",
+      "path": "cases/handoff/015-handoff-negotiation-browser-exact-before-alias-after-truncation.json",
+      "digest": "sha256:a07cddc11f4b892e20ba19a8f236cd622e8fec15974f6d3526737a6ccd525776"
+    },
+    {
       "id": "015-handoff-negotiation-browser-invalid-preference",
       "path": "cases/handoff/015-handoff-negotiation-browser-invalid-preference.json",
       "digest": "sha256:d3cd6668bdddba0eeee9ba2a5e7526eb53c6529b30503b569ba0f924fcf9873c"
@@ -3297,9 +3347,24 @@
       "digest": "sha256:22b2fe928d8176bc7119b543d9f97c3e6227a23db0c32ee08157f552b6d1deb9"
     },
     {
+      "id": "015-handoff-negotiation-browser-script-removed",
+      "path": "cases/handoff/015-handoff-negotiation-browser-script-removed.json",
+      "digest": "sha256:d76771b096635bf76a2ad0c411c948385eb34dc4baa928765a14d97e39c1519f"
+    },
+    {
       "id": "015-handoff-negotiation-browser-transformed-extension",
       "path": "cases/handoff/015-handoff-negotiation-browser-transformed-extension.json",
       "digest": "sha256:369fe697c677af23ed05f4b121bb8b63eeb1a3283a989e08e5532836bb074441"
+    },
+    {
+      "id": "015-handoff-negotiation-browser-transformed-field",
+      "path": "cases/handoff/015-handoff-negotiation-browser-transformed-field.json",
+      "digest": "sha256:1cf905e92e0e9dff40ad33fa581d7f5753a388bd4166615cde4d0a339e06c1b8"
+    },
+    {
+      "id": "015-handoff-negotiation-browser-transformed-only",
+      "path": "cases/handoff/015-handoff-negotiation-browser-transformed-only.json",
+      "digest": "sha256:c00b278815dfa0cfd273c9f64f1c9f7cf34ce665a69d49425def429552c3e3fb"
     },
     {
       "id": "015-handoff-negotiation-browser-und",
@@ -3310,6 +3375,11 @@
       "id": "015-handoff-negotiation-browser-unicode-extension",
       "path": "cases/handoff/015-handoff-negotiation-browser-unicode-extension.json",
       "digest": "sha256:c02410d8e27d74ae16e97b1fb5fac7d90c17490fce897eb02017533dcb4dcb19"
+    },
+    {
+      "id": "015-handoff-negotiation-browser-variant-with-extension",
+      "path": "cases/handoff/015-handoff-negotiation-browser-variant-with-extension.json",
+      "digest": "sha256:f445310fdfe342dfa36c7030d802fad0ab92d6ff48e742ba1f6ef817b85a3e33"
     },
     {
       "id": "015-handoff-negotiation-browser-variants",
@@ -3332,6 +3402,11 @@
       "digest": "sha256:444ff6554bc72cb5676167c8c42065c77137c7bbd860afc5f58b6a30736a35dc"
     },
     {
+      "id": "015-handoff-negotiation-worker-direct-host-choice",
+      "path": "cases/handoff/015-handoff-negotiation-worker-direct-host-choice.json",
+      "digest": "sha256:ea19eec36e2d0f344e0a14ad74cdcd31e00d4b58190cc2dd2a28888d810f5596"
+    },
+    {
       "id": "015-handoff-negotiation-worker-direct-unsupported",
       "path": "cases/handoff/015-handoff-negotiation-worker-direct-unsupported.json",
       "digest": "sha256:49098ad4e944c9d46541e40e5593738ee849d506c782f72e4f39440c86a34d66"
@@ -3340,6 +3415,26 @@
       "id": "015-handoff-negotiation-worker-exhausted",
       "path": "cases/handoff/015-handoff-negotiation-worker-exhausted.json",
       "digest": "sha256:6447d451c91c1bc35cd4f74c638ed852dbf31124cc7620a5d7c5488793f702fa"
+    },
+    {
+      "id": "015-handoff-negotiation-worker-no-best-fit",
+      "path": "cases/handoff/015-handoff-negotiation-worker-no-best-fit.json",
+      "digest": "sha256:00690d9b85f7621bb0aa52777f03690f5083835c0fd97d1b3c6c1514aa8db0c9"
+    },
+    {
+      "id": "015-handoff-negotiation-worker-no-minimization",
+      "path": "cases/handoff/015-handoff-negotiation-worker-no-minimization.json",
+      "digest": "sha256:e6f33ff7f73507efbc9e74f62b087762130f93eb2ca4ac184f154685bfb27315"
+    },
+    {
+      "id": "015-handoff-negotiation-worker-no-parent-locale",
+      "path": "cases/handoff/015-handoff-negotiation-worker-no-parent-locale.json",
+      "digest": "sha256:926509538e7349bbd3afffcf327cd10c4cdae219291cd7048d096c91e05ef0cf"
+    },
+    {
+      "id": "015-handoff-negotiation-worker-no-parent-locale-spanish",
+      "path": "cases/handoff/015-handoff-negotiation-worker-no-parent-locale-spanish.json",
+      "digest": "sha256:d1ea081d90fae0be19b195f4aa5ed1a7f3cf3496b311d89abd61a5ffaff4c892"
     },
     {
       "id": "015-handoff-negotiation-worker-repeated-preference",
