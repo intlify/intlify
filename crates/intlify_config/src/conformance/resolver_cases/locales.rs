@@ -39,6 +39,9 @@
 //! Each case changes the configuration both entries spell, or the bounds,
 //! a common input, so each is paired.
 
+#[cfg(test)]
+use std::collections::BTreeMap;
+
 use serde_json::{json, Map, Value};
 
 use crate::construction::resolver::ConstructedResolver;
@@ -366,6 +369,60 @@ pub(super) fn cases(constructed: &ConstructedResolver) -> Vec<Case> {
 
 #[cfg(test)]
 impl Spelling {
+    /// The outcome a case of this spelling alone expects, and the code it
+    /// reports: an invalid locale blocks, a non-canonical spelling warns, and
+    /// one past the identifier bound blocks.
+    const fn reported(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Invalid => ("blocked", "project-profile-locale-invalid"),
+            Self::NonCanonical => ("checked", "project-profile-locale-non-canonical"),
+            Self::Exceeded => ("blocked", "project-profile-resource-limit-exceeded"),
+        }
+    }
+
+    /// Assert that the case `id` reports at `check`, on both sides, each
+    /// spelling `spelled` names by its occurrence's pointer once, with this
+    /// spelling's code and, beside the pointer, the canonical replacement a
+    /// non-canonical spelling suggests, and no other spelling at that check,
+    /// the outcome the one spelling's case expects.
+    pub(super) fn assert_each_reported(
+        self,
+        id: &str,
+        check: &str,
+        spelled: &BTreeMap<String, Value>,
+    ) {
+        let (_, done) = super::tests::run_of(id);
+        assert_eq!(done.len(), 2, "{id}");
+        let (outcome, code) = self.reported();
+        for (side, done) in done {
+            assert_eq!(done.outcome["outcome"], outcome, "{id}/{side}");
+            let findings = super::tests::findings(&done.outcome);
+            let reported = done.outcome["resolutionEvidence"]["entry"]["occurrences"]
+                .as_array()
+                .expect("an expected outcome lists its occurrences")
+                .iter()
+                .map(|row| &row["record"])
+                .filter(|record| record["finding"]["check"] == check)
+                .map(|record| {
+                    let finding = findings
+                        .iter()
+                        .find(|finding| finding["key"] == record["finding"])
+                        .expect("an occurrence's Finding is reported");
+                    assert_eq!(finding["key"]["code"], code, "{id}/{side}");
+                    let pointer = record["primary"]["value"]["exact-json-pointer"]
+                        .as_str()
+                        .expect("a spelling's pointer is exact")
+                        .to_owned();
+                    (
+                        pointer,
+                        finding["suggestion"]["canonical-locale-replacement"].clone(),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            assert_eq!(reported, *spelled, "{id}/{side}");
+        }
+    }
+
     /// Assert that the case `id`, which spells this in place of the
     /// storefront's `kept`, reports it at `check` on both sides: `en_US` as
     /// an invalid locale, blocked; the upper-case spelling as a
@@ -382,11 +439,7 @@ impl Spelling {
             assert_eq!(reported.len(), 1, "{id}/{side}");
             let finding = reported[0];
             assert_eq!(finding["key"]["check"], check, "{id}/{side}");
-            let (outcome, code) = match self {
-                Self::Invalid => ("blocked", "project-profile-locale-invalid"),
-                Self::NonCanonical => ("checked", "project-profile-locale-non-canonical"),
-                Self::Exceeded => ("blocked", "project-profile-resource-limit-exceeded"),
-            };
+            let (outcome, code) = self.reported();
             assert_eq!(done.outcome["outcome"], outcome, "{id}/{side}");
             assert_eq!(finding["key"]["code"], code, "{id}/{side}");
             match self {

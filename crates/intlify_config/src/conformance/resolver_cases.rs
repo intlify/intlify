@@ -57,6 +57,7 @@ mod capability_bounds;
 mod entry;
 mod entry_evidence;
 mod locale_data;
+mod locale_forms;
 mod locale_policy;
 mod locales;
 mod omissions;
@@ -911,9 +912,11 @@ fn paired(
 /// default, the blueprint, and the required members left out
 /// ([`omissions::cases`]); and the entries' bytes no value spells, values
 /// at the edge of the JSON domain, Snapshot markers, unmarked identities,
-/// call-site spans, secrets, and redacted names ([`entry_evidence::cases`]).
-/// Each relation compares its case with the storefront or with the case it
-/// changes.
+/// call-site spans, secrets, and redacted names ([`entry_evidence::cases`]);
+/// and the valid and invalid forms of a locale spelling, two spellings of
+/// one locale, a project of one requested locale, and a direction in upper
+/// case ([`locale_forms::cases`]). Each relation compares its case with the
+/// storefront or with the case it changes.
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -1090,6 +1093,7 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(relations::cases(constructed));
     cases.extend(omissions::cases(constructed));
     cases.extend(entry_evidence::cases(constructed));
+    cases.extend(locale_forms::cases(constructed));
     relations::relate(&mut cases);
     cases.sort_by_key(|case| case.id);
     cases

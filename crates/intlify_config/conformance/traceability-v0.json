@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 599,
-      "mapped": 599,
+      "subjects": 609,
+      "mapped": 609,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -113,8 +113,8 @@
     {
       "kind": "relation",
       "inventoried": true,
-      "subjects": 144,
-      "mapped": 144,
+      "subjects": 147,
+      "mapped": 147,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -1425,6 +1425,7 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-negotiation-alias-conflicting-destination",
         "015-negotiation-alias-same-destination"
       ]
@@ -1510,6 +1511,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded"
       ]
     },
@@ -1540,8 +1542,11 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-locale-requested-alias-collision",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical"
       ]
     },
@@ -1557,6 +1562,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate"
       ]
     },
@@ -2866,6 +2872,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-locale-single-requested-default-missing",
         "015-structural-profile-field-missing",
         "015-structural-required-members-absent"
       ]
@@ -3086,7 +3093,8 @@
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
-        "015-target-default-locale-not-supported"
+        "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited"
       ]
     },
     {
@@ -3101,6 +3109,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing"
       ]
     },
@@ -7057,6 +7066,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -7097,14 +7108,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -7214,7 +7231,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -7438,6 +7457,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -7478,14 +7499,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -7594,7 +7621,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -7813,6 +7842,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -7853,14 +7884,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -7970,7 +8007,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -8188,6 +8227,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -8228,14 +8269,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -8345,7 +8392,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -8563,6 +8612,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -8603,14 +8654,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -8720,7 +8777,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -8939,6 +8998,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -8979,14 +9040,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -9096,7 +9163,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -9314,6 +9383,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -9354,14 +9425,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -9471,7 +9548,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -9682,6 +9761,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -9722,14 +9803,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -9839,7 +9926,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -10062,6 +10151,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -10102,14 +10193,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -10218,7 +10315,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -10436,6 +10535,8 @@
         "015-locale-alias-key-identifier-exceeded",
         "015-locale-alias-key-invalid",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-canonical-forms",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-data-codes-at-bound",
         "015-locale-data-codes-exceeded",
         "015-locale-data-conformance-unreadable",
@@ -10476,14 +10577,20 @@
         "015-locale-fallback-key-non-canonical",
         "015-locale-identifier-at-bound",
         "015-locale-occurrences-at-bound",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-added",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
+        "015-locale-requested-extended",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-requested-non-canonical",
         "015-locale-requested-set-at-bound",
         "015-locale-requested-set-exceeded",
+        "015-locale-single-requested",
+        "015-locale-single-requested-default-missing",
         "015-locale-target-default-requested-identifier-exceeded",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-default-requested-non-canonical",
@@ -10593,7 +10700,9 @@
         "015-structural-target-field-value-other-parent",
         "015-structural-target-key-invalid",
         "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited",
         "015-target-default-override-absent",
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing",
         "015-target-locales-not-subset",
         "015-target-profile-physical-change",
@@ -11046,6 +11155,7 @@
       "evidence": [
         "015-coverage-locale-duplicate",
         "015-fallback-source-duplicate",
+        "015-locale-requested-alias-collision",
         "015-locale-requested-duplicate",
         "015-locale-target-requested-duplicate"
       ]
@@ -11070,6 +11180,7 @@
         "015-locale-default-source-invalid",
         "015-locale-fallback-key-invalid",
         "015-locale-requested-invalid",
+        "015-locale-requested-invalid-forms",
         "015-locale-target-default-requested-invalid",
         "015-locale-target-requested-invalid"
       ]
@@ -11091,9 +11202,12 @@
         "015-fallback-source-duplicate",
         "015-locale-alias-destination-non-canonical",
         "015-locale-alias-key-non-canonical",
+        "015-locale-alias-keys-non-canonical-forms",
         "015-locale-default-requested-non-canonical",
         "015-locale-default-source-non-canonical",
         "015-locale-fallback-key-non-canonical",
+        "015-locale-requested-alias-collision",
+        "015-locale-requested-extended",
         "015-locale-requested-non-canonical",
         "015-locale-target-default-requested-non-canonical",
         "015-locale-target-requested-non-canonical",
@@ -11240,6 +11354,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-locale-single-requested-default-missing",
         "015-structural-group-field-missing",
         "015-structural-profile-field-missing",
         "015-structural-redacted-members",
@@ -11294,6 +11409,7 @@
         "015-locale-default-requested-identifier-exceeded",
         "015-locale-default-source-identifier-exceeded",
         "015-locale-fallback-key-identifier-exceeded",
+        "015-locale-occurrences-duplicate-heavy",
         "015-locale-occurrences-exceeded",
         "015-locale-requested-identifier-exceeded",
         "015-locale-requested-set-exceeded",
@@ -11488,7 +11604,8 @@
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
-        "015-target-default-locale-not-supported"
+        "015-target-default-locale-not-supported",
+        "015-target-default-not-inherited"
       ]
     },
     {
@@ -11503,6 +11620,7 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-target-direction-non-canonical",
         "015-target-locale-direction-missing"
       ]
     },
@@ -12577,7 +12695,8 @@
       "evidence": [
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
-        "015-locale-default-not-in-project-reformatted"
+        "015-locale-default-not-in-project-reformatted",
+        "015-target-default-not-inherited"
       ]
     },
     {
@@ -19294,6 +19413,37 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-alias-keys-canonical-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-keys-canonical-forms"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-alias-keys-non-canonical-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-keys-non-canonical-forms",
+        "locale.alias-key.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-data-codes-at-bound"
       },
       "classes": [
@@ -19924,6 +20074,22 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-occurrences-duplicate-heavy"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-occurrences-duplicate-heavy",
+        "locale.occurrences.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-occurrences-exceeded"
       },
       "classes": [
@@ -19955,6 +20121,23 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-locale-requested-alias-collision"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-alias-collision",
+        "locale.requested.canonical",
+        "locale.requested.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-locale-requested-duplicate"
       },
       "classes": [
@@ -19966,6 +20149,22 @@
       "evidence": [
         "015-locale-requested-duplicate",
         "locale.requested.unique"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-requested-extended"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-extended",
+        "locale.requested.canonical"
       ]
     },
     {
@@ -19997,6 +20196,22 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-requested-invalid",
+        "locale.requested.canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-requested-invalid-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-requested-invalid-forms",
         "locale.requested.canonical"
       ]
     },
@@ -20045,6 +20260,37 @@
       "evidence": [
         "015-locale-requested-set-exceeded",
         "locale.requested-set.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-single-requested"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-single-requested"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-locale-single-requested-default-missing"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-single-requested-default-missing",
+        "structural.profile.required-field"
       ]
     },
     {
@@ -21802,6 +22048,22 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-target-default-not-inherited"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-default-not-inherited",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-target-default-override-absent"
       },
       "classes": [
@@ -21812,6 +22074,22 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-target-default-override-absent"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-target-direction-non-canonical"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-target-direction-non-canonical",
+        "target.requested-locales.directed"
       ]
     },
     {
@@ -24836,6 +25114,51 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-alias-key-non-canonical"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-keys-canonical-forms/invocation-stale/015-locale-alias-keys-non-canonical-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-keys-canonical-forms"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-keys-canonical-forms/materialized-input-changed/015-locale-alias-keys-non-canonical-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-keys-canonical-forms"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "relation",
+        "id": "015-locale-alias-keys-canonical-forms/profile-equal/015-locale-alias-keys-non-canonical-forms"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-locale-alias-keys-canonical-forms"
       ]
     },
     {
