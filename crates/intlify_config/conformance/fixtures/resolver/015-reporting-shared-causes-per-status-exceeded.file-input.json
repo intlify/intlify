@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-shared-causes-per-status-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:2a2aaa0d1f9bbd7f99660c7b578362923f936ee5e60c683b2ca1b3745ac50e1d"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:4e11903c9276e7bef3de664f11a34ecfd2dbe169f78fb6c73535c853a5220eba",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

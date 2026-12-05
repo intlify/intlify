@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-entry-records-after-materialization",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-entry-records-after-materialization.common.json",
+    "digest": "sha256:d950d6189e14066cc10d5c086cb25327de7e78ad824f3f17a0688e48788f0fa2"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-after-materialization.file-input.json",
+        "digest": "sha256:b616312d64e816fe9917ea2066d0789fef21802241a1aa1b9c4554a005aae683"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-after-materialization.file-expected.json",
+        "digest": "sha256:dbed2c8d1530686b1e01c8ca12900ce6547410511614a057aead4876822bbcda"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-after-materialization.programmatic-input.json",
+        "digest": "sha256:51ab7d81b22c6701eafa9bac666ce85d14d19842c54bd67217298997ec121923"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-after-materialization.programmatic-expected.json",
+        "digest": "sha256:5a72137e0239fc2730d6dd7d284a7a453dabc1fc084308d4d5b21e02ada603f0"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

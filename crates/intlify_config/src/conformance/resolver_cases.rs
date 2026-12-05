@@ -61,11 +61,15 @@ mod locale_data;
 mod locale_forms;
 mod locale_policy;
 mod locales;
+mod metadata_bounds;
 mod omissions;
 mod policy_admission;
 mod policy_bounds;
 mod references;
 mod relations;
+mod reporting_bounds;
+mod reporting_counts;
+mod resource_bounds;
 mod selection;
 mod slots;
 mod structural;
@@ -227,17 +231,24 @@ fn records_at(group: Group, records: u64) -> ResolutionLimits {
 
 /// The scenario's limits with the bound `name` of `group` at `value`.
 fn bound_at(group: Group, name: &str, value: u64) -> ResolutionLimits {
+    bounds_at(&[(group, name, value)])
+}
+
+/// The scenario's limits with each bound of `bounds`, its group and name, at
+/// its value.
+fn bounds_at(bounds: &[(Group, &str, u64)]) -> ResolutionLimits {
     let current = limits().bounds();
-    let bound = Bound::new(value).expect("a finite positive bound");
     ResolutionLimits::from_bounds(|id| {
-        if id.group == group && id.name == name {
-            Some(bound)
-        } else {
-            current
-                .iter()
-                .find(|(other, _)| *other == id)
-                .map(|&(_, value)| value)
-        }
+        bounds
+            .iter()
+            .find(|&&(group, name, _)| id.group == group && id.name == name)
+            .map(|&(_, _, value)| Bound::new(value).expect("a finite positive bound"))
+            .or_else(|| {
+                current
+                    .iter()
+                    .find(|(other, _)| *other == id)
+                    .map(|&(_, value)| value)
+            })
     })
     .expect("every bound of the scenario's limits is set")
 }
@@ -1103,6 +1114,9 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(locale_forms::cases(constructed));
     cases.extend(declarations::cases(constructed));
     cases.extend(policy_admission::cases(constructed));
+    cases.extend(reporting_bounds::cases(constructed));
+    cases.extend(resource_bounds::cases(constructed));
+    cases.extend(metadata_bounds::cases(constructed));
     relations::relate(&mut cases);
     cases.sort_by_key(|case| case.id);
     cases
@@ -1796,9 +1810,9 @@ mod tests {
 
     /// A file-only case names the reason its file entry is file-only: a
     /// case of raw JSON syntax submits bytes that are no JSON, one of a
-    /// duplicate member bytes that strict JSON reads but strict file entry
-    /// refuses for a repeated member, and one of a malformed encoding bytes
-    /// that are no UTF-8.
+    /// duplicate member bytes whose complete value strict file entry parses
+    /// and refuses for a repeated member, whatever else it refuses, and one of
+    /// a malformed encoding bytes that are no UTF-8.
     #[test]
     fn a_file_only_case_names_why_its_file_entry_is_file_only() {
         let cases = all(committed());
@@ -1820,11 +1834,6 @@ mod tests {
                     );
                 }
                 "duplicate-object-member" => {
-                    assert!(
-                        serde_json::from_slice::<Value>(&bytes).is_ok(),
-                        "{}",
-                        case.id
-                    );
                     let refused = materialize_file(Arc::from(&bytes[..]), counts_room())
                         .err()
                         .map(|error| error.reason);
@@ -1844,7 +1853,7 @@ mod tests {
                 other => panic!("{}: no file-only case of {other}", case.id),
             }
         }
-        assert_eq!(file_only, 9);
+        assert_eq!(file_only, 16);
     }
 
     /// Every file the cases write lies below the Resolver Cases' own

@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-blocked-bounds-at-counts/configuration-file.input.bytes.json",
+        "digest": "sha256:9960a677b7cbaf54e6ca94f359b0e51993e970256d7b3554accf4ab04b1322bf"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:c39c6af3aac37547ee8acb4ec74eb58025cafe6a3a247a03ac3c3141cdb749e2",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

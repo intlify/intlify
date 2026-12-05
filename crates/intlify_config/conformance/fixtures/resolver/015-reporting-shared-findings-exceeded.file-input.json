@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-shared-findings-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:6ebf0686ed0f3a54544707b894c5766d87dbe0e3151b5fd2a45f6e0f4f51e293"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:9da31c9293de7a504dfaf1b4c933479389c58fe2bd26357b5c2e4c7cb4efcb49",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

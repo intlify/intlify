@@ -1,0 +1,45 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-resource-violations-across-groups",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-resource-violations-across-groups.common.json",
+    "digest": "sha256:05c4e937ee1e123c8de1d45519c2e07a86a7ab8adb64b4dc0e0710f7ee66813b"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-resource-violations-across-groups.file-input.json",
+        "digest": "sha256:1308350d533d19a7cf02b53eaa63128a3897b928fb3a12a573e648b128bae09f"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-resource-violations-across-groups.file-expected.json",
+        "digest": "sha256:3d3bf16b7fc3464716fbb4008d71d607ea38ca684d5b4dc8efc32c0d61a61260"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-resource-violations-across-groups.programmatic-input.json",
+        "digest": "sha256:228da111ae2eaaa6e9321fc668cbc302edd166b257d9f5cf99debe3346ac7b6c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-resource-violations-across-groups.programmatic-expected.json",
+        "digest": "sha256:e0b38b986429c1aa2e06ff72af05fc18236aab87d11280d909493b2400c560fd"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.locale.requested-set.within-bound",
+      "015.locale.target-profiles.within-bound"
+    ],
+    "checkIds": [
+      "locale.requested-set.within-bound",
+      "locale.target-profiles.within-bound"
+    ]
+  }
+}

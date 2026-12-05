@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-shared-occurrences-at-bound/configuration-file.input.bytes.json",
+        "digest": "sha256:addf623c299d70e7739a3d2cca85b9e523540eefad36549992ef270d010cbdd3"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:e7c7f05c8f5376ff2b8558d54e40e6178868681c33870f433707fff8d4f5bf9d",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

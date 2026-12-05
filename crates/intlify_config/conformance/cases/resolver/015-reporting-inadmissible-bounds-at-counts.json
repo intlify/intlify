@@ -1,0 +1,41 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-inadmissible-bounds-at-counts",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-inadmissible-bounds-at-counts.common.json",
+    "digest": "sha256:ceac6876c92364a8c2d957d1897376457eaa05cd58cd8ab0f9afb2587ac391e6"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-inadmissible-bounds-at-counts.file-input.json",
+        "digest": "sha256:c9ce61796caffd277a7efbbe3863ab503305f156402f5bc034cc39a21015ea93"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-inadmissible-bounds-at-counts.file-expected.json",
+        "digest": "sha256:05aa9468c6088efc3c63061e2146e177d9484d657b64d23242091f4feb7f9794"
+      }
+    },
+    "programmatic": {
+      "unpaired": {
+        "reason": "duplicate-object-member",
+        "verificationOwner": "intlify_config"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.entry.input.json-compatible",
+      "015.entry.input.unique-members"
+    ],
+    "checkIds": [
+      "entry.input.json-compatible",
+      "entry.input.unique-members"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-shared-status-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-shared-status-exceeded.common.json",
+    "digest": "sha256:756999a536211fbec97cd6842e0fe6902406e41743ae63c9282437e7bbd58c82"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-status-exceeded.file-input.json",
+        "digest": "sha256:2fecad700e2dd5bf9375a47345c88ccd7a3265b043c504996080973d77626c83"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-status-exceeded.file-expected.json",
+        "digest": "sha256:0f41491c530625edf35bb4613366c26397d962b2dca6a07ce435bad7fc79ccf6"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-status-exceeded.programmatic-input.json",
+        "digest": "sha256:b6b93738ca4f07031a9e3bd88681ec438b26c01683811ec004274d24eb41d0d8"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-status-exceeded.programmatic-expected.json",
+        "digest": "sha256:91a9664338886c981c33f45cfe16800292c30a058c6b7e265812ecbbaecedc51"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

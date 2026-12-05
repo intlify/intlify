@@ -30,7 +30,7 @@ use super::{
 impl Storefront {
     /// The configuration's bytes with the selected profile's
     /// `defaultRequestedLocale` member spelled as `member` instead.
-    fn spelled(&self, member: &str) -> Vec<u8> {
+    pub(super) fn spelled(&self, member: &str) -> Vec<u8> {
         const HELD: &str = "intlify-spelled-member";
         let mut config = self.config.clone();
         config["profiles"][SELECTED]["defaultRequestedLocale"] = json!(HELD);
@@ -42,7 +42,7 @@ impl Storefront {
 
     /// The programmatic entry whose Snapshot holds the ordinary marker of
     /// `reason` in place of the `defaultRequestedLocale` member's value.
-    fn marked(&self, reason: MarkerReason) -> Value {
+    pub(super) fn marked(&self, reason: MarkerReason) -> Value {
         snapshot_entry(&mark(node(&self.config), &DEFAULT, reason))
     }
 }

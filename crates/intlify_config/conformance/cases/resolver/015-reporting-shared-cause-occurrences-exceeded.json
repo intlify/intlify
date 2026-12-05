@@ -1,0 +1,47 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-shared-cause-occurrences-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-shared-cause-occurrences-exceeded.common.json",
+    "digest": "sha256:d49500b862202137c09b229142dfd6331a714353201bd9fb8b18e0cc6615eeea"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-cause-occurrences-exceeded.file-input.json",
+        "digest": "sha256:a44debf809ea82c6dff14af4905a486394e753cf040b678b6b4660aefa1dc6cc"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-cause-occurrences-exceeded.file-expected.json",
+        "digest": "sha256:7953549c339cfa2914e857bba749e61121583ef2f5c4b6b9493747c94e6a332b"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-cause-occurrences-exceeded.programmatic-input.json",
+        "digest": "sha256:cb63984373969d444124f92f744dab877b45af54d0510b51f866b14d0f2f07d4"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-shared-cause-occurrences-exceeded.programmatic-expected.json",
+        "digest": "sha256:f51d6bcfee52e19eab5f4f805f469a144937684971a94c578a6d08dd7b527916"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.locale.target-requested.canonical",
+      "015.reporting.diagnostic-domain.complete",
+      "015.structural.profile.required-field"
+    ],
+    "checkIds": [
+      "locale.target-requested.canonical",
+      "reporting.diagnostic-domain.complete",
+      "structural.profile.required-field"
+    ]
+  }
+}

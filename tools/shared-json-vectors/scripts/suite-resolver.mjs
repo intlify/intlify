@@ -28,7 +28,8 @@ export const SIDES = ['file', 'programmatic']
  */
 export const TWINS = new Map([
   ['015-locale-default-not-in-project-reformatted', '015-locale-default-not-in-project'],
-  ['015-independent-failures-permuted', '015-independent-failures']
+  ['015-independent-failures-permuted', '015-independent-failures'],
+  ['015-resource-violations-across-groups-reordered', '015-resource-violations-across-groups']
 ])
 
 /**

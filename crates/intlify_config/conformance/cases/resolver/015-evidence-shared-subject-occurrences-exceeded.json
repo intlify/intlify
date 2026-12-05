@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-evidence-shared-subject-occurrences-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-evidence-shared-subject-occurrences-exceeded.common.json",
+    "digest": "sha256:ba293f7199b8692b570f3d1bd64a5a8ed013222239b34a2b66da55baaed652fe"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-subject-occurrences-exceeded.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-subject-occurrences-exceeded.file-expected.json",
+        "digest": "sha256:430b25a208a4f4abff81aa4d1f9653b1475e7be5a9caff372fa8057dee641ad9"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-subject-occurrences-exceeded.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-subject-occurrences-exceeded.programmatic-expected.json",
+        "digest": "sha256:430b25a208a4f4abff81aa4d1f9653b1475e7be5a9caff372fa8057dee641ad9"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

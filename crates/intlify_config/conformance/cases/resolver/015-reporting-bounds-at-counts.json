@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-bounds-at-counts",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-bounds-at-counts.common.json",
+    "digest": "sha256:7951cc9716682eb179e06f5faaa590a5677b794570d8adee1238316129e99207"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-bounds-at-counts.file-input.json",
+        "digest": "sha256:3b77c29b5057736b8243f7134a45f6a90783f26a5d2c562a8e23f3fe169e4c3e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-bounds-at-counts.file-expected.json",
+        "digest": "sha256:c3cb4f2312cc3bc98496ff4d8cb2f62e0a2aa512a25c5354642180b40e9d8849"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-bounds-at-counts.programmatic-input.json",
+        "digest": "sha256:a774bac507c09430c6b62a40237460703d83d6587172c34fa6bff9350483ca48"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-bounds-at-counts.programmatic-expected.json",
+        "digest": "sha256:c0c39bca01d54d48dd37063c22dac486a650eb452be118f639463a42d10883d4"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

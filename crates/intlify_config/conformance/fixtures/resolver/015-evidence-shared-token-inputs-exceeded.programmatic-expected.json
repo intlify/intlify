@@ -1,0 +1,34 @@
+{
+  "outcome": "blocked",
+  "resolverConstructionIdentity": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk",
+  "profile": null,
+  "resolvedProfileArtifactBindings": null,
+  "resolutionEvidence": {
+    "complete": false,
+    "terminalStates": [
+      {"domain":"entry","nextUnitCursor":{"phase":"resolver-bootstrap-admission","subjectKind":"project-profile-slot","subject":{"token":"sha256:8c0ea4d383a10995a737ddef637770e406ee044455606ca00a2aaf99c9814c01"},"check":"specification.project-profile.supported"},"cause":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"entry"}},
+      {"domain":"shared","nextUnitCursor":{"phase":"structural-admission","subjectKind":"materialized-dependencies","subject":{"token":"sha256:4c5c637540c275f5cf9d690635dded609e584a84c07eabd1493ce15e6f277560"},"check":"dependency.materialized.established-slots"},"cause":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"shared"}}
+    ],
+    "shared": {
+      "findings": [
+        {"owner":null,"record":{"key":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"shared"},"severity":"error","blocking":true,"details":{"reason":"shared","bound":"bootstrapOnly.evidenceMetadata.maxTokenInputs"}}}
+      ],
+      "evaluationStatus": [],
+      "coverageDecisionBases": [],
+      "semanticDependencies": [],
+      "materializedDependencies": []
+    },
+    "sharedUnavailableCauseKeys": [],
+    "entry": {
+      "findings": [
+        {"owner":null,"record":{"key":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"entry"},"severity":"error","blocking":true,"details":{"reason":"entry","bound":"bootstrapOnly.evidenceMetadata.maxTokenInputs"}}}
+      ],
+      "evaluationStatus": [],
+      "occurrences": [],
+      "coverageDecisionEvidence": [],
+      "evidenceIndex": [],
+      "entryDependencies": [],
+      "sharedUnavailabilityCauses": []
+    }
+  }
+}

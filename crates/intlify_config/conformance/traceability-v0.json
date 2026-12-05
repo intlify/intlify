@@ -86,8 +86,8 @@
     {
       "kind": "case",
       "inventoried": true,
-      "subjects": 649,
-      "mapped": 649,
+      "subjects": 689,
+      "mapped": 689,
       "notApplicable": 0,
       "ownedElsewhere": 0,
       "gaps": 0
@@ -187,7 +187,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-artifact-member-duplicate-envelope"
+        "015-artifact-member-duplicate-envelope",
+        "015-reporting-shared-occurrences-at-bound"
       ]
     },
     {
@@ -701,7 +702,11 @@
         "015-entry-snapshot-sparse-array",
         "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
-        "015-entry-string-not-unicode"
+        "015-entry-string-not-unicode",
+        "015-evidence-path-dropped",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts"
       ]
     },
     {
@@ -717,7 +722,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-member-duplicate",
-        "015-entry-members-duplicate"
+        "015-entry-members-duplicate",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-findings-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts"
       ]
     },
     {
@@ -1478,7 +1487,13 @@
       "evidence": [
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
-        "015-locale-default-not-in-project-reformatted"
+        "015-locale-default-not-in-project-reformatted",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-shared-findings-exceeded"
       ]
     },
     {
@@ -1544,7 +1559,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-requested-set-exceeded"
+        "015-locale-requested-set-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered"
       ]
     },
     {
@@ -1627,7 +1644,9 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-locale-target-profiles-exceeded"
+        "015-locale-target-profiles-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered"
       ]
     },
     {
@@ -1644,7 +1663,9 @@
       "evidence": [
         "015-locale-target-requested-identifier-exceeded",
         "015-locale-target-requested-invalid",
-        "015-locale-target-requested-non-canonical"
+        "015-locale-target-requested-non-canonical",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded"
       ]
     },
     {
@@ -1720,8 +1741,39 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
-        "015-reporting-shared-limit-exceeded"
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
+        "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded"
       ]
     },
     {
@@ -1811,7 +1863,8 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-capability-artifacts-exceeded"
+        "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate"
       ]
     },
     {
@@ -2915,6 +2968,8 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-single-requested-default-missing",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
         "015-structural-profile-field-missing",
         "015-structural-required-members-absent"
       ]
@@ -3136,6 +3191,11 @@
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
         "015-target-default-locale-not-supported",
         "015-target-default-not-inherited"
       ]
@@ -7006,6 +7066,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -7083,6 +7144,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -7233,8 +7304,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -7423,6 +7523,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -7514,6 +7615,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -7664,7 +7775,29 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -7840,6 +7973,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -7939,6 +8073,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -8089,8 +8233,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -8265,6 +8438,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -8364,6 +8538,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -8514,8 +8698,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -8690,6 +8903,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -8789,6 +9003,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -8939,8 +9163,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -9116,6 +9369,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -9215,6 +9469,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -9365,8 +9629,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -9541,6 +9834,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -9640,6 +9934,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -9790,8 +10094,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -9981,6 +10314,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -10058,6 +10392,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -10208,8 +10552,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -10397,6 +10770,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -10488,6 +10862,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -10638,7 +11022,29 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -10813,6 +11219,7 @@
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-at-bound",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-at-bound",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
@@ -10912,6 +11319,16 @@
         "015-entry-string-bytes-at-bound",
         "015-entry-string-bytes-exceeded",
         "015-entry-string-not-unicode",
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-metadata-at-counts",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-dropped",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
         "015-fallback-candidate-identifier-exceeded",
         "015-fallback-candidate-invalid",
         "015-fallback-candidate-non-canonical",
@@ -11062,8 +11479,37 @@
         "015-recheck-target-profile-reference-exceeded",
         "015-reference-revision-label",
         "015-reference-revision-label-newer-only",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-bounds-at-counts",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-schema-uri-changed",
         "015-selection-other-declaration-selected",
         "015-selection-other-profile-id",
@@ -11179,7 +11625,9 @@
         "015-bootstrap-conflicting-content",
         "015-bootstrap-duplicate-envelope",
         "015-bootstrap-duplicate-invalid-envelope",
-        "015-bootstrap-metadata-scan-stop-at-bound"
+        "015-bootstrap-metadata-scan-stop-at-bound",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded"
       ]
     },
     {
@@ -11345,7 +11793,13 @@
       "evidence": [
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
-        "015-locale-default-not-in-project-reformatted"
+        "015-locale-default-not-in-project-reformatted",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-shared-findings-exceeded"
       ]
     },
     {
@@ -11523,7 +11977,11 @@
         "015-entry-snapshot-sparse-array",
         "015-entry-snapshot-undeclared-markers",
         "015-entry-snapshot-unsupported-type",
-        "015-entry-string-not-unicode"
+        "015-entry-string-not-unicode",
+        "015-evidence-path-dropped",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts"
       ]
     },
     {
@@ -11580,7 +12038,11 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-member-duplicate",
-        "015-entry-members-duplicate"
+        "015-entry-members-duplicate",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-findings-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts"
       ]
     },
     {
@@ -11649,7 +12111,9 @@
         "015-locale-requested-invalid",
         "015-locale-requested-invalid-forms",
         "015-locale-target-default-requested-invalid",
-        "015-locale-target-requested-invalid"
+        "015-locale-target-requested-invalid",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded"
       ]
     },
     {
@@ -11808,8 +12272,39 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
         "015-reporting-entry-limit-exceeded",
-        "015-reporting-shared-limit-exceeded"
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
+        "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded"
       ]
     },
     {
@@ -11825,6 +12320,8 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-locale-single-requested-default-missing",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
         "015-structural-group-field-missing",
         "015-structural-profile-field-missing",
         "015-structural-redacted-members",
@@ -11849,6 +12346,7 @@
         "015-capability-artifact-bytes-exceeded",
         "015-capability-artifact-exceeded",
         "015-capability-artifacts-exceeded",
+        "015-capability-artifacts-exceeded-with-duplicate",
         "015-capability-policy-artifacts-exceeded",
         "015-capability-policy-reference-exceeded",
         "015-capability-reference-bytes-exceeded",
@@ -11906,6 +12404,8 @@
         "015-recheck-structural-analysis-exceeded",
         "015-recheck-target-profile-artifacts-exceeded",
         "015-recheck-target-profile-reference-exceeded",
+        "015-resource-violations-across-groups",
+        "015-resource-violations-across-groups-reordered",
         "015-selection-profile-id-exceeded",
         "015-selection-profiles-exceeded",
         "015-selection-selector-exceeded",
@@ -12086,6 +12586,12 @@
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-target-default-locale-not-supported",
         "015-target-default-not-inherited"
       ]
@@ -12190,7 +12696,9 @@
       "evidence": [
         "015-artifact-member-duplicate-envelope",
         "015-bootstrap-duplicate-envelope",
-        "015-bootstrap-duplicate-invalid-envelope"
+        "015-bootstrap-duplicate-invalid-envelope",
+        "015-reporting-shared-occurrences-at-bound",
+        "015-reporting-shared-occurrences-exceeded"
       ]
     },
     {
@@ -12673,7 +13181,10 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-json-compatibility-edges",
-        "015-entry-string-not-unicode"
+        "015-entry-string-not-unicode",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-inadmissible-bounds-at-counts"
       ]
     },
     {
@@ -12704,7 +13215,8 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-entry-json-compatibility-edges",
-        "015-entry-number-not-portable"
+        "015-entry-number-not-portable",
+        "015-evidence-path-dropped"
       ]
     },
     {
@@ -13038,7 +13550,32 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-reporting-entry-limit-exceeded"
+        "015-evidence-invocation-metadata-work-exceeded",
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "015-evidence-invocation-token-inputs-exceeded",
+        "015-evidence-path-bytes-exceeded",
+        "015-evidence-path-segments-exceeded",
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "015-reporting-entry-causes-per-status-exceeded",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-findings-exceeded",
+        "015-reporting-entry-limit-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-after-materialization",
+        "015-reporting-entry-records-at-cause",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-recount-exceeded",
+        "015-reporting-entry-related-occurrences-exceeded",
+        "015-reporting-entry-related-per-group-exceeded",
+        "015-reporting-entry-status-paired-boundary",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized"
       ]
     },
     {
@@ -13053,7 +13590,20 @@
       "reason": null,
       "verificationOwner": "intlify_config",
       "evidence": [
-        "015-reporting-shared-limit-exceeded"
+        "015-evidence-shared-metadata-work-exceeded",
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "015-evidence-shared-token-inputs-exceeded",
+        "015-reporting-bytes-exceeded",
+        "015-reporting-records-at-decision-evidence",
+        "015-reporting-records-at-dependencies",
+        "015-reporting-records-at-index-and-materialized",
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "015-reporting-shared-causes-per-status-exceeded",
+        "015-reporting-shared-findings-exceeded",
+        "015-reporting-shared-limit-exceeded",
+        "015-reporting-shared-occurrences-exceeded",
+        "015-reporting-shared-recount-exceeded",
+        "015-reporting-shared-status-exceeded"
       ]
     },
     {
@@ -13204,6 +13754,12 @@
         "015-entry-call-site-spans",
         "015-locale-default-not-in-project",
         "015-locale-default-not-in-project-reformatted",
+        "015-reporting-blocked-bounds-at-counts",
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "015-reporting-entry-occurrences-exceeded",
+        "015-reporting-entry-records-at-occurrence",
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "015-reporting-shared-findings-exceeded",
         "015-target-default-not-inherited"
       ]
     },
@@ -17029,6 +17585,22 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-capability-artifacts-exceeded-with-duplicate"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-capability-artifacts-exceeded-with-duplicate",
+        "resource-policy.artifacts.within-capability"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-capability-policy-artifacts-at-bound"
       },
       "classes": [
@@ -19516,6 +20088,165 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-evidence-invocation-metadata-work-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-invocation-metadata-work-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-invocation-subject-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-invocation-subject-occurrences-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-invocation-token-inputs-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-invocation-token-inputs-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-metadata-at-counts"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-metadata-at-counts"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-path-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-path-bytes-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-path-dropped"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-path-dropped",
+        "entry.input.json-compatible"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-path-segments-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-path-segments-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-shared-metadata-work-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-shared-metadata-work-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-shared-subject-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-shared-subject-occurrences-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-evidence-shared-token-inputs-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-evidence-shared-token-inputs-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-fallback-candidate-identifier-exceeded"
       },
       "classes": [
@@ -21892,6 +22623,125 @@
     {
       "subject": {
         "kind": "case",
+        "id": "015-reporting-blocked-bounds-at-counts"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-blocked-bounds-at-counts",
+        "locale.default-requested.member",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-bounds-at-counts"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-bounds-at-counts"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-bytes-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-cause-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-cause-occurrences-exceeded",
+        "entry.input.json-compatible",
+        "entry.input.unique-members",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-causes-per-status-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-causes-per-status-exceeded",
+        "entry.input.json-compatible",
+        "entry.input.unique-members",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-evidence-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-evidence-bytes-exceeded",
+        "locale.default-requested.member",
+        "reporting.diagnostic-domain.complete",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-findings-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-findings-exceeded",
+        "entry.input.unique-members",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
         "id": "015-reporting-entry-limit-exceeded"
       },
       "classes": [
@@ -21902,6 +22752,274 @@
       "verificationOwner": "intlify_config",
       "evidence": [
         "015-reporting-entry-limit-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-occurrences-exceeded",
+        "locale.default-requested.member",
+        "reporting.diagnostic-domain.complete",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-records-after-materialization"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-records-after-materialization",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-records-at-cause"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-records-at-cause",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-records-at-occurrence"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-records-at-occurrence",
+        "locale.default-requested.member",
+        "reporting.diagnostic-domain.complete",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-recount-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-recount-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-related-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-related-occurrences-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-related-per-group-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-related-per-group-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-status-paired-boundary"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-status-paired-boundary",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-entry-total-evidence-bytes-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-entry-total-evidence-bytes-exceeded",
+        "locale.default-requested.member",
+        "reporting.diagnostic-domain.complete",
+        "target.effective-default.supported"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-inadmissible-bounds-at-counts"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-inadmissible-bounds-at-counts",
+        "entry.input.json-compatible",
+        "entry.input.unique-members"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-records-at-decision-evidence"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-records-at-decision-evidence",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-records-at-dependencies"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-records-at-dependencies",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-records-at-index-and-materialized"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-records-at-index-and-materialized",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-cause-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-cause-occurrences-exceeded",
+        "locale.target-requested.canonical",
+        "reporting.diagnostic-domain.complete",
+        "structural.profile.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-causes-per-status-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-causes-per-status-exceeded",
+        "locale.target-requested.canonical",
+        "reporting.diagnostic-domain.complete",
+        "structural.profile.required-field"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-findings-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-findings-exceeded",
+        "locale.default-requested.member",
         "reporting.diagnostic-domain.complete"
       ]
     },
@@ -21919,6 +23037,104 @@
       "evidence": [
         "015-reporting-shared-limit-exceeded",
         "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-occurrences-at-bound"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-occurrences-at-bound",
+        "artifact.member.single-occurrence"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-occurrences-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-occurrences-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-recount-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-recount-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-reporting-shared-status-exceeded"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-reporting-shared-status-exceeded",
+        "reporting.diagnostic-domain.complete"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-resource-violations-across-groups"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-resource-violations-across-groups",
+        "locale.requested-set.within-bound",
+        "locale.target-profiles.within-bound"
+      ]
+    },
+    {
+      "subject": {
+        "kind": "case",
+        "id": "015-resource-violations-across-groups-reordered"
+      },
+      "classes": [
+        "resolver"
+      ],
+      "verificationStatus": "mapped",
+      "reason": null,
+      "verificationOwner": "intlify_config",
+      "evidence": [
+        "015-resource-violations-across-groups-reordered",
+        "locale.requested-set.within-bound",
+        "locale.target-profiles.within-bound"
       ]
     },
     {

@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-records-at-dependencies/configuration-file.input.bytes.json",
+        "digest": "sha256:ae42152f34eec6f5a3b23ce93d700d67128d09fc92a2eb1b05fe482e1605413f"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:9f74e3fc00b582b4f8bb84abab2a1948c760cf2b05d6df94ede8b00bb7e755d8",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

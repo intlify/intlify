@@ -1,0 +1,51 @@
+{
+  "outcome": "blocked",
+  "resolverConstructionIdentity": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk",
+  "profile": null,
+  "resolvedProfileArtifactBindings": null,
+  "resolutionEvidence": {
+    "complete": false,
+    "terminalStates": [
+      {"domain":"entry","nextUnitCursor":{"phase":"locale-policy-resolution","subjectKind":"coverage-table","subject":{"token":"sha256:ff175cab96c4956c114a1c7367a097543c140ee1f583bfb4f02932b2619da00f"},"check":"coverage.table.complete"},"cause":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"entry"}},
+      {"domain":"shared","nextUnitCursor":{"phase":"structural-admission","subjectKind":"materialized-dependencies","subject":{"token":"sha256:4c5c637540c275f5cf9d690635dded609e584a84c07eabd1493ce15e6f277560"},"check":"dependency.materialized.established-slots"},"cause":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"shared"}}
+    ],
+    "shared": {
+      "findings": [
+        {"owner":null,"record":{"key":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"shared"},"severity":"error","blocking":true,"details":{"reason":"shared","bound":"maxRecords"}}}
+      ],
+      "evaluationStatus": [],
+      "coverageDecisionBases": [],
+      "semanticDependencies": [],
+      "materializedDependencies": []
+    },
+    "sharedUnavailableCauseKeys": [],
+    "entry": {
+      "findings": [
+        {"owner":null,"record":{"key":{"specification":{"identity":"intlify-project-profile","revision":"0"},"phase":"reporting-finalization","check":"reporting.diagnostic-domain.complete","code":"project-profile-reporting-limit-exceeded","subject":{"token":"sha256:50ffd91929761304896a5b919c04f0b4a1e268e0e891219325008ff9444b71f0"},"reason":"entry"},"severity":"error","blocking":true,"details":{"reason":"entry","bound":"maxRecords"}}}
+      ],
+      "evaluationStatus": [
+        {"owner":{"phase":"resolver-bootstrap-admission","subjectKind":"project-profile-slot","subject":{"token":"sha256:8c0ea4d383a10995a737ddef637770e406ee044455606ca00a2aaf99c9814c01"},"check":"specification.project-profile.supported"},"record":{"unit":{"phase":"resolver-bootstrap-admission","subjectKind":"project-profile-slot","subject":{"token":"sha256:8c0ea4d383a10995a737ddef637770e406ee044455606ca00a2aaf99c9814c01"},"check":"specification.project-profile.supported"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"entry-dependencies","subject":{"token":"sha256:e6c13179bf4d7f0860b5ff4f0c7703c1c262d26d7d7972ddc66ff98582938a38"},"check":"dependency.entry.established-slots"},"record":{"unit":{"phase":"entry-admission","subjectKind":"entry-dependencies","subject":{"token":"sha256:e6c13179bf4d7f0860b5ff4f0c7703c1c262d26d7d7972ddc66ff98582938a38"},"check":"dependency.entry.established-slots"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-file-bytes"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-file-bytes"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-parser-tokens"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-parser-tokens"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.well-formed-json"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.well-formed-json"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.unique-members"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.unique-members"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.json-compatible"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.json-compatible"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-nodes"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-nodes"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-depth"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-depth"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-collection-entries"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-collection-entries"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-total-string-bytes"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-total-string-bytes"},"state":"evaluated"}},
+        {"owner":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-single-string-bytes"},"record":{"unit":{"phase":"entry-admission","subjectKind":"complete-input","subject":{"token":"sha256:2fa5968abe214bed4654786e32f925d3c5afb38a71cae8ebd3252891ead003c5"},"check":"entry.input.within-single-string-bytes"},"state":"evaluated"}}
+      ],
+      "occurrences": [],
+      "coverageDecisionEvidence": [],
+      "evidenceIndex": [],
+      "entryDependencies": [
+        {"owner":{"phase":"entry-admission","subjectKind":"entry-dependencies","subject":{"token":"sha256:e6c13179bf4d7f0860b5ff4f0c7703c1c262d26d7d7972ddc66ff98582938a38"},"check":"dependency.entry.established-slots"},"record":{"slot":"entry-source","source":{"safe-opaque":"696e746c6966792d66696c652d736f757263652e76303a73746f726566726f6e742f696e746c6966792e636f6e6669672e6a736f6e"},"revision":"sha256:e755dcd4ce81d555d5e09c2b3a450426dc21494e27479c66881e280fe6ab0fcf","locator":{"relative-path":"intlify.config.json"}}},
+        {"owner":{"phase":"entry-admission","subjectKind":"entry-dependencies","subject":{"token":"sha256:e6c13179bf4d7f0860b5ff4f0c7703c1c262d26d7d7972ddc66ff98582938a38"},"check":"dependency.entry.established-slots"},"record":{"slot":"profile-selector","selector":{"safe-profile-id":"app"}}},
+        {"owner":{"phase":"entry-admission","subjectKind":"entry-dependencies","subject":{"token":"sha256:e6c13179bf4d7f0860b5ff4f0c7703c1c262d26d7d7972ddc66ff98582938a38"},"check":"dependency.entry.established-slots"},"record":{"slot":"origins","origins":{"specification-input":"profile-resolution-specification-input","intent-surface-class-vocabulary":"intent-surface-class-vocabulary","locale-canonicalization-data":"locale-canonicalization-data","artifact-collection":"profile-resolution-artifact-collection","verification-input":"resource-limit-policy-verification","implementation-capability":"implementation-capability","entry-source":"configuration-file","profile-selector":"profile-selector-cli"}}}
+      ],
+      "sharedUnavailabilityCauses": []
+    }
+  }
+}
