@@ -179,7 +179,7 @@ Unless an annotation says otherwise, the conceptual examples assume an admitted 
 
 ### Intrinsic binding recognition
 
-The accepted recognition rule identifies `intent`, `mf2`, and `noIntent` by lexical binding identity under an explicitly admitted module/export mapping, not by callee spelling. Package resolution and actual distribution names belong to 029.
+The accepted recognition rule identifies `intent`, `mf2`, and `noIntent` by lexical binding identity under an explicitly admitted module/export mapping, not by callee spelling. Package resolution and actual distribution names belong to 029, which names the JavaScript entry under [JavaScript Package and Import Entries](./029-intlify-product-workflow-and-packaging-design.md#javascript-package-and-import-entries).
 
 The first profile supports direct named imports and their import aliases. Shadowed names, unrelated functions, arbitrary wrappers, reassigned aliases, namespace/member lookups, and unregistered re-exports are not implicitly recognized. A binding that is known to be an authoring intrinsic but used in an unsupported way produces a diagnostic rather than being treated as an ordinary call.
 
