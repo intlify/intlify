@@ -1,13 +1,15 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The Phase 2, 3, 4, and 5 fixture matrices point at tests that exist.
+//! The Phase 2, 3, 4, 5, and 6 fixture matrices point at tests that exist.
 //!
 //! `fixtures/phase2/README.md` maps design 015's Phase 2 coverage to the tests
 //! that check it, in this crate and in the reference adapter, whose tests it
 //! marks. `fixtures/phase3/README.md`, `fixtures/phase4/README.md`, and
 //! `fixtures/phase5/README.md` do the same for Phases 3, 4, and 5, whose tests
-//! are all in this crate. A test that was renamed or removed would leave a row
+//! are all in this crate. `fixtures/phase6/README.md` maps Phase 6's
+//! completion conditions to the tests that check them, and marks the adapter's
+//! as Phase 2's does. A test that was renamed or removed would leave a row
 //! pointing at nothing, so every name a matrix gives is looked up where its row
 //! says.
 
@@ -177,6 +179,40 @@ fn every_test_the_phase_5_matrix_names_is_a_test_in_this_crate() {
     }
     assert!(
         named.len() > 900,
+        "the matrix was read: {} names",
+        named.len()
+    );
+}
+
+#[test]
+fn every_test_the_phase_6_matrix_names_is_a_test_where_it_says() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let here = test_names(root);
+    let adapter = test_names(&root.join("../intlify_locale_icu4x"));
+    // Phase 2's file names adapter tests too, so make sure this is Phase 6's.
+    let file = matrix("phase6");
+    assert!(
+        file.contains("\n# Phase 6 fixtures\n"),
+        "the Phase 6 matrix"
+    );
+    let named = named_tests(&file);
+    for (name, in_adapter) in &named {
+        let (names, place) = if *in_adapter {
+            (&adapter, "intlify_locale_icu4x")
+        } else {
+            (&here, "intlify_config")
+        };
+        assert!(
+            names.contains(name),
+            "the matrix names `{name}`, which is no test in {place}"
+        );
+    }
+    assert!(
+        named.iter().any(|(_, in_adapter)| *in_adapter),
+        "the matrix names the adapter's tests"
+    );
+    assert!(
+        named.len() > 80,
         "the matrix was read: {} names",
         named.len()
     );

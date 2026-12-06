@@ -30,7 +30,9 @@
 //! The report is committed beside the suite and outside the Suite Index
 //! closure, and the suite generator's `--check` compares it with what this
 //! module writes. A subject without a record is listed among the report's
-//! gaps instead, and the summary counts both for each kind.
+//! gaps instead, and the summary counts both for each kind. The report of
+//! the revision-"0" suite has no gap, which this module's tests and the
+//! independent checker both require.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -766,6 +768,31 @@ mod tests {
             include_bytes!("../../conformance/traceability-v0.json") == bytes(),
             "rerun generate_conformance_suite --write"
         );
+    }
+
+    /// The report is zero-gap: each subject of each of its kinds has its
+    /// record, so no kind counts a gap and the report lists none.
+    #[test]
+    fn the_report_is_zero_gap() {
+        let report = written();
+        assert_eq!(report["gaps"], json!([]));
+        let summary = report["summary"].as_array().unwrap();
+        assert_eq!(
+            summary
+                .iter()
+                .map(|row| row["kind"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            KINDS
+        );
+        for row in summary {
+            assert_eq!(row["inventoried"], true, "{}", row["kind"]);
+            assert_eq!(row["gaps"], 0, "{}", row["kind"]);
+            let recorded: u64 = ["mapped", "notApplicable", "ownedElsewhere"]
+                .iter()
+                .map(|status| row[*status].as_u64().unwrap())
+                .sum();
+            assert_eq!(row["subjects"], recorded, "{}", row["kind"]);
+        }
     }
 
     /// A suite of these manifests and files alone.
