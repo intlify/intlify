@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-bootstrap-requested-set-bound-above-capability",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-bootstrap-requested-set-bound-above-capability.common.json",
+    "digest": "sha256:63950d17727546bf2b7ce002e79fd25ed7bee9e2986a2c78cfb01da4e3761756"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-above-capability.file-input.json",
+        "digest": "sha256:4f2464e1a2855bd79df09f6b8e28beaab967121150ef74834a5d73cf2882e1d3"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-above-capability.file-expected.json",
+        "digest": "sha256:e5e91b6db020956547c0a16d44a2c108baabf4f97b8033d0814bc88684dd02cb"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-above-capability.programmatic-input.json",
+        "digest": "sha256:664b86991a6c426ccf7d7f43b96638bd5dfa3a1734b13865ec127b3333a49d52"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-requested-set-bound-above-capability.programmatic-expected.json",
+        "digest": "sha256:5ecee69c6728106024ca8ebe5c7dce0b22276d5807ca5815e8fc9a7530b36767"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.resource-policy.resource-limits.compatible"
+    ],
+    "checkIds": [
+      "resource-policy.resource-limits.compatible"
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-entry-status-paired-boundary",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-entry-status-paired-boundary.common.json",
+    "digest": "sha256:850cdc37841f079b84ccf99c5839cf5812597a75b384324e756ba2d691f9be3b"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-status-paired-boundary.file-input.json",
+        "digest": "sha256:1eadc3a669c1f8c97124f43ac4bcec4e1a30421fe48dff5cb5c3ee63d7838c0c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-status-paired-boundary.file-expected.json",
+        "digest": "sha256:12abf8c484b9b45bb764b0adea42eb9ed100918b6dcd3023a321a143687ddee6"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-status-paired-boundary.programmatic-input.json",
+        "digest": "sha256:01e9253097ce0e0237acd76e93e1254ed9e1d118e6fae342605e33174bec22f4"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-status-paired-boundary.programmatic-expected.json",
+        "digest": "sha256:25d48b0e23b8b60c63884883ea0a818121df258ccc24f1630a5bbc9ab8bc4bd8"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

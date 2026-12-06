@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-bounds-at-counts/configuration-file.input.bytes.json",
+        "digest": "sha256:73ff96b3845a130e8371a7adbcdd4718f6f7cd318381f11df234ac264c389ac0"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:08d96f0940c4bb597b2b84748ba064e95c75423228782ec2e994b945772b1231",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

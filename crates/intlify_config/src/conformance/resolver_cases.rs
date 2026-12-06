@@ -54,13 +54,22 @@ use super::resolution::resolved;
 
 mod bootstrap;
 mod capability_bounds;
+mod declarations;
 mod entry;
+mod entry_evidence;
 mod locale_data;
+mod locale_forms;
 mod locale_policy;
 mod locales;
+mod metadata_bounds;
+mod omissions;
+mod policy_admission;
 mod policy_bounds;
 mod references;
 mod relations;
+mod reporting_bounds;
+mod reporting_counts;
+mod resource_bounds;
 mod selection;
 mod slots;
 mod structural;
@@ -222,17 +231,24 @@ fn records_at(group: Group, records: u64) -> ResolutionLimits {
 
 /// The scenario's limits with the bound `name` of `group` at `value`.
 fn bound_at(group: Group, name: &str, value: u64) -> ResolutionLimits {
+    bounds_at(&[(group, name, value)])
+}
+
+/// The scenario's limits with each bound of `bounds`, its group and name, at
+/// its value.
+fn bounds_at(bounds: &[(Group, &str, u64)]) -> ResolutionLimits {
     let current = limits().bounds();
-    let bound = Bound::new(value).expect("a finite positive bound");
     ResolutionLimits::from_bounds(|id| {
-        if id.group == group && id.name == name {
-            Some(bound)
-        } else {
-            current
-                .iter()
-                .find(|(other, _)| *other == id)
-                .map(|&(_, value)| value)
-        }
+        bounds
+            .iter()
+            .find(|&&(group, name, _)| id.group == group && id.name == name)
+            .map(|&(_, _, value)| Bound::new(value).expect("a finite positive bound"))
+            .or_else(|| {
+                current
+                    .iter()
+                    .find(|(other, _)| *other == id)
+                    .map(|&(_, value)| value)
+            })
     })
     .expect("every bound of the scenario's limits is set")
 }
@@ -904,9 +920,21 @@ fn paired(
 /// and at the storefront's count ([`targets::cases`]); and the cases that
 /// change only what no semantic group holds or one group, each with the
 /// relations it declares, beside the relations of the earlier cases whose
-/// change is one of these ([`relations::cases`], [`relations::relate`]).
-/// Each relation compares its case with the storefront or with the case it
-/// changes.
+/// change is one of these ([`relations::cases`], [`relations::relate`]);
+/// each optional member left out, written empty, or written as its
+/// default, the blueprint, and the required members left out
+/// ([`omissions::cases`]); and the entries' bytes no value spells, values
+/// at the edge of the JSON domain, Snapshot markers, unmarked identities,
+/// call-site spans, secrets, and redacted names ([`entry_evidence::cases`]);
+/// and the valid and invalid forms of a locale spelling, two spellings of
+/// one locale, a project of one requested locale, and a direction in upper
+/// case ([`locale_forms::cases`]); the selector and the declarations beside
+/// the selected one, structural defects and a unit over several values,
+/// coverage rules, a hydration fan-in, independent failures, and a moved
+/// self-reference ([`declarations::cases`]); and the selected policy's
+/// bootstrap, its bounds' values, the collection's members, and a revision
+/// label ([`policy_admission::cases`]). Each relation compares its case with
+/// the storefront or with the case it changes.
 fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     use RelationKind as Kind;
     let storefront = Storefront::new();
@@ -1081,6 +1109,14 @@ fn all(constructed: &ConstructedResolver) -> Vec<Case> {
     cases.extend(references::cases(constructed));
     cases.extend(targets::cases(constructed));
     cases.extend(relations::cases(constructed));
+    cases.extend(omissions::cases(constructed));
+    cases.extend(entry_evidence::cases(constructed));
+    cases.extend(locale_forms::cases(constructed));
+    cases.extend(declarations::cases(constructed));
+    cases.extend(policy_admission::cases(constructed));
+    cases.extend(reporting_bounds::cases(constructed));
+    cases.extend(resource_bounds::cases(constructed));
+    cases.extend(metadata_bounds::cases(constructed));
     relations::relate(&mut cases);
     cases.sort_by_key(|case| case.id);
     cases
@@ -1390,7 +1426,7 @@ mod tests {
     /// Each case of [`all`] and its paired entries, resolved once for all the
     /// tests here, so that a case the suite adds is resolved once more, not
     /// once more for each test.
-    fn runs() -> &'static [Run] {
+    pub(super) fn runs() -> &'static [Run] {
         static RUNS: std::sync::OnceLock<Vec<Run>> = std::sync::OnceLock::new();
         RUNS.get_or_init(|| {
             all(committed())
@@ -1482,11 +1518,20 @@ mod tests {
         }
     }
 
+    /// Whether a case whose other side is left unpaired for `reason` runs an
+    /// entry that fails at entry admission, before any value: every reason
+    /// but the call-site sidecar only a programmatic entry carries, beside
+    /// which the programmatic entry reaches its value.
+    fn stops_at_entry(reason: &str) -> bool {
+        reason != "programmatic-call-site"
+    }
+
     /// Both entries of a paired case reach one Materialized Resolution Input
     /// Set and agree where 015 makes them agree, unless an entry stops before
     /// it, which only an entry admission check's Finding does: then they
     /// agree in their construction identity. A file-only or
-    /// programmatic-only case pairs no other entry and has no Shared evidence.
+    /// programmatic-only case pairs no other entry, and when its one entry
+    /// fails at entry admission it has no Shared evidence.
     #[test]
     fn paired_entries_reach_one_set_and_agree() {
         for (case, done) in runs() {
@@ -1509,8 +1554,19 @@ mod tests {
                     );
                 }
                 [(_, only)] => {
-                    assert!(only.materialized.is_none(), "{}", case.id);
-                    assert!(only.outcome["resolutionEvidence"]["shared"].is_null());
+                    let ((Side::Unpaired(reason), _) | (_, Side::Unpaired(reason))) =
+                        (&case.file, &case.programmatic)
+                    else {
+                        panic!("{} leaves no side unpaired", case.id)
+                    };
+                    let stops = stops_at_entry(reason);
+                    assert_eq!(only.materialized.is_none(), stops, "{}", case.id);
+                    assert_eq!(
+                        only.outcome["resolutionEvidence"]["shared"].is_null(),
+                        stops,
+                        "{}",
+                        case.id
+                    );
                 }
                 _ => panic!("{} pairs neither side", case.id),
             }
@@ -1753,9 +1809,10 @@ mod tests {
     }
 
     /// A file-only case names the reason its file entry is file-only: a
-    /// case of raw JSON syntax submits bytes that are no JSON, and one of a
-    /// duplicate member bytes that strict JSON reads but strict file entry
-    /// refuses for a repeated member.
+    /// case of raw JSON syntax submits UTF-8 that is no JSON, one of a
+    /// duplicate member bytes whose complete value strict file entry parses
+    /// and refuses for a repeated member, whatever else it refuses, and one of
+    /// a malformed encoding bytes that are no UTF-8.
     #[test]
     fn a_file_only_case_names_why_its_file_entry_is_file_only() {
         let cases = all(committed());
@@ -1770,6 +1827,7 @@ mod tests {
             let bytes = crate::conformance::fixture::decode(bytes.as_str().unwrap());
             match *reason {
                 "raw-json-syntax" => {
+                    assert!(std::str::from_utf8(&bytes).is_ok(), "{}", case.id);
                     assert!(
                         serde_json::from_slice::<Value>(&bytes).is_err(),
                         "{}",
@@ -1777,11 +1835,6 @@ mod tests {
                     );
                 }
                 "duplicate-object-member" => {
-                    assert!(
-                        serde_json::from_slice::<Value>(&bytes).is_ok(),
-                        "{}",
-                        case.id
-                    );
                     let refused = materialize_file(Arc::from(&bytes[..]), counts_room())
                         .err()
                         .map(|error| error.reason);
@@ -1795,10 +1848,13 @@ mod tests {
                         case.id
                     );
                 }
+                "malformed-encoding" => {
+                    assert!(std::str::from_utf8(&bytes).is_err(), "{}", case.id);
+                }
                 other => panic!("{}: no file-only case of {other}", case.id),
             }
         }
-        assert_eq!(file_only, 3);
+        assert_eq!(file_only, 16);
     }
 
     /// Every file the cases write lies below the Resolver Cases' own
@@ -2032,5 +2088,37 @@ mod tests {
         ] {
             assert!(text.lines().any(|own| own == line), "{line}\n{text}");
         }
+    }
+
+    /// A file-only case of raw JSON syntax submits bytes strict file entry
+    /// stops at their syntax, before any value it could refuse for another
+    /// reason.
+    #[test]
+    fn a_raw_syntax_case_stops_strict_file_entry_at_its_syntax() {
+        let mut syntax = 0;
+        for case in &all(committed()) {
+            let (Side::Unpaired(reason), Side::Paired(file)) = (&case.programmatic, &case.file)
+            else {
+                continue;
+            };
+            if *reason != "raw-json-syntax" {
+                continue;
+            }
+            syntax += 1;
+            let bytes = &file["configuration-file"]["input"]["bytes"]["bytes"];
+            let bytes = crate::conformance::fixture::decode(bytes.as_str().unwrap());
+            let refused = materialize_file(Arc::from(&bytes[..]), counts_room())
+                .err()
+                .map(|error| error.reason);
+            assert!(
+                matches!(
+                    refused,
+                    Some(crate::materialize::InputFailure::Syntax { .. })
+                ),
+                "{}",
+                case.id
+            );
+        }
+        assert!(syntax > 0);
     }
 }

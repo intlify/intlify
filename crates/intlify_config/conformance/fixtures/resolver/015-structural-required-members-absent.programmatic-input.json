@@ -1,0 +1,230 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "object": [
+            [
+              "$schema",
+              {
+                "string": "https://invalid.example/editor-only-schema"
+              }
+            ],
+            [
+              "profiles",
+              {
+                "object": [
+                  [
+                    "app",
+                    {
+                      "object": [
+                        [
+                          "coverage",
+                          {
+                            "object": [
+                              [
+                                "defaultMode",
+                                {
+                                  "string": "direct-required"
+                                }
+                              ],
+                              [
+                                "rules",
+                                {
+                                  "array": [
+                                    {
+                                      "object": [
+                                        [
+                                          "mode",
+                                          {
+                                            "string": "fallback-allowed"
+                                          }
+                                        ],
+                                        [
+                                          "requestedLocales",
+                                          {
+                                            "array": [
+                                              {
+                                                "number": "0"
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      ]
+                                    },
+                                    {
+                                      "object": [
+                                        [
+                                          "intentSurfaceClasses",
+                                          {
+                                            "array": [
+                                              {
+                                                "string": "checkout"
+                                              }
+                                            ]
+                                          }
+                                        ],
+                                        [
+                                          "mode",
+                                          {
+                                            "string": "direct-required"
+                                          }
+                                        ]
+                                      ]
+                                    },
+                                    {
+                                      "object": [
+                                        [
+                                          "intentSurfaceClasses",
+                                          {
+                                            "array": [
+                                              {
+                                                "string": "checkout"
+                                              }
+                                            ]
+                                          }
+                                        ],
+                                        [
+                                          "mode",
+                                          {
+                                            "string": "fallback-allowed"
+                                          }
+                                        ],
+                                        [
+                                          "requestedLocales",
+                                          {
+                                            "array": [
+                                              {
+                                                "number": "0"
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "defaultSourceLocale",
+                          {
+                            "string": "en"
+                          }
+                        ],
+                        [
+                          "delivery",
+                          {
+                            "object": [
+                              [
+                                "placement",
+                                {
+                                  "string": "duplicate"
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "localeNegotiation",
+                          {
+                            "object": [
+                              [
+                                "aliases",
+                                {
+                                  "object": [
+                                    [
+                                      "de",
+                                      {
+                                        "string": "en"
+                                      }
+                                    ]
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "messageFallback",
+                          {
+                            "object": [
+                              [
+                                "ja",
+                                {
+                                  "array": [
+                                    {
+                                      "string": "en"
+                                    },
+                                    {
+                                      "object": [
+                                        [
+                                          "kind",
+                                          {
+                                            "string": "intent-source-locale"
+                                          }
+                                        ]
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "policies",
+                          {
+                            "object": [
+                              [
+                                "trust",
+                                {
+                                  "null": null
+                                }
+                              ]
+                            ]
+                          }
+                        ],
+                        [
+                          "projectId",
+                          {
+                            "string": "storefront"
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "schemaVersion",
+              {
+                "string": "0"
+              }
+            ]
+          ]
+        },
+        "digest": "sha256:91c1041e1c08c46e60e96177c9a9e55d4c5d415bb187b1d500c03b1d857fa042"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:91c1041e1c08c46e60e96177c9a9e55d4c5d415bb187b1d500c03b1d857fa042",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

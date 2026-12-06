@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-records-at-index-and-materialized/configuration-file.input.bytes.json",
+        "digest": "sha256:87550cb4ac1545d96b2c32c3f431d40ba68b9eed0a3c9fbfb56fd6c718faf92b"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:e755dcd4ce81d555d5e09c2b3a450426dc21494e27479c66881e280fe6ab0fcf",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

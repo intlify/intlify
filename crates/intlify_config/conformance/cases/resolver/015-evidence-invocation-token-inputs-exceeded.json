@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-evidence-invocation-token-inputs-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-evidence-invocation-token-inputs-exceeded.common.json",
+    "digest": "sha256:765d5ae2027644e2ad11889400e0704292db317f210a2b9670230c31d7fd4928"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-invocation-token-inputs-exceeded.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-invocation-token-inputs-exceeded.file-expected.json",
+        "digest": "sha256:0cb6b2fa833c3f7a4e5a9680e6746c8bdb65e9eb3a938dbcd5be89fec69f5934"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-invocation-token-inputs-exceeded.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-invocation-token-inputs-exceeded.programmatic-expected.json",
+        "digest": "sha256:0cb6b2fa833c3f7a4e5a9680e6746c8bdb65e9eb3a938dbcd5be89fec69f5934"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

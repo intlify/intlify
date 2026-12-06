@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-coverage-locale-alias-duplicate/configuration-file.input.bytes.json",
+        "digest": "sha256:f1ea0516ecb6e7aa554499e5c410e0b35bff70b4c2680f29bd9c439567a35d7b"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:ee94be5e72bd8b7919fa8a37621d1ed25268d12813ab02fbd964e98f7990529a",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

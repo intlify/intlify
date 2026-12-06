@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-entry-records-at-cause",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-entry-records-at-cause.common.json",
+    "digest": "sha256:5a7313b05ee9599b24c701c087852cbcd17cd0aede763a19a66e5ca389d89158"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-at-cause.file-input.json",
+        "digest": "sha256:b78f1bd45f3e9ef7a73e2e9df83f1c85c747f5160f3ff82a8d694dc12f366b33"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-records-at-cause.file-expected.json",
+        "digest": "sha256:ffd3eaf71f4526c730ffef63d170c5a0af8f22c49099e3f94e07314388d9c664"
+      }
+    },
+    "programmatic": {
+      "unpaired": {
+        "reason": "raw-json-syntax",
+        "verificationOwner": "intlify_config"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

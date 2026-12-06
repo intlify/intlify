@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-entry-recount-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:f4527ec8e85b06f693114937f830d8eb5323488268e176f28c1c464ee4f1eb7d"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:dd79af2a99e1a3ac538681386a3d776233022c7a9a9b1f648c81889c8b89eeb6",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

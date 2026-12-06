@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-resource-violations-across-groups/configuration-file.input.bytes.json",
+        "digest": "sha256:b4e0b037590833b0c303927fd1097fe2afe6ff12bfb863ec104737f95e8ad9a3"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:72cd1354f925015faaee9ffe48259382d5b5eb2c92474026eddee697d5bbda7d",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

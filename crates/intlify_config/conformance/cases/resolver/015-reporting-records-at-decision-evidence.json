@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-records-at-decision-evidence",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-records-at-decision-evidence.common.json",
+    "digest": "sha256:bb740f0cea6e1c9e5ae3b4e19f2f0aca92510778347df1f5c22324bf74656345"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-records-at-decision-evidence.file-input.json",
+        "digest": "sha256:c1d24d6d86cfb3adeab921aa42beef27e4c7afed8b4f70ce35e72751e59abb5c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-records-at-decision-evidence.file-expected.json",
+        "digest": "sha256:d2d5dc98083293e5d5e721b8ceb8347cbe0cd8479a2c6867302166aa5a6985bb"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-records-at-decision-evidence.programmatic-input.json",
+        "digest": "sha256:769a952c0acf9637dfb3065a88d8715c75c2070864e9cd2442d1e5daf5ca8b7d"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-records-at-decision-evidence.programmatic-expected.json",
+        "digest": "sha256:93db9910d9fe4ca7a98cfe758d4b43f1913aa1fb323115b7c032f1f0a1c7c30b"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

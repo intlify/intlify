@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-artifact-members-invalid-forms/configuration-file.input.bytes.json",
+        "digest": "sha256:44ef73bc094a7a0fb3ce2cb35aa207496673a839f4a13b8bae0b52bf4d0cd6cc"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:09d5539db4af59af5a49adbe9911aeee0e8abc956b182964cc4b0747f45c354e",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

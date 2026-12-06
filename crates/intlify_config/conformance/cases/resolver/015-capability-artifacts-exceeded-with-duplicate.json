@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-capability-artifacts-exceeded-with-duplicate",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-capability-artifacts-exceeded-with-duplicate.common.json",
+    "digest": "sha256:0413f14065d2c9a7517a0231da07ce8ebcd1cb06ae8a4d05ce3de40328d4981c"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-capability-artifacts-exceeded-with-duplicate.file-input.json",
+        "digest": "sha256:0c1ed168f4e9ba85b903a7f64a96315295a7486a8764f8dedbcf1d8d8d6ccb04"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-capability-artifacts-exceeded-with-duplicate.file-expected.json",
+        "digest": "sha256:d25d628d0d712fe711c4fdd7705f7805612cc066ac88d496ac027e0ac6c85741"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-capability-artifacts-exceeded-with-duplicate.programmatic-input.json",
+        "digest": "sha256:64edc1c951bbedeca6269d9dc549f621844d11cde29070b50b35e99a83aba395"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-capability-artifacts-exceeded-with-duplicate.programmatic-expected.json",
+        "digest": "sha256:b7e38b40e60f577934471f5b1608e31359738ad2a2d429f6406d73890a744c4b"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.resource-policy.artifacts.within-capability"
+    ],
+    "checkIds": [
+      "resource-policy.artifacts.within-capability"
+    ]
+  }
+}

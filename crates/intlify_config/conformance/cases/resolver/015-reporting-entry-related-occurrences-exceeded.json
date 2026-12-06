@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-reporting-entry-related-occurrences-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-reporting-entry-related-occurrences-exceeded.common.json",
+    "digest": "sha256:883481eaf11e45c53f6e15d66ee6161d0e0745347a9bea8b416eec9e5d4de330"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-related-occurrences-exceeded.file-input.json",
+        "digest": "sha256:db6c3ca1fc9f72ca3de65da7df17a7f278880f228a24e6396bb5c43a2017077e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-reporting-entry-related-occurrences-exceeded.file-expected.json",
+        "digest": "sha256:970d5193783a55e25f732d7d3c5a646434ddb55732a80d1239f29d264b0e1120"
+      }
+    },
+    "programmatic": {
+      "unpaired": {
+        "reason": "duplicate-object-member",
+        "verificationOwner": "intlify_config"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

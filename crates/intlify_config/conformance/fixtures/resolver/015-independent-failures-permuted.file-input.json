@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-independent-failures-permuted/configuration-file.input.bytes.json",
+        "digest": "sha256:f66e3999275172636bcc05c8623cf8254defec9f5c0d7a8af12cdfbe7d25bf13"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:349e656766a10e1d9c106f7815d8c677fbf13d2bb72c5df5b02fef7f7f36cbe0",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

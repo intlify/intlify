@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-hydration-fan-in",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-hydration-fan-in.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-fan-in.file-input.json",
+        "digest": "sha256:f98c76da331354b09b656c869db7b57164c225688fe34c584aac5a16118a9a01"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-fan-in.file-expected.json",
+        "digest": "sha256:078c3000f6f54b7047d49e474422af246e0b43ffcb1a54e149eeb96058d5b4e5"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-hydration-fan-in.programmatic-input.json",
+        "digest": "sha256:3b9a9f9f2abc96958b74402f390bde54c9fe60c72664a08e39b37f65f58961a5"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-hydration-fan-in.programmatic-expected.json",
+        "digest": "sha256:778d25f3d55db46f91194865f5d9bc5d05e7ba864bbe4dd6ce3a1b3e2bf888d8"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  }
+}

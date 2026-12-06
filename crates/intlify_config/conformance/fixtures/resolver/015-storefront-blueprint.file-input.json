@@ -1,0 +1,25 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-storefront-blueprint/configuration-file.input.bytes.json",
+        "digest": "sha256:9a4873a4040b0f6e91e5cda1138732e45b1c9dbb1fae8b9172e8d0bb2c7c6256"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:5a3226026c4fb9174b9eb0f5498cb28fd0506c3c3278dcd75206f534fddd23dc",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "absent"
+    }
+  }
+}

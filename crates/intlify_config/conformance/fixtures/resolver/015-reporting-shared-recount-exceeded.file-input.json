@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-shared-recount-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:a6b94cb71ed73a9407d01e6336f18917249d8b950c4e7f0424cfd34d12d0dbe2"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:44679891e7c4e3a701fb065e7f04aa7818321c7078b6afbfbbfa59c59df8daf1",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

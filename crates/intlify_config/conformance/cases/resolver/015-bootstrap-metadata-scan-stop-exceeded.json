@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-bootstrap-metadata-scan-stop-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-bootstrap-metadata-scan-stop-exceeded.common.json",
+    "digest": "sha256:db076cfc712dbb204b0f31eb7fe6a2a00dad9fff0e4bc9fbd971d59f20aa717e"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-metadata-scan-stop-exceeded.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-metadata-scan-stop-exceeded.file-expected.json",
+        "digest": "sha256:eb6ec1bf31bb497112b2b9142fb9cce9913cbea5c91fc85e5c373aeb7ad56d47"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-bootstrap-metadata-scan-stop-exceeded.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-bootstrap-metadata-scan-stop-exceeded.programmatic-expected.json",
+        "digest": "sha256:7b06bff35a3ee3a3bb3fa42e8c1ef0664a66035e958fe5cf389738be0b7c2b72"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.resource-policy.resource-limits.within-metadata-scan"
+    ],
+    "checkIds": [
+      "resource-policy.resource-limits.within-metadata-scan"
+    ]
+  }
+}

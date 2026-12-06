@@ -1,0 +1,52 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-call-site-checked",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-call-site-checked.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "unpaired": {
+        "reason": "programmatic-call-site",
+        "verificationOwner": "intlify_config"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-call-site-checked.programmatic-input.json",
+        "digest": "sha256:cb04c343d29026a41f738a5d9ac9fda703906ce0fa4f7809f6b69f93369b7d41"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-call-site-checked.programmatic-expected.json",
+        "digest": "sha256:28b7b338c99b754016b7959d949872c9aeae99010b969aaed5d51941a3962cf0"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [],
+    "checkIds": []
+  },
+  "relations": [
+    {
+      "role": "equivalence",
+      "kind": "profile-equal",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "invocation-stale",
+      "case": "015-storefront-checked"
+    },
+    {
+      "role": "equivalence",
+      "kind": "materialized-input-equal",
+      "case": "015-storefront-checked"
+    }
+  ]
+}

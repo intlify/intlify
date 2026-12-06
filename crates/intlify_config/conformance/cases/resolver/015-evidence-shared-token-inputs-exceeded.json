@@ -1,0 +1,43 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-evidence-shared-token-inputs-exceeded",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-evidence-shared-token-inputs-exceeded.common.json",
+    "digest": "sha256:e1bd520885470e56044b36e7cf85586961ad2b2a7c2ca18371543d9f95127061"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-token-inputs-exceeded.file-input.json",
+        "digest": "sha256:021f174825738e88b686cdc66d18d4983d9c1097eaa5bdb9818b0f66c711df5e"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-token-inputs-exceeded.file-expected.json",
+        "digest": "sha256:68b8ed0cd765acf137f2c83f376d8b9db387c119867af210d17c19a540f2ebc8"
+      }
+    },
+    "programmatic": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-token-inputs-exceeded.programmatic-input.json",
+        "digest": "sha256:dcf1803ebbb19971b6cb9a70176ddec31b9eea6fd454487f57048f4dee9fce2c"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-evidence-shared-token-inputs-exceeded.programmatic-expected.json",
+        "digest": "sha256:68b8ed0cd765acf137f2c83f376d8b9db387c119867af210d17c19a540f2ebc8"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.reporting.diagnostic-domain.complete"
+    ],
+    "checkIds": [
+      "reporting.diagnostic-domain.complete"
+    ]
+  }
+}

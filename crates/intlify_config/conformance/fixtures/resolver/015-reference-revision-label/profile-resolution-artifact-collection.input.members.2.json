@@ -1,0 +1,1 @@
+{"kind":"trust-policy","schemaRevision":"0","specification":{"identity":"intlify-design-018","revision":"0"},"body":{"identity":"storefront-trust","revision":"2","content":{"authority":"trusted-local-host"}},"integrityDigest":"sha256:2ad2f6aee5ed7714255099886b861a8527587442774406f258d34d0d092c7ff6"}

@@ -209,6 +209,9 @@ enum Altered {
     /// The payload at the index, in role order, replaced by the bytes, whose
     /// length and digest the manifest, sealed again, names.
     Payload(usize, &'static [u8]),
+    /// The payload at the index, in role order, without its last byte, beside
+    /// the committed manifest.
+    Shortened(usize),
     /// The reference adapter's fixture artifact.
     Other,
 }
@@ -252,6 +255,14 @@ impl Altered {
                     .chain(replaced)
                     .collect()
             }
+            Self::Shortened(index) => once(("manifest.json", MANIFEST.to_vec()))
+                .chain(committed.map(|(name, mut kept)| {
+                    if name == PAYLOADS[index].0 {
+                        kept.pop();
+                    }
+                    (name, kept)
+                }))
+                .collect(),
             Self::Other => OTHER
                 .iter()
                 .map(|&(name, bytes)| (name, bytes.to_vec()))
@@ -273,7 +284,7 @@ fn sealed(value: Value) -> Vec<u8> {
 type Read = (&'static str, &'static str, Altered);
 
 /// The read cases, in the order of their checks.
-static READS: [Read; 8] = [
+static READS: [Read; 10] = [
     (
         "015-locale-data-integrity-invalid",
         MANIFEST_INTACT,
@@ -285,6 +296,16 @@ static READS: [Read; 8] = [
         "015-locale-data-payload-missing",
         MANIFEST_INTACT,
         Altered::Missing("markers.postcard"),
+    ),
+    (
+        "015-locale-data-conformance-missing",
+        MANIFEST_INTACT,
+        Altered::Missing("conformance.json"),
+    ),
+    (
+        "015-locale-data-markers-truncated",
+        MANIFEST_INTACT,
+        Altered::Shortened(1),
     ),
     (
         "015-locale-data-markers-unreadable",
@@ -464,9 +485,9 @@ mod tests {
     }
 
     /// A read case's own files are only those the committed artifact does
-    /// not hold: the manifest it changes, with the payload it replaces, or
-    /// the other artifact's three, and none when it only leaves a payload
-    /// out.
+    /// not hold: the manifest it changes, with the payload it replaces, the
+    /// payload it shortens, or the other artifact's three, and none when it
+    /// only leaves a payload out.
     #[test]
     fn a_read_case_holds_only_the_files_it_changes() {
         let bodies = bodies();
@@ -477,9 +498,11 @@ mod tests {
                 .filter_map(|(path, _)| path.strip_prefix(directory.as_str()))
                 .collect()
         };
-        let expected: [(&str, &[&str]); 8] = [
+        let expected: [(&str, &[&str]); 10] = [
             ("015-locale-data-integrity-invalid", &["manifest.json"]),
             ("015-locale-data-payload-missing", &[]),
+            ("015-locale-data-conformance-missing", &[]),
+            ("015-locale-data-markers-truncated", &["markers.postcard"]),
             (
                 "015-locale-data-markers-unreadable",
                 &["manifest.json", "markers.postcard"],
@@ -513,5 +536,49 @@ mod tests {
             bodies.len(),
             expected.iter().map(|(_, files)| files.len()).sum::<usize>()
         );
+    }
+
+    /// A shortened payload keeps the committed manifest and every other
+    /// payload, and loses its last byte alone; without the conformance
+    /// payload, no locale is canonicalized, so each spelling's check waits.
+    #[test]
+    fn a_shortened_or_missing_payload_keeps_the_rest() {
+        let files = Altered::Shortened(1).files();
+        assert_eq!(files[0], ("manifest.json", MANIFEST.to_vec()));
+        assert_eq!(files[1], (PAYLOADS[0].0, PAYLOADS[0].1.to_vec()));
+        let (name, bytes) = &files[2];
+        assert_eq!(*name, PAYLOADS[1].0);
+        assert_eq!(bytes[..], PAYLOADS[1].1[..PAYLOADS[1].1.len() - 1]);
+        for side in ["file", "programmatic"] {
+            let (_, done) = run_of("015-locale-data-conformance-missing");
+            let (_, done) = done.iter().find(|(own, _)| *own == side).unwrap();
+            let canonical = done.outcome["resolutionEvidence"]["shared"]["evaluationStatus"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|row| {
+                    row["owner"]["check"]
+                        .as_str()
+                        .is_some_and(|check| check.ends_with(".canonical"))
+                })
+                .collect::<Vec<_>>();
+            assert!(!canonical.is_empty(), "{side}");
+            assert!(canonical
+                .iter()
+                .all(|row| row["record"]["state"] == "not-evaluated"));
+        }
+    }
+
+    /// The case without the conformance payload leaves out that payload
+    /// alone: the markers payload is still submitted.
+    #[test]
+    fn the_conformance_missing_case_leaves_out_its_payload_alone() {
+        let (case, _) = run_of("015-locale-data-conformance-missing");
+        let payloads = case.common[SafeOriginKind::LocaleCanonicalizationData.id()]["input"]
+            ["payloads"]
+            .as_object()
+            .unwrap();
+        assert!(!payloads.contains_key("conformance.json"));
+        assert!(payloads.contains_key("markers.postcard"));
     }
 }

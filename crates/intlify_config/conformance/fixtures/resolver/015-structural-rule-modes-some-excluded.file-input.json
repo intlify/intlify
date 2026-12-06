@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-structural-rule-modes-some-excluded/configuration-file.input.bytes.json",
+        "digest": "sha256:38771ffa00b273edb742f359ef6e07c5d1c87386edd5f479db0d45f11e63ba9d"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:c58fcfc030f1741c4e998e1b9d1a7a692849c05ade67023f5a5400d652bf0178",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

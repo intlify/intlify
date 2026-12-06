@@ -46,7 +46,7 @@ const SERVER: &str = "storefront-server";
 type Change = fn(&mut Storefront);
 
 /// Where the storefront's collection holds the member `identity`.
-fn held(storefront: &Storefront, identity: &str) -> usize {
+pub(super) fn held(storefront: &Storefront, identity: &str) -> usize {
     storefront
         .members
         .iter()

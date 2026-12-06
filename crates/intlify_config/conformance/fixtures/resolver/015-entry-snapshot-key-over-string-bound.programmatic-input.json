@@ -1,0 +1,52 @@
+{
+  "configuration-programmatic": {
+    "candidate": "configuration-programmatic",
+    "input": {
+      "snapshot": {
+        "snapshot": {
+          "object": [
+            [
+              "$schema",
+              {
+                "string": "https://invalid.example/editor-only-schema"
+              }
+            ],
+            [
+              "profiles",
+              {
+                "object": [
+                  [
+                    "app",
+                    {
+                      "marker": {
+                        "reason": "bootstrap-limit-exceeded",
+                        "boundPath": "bootstrapOnly.snapshot.maxSingleStringBytes",
+                        "witness": "72"
+                      }
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "digest": "sha256:5dc2aa9562aefb2acaa9b860a757752ad0768ee883dfd3287541b561d0744039"
+      },
+      "identity": "intlify-programmatic-entry.v0:storefront",
+      "nonSecret": true,
+      "revision": "sha256:5dc2aa9562aefb2acaa9b860a757752ad0768ee883dfd3287541b561d0744039",
+      "locator": {
+        "variant": "safe-label",
+        "payload": "storefront",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-programmatic": {
+    "candidate": "profile-selector-programmatic",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

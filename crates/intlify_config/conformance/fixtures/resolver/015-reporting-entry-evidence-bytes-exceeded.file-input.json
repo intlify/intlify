@@ -1,0 +1,26 @@
+{
+  "configuration-file": {
+    "candidate": "configuration-file",
+    "input": {
+      "bytes": {
+        "path": "fixtures/resolver/015-reporting-entry-evidence-bytes-exceeded/configuration-file.input.bytes.json",
+        "digest": "sha256:68b9e53b70f0b81883a7a20214d517219f9a443ab6ef6a5e16ca19a95e77ed1b"
+      },
+      "identity": "intlify-file-source.v0:storefront/intlify.config.json",
+      "nonSecret": true,
+      "revision": "sha256:0ba46469173ec35156efaf7a501d8fedb156c4ad5a49d9dc121169a5dd1573e2",
+      "locator": {
+        "variant": "relative-path",
+        "payload": "intlify.config.json",
+        "nonSecret": true
+      }
+    }
+  },
+  "profile-selector-cli": {
+    "candidate": "profile-selector-cli",
+    "input": {
+      "report": "string",
+      "value": "app"
+    }
+  }
+}

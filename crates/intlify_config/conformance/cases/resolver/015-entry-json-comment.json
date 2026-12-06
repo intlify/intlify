@@ -1,0 +1,39 @@
+{
+  "suiteRevision": "0",
+  "manifestKind": "resolver",
+  "id": "015-entry-json-comment",
+  "resolverConstruction": {
+    "caseId": "015-construction-revision-0",
+    "identityReference": "rci0_t02bDtqPLlalK4ByzINiCirCxAhjUzA2G9n6PmIfTvk"
+  },
+  "commonInvocationInputFixture": {
+    "path": "fixtures/resolver/015-entry-json-comment.common.json",
+    "digest": "sha256:5ba6906a13f39748140b9d3176f3266c916fd0acd0f76e1dcfdb3209008e8f57"
+  },
+  "entries": {
+    "file": {
+      "entryAdmissionInputFixture": {
+        "path": "fixtures/resolver/015-entry-json-comment.file-input.json",
+        "digest": "sha256:0b51458ce2a1ba76add5f16d37c7ad6af3a73139668a1ca480cd9131a9fdd024"
+      },
+      "expectedOutcomeFixture": {
+        "path": "fixtures/resolver/015-entry-json-comment.file-expected.json",
+        "digest": "sha256:f4d3ed9412349e63beb94635628c638a259eb0281b90dd762535ea0a7410bdbb"
+      }
+    },
+    "programmatic": {
+      "unpaired": {
+        "reason": "raw-json-syntax",
+        "verificationOwner": "intlify_config"
+      }
+    }
+  },
+  "traceability": {
+    "ruleIds": [
+      "015.entry.input.well-formed-json"
+    ],
+    "checkIds": [
+      "entry.input.well-formed-json"
+    ]
+  }
+}

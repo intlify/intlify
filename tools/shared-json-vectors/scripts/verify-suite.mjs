@@ -32,22 +32,25 @@
  * expected outcome names the vector's identity and keeps 015's rules for an
  * outcome, its Shared evidence and causes, its rows without an owner, and
  * its bindings' order, that the case traces each check its expected outcomes
- * report under the check's rule, and that its paired entries agree where 015
- * makes them agree; each relation names a listed case that pairs one of its
- * sides, and each twin, which spells its original's configuration in other
- * bytes, expects its original's outcome, Shared projection, and Shared
- * terminal state on each side both pair. Each Handoff Vector names a listed
- * Resolver Case whose every expected outcome is checked and gives the
- * vector's facts and bindings, each Group ID selection vector concludes what
- * 015's selection rules conclude from its selectors, each negotiation vector
- * what 015's portable lookup concludes from its preferences, each
- * source-locale vector the source locale 015's rules give its Intent, each
- * fallback vector the complete fallback order, and each coverage vector what
- * 015's coverage rules conclude for its requirement; each vector belongs to
- * one of those families and its consumer inputs have the members and forms
- * the family gives them. Each row of the obligation table is one inactive
- * manifest, and nothing activates an evaluated row. It does not read the
- * design document.
+ * report under the check's rule, that its paired entries agree where 015
+ * makes them agree, and that a lone entry that fails at entry admission has
+ * no Shared evidence; each relation names a listed case that pairs one of its
+ * sides, each twin, which spells its original's configuration in other
+ * bytes or orders, expects its original's outcome, Shared projection, and
+ * Shared terminal state on each side both pair, and each secret an entry
+ * submits without marking it non-secret is in an entry fixture and in no
+ * expected outcome, neither as given, nor as its hexadecimal, nor as its
+ * SHA-256. Each Handoff Vector names a listed Resolver Case whose every
+ * expected outcome is checked and gives the vector's facts and bindings,
+ * each Group ID selection vector concludes what 015's selection rules
+ * conclude from its selectors, each negotiation vector what 015's portable
+ * lookup concludes from its preferences, each source-locale vector the
+ * source locale 015's rules give its Intent, each fallback vector the
+ * complete fallback order, and each coverage vector what 015's coverage
+ * rules conclude for its requirement; each vector belongs to one of those
+ * families and its consumer inputs have the members and forms the family
+ * gives them. Each row of the obligation table is one inactive manifest, and
+ * nothing activates an evaluated row. It does not read the design document.
  */
 
 import { createHash } from 'node:crypto'
@@ -66,7 +69,16 @@ import {
   rowCaseId,
   vectorNotation
 } from './suite-admission.mjs'
-import { SIDES, TWINS, sameSharedResult, twinProblems } from './suite-resolver.mjs'
+import {
+  SIDES,
+  TWINS,
+  canaryProblems,
+  loneEntryProblems,
+  sameSharedResult,
+  submittedTexts,
+  twinProblems,
+  unsubmittedCanaries
+} from './suite-resolver.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -1463,6 +1475,9 @@ let relations = 0
 // Each listed Resolver Case by its ID: its path, construction case, expected
 // outcomes by side, and relations.
 const resolverListing = new Map()
+// The text of every entry fixture of the Resolver Cases and of each body it
+// references, where the canaries are submitted.
+const entryTexts = []
 
 /**
  * The Finding rows of an expected outcome's projections.
@@ -1627,12 +1642,21 @@ for (const entry of index.value.resolverCases ?? []) {
       fail(`${entry.path}: its ${side} side does not submit through its own adapter`)
     }
     values[side] = submitted(input, side)
+    entryTexts.push(
+      ...submittedTexts(
+        input,
+        references(input ?? {}).map(body => named(body))
+      )
+    )
     referenced(own?.expectedOutcomeFixture, entry.path)
     const expected = named(own?.expectedOutcomeFixture)
     if (expected === undefined) {
       continue
     }
     expectedOutcomes += 1
+    for (const problem of canaryProblems(own.expectedOutcomeFixture.path, expected)) {
+      fail(problem)
+    }
     const wrong = outcomeWrong(expected)
     if (wrong !== undefined) {
       fail(`${own.expectedOutcomeFixture.path}: ${wrong}`)
@@ -1666,21 +1690,10 @@ for (const entry of index.value.resolverCases ?? []) {
   ) {
     fail(`${entry.path}: does not trace the checks its expected outcomes show under their rules`)
   }
+  for (const problem of loneEntryProblems(entry.path, manifest.entries, outcomes)) {
+    fail(problem)
+  }
   const { file, programmatic } = outcomes
-  if (
-    manifest.entries?.programmatic?.unpaired !== undefined &&
-    file?.resolutionEvidence?.shared !== null
-  ) {
-    fail(`${entry.path}: a file-only case expects Shared evidence for its file entry`)
-  }
-  if (
-    manifest.entries?.file?.unpaired !== undefined &&
-    programmatic?.resolutionEvidence?.shared !== null
-  ) {
-    fail(
-      `${entry.path}: a programmatic-only case expects Shared evidence for its programmatic entry`
-    )
-  }
   if (file === undefined || programmatic === undefined) {
     continue
   }
@@ -1765,10 +1778,17 @@ for (const own of resolverListing.values()) {
   }
 }
 
+// Each canary is submitted by an entry fixture, so that no expected outcome
+// holding it shows the resolver leaves it out.
+for (const canary of unsubmittedCanaries(entryTexts)) {
+  fail(`index: no entry fixture submits the canary ${canary}`)
+}
+
 // Each twin is listed beside its original, and on each side both pair it
 // expects its original's outcome, Shared projection, and Shared terminal
-// state, which no relation compares: one set gives one Shared result,
-// whatever bytes spelled it.
+// state, which no relation compares: one configuration gives one Shared
+// result, whatever bytes spelled it and whatever order its sets and its
+// collection come in.
 for (const [id, original] of TWINS) {
   for (const problem of twinProblems(
     id,
