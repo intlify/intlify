@@ -888,6 +888,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_napi"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_workflow",
+ "napi",
+ "napi-build",
+ "napi-derive",
+]
+
+[[package]]
 name = "intlify_planning"
 version = "0.14.0-alpha.12"
 dependencies = [
