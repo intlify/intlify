@@ -10,7 +10,8 @@
  * each record has the form of its status, that a record is mapped exactly
  * where its own reading of the suite, or of the benchmark's document, finds
  * evidence, that only a benchmark subject is an implementation's to verify,
- * and that the summary counts each kind's records and gaps.
+ * and that the summary counts each kind's records and gaps. The report of
+ * the revision-"0" suite has no gap, so a gap fails the check too.
  */
 
 import { readFileSync } from 'node:fs'
@@ -403,6 +404,8 @@ for (const record of report.records ?? []) {
   }
 }
 for (const gap of report.gaps ?? []) {
+  // Revision "0" is zero-gap: every subject has its record.
+  fail(`gap ${gap.kind}/${gap.id}: has no record, and the report must have no gap`)
   const of = seen.get(gap.kind)
   if (of === undefined || of.has(gap.id)) {
     fail(`gap ${gap.kind}/${gap.id}: is of no kind or repeats a subject`)

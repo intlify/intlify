@@ -51,6 +51,21 @@ test('passes the committed report and document', CHECKER_RUN, () => {
   expect(check(() => {}).status).toBe(0)
 })
 
+test('refuses a report with a gap', CHECKER_RUN, () => {
+  const run = check(report => {
+    // A subject's record taken away and listed as a gap, as the generator
+    // lists one.
+    const index = report.records.findIndex(record => record.subject.kind === 'relation')
+    const [record] = report.records.splice(index, 1)
+    report.gaps.push({ kind: record.subject.kind, id: record.subject.id })
+    const row = report.summary.find(row => row.kind === record.subject.kind)
+    row.mapped -= 1
+    row.gaps += 1
+  })
+  expect(run.status).toBe(1)
+  expect(run.stderr).toContain('has no record, and the report must have no gap')
+})
+
 test('refuses the implementation class on a subject that is no benchmark one', CHECKER_RUN, () => {
   const run = check(report => {
     const record = report.records.find(record => record.subject.kind === 'check')
