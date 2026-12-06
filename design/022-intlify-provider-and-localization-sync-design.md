@@ -4,7 +4,7 @@
 
 This design defines the smallest explicit localization-supply workflow needed by [028](./028-intlify-javascript-web-vertical-slice-design.md)'s generated Web application. It takes [020](./020-intlify-requirement-planning-and-linking-design.md)'s complete localization requirements, compares them with one pinned [021](./021-intlify-translation-store-and-governance-design.md) Store snapshot, and acquires only the required translation candidates.
 
-A Localization Provider supplies candidate MF2. It may eventually be an AI agent, TMS, translation service, or human-input adapter; the first implementation uses a deterministic local fixture Provider. The synchronization host associates each response with its exact source request, runs real candidate validation, and publishes a complete candidate batch through 021. The Provider neither approves its output nor chooses what an application will display.
+A Localization Provider supplies candidate MF2. It may eventually be an external AI agent, TMS, or translation service; the first implementation uses a deterministic local fixture Provider, and a local [response-file adapter](#response-file-adapter) of the same shape carries candidates that a person or an agent writes. The synchronization host associates each response with its exact source request, runs real candidate validation, and publishes a complete candidate batch through 021. The Provider neither approves its output nor chooses what an application will display.
 
 For the three English Intents in 028, the initial synchronization requests three Japanese candidates and no English candidates. Running it again while those candidates await review does not request the same translations again. Separate review and selection operations make them usable by the linker. An explicit refresh can acquire a replacement without changing the currently selected artifact.
 
@@ -14,7 +14,7 @@ For the three English Intents in 028, the initial synchronization requests three
 | Acquire candidates | Send finite requests to the configured Provider and retain their actual responses/provenance | Approve, select, or directly write Store artifacts |
 | Validate and publish | Run 021's actual candidate checks and atomically publish the admitted batch | Treat successful supply as successful governance or build completion |
 
-The initial scope is one local application, one Selection Scope, one group-scoped plan, and one fixture Provider. It completes the minimum supply-side specification, not external integrations or the full localized Web execution path. Ordinary analysis, tests, and builds do not acquire translations implicitly.
+The initial scope is one local application, one Selection Scope, one group-scoped plan, and one registered local adapter. It completes the minimum supply-side specification, not external integrations or the full localized Web execution path. Ordinary analysis, tests, and builds do not acquire translations implicitly.
 
 ## Goals
 
@@ -148,6 +148,14 @@ Provider Routing may be explicitly absent when the derived work set is empty. If
 
 A routing/configuration change invalidates the synchronization/request view and affects future acquisition. It does not, by itself, make an existing semantically matching candidate require retranslation. Its historical acquisition basis remains recorded, and current Trust/provenance/governance rules may require remediation or an explicit refresh. No routing rule selects a stored candidate or creates target-specific wording.
 
+### Response-file adapter
+
+A person or an agent supplies candidates outside the invocation through a second closed adapter profile that has the fixture adapter's shape. Its registered adapter receives one immutable finite response map read from a supplied file, and changing the file changes the recorded adapter configuration basis. A routing binding still selects exactly one registered adapter.
+
+The host may export the work set derived in step 2 as an inert request file. For each work item, in canonical order, the file holds the Provider-visible request facts without a correlation, which only an attempt issues. An export dispatches nothing, writes nothing to the Store, and is not an acquisition attempt. It discloses that projection, so it needs the same `disclose-source` authorization as a dispatch.
+
+An invocation that supplies the filled file is an ordinary complete synchronization. It derives the work set again from its own current inputs and matches each request by exact work key and source basis, as the fixture adapter does. An entry whose key is not a current work item is an unsolicited result, a work item without an entry is a missing response, and no candidate is staged unless every work item succeeds. Text, order, labels, and positions in the file never associate an entry with a request. The file's layout and member spelling stay host-private until 017 adopts an interchange representation for them.
+
 ## Requests, Responses, and Acquisition Provenance
 
 ### Host record and Provider-visible request
@@ -278,6 +286,7 @@ Expected lack of selection is not a malformed Store; a malformed Store is not ex
 | Freshness and refresh | Changed revision/context; non-semantic source edits; routing/checker changes; exact explicit refresh; duplicate/unknown/obsolete/source-equal refresh rejection; equal content with distinct provenance |
 | Routing and input admission | Explicit absent route with no work, absent route with work, unsupported/present policy or Glossary, missing required body, wrong scope/base, invalid Store read, and no hidden fallback |
 | Request/provenance | Actual source association, wrong/duplicate/unsolicited response, unknown fixture request, changed adapter configuration, inert instruction-bearing text, and no runtime-value/credential disclosure |
+| Response-file adapter | Exported request file membership, order, and projection; filled files with missing, unsolicited, duplicate, obsolete-revision, and wrong-locale entries; a changed file changing the configuration basis; and no partial publication |
 | Real candidate checks | Malformed MF2, missing/extra/incompatible parameters, unsupported semantic profile, provenance mismatch, and no fabricated validation/approval flags |
 | Authority and publication | Acquisition power without publication/governance power and the converse; changed authority; exact-base conflict; failed member publishes nothing; complete reopen-visible evidence; no implicit selection change |
 | Failure and replay | Adapter failure, timeout/cancellation, late response, interrupted/uncertain commit, captured-response validation without calls, fresh authorization for later publication, and no automatic retry |
@@ -312,6 +321,7 @@ This document does not claim those formats, hosts, or consumers are already impl
 | 022-008 | Dispatch sequentially, stop on failure, and publish only a complete exact-base candidate batch | Avoids partial visible supply, hidden retry, and accidental lost updates |
 | 022-009 | Keep refresh, replay, current authority, and separate governance distinct | Equal wording and old acquisition do not transfer approval or publication permission |
 | 022-010 | Apply bounded shared storage/workspaces and stage-separated measurement from the start | Avoids per-placement duplication and conflating Provider wait with compiler performance |
+| 022-011 | Admit a local response-file adapter with the fixture adapter's shape, and let the host export the derived work set as an inert request file | A person or an agent can supply candidates without credentials or a service, while association, validation, and complete-batch publication stay the same |
 
 ## Deferred Follow-Up Notes
 
@@ -324,7 +334,7 @@ This document does not claim those formats, hosts, or consumers are already impl
 
 ### Broader extensions
 
-- External AI agents, TMS/human adapters, network credentials, provider-specific errors, backoff, idempotency, durable resumption, streaming, and bounded concurrent acquisition.
+- External AI agents, TMS adapters, human workflows beyond the local response file, network credentials, provider-specific errors, backoff, idempotency, durable resumption, streaming, and bounded concurrent acquisition.
 - Locale/context/risk routing, multiple Provider results, Glossary and constraint sets, rich MF2 compatibility, and explicit refresh/remediation policies beyond this fixed profile.
 - Compatible multi-plan aggregation, library/multi-owner supply, sparse or remote Stores, shared incremental caches, and broader performance budgets under 026.
 - Public sync/dev workflows, automatic governance orchestration with independent powers, review UX, retention cleanup, migration, and production packaging.
