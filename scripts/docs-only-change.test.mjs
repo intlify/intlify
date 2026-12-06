@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vite-plus/test'
 
 import {
-  detectDocsOnlyChange,
+  configTestInputs,
+  detectChanges,
   isDocsOnlyChange,
   listChangedPaths,
+  needsConfigTests,
   testedDesignDocuments
 } from './detect-docs-only-change.mjs'
 
@@ -102,7 +104,10 @@ test('compares from the merge base and lists both paths of a rename', async () =
 
     expect(listChangedPaths(base, docs, repo)).toEqual([overview])
     expect(listChangedPaths(movedBase, docs, repo)).toEqual([overview])
-    expect(detectDocsOnlyChange(movedBase, docs, repo, ignoreLog)).toBe(true)
+    expect(detectChanges(movedBase, docs, repo, 'pull_request', ignoreLog)).toEqual({
+      docsOnly: true,
+      configTests: false
+    })
 
     git(repo, 'switch', '-q', 'docs')
     git(repo, 'mv', 'crates/a.rs', 'design/a.md')
@@ -110,7 +115,10 @@ test('compares from the merge base and lists both paths of a rename', async () =
     const renamed = git(repo, 'rev-parse', 'HEAD')
 
     expect(listChangedPaths(docs, renamed, repo)).toEqual(['crates/a.rs', 'design/a.md'])
-    expect(detectDocsOnlyChange(docs, renamed, repo, ignoreLog)).toBe(false)
+    expect(detectChanges(docs, renamed, repo, 'pull_request', ignoreLog)).toEqual({
+      docsOnly: false,
+      configTests: false
+    })
   })
 })
 
@@ -126,11 +134,104 @@ test('runs every job without a base commit that Git can compare', async () => {
     ]) {
       const lines = []
       expect(
-        detectDocsOnlyChange(base, head, repo, line => lines.push(line)),
+        detectChanges(base, head, repo, 'pull_request', line => lines.push(line)),
         base
-      ).toBe(false)
+      ).toEqual({ docsOnly: false, configTests: true })
       expect(lines[0], base).toBe(reason)
     }
+  })
+})
+
+test('runs the configuration tests once a change touches their inputs', () => {
+  for (const path of [
+    'crates/intlify_config/src/lib.rs',
+    'crates/intlify_config/conformance/suite-index-v0.json',
+    'crates/intlify_config_memory_bench/Cargo.toml',
+    'crates/intlify_locale_icu4x/data/manifest.json',
+    'crates/intlify_measurement/src/lib.rs',
+    'crates/intlify_shared_json/src/lib.rs',
+    'tools/shared-json-vectors/scripts/verify-suite.mjs',
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    'package.json',
+    '.github/workflows/ci.yml',
+    'scripts/detect-docs-only-change.mjs',
+    'scripts/docs-only-change.test.mjs',
+    'scripts/lib/is-direct-run.mjs'
+  ]) {
+    expect(needsConfigTests(['crates/intlify_cli/src/main.rs', path]), path).toBe(true)
+  }
+})
+
+test('skips the configuration tests when none of their inputs change', () => {
+  for (const path of [
+    overview,
+    'crates/intlify_cli/src/main.rs',
+    'crates/intlify_cli/Cargo.toml',
+    'crates/intlify_authoring/src/lib.rs',
+    'crates/intlify_configs/src/lib.rs',
+    'crates/intlify_config',
+    'packages/cli/package.json',
+    'examples/web-vanilla-ts/src/app.ts',
+    'pnpm-lock.yaml',
+    'tools/messages-bench/package.json',
+    'scripts/release-npm.mjs',
+    '.github/renovate.json'
+  ]) {
+    expect(needsConfigTests([path]), path).toBe(false)
+  }
+  expect(needsConfigTests([])).toBe(false)
+})
+
+test('lists every workspace crate that the configuration tests build', async () => {
+  const crates = new Set()
+  const pending = ['intlify_config', 'intlify_config_memory_bench']
+  while (pending.length > 0) {
+    const name = pending.pop()
+    if (crates.has(name)) {
+      continue
+    }
+    crates.add(name)
+    const manifest = await readFile(join(rootDir, 'crates', name, 'Cargo.toml'), 'utf8')
+    for (const match of manifest.matchAll(/\bpath\s*=\s*"\.\.\/(?<name>[\w-]+)"/g)) {
+      pending.push(match.groups.name)
+    }
+  }
+
+  const listed = configTestInputs
+    .filter(input => input.startsWith('crates/'))
+    .map(input => input.slice('crates/'.length, -1))
+  const byName = (a, b) => a.localeCompare(b)
+  expect(listed.toSorted(byName)).toEqual([...crates].toSorted(byName))
+})
+
+test('runs the configuration tests on every push and skips them for an unrelated pull request', async () => {
+  await withScratchRepository(async repo => {
+    await commit(repo, {
+      'crates/intlify_cli/src/main.rs': 'fn main() {}\n',
+      'crates/intlify_config/src/lib.rs': 'pub fn a() {}\n'
+    })
+    const base = git(repo, 'rev-parse', 'HEAD')
+
+    git(repo, 'switch', '-q', '-c', 'cli')
+    await commit(repo, { 'crates/intlify_cli/src/main.rs': 'fn main() { }\n' })
+    const cli = git(repo, 'rev-parse', 'HEAD')
+    await commit(repo, { 'crates/intlify_config/src/lib.rs': 'pub fn a() { }\n' })
+    const config = git(repo, 'rev-parse', 'HEAD')
+
+    const skipped = { docsOnly: false, configTests: false }
+    const run = { docsOnly: false, configTests: true }
+    expect(detectChanges(base, cli, repo, 'pull_request', ignoreLog)).toEqual(skipped)
+    expect(detectChanges(base, config, repo, 'pull_request', ignoreLog)).toEqual(run)
+    expect(detectChanges(base, cli, repo, 'push', ignoreLog)).toEqual(run)
+    expect(detectChanges(base, cli, repo, '', ignoreLog)).toEqual(run)
+
+    const lines = []
+    detectChanges(base, cli, repo, 'pull_request', line => lines.push(line))
+    expect(lines.at(-1)).toBe(
+      'Every job runs, without the configuration tests, since none of their inputs change.'
+    )
   })
 })
 
