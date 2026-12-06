@@ -1,0 +1,305 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The experimental `identity` commands, run on a copy of the example
+//! project with the registry it keeps.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use intlify_authoring::{intent_revision, IntentProjection};
+use serde_json::Value;
+
+const REGISTRY: &str = ".intlify/registry";
+
+fn example() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web-vanilla-ts")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name == "node_modules" || name == "dist" {
+            continue;
+        }
+        let target = to.join(&name);
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A copy of the example project, with its kept registry.
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["intlify.config.json", "src", ".intlify"] {
+        let from = example().join(name);
+        if from.is_dir() {
+            copy_dir(&from, &dir.path().join(name));
+        } else {
+            fs::copy(from, dir.path().join(name)).unwrap();
+        }
+    }
+    dir
+}
+
+fn identity(dir: &Path, command: &str) -> intlify_cli::CliRunResult {
+    intlify_cli::run(["identity", command], dir)
+}
+
+fn edit(dir: &Path, from: &str, to: &str) {
+    let path = dir.join("src/app.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    fs::write(path, text.replacen(from, to, 1)).unwrap();
+}
+
+/// The line and column, from 1, at which `text` starts in `src/app.ts`.
+fn place(dir: &Path, text: &str) -> (usize, usize) {
+    let source = fs::read_to_string(dir.join("src/app.ts")).unwrap();
+    let before = &source[..source.find(text).unwrap()];
+    let line = before.matches('\n').count() + 1;
+    let column = before.len() - before.rfind('\n').map_or(0, |index| index + 1) + 1;
+    (line, column)
+}
+
+fn artifact(dir: &Path, name: &str) -> Value {
+    serde_json::from_slice(&fs::read(dir.join(REGISTRY).join("artifacts").join(name)).unwrap())
+        .unwrap()
+}
+
+/// Every file of the kept state, with its bytes.
+fn kept(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(base: &Path, dir: &Path, files: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(base, &path, files);
+            } else {
+                files.push((
+                    path.strip_prefix(base).unwrap().to_owned(),
+                    fs::read(&path).unwrap(),
+                ));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(&dir.join(REGISTRY), &dir.join(REGISTRY), &mut files);
+    files.sort();
+    files
+}
+
+fn ids(registry: &Value, state: &str) -> BTreeSet<String> {
+    registry["body"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["state"] == state)
+        .map(|entry| entry["intentId"]["value"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The active entry whose declaration is `text` in the current `src/app.ts`.
+fn entry_for<'r>(dir: &Path, registry: &'r Value, text: &str) -> &'r Value {
+    let source = fs::read_to_string(dir.join("src/app.ts")).unwrap();
+    let found: Vec<&Value> = registry["body"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| {
+            let range = &entry["declaration"]["range"];
+            let start: usize = range["start"].as_str().unwrap().parse().unwrap();
+            let end: usize = range["end"].as_str().unwrap().parse().unwrap();
+            entry["state"] == "active" && source.get(start..end) == Some(text)
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one active entry for {text}");
+    found[0]
+}
+
+/// The revision of the inventory's declaration at an entry's occurrence.
+fn revision(inventory: &Value, entry: &Value) -> String {
+    let declaration = inventory["body"]["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|declaration| declaration["occurrence"] == entry["declaration"])
+        .expect("the entry's declaration is in the inventory");
+    let projection: IntentProjection =
+        serde_json::from_value(declaration["projection"].clone()).unwrap();
+    intent_revision(&projection).unwrap().as_str().to_owned()
+}
+
+#[test]
+fn the_example_keeps_a_current_registry() {
+    let dir = project();
+    let before = kept(dir.path());
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(result.stdout, "The identity registry is up to date.\n");
+    assert_eq!(kept(dir.path()), before);
+    // The mf2 declaration and the two UI strings; noIntent text is excluded.
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active").len(),
+        3
+    );
+}
+
+#[test]
+fn an_edited_string_keeps_its_id_and_changes_its_revision() {
+    let dir = project();
+    let registry = artifact(dir.path(), "registry.json");
+    let entry = entry_for(dir.path(), &registry, "'Save'").clone();
+    let id = entry["intentId"]["value"].as_str().unwrap().to_owned();
+    let before = revision(&artifact(dir.path(), "inventory.json"), &entry);
+
+    edit(dir.path(), "'Save'", "'Save changes'");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    let (line, column) = place(dir.path(), "'Save changes'");
+    assert!(result.stdout.contains(&format!(
+        "continued  {id}  src/app.ts:{line}:{column}  'Save changes'"
+    )));
+    assert!(result.stdout.contains("allocated  0") && result.stdout.contains("retired    0"));
+
+    let updated = artifact(dir.path(), "registry.json");
+    assert_eq!(ids(&updated, "active"), ids(&registry, "active"));
+    let moved = entry_for(dir.path(), &updated, "'Save changes'");
+    assert_eq!(moved["intentId"]["value"], id.as_str());
+    let after = revision(&artifact(dir.path(), "inventory.json"), moved);
+    assert_ne!(after, before);
+    // The registry now names the new snapshot, so the next update is quiet.
+    assert_eq!(
+        identity(dir.path(), "update").stdout,
+        "The identity registry is up to date.\n"
+    );
+}
+
+#[test]
+fn a_new_string_gets_a_new_id_and_a_removed_one_is_retired() {
+    let dir = project();
+    let before = ids(&artifact(dir.path(), "registry.json"), "active");
+    let added =
+        "  const footer = document.querySelector('#footer')\n  footer.textContent = 'Saved'\n";
+    edit(
+        dir.path(),
+        "  brand.textContent",
+        &format!("{added}  brand.textContent"),
+    );
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("allocated  1"));
+    let registry = artifact(dir.path(), "registry.json");
+    let new = entry_for(dir.path(), &registry, "'Saved'")["intentId"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!before.contains(&new));
+    assert_eq!(ids(&registry, "active").len(), before.len() + 1);
+
+    edit(dir.path(), added, "");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains(&format!("retired    {new}")));
+    let registry = artifact(dir.path(), "registry.json");
+    assert_eq!(ids(&registry, "active"), before);
+    assert_eq!(ids(&registry, "retired"), BTreeSet::from([new]));
+}
+
+#[test]
+fn the_same_text_in_another_place_is_another_intent() {
+    let dir = project();
+    let registry = artifact(dir.path(), "registry.json");
+    let welcome = entry_for(dir.path(), &registry, "'Welcome'")["intentId"]["value"].clone();
+    edit(
+        dir.path(),
+        "  brand.textContent",
+        "  second.textContent = intent('Welcome')\n  brand.textContent",
+    );
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("allocated  1"));
+    let updated = artifact(dir.path(), "registry.json");
+    let active = ids(&updated, "active");
+    assert_eq!(active.len(), 4);
+    assert!(active.contains(welcome.as_str().unwrap()));
+}
+
+#[test]
+fn an_edit_at_a_literal_end_stops_the_update_and_writes_nothing() {
+    let dir = project();
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    let before = kept(dir.path());
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(result.stdout.is_empty());
+    assert!(result.stderr.contains("so nothing was updated"));
+    let (line, column) = place(dir.path(), "'Save'");
+    assert!(result
+        .stderr
+        .contains(&format!("src/app.ts:{line}:{column}  'Save'")));
+    assert!(result.stderr.contains("touches an end of the declaration"));
+    assert_eq!(kept(dir.path()), before);
+}
+
+#[test]
+fn initialization_happens_once_and_only_where_nothing_is_kept() {
+    let dir = project();
+    let result = identity(dir.path(), "init");
+    assert_eq!(result.exit_code, 1);
+    assert!(result.stderr.contains("already kept"));
+
+    fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(result.stderr.contains("run `intlify identity init` first"));
+
+    let result = identity(dir.path(), "init");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("allocated  3"));
+}
+
+#[test]
+fn a_damaged_registry_is_refused_not_initialized_again() {
+    let dir = project();
+    fs::remove_file(dir.path().join(REGISTRY).join("artifacts/update.json")).unwrap();
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(result.stderr.contains("cannot be read"));
+    assert_eq!(identity(dir.path(), "init").exit_code, 1);
+
+    let dir = project();
+    let path = dir.path().join(REGISTRY).join("artifacts/registry.json");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replacen("\"active\"", "\"retired\"", 1)).unwrap();
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(
+        result.stderr.contains("not admissible"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn the_configuration_is_read_from_the_named_file_only() {
+    let dir = project();
+    let nested = dir.path().join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    // No search upward from the working directory.
+    let result = identity(&nested, "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(result.stderr.contains("intlify.config.json"));
+    let result = intlify_cli::run(
+        ["identity", "update", "--config", "../intlify.config.json"],
+        &nested,
+    );
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+}
