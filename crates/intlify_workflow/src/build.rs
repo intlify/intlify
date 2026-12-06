@@ -23,7 +23,7 @@ use intlify_authoring_identity::{
 };
 use intlify_authoring_js::Grammar;
 use intlify_local_host::host::{read_state, StateRead};
-use intlify_planning::{link, LinkFailure, Message};
+use intlify_planning::{link, link_for_development, LinkFailure, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
@@ -49,6 +49,7 @@ pub struct Build {
     units: BTreeMap<String, UnitBuild>,
     locales: Vec<String>,
     modules: BTreeMap<String, String>,
+    untranslated: Vec<Requirement>,
 }
 
 #[derive(Debug, Clone)]
@@ -266,11 +267,30 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
     Ok(messages)
 }
 
-/// Prepare a build of the project, with `overrides` replacing the captured
-/// bytes of units by their path below the project root.
+/// Which kind of build to prepare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Every requested locale has to be translated.
+    Production,
+    /// A development preview: an untranslated or stale message renders its
+    /// source text and is reported.
+    Development,
+}
+
+/// Prepare a production build of the project, with `overrides` replacing
+/// the captured bytes of units by their path below the project root.
 pub fn prepare(
     config: &ProjectConfig,
     overrides: &BTreeMap<String, Vec<u8>>,
+) -> Result<Build, BuildFailure> {
+    prepare_for(config, overrides, Mode::Production)
+}
+
+/// Prepare a build of the project in `mode`.
+pub fn prepare_for(
+    config: &ProjectConfig,
+    overrides: &BTreeMap<String, Vec<u8>>,
+    mode: Mode,
 ) -> Result<Build, BuildFailure> {
     let Compiled {
         units,
@@ -313,27 +333,38 @@ pub fn prepare(
         &config.requested_locales,
     )
     .map_err(BuildFailure::Store)?;
-    let linked = link(
-        &messages,
-        &config.requested_locales,
-        &config.default_source_locale,
-        &store,
-    )
-    .map_err(|failure| {
-        let places = Places::new(&units);
-        BuildFailure::Link(
-            failure,
-            intents
-                .iter()
-                .map(|intent| {
-                    (
-                        intent.intent_id().value().as_str().to_owned(),
-                        places.of(intent.declaration()),
-                    )
-                })
-                .collect(),
-        )
-    })?;
+    let (linked, untranslated) = match mode {
+        Mode::Production => (
+            link(
+                &messages,
+                &config.requested_locales,
+                &config.default_source_locale,
+                &store,
+            )
+            .map_err(|failure| {
+                let places = Places::new(&units);
+                BuildFailure::Link(
+                    failure,
+                    intents
+                        .iter()
+                        .map(|intent| {
+                            (
+                                intent.intent_id().value().as_str().to_owned(),
+                                places.of(intent.declaration()),
+                            )
+                        })
+                        .collect(),
+                )
+            })?,
+            Vec::new(),
+        ),
+        Mode::Development => link_for_development(
+            &messages,
+            &config.requested_locales,
+            &config.default_source_locale,
+            &store,
+        ),
+    };
 
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
@@ -443,6 +474,7 @@ pub fn prepare(
         units,
         locales: linked.locales,
         modules,
+        untranslated,
     })
 }
 
@@ -450,6 +482,12 @@ impl Build {
     /// The requested locales, in the configuration's order.
     pub fn locales(&self) -> &[String] {
         &self.locales
+    }
+
+    /// The requirements a development build renders as source text, because
+    /// no translation is selected for them; always empty in production.
+    pub fn untranslated(&self) -> &[Requirement] {
+        &self.untranslated
     }
 
     /// Whether `path`, below the project root, is a source unit.
@@ -699,5 +737,44 @@ mod tests {
             text.contains("\n  src/app.ts:10:22  'Save'  in ja"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_development_build_renders_untranslated_messages_as_source_and_reports_them() {
+        let (dir, _config) = project(APP);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        assert!(prepare(&config, &BTreeMap::new()).is_err());
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        assert_eq!(build.untranslated().len(), 3);
+        assert!(build
+            .untranslated()
+            .iter()
+            .all(|requirement| requirement.locale == "ja"));
+        let module = build.locale_module("ja").unwrap();
+        assert!(module.contains("return \"Save\""));
+        assert!(prepare_for(&config, &BTreeMap::new(), Mode::Production).is_err());
+    }
+
+    #[test]
+    fn a_development_update_publishes_what_a_manual_one_would_and_refuses_the_rest() {
+        let (dir, config) = project(APP);
+        let path = dir.path().join("src/app.ts");
+        let edited = APP.replace("'Save'", "'Save changes'");
+        fs::write(&path, &edited).unwrap();
+        assert!(matches!(
+            crate::identity::update_in_development(&config),
+            Ok(crate::identity::UpdateReport::Updated(changes)) if changes.continued.len() == 3
+        ));
+        fs::write(
+            &path,
+            edited.replace("'Save changes'\n", "'Save changes';\n"),
+        )
+        .unwrap();
+        assert!(matches!(
+            crate::identity::update_in_development(&config),
+            Err(IdentityFailure::Unresolved(items)) if !items.is_empty()
+        ));
     }
 }
