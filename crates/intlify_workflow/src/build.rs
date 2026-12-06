@@ -18,23 +18,27 @@ use std::fmt::{self, Write as _};
 
 use intlify_authoring::{AuthoringArtifact, Occurrence, OccurrenceRole};
 use intlify_authoring_identity::{
-    compile, Compilation, CompileEvidence, IdentityWorkspace, PreviousUpdate, RetainedSources,
+    compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, PreviousUpdate,
+    RetainedSources,
 };
 use intlify_authoring_js::Grammar;
 use intlify_local_host::host::{read_state, StateRead};
-use intlify_planning::{link, LinkFailure, Message, NoSelections};
+use intlify_planning::{link, LinkFailure, Message};
+use intlify_store::{Store, StoreFailure};
+use intlify_sync::SourceMessage;
 use intlify_target_web::{
     check_message, emit_locale_module, imports_values_from, lower_module, LocaleMessage,
     LoweringFailure, Site, Unsupported,
 };
 
-use crate::analysis::{self, INTRINSICS_MODULE};
+use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::identity::{
     edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, CAPTURE_LIMITS,
     STATE_LIMITS,
 };
-use crate::sources::{capture_sources, snapshot_of, unit_of};
+use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
+use crate::sync::store_dir;
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -64,6 +68,8 @@ pub enum BuildFailure {
     Unresolved(Vec<String>),
     /// Compilation could not run.
     Compile(String),
+    /// The Store cannot be read.
+    Store(StoreFailure),
     /// Some requested locale has no definition for some message.
     Link(LinkFailure),
     /// A message is outside the first execution profile.
@@ -97,7 +103,8 @@ impl fmt::Display for BuildFailure {
                 Ok(())
             }
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
-            Self::Link(failure) => write!(f, "{failure}"),
+            Self::Store(failure) => write!(f, "{failure}"),
+            Self::Link(failure) => write!(f, "{failure}; run `intlify sync` and `intlify import`"),
             Self::Unsupported {
                 intent_id,
                 locale,
@@ -121,12 +128,20 @@ pub fn transform_unit(
     prepare(config, &BTreeMap::new())?.transform(path, code)
 }
 
-/// Prepare a build of the project, with `overrides` replacing the captured
-/// bytes of units by their path below the project root.
-pub fn prepare(
+/// The project compiled against its kept registry.
+pub(crate) struct Compiled {
+    units: Vec<CapturedUnit>,
+    analysis: Analysis,
+    scope: Box<CompiledScope>,
+}
+
+/// Compile the project against its kept registry, with `overrides`
+/// replacing the captured bytes of units by their path below the project
+/// root. Nothing is written.
+pub(crate) fn compile_project(
     config: &ProjectConfig,
     overrides: &BTreeMap<String, Vec<u8>>,
-) -> Result<Build, BuildFailure> {
+) -> Result<Compiled, BuildFailure> {
     let dir = state_dir(&config.root);
     let kept = match read_state(&dir, &STATE_LIMITS)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::State(failure)))?
@@ -181,6 +196,53 @@ pub fn prepare(
             ));
         }
     };
+    Ok(Compiled {
+        units,
+        analysis,
+        scope,
+    })
+}
+
+/// What synchronization needs of each compiled message, in Intent ID order.
+pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
+    let Compiled {
+        analysis, scope, ..
+    } = compile_project(config, &BTreeMap::new())?;
+    let inventory = analysis.inventory.inventory();
+    let mut messages = Vec::with_capacity(scope.intents().len());
+    for intent in scope.intents().iter().map(AuthoringArtifact::body) {
+        let declaration = inventory
+            .declarations()
+            .iter()
+            .find(|facts| facts.occurrence() == intent.declaration())
+            .ok_or_else(|| BuildFailure::Compile("an Intent without its declaration".to_owned()))?;
+        messages.push(SourceMessage {
+            intent_id: intent.intent_id().value().as_str().to_owned(),
+            revision: intent.intent_revision().as_str().to_owned(),
+            mf2_source: declaration.mf2_source().to_owned(),
+            parameters: declaration.projection().parameters.to_vec(),
+            description: declaration
+                .projection()
+                .description
+                .as_ref()
+                .map(|description| description.as_str().to_owned()),
+        });
+    }
+    messages.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
+    Ok(messages)
+}
+
+/// Prepare a build of the project, with `overrides` replacing the captured
+/// bytes of units by their path below the project root.
+pub fn prepare(
+    config: &ProjectConfig,
+    overrides: &BTreeMap<String, Vec<u8>>,
+) -> Result<Build, BuildFailure> {
+    let Compiled {
+        units,
+        analysis,
+        scope,
+    } = compile_project(config, overrides)?;
 
     // Handles in Intent ID order.
     let inventory = analysis.inventory.inventory();
@@ -211,11 +273,17 @@ pub fn prepare(
             source: declaration.projection().message.clone(),
         });
     }
+    let store = Store::read(
+        &store_dir(&config.root),
+        &config.owner,
+        &config.requested_locales,
+    )
+    .map_err(BuildFailure::Store)?;
     let linked = link(
         &messages,
         &config.requested_locales,
         &config.default_source_locale,
-        &NoSelections,
+        &store,
     )
     .map_err(BuildFailure::Link)?;
 

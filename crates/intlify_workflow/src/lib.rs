@@ -19,6 +19,8 @@
 //!   `.intlify/registry`.
 //! - [`build`] prepares a Web build without writing anything: the lowered
 //!   modules and each locale's generated module.
+//! - [`sync`] writes the untranslated messages as a work set, and imports
+//!   a filled one into the Store.
 //! - [`command`] runs the `identity` commands from command-line arguments.
 
 pub mod analysis;
@@ -27,3 +29,4 @@ pub mod command;
 pub mod config;
 pub mod identity;
 pub mod sources;
+pub mod sync;

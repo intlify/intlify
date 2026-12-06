@@ -987,6 +987,8 @@ dependencies = [
  "intlify_local_host",
  "intlify_planning",
  "intlify_shared_json",
+ "intlify_store",
+ "intlify_sync",
  "intlify_target_web",
  "serde_json",
  "tempfile",
