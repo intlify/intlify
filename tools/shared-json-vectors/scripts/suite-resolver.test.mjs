@@ -6,11 +6,14 @@ import {
   CANARIES,
   ENTRY_FAILURES,
   TWINS,
+  canaryProblems,
   heldCanaries,
   loneEntryProblems,
   sameSharedResult,
   sharedTerminalStates,
-  twinProblems
+  submittedTexts,
+  twinProblems,
+  unsubmittedCanaries
 } from './suite-resolver.mjs'
 
 const ENTRY = { domain: 'entry', cause: 'entry-cause' }
@@ -180,10 +183,52 @@ test('lists the suite canaries', () => {
   expect(CANARIES.every(canary => canary.startsWith('intlify-canary-'))).toBe(true)
 })
 
-test('finds a canary as given or as its SHA-256, and no other', () => {
-  const [first, second, third] = ['alpha-canary', 'beta-canary', 'gamma-canary']
+test('finds a canary as given, as its hexadecimal, or as its SHA-256, and no other', () => {
+  const [first, second, third, fourth] = [
+    'alpha-canary',
+    'beta-canary',
+    'gamma-canary',
+    'delta-canary'
+  ]
   const hashed = createHash('sha256').update(second, 'utf8').digest('hex')
-  const text = JSON.stringify({ a: first, b: { token: `sha256:${hashed}` } })
-  expect(heldCanaries(text, [first, second, third])).toEqual([first, second])
+  const opaque = Buffer.from(`intlify-file-source.v0:${fourth}`, 'utf8').toString('hex')
+  const text = JSON.stringify({
+    a: first,
+    b: { token: `sha256:${hashed}` },
+    c: { 'safe-opaque': opaque }
+  })
+  expect(heldCanaries(text, [first, second, third, fourth])).toEqual([first, second, fourth])
   expect(heldCanaries('{}', [first])).toEqual([])
+})
+
+test('reports each canary an expected outcome holds, as given or as an encoding', () => {
+  const hashed = createHash('sha256').update('beta-canary', 'utf8').digest('hex')
+  const outcome = { a: 'alpha-canary', b: { token: `sha256:${hashed}` } }
+  expect(
+    canaryProblems('a.json', outcome, ['alpha-canary', 'beta-canary', 'gamma-canary'])
+  ).toEqual([
+    'a.json: holds the canary alpha-canary, its hexadecimal, or its SHA-256',
+    'a.json: holds the canary beta-canary, its hexadecimal, or its SHA-256'
+  ])
+  expect(canaryProblems('a.json', { a: CANARIES[3] })).toEqual([
+    `a.json: holds the canary ${CANARIES[3]}, its hexadecimal, or its SHA-256`
+  ])
+  expect(canaryProblems('a.json', { a: 'no-canary' })).toEqual([])
+})
+
+test('reads an entry fixture and each body it references as the texts it submits', () => {
+  expect(submittedTexts({ identity: 'alpha' }, [{ member: 'beta' }, undefined])).toEqual([
+    '{"identity":"alpha"}',
+    '{"member":"beta"}',
+    'null'
+  ])
+})
+
+test('finds each canary no submitted text holds, beside one only a referenced body holds', () => {
+  const texts = submittedTexts({ identity: 'alpha-canary' }, [{ member: 'beta-canary' }])
+  expect(unsubmittedCanaries(texts, ['alpha-canary', 'beta-canary', 'gamma-canary'])).toEqual([
+    'gamma-canary'
+  ])
+  expect(unsubmittedCanaries([], CANARIES)).toEqual(CANARIES)
+  expect(unsubmittedCanaries([JSON.stringify(CANARIES)])).toEqual([])
 })

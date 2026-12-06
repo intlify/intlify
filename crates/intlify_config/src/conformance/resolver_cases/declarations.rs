@@ -892,4 +892,228 @@ mod tests {
         let mut storefront = self_reference_moved();
         assert_eq!(app(&mut storefront)["messageFallback"]["ja"][1], "ja");
     }
+
+    /// The selector cases are the five JSON types a selector can have
+    /// besides a string, once each, and each case's ID names its type.
+    #[test]
+    fn each_type_that_is_no_string_has_its_own_case() {
+        let tags = INVALID_TYPES
+            .iter()
+            .map(|&(tag, id)| {
+                assert_eq!(
+                    id.strip_prefix("015-selection-selector-invalid-type-"),
+                    Some(tag)
+                );
+                tag
+            })
+            .collect::<Vec<_>>();
+        let mut kinds = tags.clone();
+        kinds.sort_unstable();
+        kinds.dedup();
+        assert_eq!(kinds, ["array", "boolean", "null", "number", "object"]);
+        assert_eq!(tags.len(), kinds.len());
+    }
+
+    /// Where an occurrence's primary Evidence locates its value: its exact
+    /// pointer, or the members and indexes of its redacted path up to the
+    /// member it redacts.
+    fn located(occurrence: &Value) -> String {
+        let value = &occurrence["record"]["primary"]["value"];
+        if let Some(pointer) = value["exact-json-pointer"].as_str() {
+            return pointer.to_owned();
+        }
+        value["redacted-logical-path"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|segment| {
+                segment["safe-member"]
+                    .as_str()
+                    .or_else(|| segment["array-index"].as_str())
+            })
+            .fold(String::new(), |mut place, segment| {
+                place.push('/');
+                place.push_str(segment);
+                place
+            })
+    }
+
+    /// Each defect is an occurrence of its own at its place: the two invalid
+    /// modes are two occurrences of one Finding, and each member no schema
+    /// declares one of the Finding at its object.
+    #[test]
+    fn each_defect_is_an_occurrence_at_its_place() {
+        let app = "/profiles/app";
+        let rules = format!("{app}/coverage/rules");
+        let value = "structural.profile.field-value";
+        let unknown = "structural.profile.known-field";
+        let expected = [
+            (value, format!("{app}/coverage/defaultMode"), 1),
+            (value, format!("{rules}/3/mode"), 1),
+            (
+                "structural.profile.field-type",
+                format!("{rules}/3/requestedLocales/1"),
+                1,
+            ),
+            (value, format!("{rules}/4"), 1),
+            (value, format!("{rules}/5/requestedLocales"), 1),
+            (value, format!("{rules}/6/mode"), 1),
+            (unknown, format!("{rules}/7"), 7),
+            (unknown, format!("{app}/delivery"), 5),
+            (value, format!("{app}/delivery/placement"), 1),
+            (value, format!("{app}/deploymentGroups"), 1),
+            (unknown, format!("{app}/localeNegotiation"), 1),
+            (value, format!("{app}/messageFallback"), 1),
+            (unknown, format!("{app}/policies/sourceAdmission"), 1),
+            (value, format!("{app}/policies/trust/revision"), 1),
+            (value, format!("{app}/projectId"), 1),
+            (
+                "structural.profile.field-type",
+                format!("{app}/requestedLocales"),
+                1,
+            ),
+            (value, format!("{app}/selectionScope"), 1),
+            (
+                "structural.target.known-field",
+                format!("{app}/targetProfiles/browser"),
+                1,
+            ),
+        ]
+        .into_iter()
+        .map(|(check, place, count)| ((check.to_owned(), place), count))
+        .collect::<std::collections::BTreeMap<_, _>>();
+        for side in ["file", "programmatic"] {
+            let mut found = std::collections::BTreeMap::new();
+            for occurrence in outcome("015-structural-declaration-defects", side)
+                ["resolutionEvidence"]["entry"]["occurrences"]
+                .as_array()
+                .unwrap()
+            {
+                let check = occurrence["owner"]["check"].as_str().unwrap().to_owned();
+                *found.entry((check, located(occurrence))).or_insert(0) += 1;
+            }
+            assert_eq!(found, expected, "{side}");
+        }
+    }
+
+    /// The case that numbers every rule's mode leaves the unit over the
+    /// modes not evaluated, and the case that numbers one evaluates it, each
+    /// named by what it excludes.
+    #[test]
+    fn each_modes_case_is_named_by_what_it_excludes() {
+        for (id, state) in [
+            ("015-structural-rule-modes-all-excluded", "not-evaluated"),
+            ("015-structural-rule-modes-some-excluded", "evaluated"),
+        ] {
+            for side in ["file", "programmatic"] {
+                let outcome = outcome(id, side);
+                let finding = findings(outcome)[0];
+                let unit = statuses(outcome)
+                    .iter()
+                    .find(|row| {
+                        row["owner"]["check"] == "structural.profile.field-value"
+                            && row["owner"]["subject"] == finding["key"]["subject"]
+                    })
+                    .unwrap();
+                assert_eq!(unit["record"]["state"], state, "{id}/{side}");
+            }
+        }
+    }
+
+    /// The fan-in's relations name the server before the second server, out
+    /// of their canonical order, which the profile restores.
+    #[test]
+    fn the_fan_in_lists_its_relations_out_of_canonical_order() {
+        let storefront = fan_in();
+        let servers = storefront.config["profiles"][SELECTED]["deploymentGroups"]["web"]
+            ["hydrationRelations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|relation| relation["server"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(servers, ["server", "edge"]);
+    }
+
+    /// The permutation reverses the coverage rules, the web group's members,
+    /// and the collection of the independent failures, and its own case
+    /// submits it, not its original's configuration.
+    #[test]
+    fn the_permutation_reverses_each_order_it_names() {
+        let (own, other) = (permuted(), independent_failures());
+        for pointer in ["/coverage/rules", "/deploymentGroups/web/members"] {
+            let read = |storefront: &Storefront| {
+                storefront.config["profiles"][SELECTED]
+                    .pointer(pointer)
+                    .and_then(Value::as_array)
+                    .unwrap()
+                    .clone()
+            };
+            let mut reversed = read(&other);
+            reversed.reverse();
+            assert_ne!(read(&own), read(&other), "{pointer}");
+            assert_eq!(read(&own), reversed, "{pointer}");
+        }
+        let submitted = |id: &str| match &run_of(id).0.file {
+            Side::Paired(input) => input.clone(),
+            Side::Unpaired(_) => unreachable!("{id} pairs its file entry"),
+        };
+        let (twin, original) = PERMUTED;
+        assert_ne!(submitted(twin), submitted(original));
+    }
+
+    /// Each selector case submits its selector through each entry's own
+    /// slot: the file entry's on the command line, the programmatic entry's
+    /// programmatically.
+    #[test]
+    fn each_selector_case_submits_through_each_entry_s_own_slot() {
+        use crate::resolver::origin::SafeOriginKind;
+        let ids = [
+            "015-selection-selector-omitted",
+            "015-selection-other-profile-id",
+            "015-selection-other-declaration-selected",
+        ]
+        .into_iter()
+        .chain(INVALID_TYPES.iter().map(|&(_, id)| id));
+        for id in ids {
+            let (case, _) = run_of(id);
+            for (side, slot) in [
+                (&case.file, SafeOriginKind::ProfileSelectorCli),
+                (
+                    &case.programmatic,
+                    SafeOriginKind::ProfileSelectorProgrammatic,
+                ),
+            ] {
+                let Side::Paired(input) = side else {
+                    panic!("{id} pairs both entries")
+                };
+                assert!(input.get(slot.id()).is_some(), "{id} {}", slot.id());
+            }
+        }
+    }
+
+    /// The alias duplicate's selector bound is every locale its rules name,
+    /// the alias and its canonical spelling counted apart.
+    #[test]
+    fn the_alias_duplicate_s_bound_counts_every_raw_locale() {
+        use crate::resolver::origin::SafeOriginKind;
+        let (case, _) = run_of("015-coverage-locale-alias-duplicate");
+        let members = &case.common[SafeOriginKind::ProfileResolutionArtifactCollection.id()]
+            ["input"]["members"];
+        let policy: Value = serde_json::from_slice(&crate::conformance::fixture::decode(
+            members[0]["bytes"].as_str().unwrap(),
+        ))
+        .unwrap();
+        let mut storefront = Storefront::new();
+        alias_duplicate(app(&mut storefront));
+        let raw = rules(app(&mut storefront))
+            .iter()
+            .map(|rule| rule["requestedLocales"].as_array().map_or(0, Vec::len))
+            .sum::<usize>();
+        assert_eq!(
+            policy["body"]["content"][crate::resolver::limits::SECTION]["localeResolution"]
+                ["maxCoverageLocaleSelectorOccurrences"],
+            raw.to_string()
+        );
+    }
 }

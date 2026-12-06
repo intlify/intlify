@@ -492,4 +492,64 @@ mod tests {
         assert!(!edge(4, 6, 9).refuses_at(3));
         assert!(!edge(4, 6, 9).refuses_at(9));
     }
+
+    /// Each bound takes what its name says: the largest group, Evidence, or
+    /// status for a per-group, single, or per-status bound, and the sum for
+    /// a bound of occurrences or totals; an outcome with none of them counts
+    /// none.
+    #[test]
+    fn each_bound_takes_the_largest_or_the_sum_as_its_name_says() {
+        let (input, other) = (
+            unit("entry-admission", "input"),
+            unit("entry-admission", "other"),
+        );
+        let short = json!({ "kind": "configuration-value", "value": "x" });
+        let long = json!({ "kind": "configuration-value", "value": "xyz" });
+        let waiting = |owner: &Value, causes: usize| {
+            row(
+                owner,
+                &json!({ "unit": owner, "state": "not-evaluated", "causes": vec![json!("cause"); causes] }),
+            )
+        };
+        let outcome = json!({ "resolutionEvidence": { "entry": {
+            "evaluationStatus": [waiting(&input, 2), waiting(&other, 1)],
+            "occurrences": [
+                row(&input, &json!({ "primary": short, "related": [short, short] })),
+                row(&other, &json!({ "primary": long, "related": [short] })),
+            ],
+        } } });
+        let entry = |name| count(&outcome, Group::DiagnosticsEntry, name);
+        assert_eq!(entry("maxRelatedEvidencePerOccurrenceGroup"), 2);
+        assert_eq!(entry("maxRelatedEvidenceOccurrences"), 3);
+        assert_eq!(entry("maxSingleEvidenceBytes"), bytes(&long));
+        assert_eq!(
+            entry("maxTotalEvidenceBytes"),
+            4 * bytes(&short) + bytes(&long)
+        );
+        assert_eq!(entry("maxSuppressionCausesPerStatus"), 2);
+        assert_eq!(entry("maxSuppressionCauseOccurrences"), 3);
+        for name in [
+            "maxRelatedEvidencePerOccurrenceGroup",
+            "maxSingleEvidenceBytes",
+            "maxSuppressionCausesPerStatus",
+        ] {
+            assert_eq!(
+                count(&json!({}), Group::DiagnosticsEntry, name),
+                0,
+                "{name}"
+            );
+        }
+    }
+
+    /// Where two counts before the record refuse its slice in every entry,
+    /// the limit is the larger.
+    #[test]
+    fn the_records_limit_is_the_largest_that_refuses_everywhere() {
+        let edge = |slice, record, through| Edge {
+            slice,
+            record,
+            through,
+        };
+        assert_eq!(records_before(&[edge(10, 12, 20), edge(10, 14, 20)]), 14);
+    }
 }

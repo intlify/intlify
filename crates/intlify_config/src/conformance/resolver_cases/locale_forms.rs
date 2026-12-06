@@ -342,6 +342,63 @@ mod tests {
         }
     }
 
+    /// The valid forms spell each kind of form the case names: a language
+    /// alone, `und` alone, a script, a region, a script with a region, the
+    /// pseudo regions, a user-assigned region, the unknown region, and `-u-`
+    /// and `-t-` extensions.
+    #[test]
+    fn the_valid_forms_spell_each_kind_of_form() {
+        let forms = EXTENDED
+            .iter()
+            .map(|form| form.split('-').collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let any = |kind: &dyn Fn(&[&str]) -> bool| forms.iter().any(|form| kind(form));
+        let script =
+            |tag: &str| tag.len() == 4 && tag.bytes().all(|byte| byte.is_ascii_alphabetic());
+        let region =
+            |tag: &str| tag.len() == 2 && tag.bytes().all(|byte| byte.is_ascii_uppercase());
+        assert!(
+            any(&|form| form.len() == 1 && form[0] != "und"),
+            "a language"
+        );
+        assert!(any(&|form| form == ["und"]), "und");
+        assert!(any(&|form| form.len() == 2 && script(form[1])), "a script");
+        assert!(any(&|form| form.len() == 2 && region(form[1])), "a region");
+        assert!(
+            any(&|form| form.len() == 3 && script(form[1]) && region(form[2])),
+            "a script with a region"
+        );
+        for (kind, regions) in [
+            ("a pseudo region", &["XA", "XB"][..]),
+            ("a user-assigned region", &["XK"][..]),
+            ("the unknown region", &["ZZ"][..]),
+        ] {
+            assert!(
+                any(&|form| form.len() == 2 && regions.contains(&form[1])),
+                "{kind}"
+            );
+        }
+        assert!(any(&|form| form.contains(&"u")), "a -u- extension");
+        assert!(any(&|form| form.contains(&"t")), "a -t- extension");
+    }
+
+    /// The forms that are no valid locale include a wildcard, a range, and a
+    /// protocol token.
+    #[test]
+    fn the_invalid_forms_include_a_wildcard_a_range_and_a_protocol_token() {
+        assert!(INVALID.contains(&"*"), "a wildcard");
+        assert!(
+            INVALID
+                .iter()
+                .any(|form| form.len() > 2 && form.ends_with("-*")),
+            "a range"
+        );
+        assert!(
+            INVALID.iter().any(|form| form.contains(";q=")),
+            "a protocol token"
+        );
+    }
+
     /// Each alias key whose canonical form is another warns once with that
     /// form, the one already canonical not at all, and the profile names
     /// each key canonically; spelled canonically, no key warns and the
@@ -545,6 +602,94 @@ mod tests {
     #[should_panic(expected = "the declaration has the member")]
     fn leaving_out_a_member_the_declaration_lacks_is_refused() {
         without(Storefront::new(), "/coverage/nowhere");
+    }
+
+    /// Leaving out a member below the declaration's top level removes that
+    /// member alone.
+    #[test]
+    fn leaving_out_a_nested_member_removes_it_alone() {
+        let storefront = Storefront::new();
+        let before = storefront.config["profiles"][SELECTED]["coverage"].clone();
+        let left = without(storefront, "/coverage/defaultMode");
+        let coverage = &left.config["profiles"][SELECTED]["coverage"];
+        assert!(coverage.get("defaultMode").is_none());
+        assert_eq!(coverage["rules"], before["rules"]);
+    }
+
+    /// The collision's set bound counts its two spellings of one locale
+    /// once: the bound is the number of locales its spellings name, one
+    /// below the number of its spellings, which a bound that counted each
+    /// spelling would refuse.
+    #[test]
+    fn the_collision_s_set_bound_counts_one_locale_once() {
+        use crate::construction::resolver::committed;
+        use crate::resolver::origin::SafeOriginKind;
+        let cases = super::super::all(committed());
+        let case = cases
+            .iter()
+            .find(|case| case.id == "015-locale-requested-alias-collision")
+            .unwrap();
+        let capability =
+            &case.common[SafeOriginKind::ImplementationCapability.id()]["input"]["json"];
+        let bound = capability["policyComparable"]["localeResolution"]["maxRequestedLocales"]
+            .as_str()
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        let super::super::Side::Paired(file) = &case.file else {
+            panic!("the collision pairs its file entry")
+        };
+        let bytes = crate::conformance::fixture::decode(
+            file["configuration-file"]["input"]["bytes"]["bytes"]
+                .as_str()
+                .unwrap(),
+        );
+        let config: Value = serde_json::from_slice(&bytes).unwrap();
+        let spelled = config["profiles"][SELECTED]["requestedLocales"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|locale| locale.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let named = spelled
+            .iter()
+            .map(|spelling| {
+                ALIAS_KEYS
+                    .iter()
+                    .find(|(key, _, _)| key == spelling)
+                    .map_or(*spelling, |(_, canonical, _)| canonical)
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(bound, named.len());
+        assert_eq!(bound + 1, spelled.len());
+    }
+
+    /// Spelling the alias keys canonically declares, to the case that spells
+    /// them otherwise, each relation kind that holds on both sides, and no
+    /// other.
+    #[test]
+    fn the_canonical_keys_declare_each_kind_that_holds() {
+        use crate::conformance::case::RelationKind;
+        use crate::conformance::resolution::related;
+        use crate::construction::resolver::committed;
+        let (case, later) = run_of("015-locale-alias-keys-canonical-forms");
+        let (_, earlier) = run_of(NON_CANONICAL_KEYS);
+        assert!(case
+            .relations
+            .iter()
+            .all(|relation| relation.case == NON_CANONICAL_KEYS));
+        let declared = case
+            .relations
+            .iter()
+            .map(|relation| relation.kind)
+            .collect::<Vec<_>>();
+        for kind in RelationKind::ALL {
+            let holds = later
+                .iter()
+                .zip(earlier)
+                .all(|((_, later), (_, earlier))| related(kind, earlier, later, committed()));
+            assert_eq!(declared.contains(&kind), holds, "{}", kind.id());
+        }
     }
 
     /// The upper-case direction stands first in the worker's Target Profile,

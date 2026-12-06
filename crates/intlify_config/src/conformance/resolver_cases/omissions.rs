@@ -364,6 +364,80 @@ mod tests {
         }
     }
 
+    /// Whether `part` is `whole` with members left out and nothing else
+    /// changed: each member it keeps is as it was, an array whole.
+    fn only_left_out(part: &Value, whole: &Value) -> bool {
+        match (part, whole) {
+            (Value::Object(part), Value::Object(whole)) => part.iter().all(|(name, member)| {
+                whole
+                    .get(name)
+                    .is_some_and(|other| only_left_out(member, other))
+            }),
+            _ => part == whole,
+        }
+    }
+
+    /// Each case whose ID says it leaves a member out changes the
+    /// declaration it starts from by leaving members out alone, writing
+    /// nothing in their place.
+    #[test]
+    fn each_omitted_case_only_leaves_members_out() {
+        let storefront = Storefront::new().config["profiles"][SELECTED].clone();
+        let mut omitted = 0;
+        for (id, change, base, _) in &OMITTED {
+            if !id.ends_with("-omitted") {
+                continue;
+            }
+            omitted += 1;
+            assert_eq!(*base, STOREFRONT, "{id}");
+            let mut app = storefront.clone();
+            change(&mut app);
+            assert!(only_left_out(&app, &storefront), "{id}");
+        }
+        assert_eq!(omitted, 5);
+        let mut emptied = storefront.clone();
+        emptied["deploymentGroups"]["web"]["hydrationRelations"] = json!([]);
+        assert!(!only_left_out(&emptied, &storefront));
+    }
+
+    /// Each case that writes a member another case leaves out, where leaving
+    /// it out changes the profile, relates to that case, so that its
+    /// relation shows what writing the member does beside leaving it out.
+    #[test]
+    fn each_written_member_relates_to_the_case_that_leaves_it_out() {
+        let storefront = Storefront::new().config["profiles"][SELECTED].clone();
+        let declared = |change: Change| {
+            let mut app = storefront.clone();
+            change(&mut app);
+            app
+        };
+        let mut left_out = vec![("messageFallback", NO_FALLBACK)];
+        for (id, change, _, row) in &OMITTED {
+            let app = declared(*change);
+            let gone = storefront
+                .as_object()
+                .unwrap()
+                .keys()
+                .find(|name| app.get(name.as_str()).is_none());
+            if let (Some(name), true) = (gone, row.iter().any(|(class, _)| class.is_some())) {
+                left_out.push((name.as_str(), *id));
+            }
+        }
+        assert_eq!(left_out.len(), 4);
+        for (id, change, base, _) in &OMITTED {
+            let app = declared(*change);
+            for (name, case) in &left_out {
+                if case != id
+                    && app
+                        .get(*name)
+                        .is_some_and(|member| *member != storefront[*name])
+                {
+                    assert_eq!(base, case, "{id}");
+                }
+            }
+        }
+    }
+
     /// A member left out and the same member written empty resolve to the
     /// default that stands for it: no negotiation alias, no fallback
     /// sequence, no source default, no hydration relation, and the
@@ -733,6 +807,29 @@ mod tests {
                 assert_eq!(row["record"]["causes"], json!([limits]), "{side}");
             }
         }
+    }
+
+    /// The members the required-members case leaves out are each member the
+    /// profile schema requires of a declaration but its project ID, which
+    /// the case keeps, and its policies, which it reduces to a trust policy
+    /// of the wrong type.
+    #[test]
+    fn the_case_leaves_out_each_member_the_schema_requires_but_two() {
+        let schema: Value = serde_json::from_str(include_str!(
+            "../../../schema/project-profile-config-v0.schema.json"
+        ))
+        .unwrap();
+        let mut required = schema["definitions"]["ProfileDeclaration"]["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .filter(|name| !["projectId", "policies"].contains(name))
+            .collect::<Vec<_>>();
+        required.sort_unstable();
+        let mut left_out = REQUIRED.to_vec();
+        left_out.sort_unstable();
+        assert_eq!(left_out, required);
     }
 
     /// Leaving out the required members removes each of them, keeps only the

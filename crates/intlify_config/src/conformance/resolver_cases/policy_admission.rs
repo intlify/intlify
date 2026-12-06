@@ -637,4 +637,155 @@ mod tests {
         assert_eq!(revisions(&revision_label(false)), [LATEST, "2"]);
         assert_eq!(revisions(&revision_label(true)), ["2"]);
     }
+
+    /// The bootstrap bound `name` of the namespace `group` the capability of
+    /// the case `id` sets.
+    fn bootstrap_bound(id: &str, group: &str, name: &str) -> u64 {
+        use crate::resolver::origin::SafeOriginKind;
+        let (case, _) = run_of(id);
+        case.common[SafeOriginKind::ImplementationCapability.id()]["input"]["json"]["bootstrapOnly"]
+            [group][name]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// Each at-bound case sets its bound to what the bootstrap counts, and
+    /// each exceeded case one below.
+    #[test]
+    fn each_bootstrap_work_case_sits_at_its_count() {
+        let mut stopped = Storefront::new().members;
+        stopped.push(early_stop());
+        let scan = scanned(&stopped);
+        let work = validation_work_units(&serde_json::Map::new());
+        for (id, name, limit) in [
+            (
+                "015-bootstrap-metadata-scan-stop-at-bound",
+                "maxMetadataScanUnits",
+                scan,
+            ),
+            (
+                "015-bootstrap-metadata-scan-stop-exceeded",
+                "maxMetadataScanUnits",
+                scan - 1,
+            ),
+            (
+                "015-bootstrap-validation-work-without-section-at-bound",
+                "maxValidationWorkUnits",
+                work,
+            ),
+            (
+                "015-bootstrap-validation-work-without-section-exceeded",
+                "maxValidationWorkUnits",
+                work - 1,
+            ),
+        ] {
+            assert_eq!(
+                bootstrap_bound(id, "artifactBootstrap", name),
+                limit,
+                "{id}"
+            );
+        }
+    }
+
+    /// The other declaration's case adds a second declaration that
+    /// references the submitted policy, which the selected one does not.
+    #[test]
+    fn the_other_declaration_references_the_submitted_policy() {
+        let storefront = other_declaration_policy();
+        let profiles = storefront.config["profiles"].as_object().unwrap();
+        assert_eq!(profiles.len(), 2);
+        let submitted = reference_value(&tuple_of(&storefront.members[0]));
+        let referencing = profiles
+            .values()
+            .filter(|declaration| declaration["policies"]["resourceLimits"] == submitted)
+            .count();
+        assert_eq!(referencing, 1);
+        assert_ne!(
+            policy(&mut other_declaration_policy(), "resourceLimits").clone(),
+            submitted
+        );
+    }
+
+    /// The duplicated policy is the invalid one: its body has no section.
+    #[test]
+    fn the_duplicate_is_of_an_invalid_policy() {
+        let storefront = duplicate_invalid();
+        let (first, second) = (&storefront.members[0], storefront.members.last().unwrap());
+        assert_eq!(first, second);
+        assert!(first["body"]["content"].get(SECTION).is_none());
+    }
+
+    /// The policy that needs more than the capability needs one requested
+    /// locale more than it allows.
+    #[test]
+    fn the_incompatible_policy_needs_one_more() {
+        for side in ["file", "programmatic"] {
+            let details = &findings(outcome(
+                "015-bootstrap-requested-set-bound-above-capability",
+                side,
+            ))[0]["details"];
+            let number = |name: &str| details[name].as_str().unwrap().parse::<u64>().unwrap();
+            assert_eq!(number("required"), number("available") + 1, "{side}");
+        }
+    }
+
+    /// The largest bound admitted is the largest a bound can be: one more is
+    /// no bound.
+    #[test]
+    fn the_largest_admitted_bound_is_the_largest_bound() {
+        use crate::input_limits::{Bound, BoundFailure};
+        assert!(Bound::admit(LARGEST).is_ok());
+        assert_eq!(
+            Bound::admit(LARGEST + 1),
+            Err(BoundFailure::Unrepresentable)
+        );
+    }
+
+    /// Each invalid form is a Finding of its own: the member of no envelope,
+    /// the trust policy of another specification revision, and the Target
+    /// Profile of a specification its body does not admit are each an
+    /// invalid envelope.
+    #[test]
+    fn each_invalid_form_is_a_finding_of_its_own() {
+        for side in ["file", "programmatic"] {
+            let mut reasons = std::collections::BTreeMap::new();
+            for finding in findings(outcome(FORMS.0, side)) {
+                *reasons
+                    .entry(finding["key"]["reason"].as_str().unwrap().to_owned())
+                    .or_insert(0) += 1;
+            }
+            assert_eq!(
+                reasons,
+                [
+                    ("conflicting-content".to_owned(), 1),
+                    ("envelope-invalid".to_owned(), 4),
+                    ("kind-unsupported".to_owned(), 1),
+                ]
+                .into_iter()
+                .collect(),
+                "{side}"
+            );
+        }
+    }
+
+    /// The case of the invalid forms keeps the storefront's members first,
+    /// in their order.
+    #[test]
+    fn the_invalid_forms_keep_the_storefront_s_order() {
+        let storefront = Storefront::new();
+        let forms = invalid_forms(false);
+        let kept = storefront.members.len();
+        let identities = |members: &[Value]| {
+            members
+                .iter()
+                .map(|member| member["body"]["identity"].clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            identities(&forms.members[..kept]),
+            identities(&storefront.members)
+        );
+    }
 }

@@ -141,8 +141,9 @@ export const CANARIES = [
 ]
 
 /**
- * The canaries a text holds, as given or as the lowercase hexadecimal SHA-256
- * of their UTF-8 bytes.
+ * The canaries a text holds, as given, as the lowercase hexadecimal of their
+ * UTF-8 bytes, as an opaque value retains a non-secret identity, or as the
+ * lowercase hexadecimal SHA-256 of those bytes.
  *
  * @param text - The text, such as an expected outcome's.
  * @param canaries - The canaries.
@@ -152,5 +153,45 @@ export const heldCanaries = (text, canaries) =>
   canaries.filter(
     canary =>
       text.includes(canary) ||
+      text.includes(Buffer.from(canary, 'utf8').toString('hex')) ||
       text.includes(createHash('sha256').update(canary, 'utf8').digest('hex'))
   )
+
+/**
+ * What is wrong with an expected outcome that holds a canary: one problem for
+ * each canary it holds, as given, as its hexadecimal, or as its SHA-256.
+ *
+ * @param path - The expected outcome's path, for messages.
+ * @param expected - The expected outcome.
+ * @param canaries - The canaries, the suite's by default.
+ * @returns The problems, none when it holds no canary.
+ */
+export const canaryProblems = (path, expected, canaries = CANARIES) =>
+  heldCanaries(JSON.stringify(expected), canaries).map(
+    canary => `${path}: holds the canary ${canary}, its hexadecimal, or its SHA-256`
+  )
+
+/**
+ * The texts an entry fixture submits: its own JSON, and that of each body it
+ * references.
+ *
+ * @param input - The entry fixture.
+ * @param bodies - The value of each body it references, in its order,
+ *   undefined for one that is no JSON file.
+ * @returns The texts.
+ */
+export const submittedTexts = (input, bodies) => [
+  JSON.stringify(input),
+  ...bodies.map(body => JSON.stringify(body ?? null))
+]
+
+/**
+ * The canaries no text the entry fixtures submit holds, beside which no
+ * expected outcome's leaving them out shows that the resolver keeps them out.
+ *
+ * @param texts - The texts the entry fixtures submit.
+ * @param canaries - The canaries, the suite's by default.
+ * @returns Each canary no text holds, in the canaries' order.
+ */
+export const unsubmittedCanaries = (texts, canaries = CANARIES) =>
+  canaries.filter(canary => !texts.some(text => text.includes(canary)))

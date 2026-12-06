@@ -39,18 +39,18 @@
  * bytes or orders, expects its original's outcome, Shared projection, and
  * Shared terminal state on each side both pair, and each secret an entry
  * submits without marking it non-secret is in an entry fixture and in no
- * expected outcome, neither as given nor as its SHA-256. Each Handoff Vector
- * names a listed Resolver Case whose every expected outcome is checked and
- * gives the vector's facts and bindings, each Group ID selection vector
- * concludes what 015's selection rules conclude from its selectors, each
- * negotiation vector what 015's portable lookup concludes from its
- * preferences, each source-locale vector the source locale 015's rules give
- * its Intent, each fallback vector the complete fallback order, and each
- * coverage vector what 015's coverage rules conclude for its requirement;
- * each vector belongs to one of those families and its consumer inputs have
- * the members and forms the family gives them. Each row of the obligation
- * table is one inactive manifest, and nothing activates an evaluated row. It
- * does not read the design document.
+ * expected outcome, neither as given, nor as its hexadecimal, nor as its
+ * SHA-256. Each Handoff Vector names a listed Resolver Case whose every
+ * expected outcome is checked and gives the vector's facts and bindings,
+ * each Group ID selection vector concludes what 015's selection rules
+ * conclude from its selectors, each negotiation vector what 015's portable
+ * lookup concludes from its preferences, each source-locale vector the
+ * source locale 015's rules give its Intent, each fallback vector the
+ * complete fallback order, and each coverage vector what 015's coverage
+ * rules conclude for its requirement; each vector belongs to one of those
+ * families and its consumer inputs have the members and forms the family
+ * gives them. Each row of the obligation table is one inactive manifest, and
+ * nothing activates an evaluated row. It does not read the design document.
  */
 
 import { createHash } from 'node:crypto'
@@ -70,13 +70,14 @@ import {
   vectorNotation
 } from './suite-admission.mjs'
 import {
-  CANARIES,
   SIDES,
   TWINS,
-  heldCanaries,
+  canaryProblems,
   loneEntryProblems,
   sameSharedResult,
-  twinProblems
+  submittedTexts,
+  twinProblems,
+  unsubmittedCanaries
 } from './suite-resolver.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -1642,8 +1643,10 @@ for (const entry of index.value.resolverCases ?? []) {
     }
     values[side] = submitted(input, side)
     entryTexts.push(
-      JSON.stringify(input),
-      ...references(input ?? {}).map(body => JSON.stringify(named(body) ?? null))
+      ...submittedTexts(
+        input,
+        references(input ?? {}).map(body => named(body))
+      )
     )
     referenced(own?.expectedOutcomeFixture, entry.path)
     const expected = named(own?.expectedOutcomeFixture)
@@ -1651,8 +1654,8 @@ for (const entry of index.value.resolverCases ?? []) {
       continue
     }
     expectedOutcomes += 1
-    for (const canary of heldCanaries(JSON.stringify(expected), CANARIES)) {
-      fail(`${own.expectedOutcomeFixture.path}: holds the canary ${canary} or its SHA-256`)
+    for (const problem of canaryProblems(own.expectedOutcomeFixture.path, expected)) {
+      fail(problem)
     }
     const wrong = outcomeWrong(expected)
     if (wrong !== undefined) {
@@ -1777,10 +1780,8 @@ for (const own of resolverListing.values()) {
 
 // Each canary is submitted by an entry fixture, so that no expected outcome
 // holding it shows the resolver leaves it out.
-for (const canary of CANARIES) {
-  if (!entryTexts.some(text => text.includes(canary))) {
-    fail(`index: no entry fixture submits the canary ${canary}`)
-  }
+for (const canary of unsubmittedCanaries(entryTexts)) {
+  fail(`index: no entry fixture submits the canary ${canary}`)
 }
 
 // Each twin is listed beside its original, and on each side both pair it

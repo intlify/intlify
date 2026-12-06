@@ -568,4 +568,17 @@ mod tests {
                 .all(|row| row["record"]["state"] == "not-evaluated"));
         }
     }
+
+    /// The case without the conformance payload leaves out that payload
+    /// alone: the markers payload is still submitted.
+    #[test]
+    fn the_conformance_missing_case_leaves_out_its_payload_alone() {
+        let (case, _) = run_of("015-locale-data-conformance-missing");
+        let payloads = case.common[SafeOriginKind::LocaleCanonicalizationData.id()]["input"]
+            ["payloads"]
+            .as_object()
+            .unwrap();
+        assert!(!payloads.contains_key("conformance.json"));
+        assert!(payloads.contains_key("markers.postcard"));
+    }
 }

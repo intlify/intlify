@@ -577,4 +577,67 @@ mod tests {
             assert_eq!(primary(own), kept, "{side}");
         }
     }
+
+    /// Each first-over case is the first past its bound: at one more, the
+    /// domain it exhausts holds in the entry that counts the least; the
+    /// exact case sets each bound a first-over case exceeds, each the first
+    /// that holds: at one less, some entry exhausts the Entry domain; and
+    /// the path-dropped case sets the segments one below the path's, which
+    /// is kept at one more.
+    #[test]
+    fn each_case_is_one_past_or_at_what_holds() {
+        use crate::construction::resolver::committed;
+        let constructed = committed();
+        let counts = counts(constructed);
+        let runs = |storefront: &Storefront| {
+            [storefront.file(), storefront.programmatic()]
+                .map(|entry| run(constructed, storefront, &entry))
+        };
+        for &(id, name, limit) in &OVER {
+            let domain = if id.starts_with("015-evidence-shared-") {
+                ReportingDomain::Shared
+            } else {
+                ReportingDomain::Entry
+            };
+            let storefront = Storefront::new().with_bootstrap(METADATA, name, limit(&counts) + 1);
+            assert!(
+                runs(&storefront)
+                    .iter()
+                    .any(|outcome| !super::exhausted(outcome, domain)),
+                "{id}"
+            );
+        }
+        let exact = at_counts(&counts);
+        assert_eq!(
+            exact.iter().map(|&(name, _)| name).collect::<BTreeSet<_>>(),
+            OVER.iter()
+                .map(|&(_, name, _)| name)
+                .collect::<BTreeSet<_>>()
+        );
+        for (name, limit) in exact {
+            let storefront = Storefront::new().with_bootstrap(METADATA, name, limit - 1);
+            assert!(
+                runs(&storefront)
+                    .iter()
+                    .any(|outcome| super::exhausted(outcome, ReportingDomain::Entry)),
+                "{name}"
+            );
+        }
+        let segments = entry_path(constructed);
+        let (dropped, _) = run_of("015-evidence-path-dropped");
+        assert_eq!(
+            dropped.common[crate::resolver::origin::SafeOriginKind::ImplementationCapability.id()]
+                ["input"]["json"]["bootstrapOnly"][METADATA]["maxLogicalPathSegments"],
+            (segments - 1).to_string()
+        );
+        let kept = Storefront::new().with_bootstrap(METADATA, "maxLogicalPathSegments", segments);
+        let (Side::Paired(file), Side::Paired(programmatic)) = number(&kept) else {
+            unreachable!("both entries are paired")
+        };
+        assert!([file, programmatic].iter().any(|entry| {
+            let outcome = run(constructed, &kept, entry);
+            let mut carried = evidence(&outcome);
+            carried.any(|evidence| evidence["path"].is_array())
+        }));
+    }
 }

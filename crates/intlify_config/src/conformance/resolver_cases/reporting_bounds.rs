@@ -890,4 +890,147 @@ mod tests {
             assert_eq!(outcome["outcome"], "blocked", "{id}");
         }
     }
+
+    /// Each bound of `group`, by its name, in the order the limits list it.
+    fn every(group: Group) -> Vec<(&'static str, &'static str)> {
+        limits()
+            .bounds()
+            .into_iter()
+            .filter(|(id, _)| id.group == group)
+            .map(|(id, _)| (group.path(), id.name))
+            .collect()
+    }
+
+    /// The inadmissible exact case sets every bound of the Entry domain, in
+    /// its order, and the storefront's and the blocked storefront's exact
+    /// cases together every bound of both domains.
+    #[test]
+    fn the_exact_cases_set_every_diagnostic_bound() {
+        let named = |bounds: &[(Group, &'static str)]| {
+            bounds
+                .iter()
+                .map(|&(group, name)| (group.path(), name))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(named(&ENTRY_BOUNDS), every(ENTRY));
+        let mut together = named(&VOLUME_BOUNDS);
+        together.extend(named(&FINDING_BOUNDS));
+        together.sort_unstable();
+        together.dedup();
+        let mut both = every(ENTRY);
+        both.extend(every(SHARED));
+        both.sort_unstable();
+        assert_eq!(together, both);
+    }
+
+    /// Each first-over case's ID names the bounds its rule sets: the bound
+    /// after its domain, or after none for both domains.
+    #[test]
+    fn each_first_over_case_s_id_names_its_bounds() {
+        const NAMES: [(&str, &str); 10] = [
+            ("occurrences", "maxFindingOccurrences"),
+            ("findings", "maxFindings"),
+            ("related-per-group", "maxRelatedEvidencePerOccurrenceGroup"),
+            ("related-occurrences", "maxRelatedEvidenceOccurrences"),
+            ("evidence-bytes", "maxSingleEvidenceBytes"),
+            ("total-evidence-bytes", "maxTotalEvidenceBytes"),
+            ("status", "maxEvaluationStatusEntries"),
+            ("causes-per-status", "maxSuppressionCausesPerStatus"),
+            ("cause-occurrences", "maxSuppressionCauseOccurrences"),
+            ("bytes", "maxTotalCanonicalBytes"),
+        ];
+        let bound = |token: &str| {
+            NAMES
+                .iter()
+                .find(|&&(own, _)| own == token)
+                .map_or_else(|| panic!("no bound is {token}"), |&(_, name)| name)
+        };
+        let mut over = 0;
+        for &(id, _, _, rule) in &CASES {
+            let Rule::Over(bounds) = rule else {
+                continue;
+            };
+            over += 1;
+            let token = id
+                .strip_prefix("015-reporting-")
+                .and_then(|name| name.strip_suffix("-exceeded"))
+                .unwrap();
+            let expected = match token.split_once('-') {
+                Some(("entry", rest)) => vec![(ENTRY, bound(rest))],
+                Some(("shared", rest)) => vec![(SHARED, bound(rest))],
+                _ => vec![(ENTRY, bound(token)), (SHARED, bound(token))],
+            };
+            assert_eq!(bounds, &expected[..], "{id}");
+        }
+        assert_eq!(over, 14);
+    }
+
+    /// The records cases stop at every kind each domain records after its
+    /// statuses: a slice that holds only statuses before one of those kinds
+    /// is refused at that kind's first record.
+    #[test]
+    fn the_records_cases_stop_at_every_kind_after_the_statuses() {
+        use crate::conformance::resolution::{ENTRY as ENTRY_ARRAYS, SHARED as SHARED_ARRAYS};
+        let stops = CASES
+            .iter()
+            .filter_map(|&(_, _, _, rule)| match rule {
+                Rule::Records(kinds) => Some(kinds),
+                _ => None,
+            })
+            .flatten()
+            .map(|&(domain, kind)| (domain.id(), kind.id()))
+            .collect::<std::collections::BTreeSet<_>>();
+        let after = |domain: ReportingDomain, arrays: &[(&str, RecordKind)]| {
+            arrays[2..]
+                .iter()
+                .map(move |&(_, kind)| (domain.id(), kind.id()))
+                .collect::<Vec<_>>()
+        };
+        let mut every = after(ReportingDomain::Entry, &ENTRY_ARRAYS);
+        every.extend(after(ReportingDomain::Shared, &SHARED_ARRAYS));
+        assert_eq!(stops, every.into_iter().collect());
+    }
+
+    /// An exact bound counted once is set to one: only a bound no entry
+    /// counts is left at room.
+    #[test]
+    fn an_exact_bound_counted_once_is_set() {
+        let owner = json!({ "phase": "group-resolution", "subjectKind": "k", "subject": { "token": "t" }, "check": "c" });
+        let once = [json!({ "resolutionEvidence": { "shared": {
+            "findings": [{ "owner": owner, "record": { "key": "k" } }],
+        } } })];
+        assert_eq!(
+            Rule::At(&[(SHARED, "maxFindings"), (SHARED, "maxFindingOccurrences")]).bounds(&once),
+            vec![(SHARED, "maxFindings", 1)]
+        );
+    }
+
+    /// Each recount sets its records bound under the selected policy alone:
+    /// the capability keeps the scenario's room, which the policy's bound is
+    /// below.
+    #[test]
+    fn each_recount_s_capability_keeps_room() {
+        use crate::resolver::origin::SafeOriginKind as Kind;
+        for (id, domain) in [
+            ("015-reporting-entry-recount-exceeded", "entry"),
+            ("015-reporting-shared-recount-exceeded", "shared"),
+        ] {
+            let (case, _) = run_of(id);
+            let capability = &case.common[Kind::ImplementationCapability.id()]["input"]["json"]
+                ["policyComparable"]["diagnostics"][domain]["maxRecords"];
+            let member = &case.common[Kind::ProfileResolutionArtifactCollection.id()]["input"]
+                ["members"][0]["bytes"];
+            let policy: Value = serde_json::from_slice(&crate::conformance::fixture::decode(
+                member.as_str().unwrap(),
+            ))
+            .unwrap();
+            let policy = &policy["body"]["content"][crate::resolver::limits::SECTION]
+                ["diagnostics"][domain]["maxRecords"];
+            let section = limits().section();
+            let room = &section["diagnostics"][domain]["maxRecords"];
+            assert_eq!(capability, room, "{id}");
+            let number = |bound: &Value| bound.as_str().unwrap().parse::<u64>().unwrap();
+            assert!(number(policy) < number(room), "{id}");
+        }
+    }
 }

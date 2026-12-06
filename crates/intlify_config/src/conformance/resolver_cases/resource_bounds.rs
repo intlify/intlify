@@ -201,4 +201,31 @@ mod tests {
             assert_eq!(found[0]["details"]["limit"], (raw - 1).to_string());
         }
     }
+
+    /// The twin reverses each target's requested locales too, and its own
+    /// case submits it, not its original's configuration.
+    #[test]
+    fn the_twin_reverses_each_target_s_locales_and_is_its_own_input() {
+        let storefront = Storefront::new();
+        let twin = reordered(Storefront::new());
+        for target in ["browser", "server"] {
+            let locales = |storefront: &Storefront| {
+                storefront.config["profiles"][SELECTED]["targetProfiles"][target]
+                    ["requestedLocales"]
+                    .as_array()
+                    .unwrap()
+                    .clone()
+            };
+            let mut reversed = locales(&storefront);
+            reversed.reverse();
+            assert_ne!(locales(&twin), locales(&storefront), "{target}");
+            assert_eq!(locales(&twin), reversed, "{target}");
+        }
+        let submitted = |id: &str| match &run_of(id).0.file {
+            super::super::Side::Paired(input) => input.clone(),
+            super::super::Side::Unpaired(_) => unreachable!("{id} pairs its file entry"),
+        };
+        let (twin, original) = REORDERED;
+        assert_ne!(submitted(twin), submitted(original));
+    }
 }

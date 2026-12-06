@@ -897,6 +897,28 @@ mod tests {
         beside(node(&json!({ "a": 1 })), vec![("a", Node::Null)]);
     }
 
+    #[test]
+    #[should_panic(expected = "one 1")]
+    fn replacing_a_text_that_occurs_twice_is_refused() {
+        replaced(b"[1,1]", "1", "2");
+    }
+
+    #[test]
+    #[should_panic(expected = "one Project ID")]
+    fn bytes_that_spell_two_project_ids_are_refused() {
+        project_id_at(br#"{"projectId":"a","x":{"projectId":"b"}}"#);
+    }
+
+    #[test]
+    #[should_panic(expected = "one web group")]
+    fn a_profile_that_spells_its_web_group_twice_is_refused() {
+        let mut storefront = Storefront::new();
+        let app = &mut storefront.config["profiles"][SELECTED];
+        let web = app["deploymentGroups"]["web"].clone();
+        app["x"] = json!({ "web": web });
+        repeated(&storefront);
+    }
+
     /// A lone surrogate key and the least integer past the portable ones,
     /// in the file and as their markers in the Snapshot, are refused alike
     /// for those two reasons before any value; negative zero and zero reach
@@ -951,6 +973,25 @@ mod tests {
         assert!(serde_json::from_str::<Value>(&format!("{{{NUMBERS}}}")).is_ok());
     }
 
+    /// The file spells the greatest portable integer, past which the next
+    /// integer is not portable, and negative zero, which reads as the zero
+    /// the Snapshot holds: a spelling its value does not keep.
+    #[test]
+    fn the_file_spells_the_greatest_portable_integer_and_negative_zero() {
+        use crate::materialize::PortableNumber;
+        let spelled = format!("{{{NUMBERS}}}");
+        let value: Value = serde_json::from_str(&spelled).unwrap();
+        let numbers = value["x-number"].as_array().unwrap();
+        assert_eq!(numbers.len(), 2);
+        let greatest = numbers[0].as_f64().unwrap();
+        assert!(PortableNumber::new(greatest).is_some());
+        assert!(PortableNumber::new(greatest + 1.0).is_none());
+        assert!(numbers[1]
+            .as_f64()
+            .is_some_and(|zero| zero.abs() < f64::EPSILON));
+        assert_ne!(serde_json::to_string(&value).unwrap(), spelled);
+    }
+
     /// The members written more than once are refused for each later member
     /// of a name, the profile's and the group's under their safe paths
     /// first, then the undeclared one's twice under its redacted path, each
@@ -995,11 +1036,24 @@ mod tests {
         );
     }
 
+    /// The web group is written twice in the first profile, before the
+    /// escaped key writes the profile again, so that the members of a member
+    /// a later one of its name follows are read for their own repetitions;
+    /// the second profile writes it once.
+    #[test]
+    fn the_web_group_is_repeated_in_the_profile_a_later_one_follows() {
+        let text = String::from_utf8(repeated(&Storefront::new())).unwrap();
+        let second = text.find(&format!(r#""{}pp":"#, escape(0x61))).unwrap();
+        assert_eq!(text[..second].matches(r#""web":"#).count(), 2);
+        assert_eq!(text[second..].matches(r#""web":"#).count(), 1);
+    }
+
     /// Each Snapshot marker is reported where it stands: the default
     /// locale's under its safe path before those below the undeclared member,
     /// whose redacted path keeps both members; the key past its bound at the
     /// object that owns it, its witness one past the limit; and the largest
-    /// witness a terminal marker can name.
+    /// witness a terminal marker can name, in place of the configuration's
+    /// last node.
     #[test]
     fn each_snapshot_marker_is_reported_where_it_stands() {
         let markers = outcome("015-entry-snapshot-undeclared-markers", "programmatic");
@@ -1070,6 +1124,10 @@ mod tests {
         let finding = findings(max)[0];
         assert_eq!(finding["details"]["limit"], (u64::MAX - 1).to_string());
         assert_eq!(finding["details"]["actual"], u64::MAX.to_string());
+        assert_eq!(
+            occurrences(max)[0]["primary"]["path"],
+            json!([{ "safe-member": "schemaVersion" }])
+        );
     }
 
     /// The source of an entry it does not mark non-secret is named by a
@@ -1103,6 +1161,22 @@ mod tests {
                 !holds(InvocationStale, earlier, later, committed()),
                 "{side}"
             );
+        }
+    }
+
+    /// The regrouped case changes, beside the case it relates to, whose
+    /// identities carry the same marks, the payload of each identity alone.
+    #[test]
+    fn the_regrouped_case_renames_the_identities_of_the_case_it_relates_to() {
+        let cases = super::super::all(committed());
+        let case = |id: &str| cases.iter().find(|case| case.id == id).unwrap();
+        let regrouped = case("015-entry-sources-unmarked-regrouped");
+        let other = case(regrouped.relations[0].case);
+        for ((side, own), (_, base)) in regrouped.sides().into_iter().zip(other.sides()) {
+            let (Side::Paired(own), Side::Paired(base)) = (own, base) else {
+                panic!("both cases pair their {side} entries")
+            };
+            assert_eq!(*own, renamed(base.clone(), REGROUPED), "{side}");
         }
     }
 
@@ -1190,8 +1264,65 @@ mod tests {
         assert_eq!(labelled, 3);
     }
 
+    /// Beside the storefront, each coverage rule's Evidence names a span of
+    /// its own, so that no rule's span stands for another's.
+    #[test]
+    fn each_rule_s_evidence_names_a_span_of_its_own() {
+        use std::collections::{BTreeMap, BTreeSet};
+        let checked = outcome("015-entry-call-site-checked", "programmatic");
+        let spans = checked["resolutionEvidence"]["entry"]["evidenceIndex"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| &row["record"])
+            .filter_map(|record| {
+                let pointer = record["value"]["exact-json-pointer"].as_str()?;
+                pointer
+                    .starts_with("/profiles/app/coverage/rules/")
+                    .then(|| (pointer.to_owned(), record["span"].to_string()))
+            })
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(spans.len(), 3);
+        assert_eq!(spans.values().collect::<BTreeSet<_>>().len(), 3);
+    }
+
+    /// Each case of an entry's identity or sidecar declares, to the case it
+    /// relates to, each relation kind that holds on every side both pair,
+    /// and no other.
+    #[test]
+    fn each_relation_declares_each_kind_that_holds() {
+        use crate::conformance::case::RelationKind;
+        for id in [
+            UNMARKED,
+            "015-entry-sources-unmarked-regrouped",
+            "015-entry-call-site-checked",
+        ] {
+            let (case, later) = run_of(id);
+            let other = case.relations[0].case;
+            assert!(
+                case.relations.iter().all(|relation| relation.case == other),
+                "{id}"
+            );
+            let (_, earlier) = run_of(other);
+            let declared = case
+                .relations
+                .iter()
+                .map(|relation| relation.kind)
+                .collect::<Vec<_>>();
+            for kind in RelationKind::ALL {
+                let holds = later.iter().all(|(side, later)| {
+                    let (_, earlier) = earlier.iter().find(|(own, _)| own == side).unwrap();
+                    holds(kind, earlier, later, committed())
+                });
+                assert_eq!(declared.contains(&kind), holds, "{id} {}", kind.id());
+            }
+        }
+    }
+
     /// The canaries are in their case's entries and in no expected outcome of
-    /// any case, neither as given nor as the SHA-256 of their bytes.
+    /// any case, neither as given, nor as the hexadecimal of their bytes, as
+    /// an opaque value retains a non-secret identity, nor as the SHA-256 of
+    /// their bytes.
     #[test]
     fn the_canaries_are_in_no_expected_outcome() {
         let hashed = CANARIES.map(|canary| {
@@ -1199,13 +1330,19 @@ mod tests {
                 canary.as_bytes(),
             ))
         });
+        let opaque = CANARIES.map(|canary| hex(canary.as_bytes()));
         for (case, done) in super::super::tests::runs() {
             for (side, done) in done {
                 let text = done.outcome.to_string();
-                for (canary, hashed) in CANARIES.iter().zip(&hashed) {
+                for ((canary, hashed), opaque) in CANARIES.iter().zip(&hashed).zip(&opaque) {
                     assert!(!text.contains(canary), "{} {side} {canary}", case.id);
                     assert!(
                         !text.contains(hashed.as_str()),
+                        "{} {side} {canary}",
+                        case.id
+                    );
+                    assert!(
+                        !text.contains(opaque.as_str()),
                         "{} {side} {canary}",
                         case.id
                     );
@@ -1350,8 +1487,8 @@ mod tests {
 
     /// A mapping writes each edge of its path as a key or an index, beside
     /// its role and its span; a sidecar holds its identity, its revision, its
-    /// source, and a locator only when given; and a path below the profile
-    /// starts at its declaration.
+    /// source, and a locator only when given; a path below the profile
+    /// starts at its declaration; and the spans case gives a negative span.
     #[test]
     fn a_sidecar_holds_its_mappings_and_its_locator() {
         let mapped = mapping(&rule(2), "node", (-1, 3));
@@ -1386,5 +1523,11 @@ mod tests {
         assert_eq!(rule_mappings().len(), 3);
         assert_eq!(span_mappings().len(), 10);
         assert_eq!(note_mappings().len(), 2);
+        // Among the candidates that are no span, one starts before the source.
+        assert!(span_mappings()
+            .iter()
+            .any(|mapping| mapping["span"]["start"]
+                .as_i64()
+                .is_some_and(|start| start < 0)));
     }
 }

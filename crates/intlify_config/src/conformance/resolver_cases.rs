@@ -1809,7 +1809,7 @@ mod tests {
     }
 
     /// A file-only case names the reason its file entry is file-only: a
-    /// case of raw JSON syntax submits bytes that are no JSON, one of a
+    /// case of raw JSON syntax submits UTF-8 that is no JSON, one of a
     /// duplicate member bytes whose complete value strict file entry parses
     /// and refuses for a repeated member, whatever else it refuses, and one of
     /// a malformed encoding bytes that are no UTF-8.
@@ -1827,6 +1827,7 @@ mod tests {
             let bytes = crate::conformance::fixture::decode(bytes.as_str().unwrap());
             match *reason {
                 "raw-json-syntax" => {
+                    assert!(std::str::from_utf8(&bytes).is_ok(), "{}", case.id);
                     assert!(
                         serde_json::from_slice::<Value>(&bytes).is_err(),
                         "{}",
@@ -2087,5 +2088,37 @@ mod tests {
         ] {
             assert!(text.lines().any(|own| own == line), "{line}\n{text}");
         }
+    }
+
+    /// A file-only case of raw JSON syntax submits bytes strict file entry
+    /// stops at their syntax, before any value it could refuse for another
+    /// reason.
+    #[test]
+    fn a_raw_syntax_case_stops_strict_file_entry_at_its_syntax() {
+        let mut syntax = 0;
+        for case in &all(committed()) {
+            let (Side::Unpaired(reason), Side::Paired(file)) = (&case.programmatic, &case.file)
+            else {
+                continue;
+            };
+            if *reason != "raw-json-syntax" {
+                continue;
+            }
+            syntax += 1;
+            let bytes = &file["configuration-file"]["input"]["bytes"]["bytes"];
+            let bytes = crate::conformance::fixture::decode(bytes.as_str().unwrap());
+            let refused = materialize_file(Arc::from(&bytes[..]), counts_room())
+                .err()
+                .map(|error| error.reason);
+            assert!(
+                matches!(
+                    refused,
+                    Some(crate::materialize::InputFailure::Syntax { .. })
+                ),
+                "{}",
+                case.id
+            );
+        }
+        assert!(syntax > 0);
     }
 }
