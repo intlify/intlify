@@ -27,7 +27,7 @@ The initial deliverable is an internal local-host integration with a bounded fil
 
 ## Non-Goals
 
-- Public command spellings, package/import names, install flows, repository-wide discovery, monorepo selection UX, bundler plugins, watch scheduling, or CI/release automation.
+- Public command spellings, package/import names other than the [JavaScript package and import entries](#javascript-package-and-import-entries), install flows, repository-wide discovery, monorepo selection UX, bundler plugin behavior, watch scheduling, or CI/release automation.
 - Completing 015 policy bodies, 017's later artifact families, or the authentication/signature profiles deferred by 018.
 - Translation synchronization, governance decisions, Release assembly, generated-code execution, or claiming the complete 028 scenario; the Store and destination adapters below reuse this host's persistence protocol without redefining 021 or 025 semantics.
 - Cross-owner/library operations, remote storage, network filesystems, distributed writers, or cross-process transfer of live authorization capabilities.
@@ -245,6 +245,18 @@ Inspection may report what is proved without mutating state. Clearing a proved m
 
 For a crash/restart, the adapter uses the same procedure under a newly established local session. If its admitted storage profile cannot guarantee a complete old-or-new pointer or the required installed objects, it cannot claim this durable profile. Fault injection tests establish protocol behavior; power-loss claims additionally depend on the declared platform/storage guarantees.
 
+## JavaScript Package and Import Entries
+
+The JavaScript distribution is one npm package named `intlify`. Application code reaches it through the import entries below, and a specifier is reserved only when this table names it.
+
+| Entry | Role | Constraint |
+| --- | --- | --- |
+| `intlify` | 016's authoring intrinsics `intent`, `mf2`, and `noIntent` | Exports authoring intrinsics only, so lowering can remove a whole import from this entry. It never exports a value that exists at run time |
+| `intlify/runtime` | The application-facing execution API that creates locale-bound formatting contexts | Its exported names stay with 027; none is reserved here |
+| `intlify/vite` | The Vite build integration | Its options are not reserved |
+
+A build integration admits exactly the exports of the `intlify` entry as 016's intrinsic module/export mapping. A re-export or another specifier is not recognized by implication. A later entry, such as a framework integration or another bundler, is added to this table by the design that owns it. The existing `@intlify/*` packages, the package that carries the command line, native binding packaging, versioning, and the release flow are outside this section.
+
 ## Failures, Limits, and Disclosure
 
 Preserve separate acquisition, 015 input, 016 semantic, 017 representation/integrity, 018 authorization, storage-capability, busy/stale-state, cancellation, and publication-outcome causes. A conflict is not a successful no-op. Missing credentials/authority are not invalid MF2, and a successful in-memory plan is not a completed durable write.
@@ -321,10 +333,11 @@ An implementation plan should deliver private codecs/fixtures, acquisition and r
 | 029-009 | Require real persistence, failure, and scoped 026 evidence | File output or mock success alone cannot establish safe persistent identity |
 | 029-010 | Reuse the generation, pointer, and outcome protocol for the local Store lineage and Release destination instead of designing separate storage models | One tested persistence protocol serves registry, Store, and Release without new authority or semantics |
 | 029-011 | Let the local host derive edit evidence from the retained and captured bytes of one source unit as a line-level shortest edit script, checked by the same 016 verifier as supplied evidence | Ordinary edits keep their Intent IDs without recorded editor operations, while a derivation cannot manufacture continuity, newness, or absence |
+| 029-012 | Name the JavaScript package `intlify` and fix its first import entries: the root for authoring intrinsics only, `intlify/runtime`, and `intlify/vite` | Import specifiers stay in application source once published, and an intrinsic-only root lets lowering remove the whole import |
 
 ## Deferred Follow-Up Notes
 
-- Public commands, authoring package names, configuration discovery, monorepo/worktree enrollment UX, installation, watch/dev scheduling, CI, packaging, and release sequencing.
+- Public commands, package and entry names beyond the JavaScript ones above, configuration discovery, monorepo/worktree enrollment UX, installation, watch/dev scheduling, CI, packaging, and release sequencing.
 - Complete 015 policy/bootstrap input adoption, shared portable provenance formats, remote/cross-process authorization, alternative storage backends, and wider platform durability profiles.
 - Authenticated import of registry history, recovery/rollback selection, source-control merges, destination migration, history compaction, retention policy, and garbage collection. Transaction outcome resolution above does not implement these.
 - 028's translation supply/governance decisions, build/export, Release assembly, browser execution, and later TMS integrations under their owning specifications; the local Store and Release destination adapters above cover only their persistence.

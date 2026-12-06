@@ -643,7 +643,7 @@ Swift, Kotlin/Java, C/C++, Go, .NET, and other bindings remain ergonomic adapter
 
 ## Candidate Component Boundaries
 
-Exact package names are not frozen, but the intended ownership split is:
+Exact crate names are not frozen. [029](./029-intlify-product-workflow-and-packaging-design.md#javascript-package-and-import-entries) names the JavaScript package and its import entries. The intended ownership split is:
 
 ```text
 crates/
@@ -651,7 +651,7 @@ crates/
   intlify_runtime     # artifact admission, Localizer, handles, caches, outcomes
 
 packages/
-  @intlify/runtime    # JavaScript application API and common adapter specifications
+  intlify/runtime     # JavaScript application API and common adapter specifications
   target adapters     # browser, server, framework, native bindings as needed
 ```
 
