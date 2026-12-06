@@ -26,8 +26,9 @@ jobs:
   # The same script decides whether the configuration tests run: the
   # intlify_config tests, the checks of its committed artifacts, and its
   # benchmark smoke, the slowest steps. A pull request runs them only when it
-  # changes what they read or run on (the script's configTestInputs); every
-  # push and manual run runs them.
+  # changes what they read or run on (the script's configTestInputs, and the
+  # parts of Cargo.lock and package.json in configTestParts); every push and
+  # manual run runs them.
   changes:
     runs-on: ubuntu-latest
     name: Detect changes
