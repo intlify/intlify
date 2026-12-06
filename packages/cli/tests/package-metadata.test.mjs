@@ -138,7 +138,8 @@ test('root package exposes CLI local validation entry points', async () => {
   expect(pkg.scripts.release).toContain('"packages/format-wasm/package.json"')
   expect(pkg.scripts.release).toContain('"packages/cli/package.json"')
   expect(pkg.scripts.release).toContain('"packages/cli-native/package.json"')
-  expect(pkg.scripts.test).toContain('cargo test -p intlify_cli --all-targets')
+  expect(pkg.scripts.test).toContain('vp run test:except-config')
+  expect(pkg.scripts['test:except-config']).toContain('cargo test -p intlify_cli --all-targets')
 })
 
 test('legacy per-target native package skeletons are not checked in', async () => {

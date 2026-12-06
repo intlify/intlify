@@ -22,12 +22,20 @@ jobs:
   # tests. scripts/detect-docs-only-change.mjs decides, comparing as GitHub's
   # path filters do: from the merge base for a pull request, from the commit
   # before a push. A manual run has no base, so every job runs.
+  #
+  # The same script decides whether the configuration tests run: the
+  # intlify_config tests, the checks of its committed artifacts, and its
+  # benchmark smoke, the slowest steps. A pull request runs them only when it
+  # changes what they read or run on (the script's configTestInputs, and the
+  # parts of Cargo.lock and package.json in configTestParts); every push and
+  # manual run runs them.
   changes:
     runs-on: ubuntu-latest
     name: Detect changes
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only }}
+      config_tests: ${{ steps.detect.outputs.config_tests }}
     steps:
       - name: Checkout codes
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,6 +48,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: node scripts/detect-docs-only-change.mjs
 
   lint:
@@ -184,7 +193,13 @@ jobs:
       - name: Testing
         env:
           VITE_LOG: vite_task=trace
-        run: vpr --no-cache -v test
+        run: vpr --no-cache -v test:except-config
+
+      - name: Test the configuration crate
+        if: needs.changes.outputs.config_tests == 'true'
+        env:
+          VITE_LOG: vite_task=trace
+        run: vpr --no-cache -v test:config
 
       - name: Validate authoring schemas and independent vectors
         if: runner.os == 'Linux'
@@ -199,55 +214,55 @@ jobs:
         run: vp run corpus:locale:check
 
       - name: Validate the vocabulary schema and independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run schema:vocabulary:check && vp run vectors:vocabulary:check
 
       - name: Validate the verification input independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:verification:check
 
       - name: Validate the artifact envelope independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:envelope:check
 
       - name: Validate the 015 framing independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:framing:check
 
       - name: Validate the 015 bound independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:bounds:check
 
       - name: Validate the 015 Snapshot independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:snapshot:check
 
       - name: Validate the 015 construction root artifacts
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run construction:check
 
       - name: Validate the 015 conformance suite index
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run conformance:check
 
       - name: Validate the Draft 7 pattern independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:pattern:check
 
       - name: Validate the Draft 7 validator value independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:validator-values:check
 
       - name: Validate the Draft 7 validator schema independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:validator-schemas:check
 
       - name: Validate the 015 profile view independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:profile-view:check
 
       - name: Validate the 015 Evidence record independent vectors
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.config_tests == 'true'
         run: vp run vectors:evidence-records:check
 
   # The benchmark smokes build with the release and bench profiles, which
@@ -297,6 +312,7 @@ jobs:
         run: vp run bench:messages:validate
 
       - name: Validate minimum project-profile observation records
+        if: needs.changes.outputs.config_tests == 'true'
         run: vp run bench:config:smoke
 
       - name: Validate authoring semantics observation records
