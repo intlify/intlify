@@ -4,7 +4,19 @@
   "private": true,
   "description": "A vanilla TypeScript application whose UI text Intlify localizes.",
   "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build:app": "vp build",
+    "preview": "vp preview",
+    "test:e2e": "playwright test"
+  },
   "dependencies": {
     "intlify": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
   }
 }

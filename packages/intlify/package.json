@@ -10,14 +10,37 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "vp pack",
+    "build:native": "napi build --release --manifest-path ../../crates/intlify_napi/Cargo.toml --output-dir dist --dts native-binding.d.ts",
     "test": "vp test"
   },
   "devDependencies": {
+    "@napi-rs/cli": "^3.7.2",
+    "@types/node": "catalog:",
     "typescript": "catalog:",
+    "vite": "catalog:",
     "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "vite": "*"
+  },
+  "peerDependenciesMeta": {
+    "vite": {
+      "optional": true
+    }
+  },
+  "napi": {
+    "binaryName": "intlify_napi"
   }
 }

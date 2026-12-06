@@ -10,7 +10,8 @@ export default defineConfig({
     '*': 'vp check --fix'
   },
   test: {
-    exclude: ['**/node_modules/**', '**/.git/**', 'refers/**']
+    // The examples' browser tests run under Playwright, not Vitest.
+    exclude: ['**/node_modules/**', '**/.git/**', 'refers/**', 'examples/*/e2e*/**']
   },
   fmt: defineFmtConfig({
     ignorePatterns: [
