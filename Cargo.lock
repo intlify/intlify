@@ -846,7 +846,9 @@ dependencies = [
  "intlify_authoring",
  "intlify_authoring_identity",
  "intlify_shared_json",
+ "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
