@@ -1,0 +1,130 @@
+{
+  "kind": "intent-registry",
+  "schemaRevision": "0",
+  "authoringSpecification": {
+    "identity": "intlify-design-016",
+    "revision": "0"
+  },
+  "body": {
+    "owner": {
+      "kind": "application",
+      "identity": "web-vanilla-ts"
+    },
+    "scope": "web-vanilla-ts.web",
+    "registryIdentity": "608e0ed21dccc9ef09e73e094402abe9",
+    "base": {
+      "kind": "intent-registry",
+      "schemaRevision": "0",
+      "authoringSpecification": {
+        "identity": "intlify-design-016",
+        "revision": "0"
+      },
+      "integrityDigest": "sha256:5161ae8aedfbe81b7dfe2dbf27de3676c1ca38b9280148b943c659a0ada62c46"
+    },
+    "update": {
+      "kind": "intent-registry-update",
+      "schemaRevision": "0",
+      "authoringSpecification": {
+        "identity": "intlify-design-016",
+        "revision": "0"
+      },
+      "integrityDigest": "sha256:4cb41e461bc95f20938aaf9a5bec486bbba86a6eaf91377ed1753ce7c35a81af"
+    },
+    "entries": [
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "54ed5b0e312db4d6e5bb671188e7a42b"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
+          },
+          "range": {
+            "start": "701",
+            "end": "710"
+          },
+          "role": "intent-literal"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "c68971d20c5c86d5fa5c25b4aeb568af"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
+          },
+          "range": {
+            "start": "213",
+            "end": "232"
+          },
+          "role": "mf2-declaration"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "d70993cd5b0745964bfb12a692bb9c38"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
+          },
+          "range": {
+            "start": "663",
+            "end": "669"
+          },
+          "role": "ui-literal"
+        }
+      }
+    ]
+  },
+  "integrityDigest": "sha256:02582088b04eee1711fcf634eba0556b0e43a656a6b24e6459862063f7adbc0d"
+}

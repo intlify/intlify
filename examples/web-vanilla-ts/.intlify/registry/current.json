@@ -1,0 +1,21 @@
+{
+  "format": "intlify-local-registry-state",
+  "revision": "0",
+  "step": true,
+  "sources": [
+    {
+      "owner": {
+        "kind": "application",
+        "identity": "web-vanilla-ts"
+      },
+      "unit": "src.app.ts",
+      "revision": "557fc72206107055",
+      "grammar": {
+        "identity": "intlify-grammar-ts-module",
+        "revision": "0"
+      },
+      "byteLength": "871",
+      "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
+    }
+  ]
+}

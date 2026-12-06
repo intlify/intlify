@@ -1,0 +1,10 @@
+{
+  "name": "web-vanilla-ts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A vanilla TypeScript application whose UI text Intlify localizes.",
+  "type": "module",
+  "dependencies": {
+    "intlify": "workspace:*"
+  }
+}
