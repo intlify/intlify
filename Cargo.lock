@@ -952,6 +952,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_sync"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_authoring",
+ "intlify_planning",
+ "intlify_store",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "intlify_target_web"
 version = "0.14.0-alpha.12"
 dependencies = [

@@ -1,0 +1,22 @@
+[package]
+name = "intlify_sync"
+version = "0.14.0-alpha.12"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+intlify_authoring = { path = "../intlify_authoring" }
+# Requirements are the planner's, and a selection is a Store record.
+intlify_planning = { path = "../intlify_planning" }
+intlify_store = { path = "../intlify_store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.106"
+
+[dev-dependencies]
+tempfile = "3"
