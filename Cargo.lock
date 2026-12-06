@@ -920,6 +920,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_workflow"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_authoring",
+ "intlify_authoring_identity",
+ "intlify_authoring_js",
+ "intlify_local_host",
+ "intlify_shared_json",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "io-extras"
 version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

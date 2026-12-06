@@ -1,0 +1,369 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Which files are source units, and their captured bytes.
+//!
+//! The units are the JavaScript and TypeScript files under the project's
+//! `src` directory: `.ts` and `.mts` read as TypeScript modules, `.js` and
+//! `.mjs` as JavaScript modules, and declaration files are left out. A unit's
+//! identity is its path below the project root with `/` written as `.`, so
+//! `src/app.ts` is the unit `src.app.ts`; a path that cannot be written that
+//! way is refused rather than renamed. The path only locates the bytes: a
+//! moved file is another unit.
+//!
+//! Each file is read whole, under bounds, and frozen as one snapshot whose
+//! revision is taken from its digest, so the same bytes always give the same
+//! snapshot. Links are refused, and hidden directories and `node_modules` are
+//! not entered.
+
+use std::fmt;
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use intlify_authoring::{IntegrityDigest, OwnerIdentity, SourceSnapshot, Token};
+use intlify_authoring_js::Grammar;
+use intlify_shared_json::encoding::digest_bytes;
+
+/// The directory below the project root that holds the units.
+pub const SOURCE_DIR: &str = "src";
+
+/// One captured unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapturedUnit {
+    /// The path below the project root, with `/` separators.
+    pub path: String,
+    /// The grammar the unit is read under.
+    pub grammar: Grammar,
+    /// The captured bytes.
+    pub bytes: Vec<u8>,
+    /// The snapshot naming those bytes.
+    pub snapshot: SourceSnapshot,
+}
+
+/// Inclusive bounds on what capturing takes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CaptureLimits {
+    /// The most units.
+    pub units: usize,
+    /// The largest unit.
+    pub unit_bytes: u64,
+    /// All units together.
+    pub total_bytes: u64,
+}
+
+/// Why the sources cannot be captured.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CaptureFailure {
+    /// The file system refused an operation on this path.
+    Io(PathBuf, io::ErrorKind),
+    /// A link where a file or directory was expected.
+    Link(PathBuf),
+    /// A path that cannot be written as a unit identity.
+    UnitName(String),
+    /// Two paths that give one unit identity.
+    SameUnit(String, String),
+    /// More units or bytes than the bounds allow.
+    TooLarge,
+}
+
+impl fmt::Display for CaptureFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
+            Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
+            Self::UnitName(path) => write!(
+                f,
+                "{path} cannot name a source unit: use lowercase letters, digits, `.`, `_` and `-`"
+            ),
+            Self::SameUnit(first, second) => {
+                write!(f, "{first} and {second} would be the same source unit")
+            }
+            Self::TooLarge => f.write_str("the sources are larger than the bounds allow"),
+        }
+    }
+}
+
+/// Capture every unit under `root`'s source directory for `owner`, in unit
+/// order. A project without the directory has no units.
+pub fn capture_sources(
+    root: &Path,
+    owner: &OwnerIdentity,
+    limits: &CaptureLimits,
+) -> Result<Vec<CapturedUnit>, CaptureFailure> {
+    let mut files = Vec::new();
+    let base = root.join(SOURCE_DIR);
+    match fs::symlink_metadata(&base) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(CaptureFailure::Io(base, error.kind())),
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            return Err(CaptureFailure::Link(base))
+        }
+        Ok(_) => walk(&base, SOURCE_DIR, &mut files)?,
+    }
+    let mut units = Vec::with_capacity(files.len());
+    let mut total = 0_u64;
+    for (path, grammar) in files {
+        if units.len() == limits.units {
+            return Err(CaptureFailure::TooLarge);
+        }
+        let unit = unit_of(&path)?;
+        let bytes = read_bounded(&root.join(&path), limits.unit_bytes)?;
+        total += bytes.len() as u64;
+        if total > limits.total_bytes {
+            return Err(CaptureFailure::TooLarge);
+        }
+        let snapshot = snapshot_of(owner, &unit, grammar, &bytes);
+        units.push(CapturedUnit {
+            path,
+            grammar,
+            bytes,
+            snapshot,
+        });
+    }
+    units.sort_by(|left, right| left.snapshot.unit().cmp(right.snapshot.unit()));
+    if let Some(pair) = units
+        .windows(2)
+        .find(|pair| pair[0].snapshot.unit() == pair[1].snapshot.unit())
+    {
+        return Err(CaptureFailure::SameUnit(
+            pair[0].path.clone(),
+            pair[1].path.clone(),
+        ));
+    }
+    Ok(units)
+}
+
+/// The snapshot naming `bytes` as `unit`, at the revision its digest gives.
+pub fn snapshot_of(
+    owner: &OwnerIdentity,
+    unit: &Token,
+    grammar: Grammar,
+    bytes: &[u8],
+) -> SourceSnapshot {
+    let digest = IntegrityDigest::from_hash(digest_bytes(bytes));
+    // "sha256:" and the first 16 hex digits.
+    let revision = &digest.as_str()[7..23];
+    SourceSnapshot::new(
+        owner.clone(),
+        unit.as_str(),
+        revision,
+        grammar.identity(),
+        bytes.len() as u64,
+        digest.as_str(),
+    )
+    .expect("a token, hex digits and a digest make a snapshot")
+}
+
+/// The unit identity a path below the project root gives.
+pub fn unit_of(path: &str) -> Result<Token, CaptureFailure> {
+    Token::new(&path.replace('/', ".")).map_err(|_| CaptureFailure::UnitName(path.to_owned()))
+}
+
+/// Collect the unit files under `dir`, whose path below the root is `relative`.
+fn walk(
+    dir: &Path,
+    relative: &str,
+    files: &mut Vec<(String, Grammar)>,
+) -> Result<(), CaptureFailure> {
+    let entries =
+        fs::read_dir(dir).map_err(|error| CaptureFailure::Io(dir.to_owned(), error.kind()))?;
+    let mut entries = entries
+        .map(|entry| entry.map_err(|error| CaptureFailure::Io(dir.to_owned(), error.kind())))
+        .collect::<Result<Vec<_>, _>>()?;
+    entries.sort_by_key(fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            return Err(CaptureFailure::UnitName(format!(
+                "{relative}/{}",
+                name.to_string_lossy()
+            )));
+        };
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| CaptureFailure::Io(path.clone(), error.kind()))?;
+        let child = format!("{relative}/{name}");
+        if file_type.is_symlink() {
+            return Err(CaptureFailure::Link(path));
+        } else if file_type.is_dir() {
+            if !name.starts_with('.') && name != "node_modules" {
+                walk(&path, &child, files)?;
+            }
+        } else if let Some(grammar) = grammar_of(name) {
+            files.push((child, grammar));
+        }
+    }
+    Ok(())
+}
+
+fn grammar_of(name: &str) -> Option<Grammar> {
+    let path = Path::new(name);
+    // A declaration file, such as `types.d.ts`, holds no source.
+    let declarations = Path::new(path.file_stem()?).extension() == Some("d".as_ref());
+    match path.extension()?.to_str()? {
+        "ts" | "mts" if !declarations => Some(Grammar::TsModule),
+        "js" | "mjs" => Some(Grammar::JsModule),
+        _ => None,
+    }
+}
+
+fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, CaptureFailure> {
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(max + 1).read_to_end(&mut bytes))
+        .map_err(|error| CaptureFailure::Io(path.to_owned(), error.kind()))?;
+    if bytes.len() as u64 > max {
+        return Err(CaptureFailure::TooLarge);
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use intlify_authoring::OwnerKind;
+
+    use super::*;
+
+    const LIMITS: CaptureLimits = CaptureLimits {
+        units: 16,
+        unit_bytes: 1024,
+        total_bytes: 4096,
+    };
+
+    fn owner() -> OwnerIdentity {
+        OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap()
+    }
+
+    fn write(root: &Path, path: &str, text: &str) {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn captured(root: &Path) -> Vec<(String, String, Grammar)> {
+        capture_sources(root, &owner(), &LIMITS)
+            .unwrap()
+            .into_iter()
+            .map(|unit| {
+                (
+                    unit.snapshot.unit().as_str().to_owned(),
+                    unit.path,
+                    unit.grammar,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn script_files_under_the_source_directory_are_the_units() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "src/app.ts", "a\n");
+        write(root, "src/main.mts", "b\n");
+        write(root, "src/legacy.js", "c\n");
+        write(root, "src/lib/format.mjs", "d\n");
+        write(root, "src/types.d.ts", "e\n");
+        write(root, "src/style.css", "f\n");
+        write(root, "src/.cache/x.ts", "g\n");
+        write(root, "src/node_modules/y.ts", "h\n");
+        write(root, "vite.config.ts", "i\n");
+        assert_eq!(
+            captured(root),
+            [
+                (
+                    "src.app.ts".to_owned(),
+                    "src/app.ts".to_owned(),
+                    Grammar::TsModule
+                ),
+                (
+                    "src.legacy.js".to_owned(),
+                    "src/legacy.js".to_owned(),
+                    Grammar::JsModule
+                ),
+                (
+                    "src.lib.format.mjs".to_owned(),
+                    "src/lib/format.mjs".to_owned(),
+                    Grammar::JsModule
+                ),
+                (
+                    "src.main.mts".to_owned(),
+                    "src/main.mts".to_owned(),
+                    Grammar::TsModule
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_same_bytes_give_the_same_snapshot_and_other_bytes_another() {
+        let unit = unit_of("src/app.ts").unwrap();
+        let one = snapshot_of(&owner(), &unit, Grammar::TsModule, b"a\n");
+        assert_eq!(one, snapshot_of(&owner(), &unit, Grammar::TsModule, b"a\n"));
+        let other = snapshot_of(&owner(), &unit, Grammar::TsModule, b"b\n");
+        assert_ne!(one.revision(), other.revision());
+        assert!(one.verify(b"a\n").is_ok());
+    }
+
+    #[test]
+    fn a_path_that_cannot_name_a_unit_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/App.ts", "a\n");
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::UnitName("src/App.ts".to_owned()))
+        );
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/a.b.ts", "a\n");
+        write(dir.path(), "src/a/b.ts", "b\n");
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::SameUnit(
+                "src/a/b.ts".to_owned(),
+                "src/a.b.ts".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn capturing_stays_within_its_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/a.ts", &"x".repeat(1025));
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::TooLarge)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..5 {
+            write(dir.path(), &format!("src/u{index}.ts"), &"x".repeat(1000));
+        }
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::TooLarge)
+        );
+    }
+
+    #[test]
+    fn a_project_without_sources_has_no_units() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(captured(dir.path()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "elsewhere.ts", "a\n");
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::os::unix::fs::symlink(
+            dir.path().join("elsewhere.ts"),
+            dir.path().join("src/app.ts"),
+        )
+        .unwrap();
+        assert!(matches!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::Link(_))
+        ));
+    }
+}
