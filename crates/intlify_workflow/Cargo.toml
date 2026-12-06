@@ -22,6 +22,10 @@ intlify_authoring_identity = { path = "../intlify_authoring_identity" }
 # The host authorizes and publishes registry changes, keeps its state in a
 # directory, and derives edit evidence; its authority is test-owned too.
 intlify_local_host = { path = "../intlify_local_host", features = ["test-authority"] }
+# A build links each message for each requested locale.
+intlify_planning = { path = "../intlify_planning" }
+# A build generates the Web target's modules and lowers the application.
+intlify_target_web = { path = "../intlify_target_web" }
 # Source snapshots name their bytes by digest.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }

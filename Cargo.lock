@@ -951,7 +951,9 @@ dependencies = [
  "intlify_authoring_identity",
  "intlify_authoring_js",
  "intlify_local_host",
+ "intlify_planning",
  "intlify_shared_json",
+ "intlify_target_web",
  "serde_json",
  "tempfile",
 ]
