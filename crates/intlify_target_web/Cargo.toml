@@ -1,0 +1,27 @@
+[package]
+name = "intlify_target_web"
+version = "0.14.0-alpha.12"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# A selected message arrives as the decoded projection the authoring crate
+# derives from its MF2, so nothing here parses MF2 again.
+intlify_authoring = { path = "../intlify_authoring" }
+# String literals in generated modules are written as JSON strings, which are
+# JavaScript string literals.
+serde_json = "1.0.106"
+# The application module is parsed again to find what the recognized sites
+# need around them: call arguments, the intrinsic import, and `render`.
+oxc_allocator = "=0.141.0"
+oxc_ast = "=0.141.0"
+oxc_ast_visit = "=0.141.0"
+oxc_diagnostics = "=0.141.0"
+oxc_parser = "=0.141.0"
+oxc_span = "=0.141.0"

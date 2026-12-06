@@ -922,6 +922,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_target_web"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_authoring",
+ "oxc_allocator",
+ "oxc_ast",
+ "oxc_ast_visit",
+ "oxc_diagnostics",
+ "oxc_parser",
+ "oxc_span",
+ "serde_json",
+]
+
+[[package]]
 name = "intlify_workflow"
 version = "0.14.0-alpha.12"
 dependencies = [
