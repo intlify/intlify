@@ -888,6 +888,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_planning"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_authoring",
+ "serde_json",
+]
+
+[[package]]
 name = "intlify_producer_js"
 version = "0.14.0-alpha.11"
 dependencies = [
