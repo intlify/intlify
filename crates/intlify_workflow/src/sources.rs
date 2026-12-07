@@ -9,12 +9,14 @@
 //! identity is its path below the project root with `/` written as `.`, so
 //! `src/app.ts` is the unit `src.app.ts`; a path that cannot be written that
 //! way is refused rather than renamed. The path only locates the bytes: a
-//! moved file is another unit.
+//! moved file is another unit, unless both paths are written the same way,
+//! as `src/a.b.ts` and `src/a/b.ts` are. Two such files at once are refused.
 //!
 //! Each file is read whole, under bounds, and frozen as one snapshot whose
 //! revision is taken from its digest, so the same bytes always give the same
-//! snapshot. Links are refused, and hidden directories and `node_modules` are
-//! not entered.
+//! snapshot. Links and anything else that is not a regular file are refused
+//! before they are opened, and hidden directories and `node_modules` are not
+//! entered.
 
 use std::fmt;
 use std::fs;
@@ -59,6 +61,9 @@ pub enum CaptureFailure {
     Io(PathBuf, io::ErrorKind),
     /// A link where a file or directory was expected.
     Link(PathBuf),
+    /// A unit's path names something other than a regular file, such as a
+    /// pipe.
+    NotFile(PathBuf),
     /// A path that cannot be written as a unit identity.
     UnitName(String),
     /// Two paths that give one unit identity.
@@ -72,6 +77,7 @@ impl fmt::Display for CaptureFailure {
         match self {
             Self::Io(path, kind) => write!(f, "cannot read {}: {kind}", path.display()),
             Self::Link(path) => write!(f, "{} is a link, which is not followed", path.display()),
+            Self::NotFile(path) => write!(f, "{} is not a regular file", path.display()),
             Self::UnitName(path) => write!(
                 f,
                 "{path} cannot name a source unit: use lowercase letters, digits, `.`, `_` and `-`"
@@ -192,6 +198,10 @@ fn walk(
                 walk(&path, &child, files)?;
             }
         } else if let Some(grammar) = grammar_of(name) {
+            // Opening a pipe could wait for a writer forever.
+            if !file_type.is_file() {
+                return Err(CaptureFailure::NotFile(path));
+            }
             files.push((child, grammar));
         }
     }
@@ -212,7 +222,7 @@ fn grammar_of(name: &str) -> Option<Grammar> {
 fn read_bounded(path: &Path, max: u64) -> Result<Vec<u8>, CaptureFailure> {
     let mut bytes = Vec::new();
     fs::File::open(path)
-        .and_then(|file| file.take(max + 1).read_to_end(&mut bytes))
+        .and_then(|file| file.take(max.saturating_add(1)).read_to_end(&mut bytes))
         .map_err(|error| CaptureFailure::Io(path.to_owned(), error.kind()))?;
     if bytes.len() as u64 > max {
         return Err(CaptureFailure::TooLarge);
@@ -342,6 +352,18 @@ mod tests {
             capture_sources(dir.path(), &owner(), &LIMITS),
             Err(CaptureFailure::TooLarge)
         );
+        // The largest bounds read every unit whole instead of overflowing.
+        let largest = CaptureLimits {
+            units: 16,
+            unit_bytes: u64::MAX,
+            total_bytes: u64::MAX,
+        };
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &largest)
+                .unwrap()
+                .len(),
+            5
+        );
     }
 
     #[test]
@@ -365,5 +387,22 @@ mod tests {
             capture_sources(dir.path(), &owner(), &LIMITS),
             Err(CaptureFailure::Link(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_named_like_a_unit_is_refused_without_being_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "src/app.ts", "a\n");
+        let pipe = dir.path().join("src/pipe.ts");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        assert_eq!(
+            capture_sources(dir.path(), &owner(), &LIMITS),
+            Err(CaptureFailure::NotFile(pipe))
+        );
     }
 }

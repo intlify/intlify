@@ -289,6 +289,61 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
 }
 
 #[test]
+fn a_string_added_again_reports_its_new_id_not_a_retired_one() {
+    let dir = project();
+    let added =
+        "  const footer = document.querySelector('#footer')\n  footer.textContent = 'Saved'\n";
+    // Every removal retires an ID whose last declaration is the very
+    // occurrence the string comes back at, so a report that picked any entry
+    // there would name a retired ID in all but one order of the IDs.
+    for round in 0..6 {
+        edit(
+            dir.path(),
+            "  brand.textContent",
+            &format!("{added}  brand.textContent"),
+        );
+        let result = identity(dir.path(), "update");
+        assert_eq!(result.exit_code, 0, "{}", result.stderr);
+        let registry = artifact(dir.path(), "registry.json");
+        assert_eq!(ids(&registry, "retired").len(), round);
+        let id = entry_for(dir.path(), &registry, "'Saved'")["intentId"]["value"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (line, column) = place(dir.path(), "'Saved'");
+        assert!(
+            result.stdout.contains(&format!(
+                "allocated  {id}  src/app.ts:{line}:{column}  'Saved'"
+            )),
+            "round {round}: {}",
+            result.stdout
+        );
+        edit(dir.path(), added, "");
+        let result = identity(dir.path(), "update");
+        assert_eq!(result.exit_code, 0, "{}", result.stderr);
+        assert!(result.stdout.contains(&format!("retired    {id}")));
+    }
+}
+
+#[test]
+fn a_version_request_prints_the_version_unless_help_is_asked_for() {
+    let dir = project();
+    let version = intlify_cli::run(["--version"], dir.path());
+    assert_eq!(version.exit_code, 0);
+    for args in [
+        vec!["identity", "--version"],
+        vec!["identity", "update", "-V"],
+    ] {
+        let result = intlify_cli::run(args.clone(), dir.path());
+        assert_eq!(result.exit_code, 0, "{args:?}: {}", result.stderr);
+        assert_eq!(result.stdout, version.stdout, "{args:?}");
+    }
+    let result = intlify_cli::run(["identity", "update", "--version", "--help"], dir.path());
+    assert_eq!(result.exit_code, 0);
+    assert!(result.stdout.starts_with("Usage: intlify identity"));
+}
+
+#[test]
 fn the_configuration_is_read_from_the_named_file_only() {
     let dir = project();
     let nested = dir.path().join("nested");

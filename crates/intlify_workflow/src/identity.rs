@@ -23,8 +23,8 @@ use intlify_authoring::{
     AdmissionFailure, AuthoringContext, ByteRange, Occurrence, SourceBytes, SourceSnapshot, Token,
 };
 use intlify_authoring_identity::{
-    admit_registry, admit_update, BasisGap, DeclarationClass, EntryClass, IdentityLimits,
-    RetainedSources,
+    admit_registry, admit_update, BasisGap, DeclarationClass, EntryClass, EntryState,
+    IdentityLimits, RetainedSources,
 };
 use intlify_local_host::host::{
     create_state, derive_edit, read_state, write_state, Acquisition, DeriveFailure, HostFailure,
@@ -364,10 +364,14 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
                 .continued
                 .push((id.value().as_str().to_owned(), places.of(occurrence))),
             DeclarationClass::New => {
+                // A retired ID keeps its last declaration, which may be this
+                // very occurrence when the same bytes come back.
                 let id = result
                     .entries()
                     .iter()
-                    .find(|entry| entry.declaration() == occurrence)
+                    .find(|entry| {
+                        entry.state() == EntryState::Active && entry.declaration() == occurrence
+                    })
                     .map_or_else(String::new, |entry| {
                         entry.intent_id().value().as_str().to_owned()
                     });

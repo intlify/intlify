@@ -87,6 +87,10 @@ enum Parsed {
 }
 
 fn parse(args: &[String]) -> Result<Parsed, String> {
+    // Help wins over anything else on the line, an error included.
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        return Ok(Parsed::Help);
+    }
     let mut operation = None;
     let mut config = None;
     let mut profile = None;
@@ -97,7 +101,6 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             _ => (arg.as_str(), None),
         };
         match name {
-            "-h" | "--help" => return Ok(Parsed::Help),
             "--config" | "--profile" => {
                 let value = match inline {
                     Some(value) => value,
@@ -241,6 +244,7 @@ mod tests {
         );
         assert_eq!(parse(&args("")), Ok(Parsed::Help));
         assert_eq!(parse(&args("update --help")), Ok(Parsed::Help));
+        assert_eq!(parse(&args("update --force -h")), Ok(Parsed::Help));
     }
 
     #[test]

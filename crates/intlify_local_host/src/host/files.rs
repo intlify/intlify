@@ -16,15 +16,17 @@
 //! is refused when it is read back, never repaired, and never read as a new
 //! binding: only a directory that does not exist or is empty is absent.
 //!
-//! Each file is written to a temporary name and renamed over the old one,
-//! and `current.json` comes last. That keeps every file whole, but not the
-//! set: a write interrupted between two renames leaves a state the next read
-//! refuses. The directory is meant to be kept under version control, which
-//! recovers it.
+//! Each file is written to a new temporary file beside it and renamed over
+//! the old one, and `current.json` comes last. That keeps every file whole,
+//! but not the set: a write interrupted between two renames leaves a state
+//! the next read refuses. The directory is meant to be kept under version
+//! control, which recovers it.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::SourceSnapshot;
 use serde::{Deserialize, Serialize};
@@ -37,6 +39,8 @@ const INVENTORY: &str = "artifacts/inventory.json";
 const SOURCES: &str = "sources";
 const FORMAT: &str = "intlify-local-registry-state";
 const REVISION: &str = "0";
+/// How many names a temporary file tries before the write fails.
+const TEMPORARY_ATTEMPTS: usize = 64;
 
 /// The host state as bytes: what the caller admits before resuming a host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,7 +297,10 @@ fn read_file(path: &Path, limits: &StateLimits) -> Result<Vec<u8>, StateFailure>
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
-        .and_then(|file| file.take(limits.file_bytes + 1).read_to_end(&mut bytes))
+        .and_then(|file| {
+            file.take(limits.file_bytes.saturating_add(1))
+                .read_to_end(&mut bytes)
+        })
         .map_err(|error| io_failure(path, &error))?;
     if bytes.len() as u64 > limits.file_bytes {
         return Err(StateFailure::TooLarge(path.to_owned()));
@@ -320,20 +327,49 @@ fn create_dir(dir: &Path) -> Result<(), StateFailure> {
     fs::create_dir_all(dir).map_err(|error| io_failure(dir, &error))
 }
 
-/// Write `bytes` to a temporary file beside `path` and rename it over `path`.
+/// Write `bytes` to a new temporary file beside `path` and rename it over
+/// `path`.
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), StateFailure> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let written = fs::File::create(&temporary).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
+    let (temporary, mut file) = create_temporary(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
     if let Err(error) = written.and_then(|()| fs::rename(&temporary, path)) {
         let _ = fs::remove_file(&temporary);
         return Err(io_failure(path, &error));
     }
     Ok(())
+}
+
+/// Create a file beside `path` under a name this process has not used.
+///
+/// The file is created only where nothing exists, so whatever is already in
+/// the directory under that name, a link or a file the state keeps, is never
+/// followed or truncated: the next name is tried instead.
+fn create_temporary(path: &Path) -> Result<(PathBuf, fs::File), StateFailure> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    for _ in 0..TEMPORARY_ATTEMPTS {
+        let temporary = path.with_file_name(format!(
+            ".{name}.{}-{}.tmp",
+            process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(io_failure(&temporary, &error)),
+        }
+    }
+    Err(StateFailure::Io(
+        path.to_owned(),
+        io::ErrorKind::AlreadyExists,
+    ))
 }
 
 fn remove(path: &Path) -> Result<(), StateFailure> {
@@ -535,6 +571,41 @@ mod tests {
             read_state(dir.path(), &few),
             Err(StateFailure::TooLarge(_))
         ));
+        // The largest bound reads a file whole instead of overflowing.
+        let largest = StateLimits {
+            file_bytes: u64::MAX,
+            ..LIMITS
+        };
+        assert_eq!(
+            read_state(dir.path(), &largest).unwrap(),
+            StateRead::Present(updated())
+        );
+    }
+
+    #[test]
+    fn writing_never_truncates_a_kept_file_named_like_a_temporary_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut state = updated();
+        state.sources = vec![
+            source("src.app.ts.tmp", "kept = 'Kept'\n"),
+            source("src.app.ts", "a = 'Save'\n"),
+        ];
+        write_state(dir.path(), &state).unwrap();
+        assert_eq!(present(dir.path()), state);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writing_never_follows_a_link_beside_a_state_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("registry");
+        write_state(&state, &updated()).unwrap();
+        let outside = dir.path().join("outside.ts");
+        fs::write(&outside, b"untouched").unwrap();
+        std::os::unix::fs::symlink(&outside, state.join("artifacts/registry.json.tmp")).unwrap();
+        write_state(&state, &updated()).unwrap();
+        assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+        assert_eq!(present(&state), updated());
     }
 
     #[cfg(unix)]
