@@ -443,6 +443,19 @@ fn unknown_command_is_reported_in_details() {
     assert_eq!(json["errors"][0]["details"]["command"], "foo");
 }
 
+// A release builds the default features, which leave the experimental
+// identity commands out.
+#[cfg(not(feature = "experimental"))]
+#[test]
+fn identity_is_an_unknown_command_without_the_experimental_feature() {
+    let result = run(&["identity", "init", "--reporter=json"]);
+    let json = json_stdout(&result);
+
+    assert_eq!(result.exit_code, 2);
+    assert_eq!(json["errors"][0]["code"], "unknown_command");
+    assert_eq!(json["errors"][0]["details"]["command"], "identity");
+}
+
 #[test]
 fn unknown_positional_uses_first_token_as_command() {
     let result = run(&["file.mf2", "extra", "--reporter=json"]);

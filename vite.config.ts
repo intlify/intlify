@@ -35,12 +35,16 @@ export default defineConfig({
       // with a fixed-value run.
       'crates/intlify_config/schema/fixtures/**',
       // The JSON Schema Test Suite's files stay as the suite publishes them.
-      'crates/intlify_config/fixtures/json-schema-test-suite/tests/**'
+      'crates/intlify_config/fixtures/json-schema-test-suite/tests/**',
+      // A project's kept identity registry is written by the intlify command,
+      // and its source copies are the exact bytes it derives edits from.
+      '**/.intlify/**'
     ]
   }),
   lint: defineLintConfig({
     ignorePatterns: [
       'refers/**',
+      '**/.intlify/**',
       'crates/intlify_export/fixtures/esm/**',
       'crates/intlify_producer_js/fixtures/**',
       'crates/intlify_authoring_js/fixtures/**'

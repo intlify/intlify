@@ -11,11 +11,18 @@
 //! current and the authority unchanged.
 //!
 //! The host is test-owned and in memory. It is compiled only under the
-//! `test-authority` feature, like the authority it establishes, and nothing
-//! it publishes is written anywhere: a publication here is not evidence of
-//! disk durability. Local persistence and production publication come with a
-//! later plan, once checked 015 inputs and a 029 host adapter exist.
+//! `test-authority` feature, like the authority it establishes, and a
+//! publication here is not evidence of disk durability. Two parts let a
+//! caller carry a binding across processes: [`read_state`] and
+//! [`write_state`] keep the current generation and the sources behind it in
+//! one directory, each file replaced whole, and [`MemoryHost::restore`]
+//! resumes a binding from it once the caller has admitted the artifacts. The
+//! set of files is not written atomically, and a damaged one is refused, not
+//! repaired. [`derive_edit`] gives the edit evidence between the sources a
+//! generation kept and the ones captured now.
 
+mod derive;
+mod files;
 #[cfg(test)]
 mod fixtures;
 mod memory;
@@ -23,7 +30,15 @@ mod outcome;
 mod random;
 mod session;
 
-pub use self::memory::{Acquisition, BindingState, HostLimits, HostSetup, MemoryHost};
+pub use self::derive::{derive_edit, DeriveFailure, Side};
+pub use self::files::{
+    create_state, read_state, write_state, StateFailure, StateLimits, StateRead, StoredSource,
+    StoredState, StoredStep,
+};
+pub use self::memory::{
+    Acquisition, BindingState, HostLimits, HostSetup, MemoryHost, RestoreFailure,
+    RestoredGeneration,
+};
 pub use self::outcome::{
     Blocked, Conflict, Currency, Durability, HostFailure, Operation, Preparation, PreparedUpdate,
     Publication, PublicationRecord, RegistryRead,

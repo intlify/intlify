@@ -1,0 +1,26 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The experimental local workflow: the steps that read a project's
+//! configuration and sources and keep its identity registry, assembled from
+//! the authoring, identity and host crates.
+//!
+//! Everything here runs under the explicitly test-owned context and
+//! authority those crates admit, so what it produces is marked as test-owned
+//! and cannot feed a production build. The command line reaches it only in a
+//! build that enables its experimental feature.
+//!
+//! - [`config`] reads the identity and locale members of one profile of
+//!   `intlify.config.json`.
+//! - [`sources`] captures the source units under the project's `src`
+//!   directory.
+//! - [`analysis`] analyzes them into one admitted inventory.
+//! - [`identity`] initializes and updates the registry kept in
+//!   `.intlify/registry`.
+//! - [`command`] runs the `identity` commands from command-line arguments.
+
+pub mod analysis;
+pub mod command;
+pub mod config;
+pub mod identity;
+pub mod sources;

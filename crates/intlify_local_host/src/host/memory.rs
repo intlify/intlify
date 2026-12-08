@@ -12,9 +12,12 @@
 //! between the final check and the point of publication.
 //!
 //! Nothing here is durable. A publication lives as long as the host value
-//! does, and proves nothing about a disk.
+//! does, and proves nothing about a disk. A host may resume from a generation
+//! an earlier process kept, but only through [`MemoryHost::restore`], which
+//! checks that the generation fits the binding; it never reads storage
+//! itself.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use intlify_authoring::{
     AdmittedInventory, AuthoringArtifact, AuthoringArtifactReference, AuthoringBasis,
@@ -84,12 +87,37 @@ pub struct Acquisition {
     pub pins: Vec<AuthoringArtifactReference>,
 }
 
-/// One registry the host published, with what produced it.
+/// One registry the host published or resumed from, with what produced it.
 #[derive(Debug)]
 pub(super) struct Generation {
     pub(super) registry: Arc<AdmittedRegistry>,
     step: Option<(AdmittedUpdate, AdmittedInventory)>,
-    pub(super) record: PublicationRecord,
+    /// Absent for a generation the host resumed from, which it did not
+    /// publish.
+    pub(super) record: Option<PublicationRecord>,
+}
+
+/// A generation an earlier process published, to resume a binding from.
+#[derive(Debug, Clone)]
+pub struct RestoredGeneration {
+    /// The registry that was current.
+    pub registry: AdmittedRegistry,
+    /// The update that produced it and the inventory the update was planned
+    /// from, absent for a genesis.
+    pub step: Option<(AdmittedUpdate, AdmittedInventory)>,
+}
+
+/// Why a host cannot resume from a generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestoreFailure {
+    /// The setup names a destination that is not well formed.
+    Destination(PrimitiveError),
+    /// The registry belongs to another owner or scope than the binding.
+    OtherBinding,
+    /// The update did not produce the registry or was not planned from the
+    /// inventory, or one of the registry and the step names an update the
+    /// other does not have.
+    Step,
 }
 
 impl Generation {
@@ -147,6 +175,42 @@ impl<R: Randomness> MemoryHost<R> {
             }),
             randomness: Mutex::new(randomness),
         })
+    }
+
+    /// Set up a host whose enrolled binding resumes from a generation an
+    /// earlier process published, with no grants and no development session.
+    ///
+    /// The generation has to fit the binding: the registry is the owner's
+    /// and the scope's, and the step is exactly what produced it. Reading it
+    /// back from wherever it was kept, and admitting each artifact, is the
+    /// caller's. The host keeps no publication record for it, since it did
+    /// not publish it.
+    pub fn restore(
+        setup: HostSetup<'_>,
+        randomness: R,
+        restored: RestoredGeneration,
+    ) -> Result<Self, RestoreFailure> {
+        let snapshot = restored.registry.snapshot();
+        if snapshot.owner() != &setup.owner || snapshot.scope().as_str() != setup.scope {
+            return Err(RestoreFailure::OtherBinding);
+        }
+        match (&restored.step, snapshot.update()) {
+            (None, None) => {}
+            (Some((update, inventory)), Some(produced))
+                if *produced == update.reference()
+                    && *update.update().inventory() == inventory.reference() => {}
+            _ => return Err(RestoreFailure::Step),
+        }
+        let mut host = Self::new(setup, randomness).map_err(RestoreFailure::Destination)?;
+        let state = host.state.get_mut().unwrap_or_else(PoisonError::into_inner);
+        state.binding = BindingState::Active;
+        state.generation += 1;
+        state.chain.push(Arc::new(Generation {
+            registry: Arc::new(restored.registry),
+            step: restored.step,
+            record: None,
+        }));
+        Ok(host)
     }
 
     /// Take the guard. A guard a panic left behind means the state cannot be
@@ -218,13 +282,14 @@ impl<R: Randomness> MemoryHost<R> {
         }
     }
 
-    /// Return the provenance of every publication, oldest first.
+    /// Return the provenance of every publication this host made, oldest
+    /// first. A generation it resumed from has none.
     pub fn records(&self) -> Result<Vec<PublicationRecord>, HostFailure> {
         let state = self.lock()?;
         Ok(state
             .chain
             .iter()
-            .map(|generation| generation.record.clone())
+            .filter_map(|generation| generation.record.clone())
             .collect())
     }
 
@@ -360,7 +425,7 @@ impl<R: Randomness> MemoryHost<R> {
         state.chain.push(Arc::new(Generation {
             registry: Arc::new(registry),
             step: Some((request.plan.update().clone(), request.inventory.clone())),
-            record: record.clone(),
+            record: Some(record.clone()),
         }));
         Ok(Publication {
             record,
@@ -406,7 +471,7 @@ impl<R: Randomness> MemoryHost<R> {
         state.chain.push(Arc::new(Generation {
             registry: Arc::new(genesis),
             step: None,
-            record: record.clone(),
+            record: Some(record.clone()),
         }));
         Ok(Publication {
             record,
@@ -459,11 +524,14 @@ mod tests {
     use intlify_authoring::{OwnerKind, SourceSnapshot};
 
     use super::*;
-    use crate::authority::fixtures::{basis, id_of, Chain};
+    use crate::authority::fixtures::{basis, id_of, owner, sources, Chain};
     use crate::authority::{AuthorizationFailure, EstablishmentFailure, UpdateMode};
     use crate::host::fixtures::{
-        acquisition, advance, alice, committed_randomness, enrolled, host_limits, host_with, ALL,
+        acquisition, advance, alice, committed_randomness, enrolled, host_limits, host_with,
+        membership, retained, Step, ALL,
     };
+    use crate::host::outcome::Preparation;
+    use crate::host::random::scripted::Scripted;
 
     #[test]
     fn enrollment_happens_once_and_never_from_an_unavailable_binding() {
@@ -763,5 +831,134 @@ mod tests {
         let session = host.open(&alice(), Acquisition::default()).unwrap();
         assert_eq!(session.initialize(), Err(HostFailure::HistoryFull));
         assert_eq!(host.binding_state(), BindingState::Uninitialized);
+    }
+
+    fn setup(scope: &str) -> HostSetup<'_> {
+        HostSetup {
+            binding: "storefront-registry",
+            owner: owner(),
+            scope,
+            context: basis(),
+            limits: host_limits(),
+        }
+    }
+
+    /// Confirm, prepare and publish committed update `n` on `host`.
+    fn publish_step<R: Randomness>(host: &MemoryHost<R>, chain: &Chain, n: usize) -> Publication {
+        let owned = sources();
+        let retained = retained(&owned);
+        let membership = membership();
+        let session = host.open(&alice(), acquisition(chain, n)).unwrap();
+        let step = Step::of(chain, n);
+        let confirmations: Vec<_> = step
+            .explicit
+            .iter()
+            .map(|decision| session.confirm(chain.inventory(n), decision).unwrap())
+            .collect();
+        let Preparation::Prepared(prepared) = session
+            .prepare(chain.inventory(n), &step.inputs(&retained, &membership))
+            .unwrap()
+        else {
+            panic!("update {n} is planned");
+        };
+        session
+            .publish(&prepared, &confirmations, UpdateMode::Manual)
+            .unwrap()
+    }
+
+    fn restored(chain: &Chain, n: usize, step: Option<usize>) -> RestoredGeneration {
+        RestoredGeneration {
+            registry: chain.registry(n).clone(),
+            step: step.map(|m| (chain.update(m).clone(), chain.inventory(m).clone())),
+        }
+    }
+
+    #[test]
+    fn a_restored_host_resumes_where_the_publishing_one_stopped() {
+        let chain = Chain::load();
+        // One host publishes updates 1 and 2; another resumes from update 2's
+        // registry with no randomness of its own, since update 3 draws none.
+        let earlier = enrolled(committed_randomness(), ALL);
+        advance(&earlier, &chain, 2);
+        let resumed = MemoryHost::restore(
+            setup("storefront-web"),
+            Scripted::new([]),
+            restored(&chain, 2, Some(2)),
+        )
+        .unwrap();
+        assert_eq!(resumed.binding_state(), BindingState::Active);
+        assert!(resumed.records().unwrap().is_empty());
+        resumed.set_grants(vec![(alice(), ALL.to_vec())]).unwrap();
+
+        let published = publish_step(&resumed, &chain, 3);
+        assert_eq!(published.record().result(), &chain.registry(3).reference());
+        assert_eq!(
+            published.record().base(),
+            Some(&chain.registry(2).reference())
+        );
+        assert_eq!(
+            publish_step(&earlier, &chain, 3).record().result(),
+            published.record().result()
+        );
+        // Only the publication this host made has a record.
+        assert_eq!(resumed.records().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_restored_genesis_is_an_initialized_binding() {
+        let chain = Chain::load();
+        let host = MemoryHost::restore(
+            setup("storefront-web"),
+            Scripted::new([]),
+            restored(&chain, 0, None),
+        )
+        .unwrap();
+        host.set_grants(vec![(alice(), ALL.to_vec())]).unwrap();
+        let session = host.open(&alice(), Acquisition::default()).unwrap();
+        assert_eq!(
+            session.initialize(),
+            Err(HostFailure::Denied(
+                AuthorizationFailure::AlreadyInitialized
+            ))
+        );
+        assert_eq!(
+            session.read(None).unwrap().registry().reference(),
+            chain.registry(0).reference()
+        );
+    }
+
+    #[test]
+    fn restoring_refuses_a_generation_that_does_not_fit_the_binding() {
+        let chain = Chain::load();
+        for (registry, step) in [(2, Some(1)), (2, None), (0, Some(1)), (3, Some(2))] {
+            assert_eq!(
+                MemoryHost::restore(
+                    setup("storefront-web"),
+                    Scripted::new([]),
+                    restored(&chain, registry, step)
+                )
+                .err(),
+                Some(RestoreFailure::Step),
+                "registry {registry}, step {step:?}"
+            );
+        }
+        assert_eq!(
+            MemoryHost::restore(
+                setup("checkout-web"),
+                Scripted::new([]),
+                restored(&chain, 2, Some(2))
+            )
+            .err(),
+            Some(RestoreFailure::OtherBinding)
+        );
+        assert!(matches!(
+            MemoryHost::restore(
+                setup("Not A Scope"),
+                Scripted::new([]),
+                restored(&chain, 0, None)
+            )
+            .err(),
+            Some(RestoreFailure::OtherBinding | RestoreFailure::Destination(_))
+        ));
     }
 }

@@ -17,7 +17,7 @@ default = []
 # a fresh identity, so nothing built from this crate can grant itself
 # registry powers until a later plan supplies checked 015 inputs and a 029
 # host adapter.
-test-authority = ["dep:getrandom", "dep:serde_json"]
+test-authority = ["dep:getrandom", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 # What a message is and what one analysis found are decided there.
@@ -32,6 +32,8 @@ getrandom = { version = "=0.4.3", optional = true }
 # A registry the host publishes is sealed and read back as bytes, as a later
 # reader would admit it.
 serde_json = { version = "1.0.106", optional = true }
+# The state a host keeps in a directory names its sources by snapshot.
+serde = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
 # The fixtures admit real inventories, and the only context this phase admits
@@ -41,6 +43,8 @@ intlify_authoring = { path = "../intlify_authoring", features = ["test-context"]
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 # The committed registry chain is read as JSON.
 serde_json = "1.0.106"
+# State directories are written under a fresh temporary directory.
+tempfile = "3"
 
 # Establishing an authority needs the test-owned entry, so the conformance
 # tests are compiled only where it exists. Declaring that here keeps an

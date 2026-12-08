@@ -1,0 +1,30 @@
+[package]
+name = "intlify_workflow"
+version = "0.14.0-alpha.12"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Analysis admits only the explicitly test-owned context, so this crate is
+# experimental: what it produces is marked as test-owned and cannot feed a
+# production build.
+intlify_authoring = { path = "../intlify_authoring", features = ["test-context"] }
+# The JavaScript and TypeScript Producer reads each captured unit.
+intlify_authoring_js = { path = "../intlify_authoring_js" }
+# Whether an identity change holds is decided there.
+intlify_authoring_identity = { path = "../intlify_authoring_identity" }
+# The host authorizes and publishes registry changes, keeps its state in a
+# directory, and derives edit evidence; its authority is test-owned too.
+intlify_local_host = { path = "../intlify_local_host", features = ["test-authority"] }
+# Source snapshots name their bytes by digest.
+intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
+serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

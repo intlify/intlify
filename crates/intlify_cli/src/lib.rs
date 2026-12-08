@@ -63,6 +63,21 @@ where
 fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult {
     let parsed = parse_args(raw_args);
 
+    // The experimental commands are compiled only with the `experimental`
+    // feature, which releases do not enable, and take their arguments whole,
+    // help included. A version request without help is answered below, as
+    // for every other command.
+    #[cfg(feature = "experimental")]
+    if parsed.help || !parsed.version {
+        if let Some(output) = intlify_workflow::command::run(raw_args, cwd) {
+            return CliRunResult {
+                exit_code: output.exit_code,
+                stdout: output.stdout,
+                stderr: output.stderr,
+            };
+        }
+    }
+
     // Help and version are intentionally resolved before argument errors so
     // discovery or invalid future command operands never block those exits.
     if parsed.help {

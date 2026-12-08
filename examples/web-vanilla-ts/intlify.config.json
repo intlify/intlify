@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "0",
+  "profiles": {
+    "web-app": {
+      "projectId": "web-vanilla-ts",
+      "selectionScope": "web-vanilla-ts.web",
+      "requestedLocales": ["en"],
+      "defaultRequestedLocale": "en",
+      "defaultSourceLocale": "en",
+      "policies": {},
+      "targetProfiles": {},
+      "deploymentGroups": {}
+    }
+  }
+}
