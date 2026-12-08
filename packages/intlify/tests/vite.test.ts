@@ -9,7 +9,7 @@ import type { NativeBinding } from '../src/native.ts'
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
 
-function plugin() {
+function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serve' = 'build') {
   const native = {
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
@@ -17,9 +17,11 @@ function plugin() {
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
     ),
-    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog')
+    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog'),
+    untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
+    devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
-  const instance = intlify({ profile: 'web-app' }, () => native)
+  const instance = intlify({ profile: 'web-app', ...options }, () => native)
   const hook = (name: string) => {
     const value = (instance as unknown as Record<string, unknown>)[name]
     return (typeof value === 'function' ? value : (value as { handler: unknown }).handler) as (
@@ -27,8 +29,15 @@ function plugin() {
     ) => unknown
   }
   const invalidated: unknown[] = []
+  const logged: string[] = []
   const sent: unknown[] = []
   const server = {
+    config: {
+      logger: {
+        info: (message: string) => logged.push(`info ${message}`),
+        warn: (message: string) => logged.push(`warn ${message}`)
+      }
+    },
     moduleGraph: {
       idToModuleMap: new Map<string, unknown>([
         ['\0virtual:intlify/locales', 'catalog-module'],
@@ -41,8 +50,9 @@ function plugin() {
     },
     ws: { send: (payload: unknown) => sent.push(payload) }
   }
-  hook('configResolved')({ root })
-  return { native, hook, server, invalidated, sent }
+  hook('configResolved')({ root, command })
+  hook('configureServer')(server)
+  return { native, hook, server, invalidated, logged, sent }
 }
 
 describe('intlify/vite', () => {
@@ -53,7 +63,7 @@ describe('intlify/vite', () => {
     expect(hook('resolveId')('./app.ts')).toBeUndefined()
     expect(hook('load')('\0virtual:intlify/locales')).toBe('catalog')
     expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
     expect(hook('load')(resolve(root, 'src/app.ts'))).toBeUndefined()
   })
 
@@ -63,7 +73,13 @@ describe('intlify/vite', () => {
       code: 'lowered:code',
       map: null
     })
-    expect(native.transformUnit).toHaveBeenCalledWith(config, 'web-app', 'src/app.ts', 'code')
+    expect(native.transformUnit).toHaveBeenCalledWith(
+      config,
+      'web-app',
+      'src/app.ts',
+      'code',
+      false
+    )
     expect(hook('transform')('code', resolve(root, 'src/main.ts'))).toBeUndefined()
     expect(hook('transform')('code', resolve(root, 'node_modules/x/index.js'))).toBeUndefined()
     expect(native.transformUnit).toHaveBeenCalledTimes(2)
@@ -90,6 +106,65 @@ describe('intlify/vite', () => {
     // Anything else is not this plugin's.
     expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
     expect(sent).toHaveLength(3)
+  })
+
+  test('the dev server builds the locale modules for development', () => {
+    const { native, hook } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true)
+  })
+
+  test('the dev server reports the messages shown as source once for the same list', () => {
+    const { hook, logged } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(logged).toEqual([
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`): a in ja'
+    ])
+  })
+
+  test('a changed unit reloads the page without an update when devUpdates is off', () => {
+    const { native, hook, server, invalidated, sent } = plugin({}, 'serve')
+    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a changed unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, hook, server, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    expect(logged).toEqual([
+      'info [intlify] identity registry updated: 1 continued, 0 allocated, 0 retired'
+    ])
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a changed kept file reloads the page without an update, even when devUpdates is on', () => {
+    const { native, hook, server, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(
+      hook('handleHotUpdate')({ file: resolve(root, '.intlify/store/ja.json'), server })
+    ).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('another file is left alone, even when devUpdates is on', () => {
+    const { native, hook, server } = plugin({ devUpdates: true }, 'serve')
+    expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    expect(native.devUpdate).not.toHaveBeenCalled()
+  })
+
+  test('an update that needs a decision is reported, not published', () => {
+    const { native, hook, server, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    native.devUpdate.mockImplementation(() => {
+      throw new Error('1 identity association(s) are not established')
+    })
+    hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })
+    expect(logged[0]).toContain('run `intlify identity update`')
+    expect(logged[0]).toContain('are not established')
+    expect(sent).toEqual([{ type: 'full-reload' }])
   })
 })
 

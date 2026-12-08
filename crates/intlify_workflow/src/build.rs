@@ -136,15 +136,17 @@ impl fmt::Display for BuildFailure {
 }
 
 /// Lower the unit at `path` from `code`, the build tool's code of that unit,
-/// in a build prepared from the project's files. The generated modules come
-/// from the files too, so code that differs from the unit's file is refused
-/// as stale rather than lowered against messages it does not have.
+/// in a build of `mode` prepared from the project's files. The generated
+/// modules come from the files too, so code that differs from the unit's
+/// file is refused as stale rather than lowered against messages it does not
+/// have.
 pub fn transform_unit(
     config: &ProjectConfig,
     path: &str,
     code: &str,
+    mode: Mode,
 ) -> Result<Option<String>, BuildFailure> {
-    prepare(config, &BTreeMap::new())?.transform(path, code)
+    prepare_for(config, &BTreeMap::new(), mode)?.transform(path, code)
 }
 
 /// One declaration the registry does not establish, by its place and why.
@@ -665,12 +667,12 @@ mod tests {
     #[test]
     fn a_unit_lowers_only_from_the_code_of_its_file() {
         let (_dir, config) = project(APP);
-        assert!(transform_unit(&config, "src/app.ts", APP)
+        assert!(transform_unit(&config, "src/app.ts", APP, Mode::Production)
             .unwrap()
             .is_some());
         let edited = APP.replace("'Save'", "'Save changes'");
         assert_eq!(
-            transform_unit(&config, "src/app.ts", &edited),
+            transform_unit(&config, "src/app.ts", &edited, Mode::Development),
             Err(BuildFailure::Stale("src/app.ts".to_owned()))
         );
     }

@@ -8,8 +8,8 @@
  *
  * It lowers the project's source units, which replaces each authoring
  * intrinsic and turns the module into a factory a Localizer instantiates, and
- * it serves the generated modules the runtime loads. It never writes the
- * identity registry: a declaration the registry does not cover fails the
+ * it serves the generated modules the runtime loads. Lowering never writes
+ * the identity registry: a declaration the registry does not cover fails the
  * build, and `intlify identity update` settles it.
  *
  * The generated modules depend on every source unit, the configuration and
@@ -17,6 +17,13 @@
  * each lowered unit, whose handles number the messages of the whole project.
  * On the dev server, a change to any of them regenerates the modules, lowers
  * the units again and reloads the page.
+ *
+ * On the dev server, a message without a translation shows its source text,
+ * and the server log lists them. With `devUpdates`, the dev server is an
+ * explicitly enabled development session: when a source unit changes, the
+ * registry is updated before the page reloads, as a separate operation that
+ * publishes only what it can prove. A change that needs an explicit decision
+ * is reported for `intlify identity update` instead.
  *
  * @module
  */
@@ -36,9 +43,15 @@ export interface IntlifyOptions {
   readonly config?: string
   /** The profile to use when the file declares several. */
   readonly profile?: string
+  /**
+   * Update the identity registry while the dev server runs, as sources
+   * change (default: `false`). Builds never do.
+   */
+  readonly devUpdates?: boolean
 }
 
 type DevServer = {
+  readonly config: { readonly logger: { info(message: string): void; warn(message: string): void } }
   readonly moduleGraph: {
     readonly idToModuleMap: ReadonlyMap<string, unknown>
     invalidateModule(module: never): void
@@ -63,7 +76,21 @@ export default function intlify(
 ): Plugin {
   let root = process.cwd()
   let config = resolve(root, options.config ?? 'intlify.config.json')
+  let development = false
+  let reported = ''
   const profile = options.profile ?? null
+  const report = (server: DevServer | undefined, lines: string[]): void => {
+    const text = lines.join(', ')
+    if (server !== undefined && text !== reported) {
+      reported = text
+      if (lines.length > 0) {
+        server.config.logger.warn(
+          `[intlify] ${lines.length} message(s) show their source text until translated (run \`intlify sync\`): ${text}`
+        )
+      }
+    }
+  }
+  let devServer: DevServer | undefined
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -75,6 +102,10 @@ export default function intlify(
     configResolved(resolved) {
       root = resolved.root
       config = resolve(root, options.config ?? 'intlify.config.json')
+      development = resolved.command === 'serve'
+    },
+    configureServer(server) {
+      devServer = server as unknown as DevServer
     },
     resolveId(id) {
       if (id === CATALOG || id.startsWith(LOCALE)) {
@@ -84,10 +115,15 @@ export default function intlify(
     },
     load(id) {
       if (id === RESOLVED + CATALOG) {
-        return native().catalogModule(config, profile)
+        return native().catalogModule(config, profile, development)
       }
       if (id.startsWith(RESOLVED + LOCALE)) {
-        return native().localeModule(config, profile, id.slice(RESOLVED.length + LOCALE.length))
+        const locale = id.slice(RESOLVED.length + LOCALE.length)
+        const code = native().localeModule(config, profile, locale, development)
+        if (development) {
+          report(devServer, native().untranslated(config, profile))
+        }
+        return code
       }
       return undefined
     },
@@ -96,18 +132,27 @@ export default function intlify(
       if (path === undefined) {
         return undefined
       }
-      const lowered = native().transformUnit(config, profile, path, code)
+      const lowered = native().transformUnit(config, profile, path, code, development)
       return lowered === null ? undefined : { code: lowered, map: null }
     },
     handleHotUpdate({ file, server }) {
-      if (
-        unitPath(config, file) === undefined &&
-        !isKept(config, file) &&
-        relative(config, file) !== ''
-      ) {
+      const dev = server as unknown as DevServer
+      const unit = unitPath(config, file) !== undefined
+      if (!unit && !isKept(config, file) && relative(config, file) !== '') {
         return undefined
       }
-      const dev = server as unknown as DevServer
+      if (unit && options.devUpdates === true) {
+        try {
+          const changed = native().devUpdate(config, profile)
+          if (changed !== '') {
+            dev.config.logger.info(`[intlify] identity registry updated: ${changed}`)
+          }
+        } catch (error) {
+          dev.config.logger.warn(
+            `[intlify] the identity registry was not updated; run \`intlify identity update\`\n${error instanceof Error ? error.message : String(error)}`
+          )
+        }
+      }
       for (const [id, module] of dev.moduleGraph.idToModuleMap) {
         if (id.startsWith(RESOLVED + 'virtual:intlify/') || unitPath(config, id) !== undefined) {
           dev.moduleGraph.invalidateModule(module as never)

@@ -8,13 +8,15 @@
 //! again and prepares the build from the files, so a lowered unit and the
 //! generated modules always come from the same sources: code the build tool
 //! supplies that differs from the unit's file is refused as stale. Nothing
-//! is cached between calls, and nothing is written.
+//! is cached between calls. Only `devUpdate` writes, and only the registry,
+//! as an update in an explicitly enabled development session.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use intlify_workflow::build::{prepare, transform_unit as transform, Build};
+use intlify_workflow::build::{prepare_for, transform_unit as transform, Build, Mode};
 use intlify_workflow::config::{read_config, ProjectConfig};
+use intlify_workflow::identity::{update_in_development, UpdateReport};
 use napi::{Error, Result};
 use napi_derive::napi;
 
@@ -22,8 +24,21 @@ fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
     read_config(Path::new(config), profile).map_err(|failure| reason(&failure))
 }
 
-fn prepared(config: &str, profile: Option<&str>) -> Result<Build> {
-    prepare(&config_of(config, profile)?, &BTreeMap::new()).map_err(|failure| reason(&failure))
+fn mode_of(development: Option<bool>) -> Mode {
+    if development.unwrap_or(false) {
+        Mode::Development
+    } else {
+        Mode::Production
+    }
+}
+
+fn prepared(config: &str, profile: Option<&str>, development: Option<bool>) -> Result<Build> {
+    prepare_for(
+        &config_of(config, profile)?,
+        &BTreeMap::new(),
+        mode_of(development),
+    )
+    .map_err(|failure| reason(&failure))
 }
 
 fn reason(failure: &impl ToString) -> Error {
@@ -42,15 +57,27 @@ pub fn transform_unit(
     profile: Option<String>,
     path: String,
     code: String,
+    development: Option<bool>,
 ) -> Result<Option<String>> {
-    transform(&config_of(&config, profile.as_deref())?, &path, &code)
-        .map_err(|failure| reason(&failure))
+    transform(
+        &config_of(&config, profile.as_deref())?,
+        &path,
+        &code,
+        mode_of(development),
+    )
+    .map_err(|failure| reason(&failure))
 }
 
 /// The generated module that formats the project's messages in `locale`.
+/// In development, an untranslated message formats its source text.
 #[napi]
-pub fn locale_module(config: String, profile: Option<String>, locale: String) -> Result<String> {
-    let build = prepared(&config, profile.as_deref())?;
+pub fn locale_module(
+    config: String,
+    profile: Option<String>,
+    locale: String,
+    development: Option<bool>,
+) -> Result<String> {
+    let build = prepared(&config, profile.as_deref(), development)?;
     build
         .locale_module(&locale)
         .map(str::to_owned)
@@ -59,6 +86,38 @@ pub fn locale_module(config: String, profile: Option<String>, locale: String) ->
 
 /// The module that lists each requested locale's module.
 #[napi]
-pub fn catalog_module(config: String, profile: Option<String>) -> Result<String> {
-    Ok(prepared(&config, profile.as_deref())?.catalog_module())
+pub fn catalog_module(
+    config: String,
+    profile: Option<String>,
+    development: Option<bool>,
+) -> Result<String> {
+    Ok(prepared(&config, profile.as_deref(), development)?.catalog_module())
+}
+
+/// The messages a development build shows as source text, one line each.
+#[napi]
+pub fn untranslated(config: String, profile: Option<String>) -> Result<Vec<String>> {
+    let build = prepared(&config, profile.as_deref(), Some(true))?;
+    Ok(build
+        .untranslated()
+        .iter()
+        .map(|requirement| format!("{} in {}", requirement.intent_id, requirement.locale))
+        .collect())
+}
+
+/// Update the registry in a development session, and describe what changed.
+/// An edit that needs an explicit decision fails with the reason, and
+/// nothing is written.
+#[napi]
+pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
+    let config = config_of(&config, profile.as_deref())?;
+    match update_in_development(&config).map_err(|failure| reason(&failure))? {
+        UpdateReport::Unchanged => Ok(String::new()),
+        UpdateReport::Updated(changes) => Ok(format!(
+            "{} continued, {} allocated, {} retired",
+            changes.continued.len(),
+            changes.allocated.len(),
+            changes.retired.len()
+        )),
+    }
 }
