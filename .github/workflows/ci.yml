@@ -506,6 +506,10 @@ jobs:
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
 
       - name: Install browser
+        # The workspace holds the example's Playwright with no bin at the
+        # root, where npx would pick it and fail. Run from outside, npx
+        # fetches the latest Playwright, as the benchmark fetches its CLI.
+        working-directory: ${{ runner.temp }}
         run: npx --yes playwright install --with-deps chromium
 
       - name: Cache wasm-pack downloads
