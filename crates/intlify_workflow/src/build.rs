@@ -4,8 +4,8 @@
 //! What a Web build of the project needs, prepared without writing anything.
 //!
 //! Preparing reads the kept registry, captures and analyzes the sources
-//! (with any unit's bytes replaced by the code a build tool supplies),
-//! derives the edits since the kept sources, and compiles the inventory
+//! (tests may replace a unit's bytes), derives the edits since the kept
+//! sources, and compiles the inventory
 //! against the registry, which reads identities and never makes one. Each
 //! compiled Intent gets a handle in Intent ID order, and each use a number
 //! in source order. Every message is linked for every requested locale and
@@ -24,8 +24,8 @@ use intlify_authoring_js::Grammar;
 use intlify_local_host::host::{read_state, StateRead};
 use intlify_planning::{link, LinkFailure, Message, NoSelections};
 use intlify_target_web::{
-    check_message, emit_locale_module, lower_module, LocaleMessage, LoweringFailure, Site,
-    Unsupported,
+    check_message, emit_locale_module, imports_values_from, lower_module, LocaleMessage,
+    LoweringFailure, Site, Unsupported,
 };
 
 use crate::analysis::{self, INTRINSICS_MODULE};
@@ -107,6 +107,18 @@ impl fmt::Display for BuildFailure {
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
         }
     }
+}
+
+/// Lower the unit at `path` from `code`, the build tool's code of that unit,
+/// in a build prepared from the project's files. The generated modules come
+/// from the files too, so code that differs from the unit's file is refused
+/// as stale rather than lowered against messages it does not have.
+pub fn transform_unit(
+    config: &ProjectConfig,
+    path: &str,
+    code: &str,
+) -> Result<Option<String>, BuildFailure> {
+    prepare(config, &BTreeMap::new())?.transform(path, code)
 }
 
 /// Prepare a build of the project, with `overrides` replacing the captured
@@ -329,8 +341,9 @@ impl Build {
         self.units.contains_key(path)
     }
 
-    /// The lowered code of the unit at `path`, when it uses the intrinsics;
-    /// `None` for a unit that does not, or a path that is no unit.
+    /// The lowered code of the unit at `path`, when it uses the intrinsics
+    /// or imports them; `None` for a unit that does neither, or a path that
+    /// is no unit.
     pub fn transform(&self, path: &str, code: &str) -> Result<Option<String>, BuildFailure> {
         let Some(unit) = self.units.get(path) else {
             return Ok(None);
@@ -338,17 +351,13 @@ impl Build {
         if unit.bytes != code.as_bytes() {
             return Err(BuildFailure::Stale(path.to_owned()));
         }
-        if unit.sites.is_empty() && !imports_intrinsics(code) {
+        let typescript = matches!(unit.grammar, Grammar::TsModule | Grammar::TsScript);
+        if unit.sites.is_empty() && !imports_values_from(code, typescript, INTRINSICS_MODULE) {
             return Ok(None);
         }
-        lower_module(
-            code,
-            matches!(unit.grammar, Grammar::TsModule | Grammar::TsScript),
-            INTRINSICS_MODULE,
-            &unit.sites,
-        )
-        .map(Some)
-        .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
+        lower_module(code, typescript, INTRINSICS_MODULE, &unit.sites)
+            .map(Some)
+            .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }
 
     /// The generated module of `locale`.
@@ -369,13 +378,6 @@ impl Build {
         out.push_str("}\n");
         out
     }
-}
-
-/// Whether the code names the intrinsics' module at all; a unit that imports
-/// it without using an intrinsic still has its import removed.
-fn imports_intrinsics(code: &str) -> bool {
-    code.contains(&format!("'{INTRINSICS_MODULE}'"))
-        || code.contains(&format!("\"{INTRINSICS_MODULE}\""))
 }
 
 #[cfg(test)]
@@ -478,6 +480,37 @@ mod tests {
             .contains("\"en\": () => import(\"virtual:intlify/locale/en\")"));
         // Nothing was written.
         assert!(dir.path().join(".intlify/registry/current.json").exists());
+    }
+
+    #[test]
+    fn a_unit_that_only_mentions_the_module_is_left_as_it_is() {
+        let (dir, config) = project(APP);
+        let log = "console.log('intlify') // from 'intlify'\n";
+        fs::write(dir.path().join("src/log.ts"), log).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert_eq!(build.transform("src/log.ts", log).unwrap(), None);
+        // A unit that imports the intrinsics without using one is lowered,
+        // so the import is removed.
+        let unused = "import { intent } from 'intlify'\nexport function render() {}\n";
+        fs::write(dir.path().join("src/unused.ts"), unused).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
+        assert!(!lowered.contains("from 'intlify'"));
+    }
+
+    #[test]
+    fn a_unit_lowers_only_from_the_code_of_its_file() {
+        let (_dir, config) = project(APP);
+        assert!(transform_unit(&config, "src/app.ts", APP)
+            .unwrap()
+            .is_some());
+        let edited = APP.replace("'Save'", "'Save changes'");
+        assert_eq!(
+            transform_unit(&config, "src/app.ts", &edited),
+            Err(BuildFailure::Stale("src/app.ts".to_owned()))
+        );
     }
 
     #[test]

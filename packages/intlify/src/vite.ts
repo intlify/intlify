@@ -12,6 +12,11 @@
  * identity registry: a declaration the registry does not cover fails the
  * build, and `intlify identity update` settles it.
  *
+ * The generated modules depend on every source unit, the configuration and
+ * the kept files under `.intlify`, none of which they import, so on the dev
+ * server a change to any of them regenerates the modules and reloads the
+ * page.
+ *
  * @module
  */
 
@@ -30,6 +35,14 @@ export interface IntlifyOptions {
   readonly config?: string
   /** The profile to use when the file declares several. */
   readonly profile?: string
+}
+
+type DevServer = {
+  readonly moduleGraph: {
+    readonly idToModuleMap: ReadonlyMap<string, unknown>
+    invalidateModule(module: never): void
+  }
+  readonly ws: { send(payload: { type: 'full-reload' }): void }
 }
 
 const CATALOG = 'virtual:intlify/locales'
@@ -84,8 +97,37 @@ export default function intlify(
       }
       const lowered = native().transformUnit(config, profile, path, code)
       return lowered === null ? undefined : { code: lowered, map: null }
+    },
+    handleHotUpdate({ file, server }) {
+      if (
+        unitPath(config, file) === undefined &&
+        !isKept(config, file) &&
+        relative(config, file) !== ''
+      ) {
+        return undefined
+      }
+      const dev = server as unknown as DevServer
+      for (const [id, module] of dev.moduleGraph.idToModuleMap) {
+        if (id.startsWith(RESOLVED + 'virtual:intlify/')) {
+          dev.moduleGraph.invalidateModule(module as never)
+        }
+      }
+      dev.ws.send({ type: 'full-reload' })
+      return []
     }
   }
+}
+
+/**
+ * Whether a file belongs to the project's kept registry or Store.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param file - The file's path.
+ * @returns Whether the file is under the project's `.intlify` directory.
+ */
+export function isKept(config: string, file: string): boolean {
+  const path = relative(resolve(config, '..'), file).split(sep).join('/')
+  return path.startsWith('.intlify/')
 }
 
 /**

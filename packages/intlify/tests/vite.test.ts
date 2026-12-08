@@ -2,7 +2,7 @@ import { resolve } from 'node:path'
 
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-import intlify, { unitPath } from '../src/vite.ts'
+import intlify, { isKept, unitPath } from '../src/vite.ts'
 
 import type { NativeBinding } from '../src/native.ts'
 
@@ -26,8 +26,21 @@ function plugin() {
       ...args: unknown[]
     ) => unknown
   }
+  const invalidated: unknown[] = []
+  const sent: unknown[] = []
+  const server = {
+    moduleGraph: {
+      idToModuleMap: new Map<string, unknown>([
+        ['\0virtual:intlify/locales', 'catalog-module'],
+        ['\0virtual:intlify/locale/ja', 'ja-module'],
+        [resolve(root, 'src/app.ts'), 'app-module']
+      ]),
+      invalidateModule: (module: unknown) => invalidated.push(module)
+    },
+    ws: { send: (payload: unknown) => sent.push(payload) }
+  }
   hook('configResolved')({ root })
-  return { native, hook }
+  return { native, hook, server, invalidated, sent }
 }
 
 describe('intlify/vite', () => {
@@ -58,15 +71,31 @@ describe('intlify/vite', () => {
     const { hook } = plugin()
     expect(hook('config')()).toEqual({ optimizeDeps: { exclude: ['intlify'] } })
   })
+
+  test('a changed unit, kept file or configuration regenerates the modules and reloads', () => {
+    const { hook, server, invalidated, sent } = plugin()
+    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module'])
+    expect(sent).toEqual([{ type: 'full-reload' }])
+    for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
+      expect(hook('handleHotUpdate')({ file, server })).toEqual([])
+    }
+    expect(sent).toHaveLength(3)
+    // Anything else is not this plugin's.
+    expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    expect(sent).toHaveLength(3)
+  })
 })
 
-describe('unitPath', () => {
-  test('is the path below the project root of a script under src', () => {
+describe('unitPath and isKept', () => {
+  test('a unit is a script under src, and kept files are under .intlify', () => {
     expect(unitPath(config, resolve(root, 'src/app.ts'))).toBe('src/app.ts')
     expect(unitPath(config, `${resolve(root, 'src/lib/a.mjs')}?v=1`)).toBe('src/lib/a.mjs')
     expect(unitPath(config, resolve(root, 'src/types.d.ts'))).toBeUndefined()
     expect(unitPath(config, resolve(root, 'src/style.css'))).toBeUndefined()
     expect(unitPath(config, resolve(root, 'vite.config.ts'))).toBeUndefined()
     expect(unitPath(config, resolve('/elsewhere/src/app.ts'))).toBeUndefined()
+    expect(isKept(config, resolve(root, '.intlify/registry/current.json'))).toBe(true)
+    expect(isKept(config, resolve(root, 'src/app.ts'))).toBe(false)
   })
 })

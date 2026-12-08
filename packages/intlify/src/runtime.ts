@@ -9,7 +9,8 @@
  * {@link createLocalizer} prepares a formatting context bound to one locale.
  * The first call loads the generated module of every locale the build
  * requested, so changing locale later never loads anything: an application
- * creates another Localizer and renders again. A Localizer instantiates a
+ * creates another Localizer and renders again. A load that fails is not
+ * kept, so a later call loads again. A Localizer instantiates a
  * module that the Intlify build integration lowered, giving it a binding
  * whose `format` checks each call's values before it formats.
  *
@@ -121,7 +122,13 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
 function loadAll(): Promise<ReadonlyMap<string, LocaleModule>> {
   loaded ??= Promise.all(
     Object.entries(catalog).map(async ([locale, load]) => [locale, await load()] as const)
-  ).then(entries => new Map(entries))
+  ).then(
+    entries => new Map(entries),
+    (error: unknown) => {
+      loaded = undefined
+      throw error
+    }
+  )
   return loaded
 }
 

@@ -23,4 +23,4 @@ pub mod lower;
 
 pub use aot::{emit_locale_module, LocaleMessage};
 pub use capability::{check_message, Segment, Unsupported};
-pub use lower::{lower_module, LoweringFailure, Site};
+pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};
