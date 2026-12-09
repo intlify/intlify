@@ -18,9 +18,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::{
-    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, IntegrityDigest, MessageInput,
-    MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity, SourceSnapshot,
-    VersionedIdentity,
+    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail, Diagnostic,
+    IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity,
+    SourceSnapshot, VersionedIdentity,
 };
 use intlify_planning::{Requirement, Selection, Selections};
 use intlify_shared_json::encoding::digest_bytes;
@@ -76,7 +76,8 @@ impl fmt::Display for StoreFailure {
 pub enum CandidateFailure {
     /// The candidate is empty.
     Empty,
-    /// The candidate is not valid MF2; the diagnostics' codes say why.
+    /// The candidate is not valid MF2; each diagnostic's code says why, and
+    /// where when it names a part of the candidate.
     Invalid(Vec<String>),
     /// The candidate's parameter names are not the source's.
     Parameters {
@@ -284,11 +285,28 @@ fn analyze(
             analysis
                 .diagnostics()
                 .iter()
-                .map(|diagnostic| format!("{:?}", diagnostic.detail()))
+                .map(|diagnostic| reason(mf2, diagnostic))
                 .collect(),
         ));
     };
     Ok((facts.message().clone(), facts.parameters().to_vec()))
+}
+
+/// Why `diagnostic` refuses the candidate `mf2`, with the character the
+/// part it names starts at. The candidate is the MF2 itself, so a range in
+/// the message is a range in the candidate.
+fn reason(mf2: &str, diagnostic: &Diagnostic) -> String {
+    let code = diagnostic
+        .detail()
+        .map_or(diagnostic.origin().code(), Detail::as_str);
+    match diagnostic.message_range() {
+        Some(range) => {
+            let start = usize::try_from(range.range().start()).unwrap_or(usize::MAX);
+            let before = mf2.get(..start).unwrap_or(mf2);
+            format!("{code} at character {}", before.chars().count() + 1)
+        }
+        None => code.to_owned(),
+    }
 }
 
 fn limits() -> AuthoringLimits {
@@ -430,10 +448,25 @@ mod tests {
             validate_candidate(&owner(), &[], ""),
             Err(CandidateFailure::Empty)
         );
-        assert!(matches!(
-            validate_candidate(&owner(), &name, "こんにちは、{$name"),
-            Err(CandidateFailure::Invalid(_))
-        ));
+        let Err(CandidateFailure::Invalid(reasons)) =
+            validate_candidate(&owner(), &name, "こんにちは、{$name")
+        else {
+            panic!("an unterminated placeholder is valid");
+        };
+        // Each reason is a code, and names the character a part starts at.
+        assert!(!reasons.is_empty());
+        for reason in &reasons {
+            assert!(
+                !reason.contains("None") && !reason.contains("Some("),
+                "{reason}"
+            );
+        }
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason.ends_with(" at character 7")),
+            "{reasons:?}"
+        );
         assert_eq!(
             validate_candidate(&owner(), &name, "こんにちは、{$user}！"),
             Err(CandidateFailure::Parameters {
