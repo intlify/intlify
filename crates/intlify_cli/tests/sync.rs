@@ -48,6 +48,20 @@ fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
 }
 
+#[test]
+fn the_help_lists_the_experimental_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let help = intlify(dir.path(), &["--help"]);
+    assert_eq!(help.exit_code, 0);
+    let commands = &help.stdout[help.stdout.find("Experimental commands:").unwrap()..];
+    for name in ["identity", "sync", "import"] {
+        assert!(
+            commands.contains(&format!("\n  {name} ")),
+            "{name} in {commands}"
+        );
+    }
+}
+
 fn work_set(dir: &Path) -> Value {
     serde_json::from_slice(&fs::read(dir.join(WORK_SET)).unwrap()).unwrap()
 }
