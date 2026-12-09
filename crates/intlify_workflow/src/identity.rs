@@ -527,12 +527,12 @@ fn gap_reason(gap: BasisGap) -> &'static str {
 }
 
 /// Turns occurrences into places, from the captured bytes.
-struct Places<'a> {
+pub(crate) struct Places<'a> {
     units: BTreeMap<&'a str, &'a CapturedUnit>,
 }
 
 impl<'a> Places<'a> {
-    fn new(units: &'a [CapturedUnit]) -> Self {
+    pub(crate) fn new(units: &'a [CapturedUnit]) -> Self {
         Self {
             units: units
                 .iter()
@@ -541,11 +541,17 @@ impl<'a> Places<'a> {
         }
     }
 
-    fn of(&self, occurrence: &Occurrence) -> Place {
-        let unit = occurrence.source().unit().as_str();
+    pub(crate) fn of(&self, occurrence: &Occurrence) -> Place {
+        self.at(occurrence.source(), occurrence.range())
+    }
+
+    /// The place of `range` in the unit `source` names, when that unit is
+    /// captured as it is; otherwise only the unit's name.
+    pub(crate) fn at(&self, source: &SourceSnapshot, range: ByteRange) -> Place {
+        let unit = source.unit().as_str();
         match self.units.get(unit) {
-            Some(captured) if occurrence.source() == &captured.snapshot => {
-                place_in(&captured.path, &captured.bytes, occurrence.range())
+            Some(captured) if source == &captured.snapshot => {
+                place_in(&captured.path, &captured.bytes, range)
             }
             _ => Place {
                 path: unit.to_owned(),

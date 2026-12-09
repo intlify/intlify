@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
-use intlify_authoring::{AuthoringArtifact, Occurrence, OccurrenceRole};
+use intlify_authoring::{AuthoringArtifact, Detail, Diagnostic, Occurrence, OccurrenceRole};
 use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, PreviousUpdate,
     RetainedSources,
@@ -34,8 +34,8 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::identity::{
-    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, CAPTURE_LIMITS,
-    STATE_LIMITS,
+    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, Place, Places,
+    CAPTURE_LIMITS, STATE_LIMITS,
 };
 use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
 use crate::sync::store_dir;
@@ -63,15 +63,16 @@ struct UnitBuild {
 pub enum BuildFailure {
     /// The registry or the sources cannot be read or analyzed.
     Identity(IdentityFailure),
-    /// The registry does not establish some declaration; an identity update
-    /// has to settle it first.
+    /// The registry does not establish some declarations, each with its
+    /// place and why; an identity update has to settle them first.
     Unresolved(Vec<String>),
     /// Compilation could not run.
     Compile(String),
     /// The Store cannot be read.
     Store(StoreFailure),
-    /// Some requested locale has no definition for some message.
-    Link(LinkFailure),
+    /// Some requested locale has no definition for some message; the places
+    /// of the messages' declarations, by Intent ID, name them.
+    Link(LinkFailure, BTreeMap<String, Place>),
     /// A message is outside the first execution profile.
     Unsupported {
         /// Its Intent ID.
@@ -104,7 +105,24 @@ impl fmt::Display for BuildFailure {
             }
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
             Self::Store(failure) => write!(f, "{failure}"),
-            Self::Link(failure) => write!(f, "{failure}; run `intlify sync` and `intlify import`"),
+            Self::Link(LinkFailure::Missing(requirements), places) => {
+                write!(
+                    f,
+                    "{} message(s) have no selected definition; run `intlify sync` and `intlify import`:",
+                    requirements.len()
+                )?;
+                for requirement in requirements {
+                    match places.get(&requirement.intent_id) {
+                        Some(place) => write!(f, "\n  {place}  in {}", requirement.locale)?,
+                        None => write!(
+                            f,
+                            "\n  {} ({}) in {}",
+                            requirement.intent_id, requirement.revision, requirement.locale
+                        )?,
+                    }
+                }
+                Ok(())
+            }
             Self::Unsupported {
                 intent_id,
                 locale,
@@ -126,6 +144,21 @@ pub fn transform_unit(
     code: &str,
 ) -> Result<Option<String>, BuildFailure> {
     prepare(config, &BTreeMap::new())?.transform(path, code)
+}
+
+/// One declaration the registry does not establish, by its place and why.
+fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> String {
+    let location = diagnostic.location();
+    let place = match location.range() {
+        Some(range) => places.at(location.source(), range).to_string(),
+        None => location.source().unit().as_str().to_owned(),
+    };
+    let reason = match diagnostic.detail().map(Detail::as_str) {
+        Some("identity-association-missing") => "the registry holds no identity for it yet",
+        Some(detail) => detail,
+        None => diagnostic.origin().code(),
+    };
+    format!("{place}\n    {reason}")
 }
 
 /// The project compiled against its kept registry.
@@ -188,10 +221,11 @@ pub(crate) fn compile_project(
     let scope = match compilation {
         Compilation::Compiled(scope) => scope,
         Compilation::Unresolved(diagnostics) => {
+            let places = Places::new(&units);
             return Err(BuildFailure::Unresolved(
                 diagnostics
                     .iter()
-                    .map(|diagnostic| format!("{diagnostic:?}"))
+                    .map(|diagnostic| unresolved(&places, diagnostic))
                     .collect(),
             ));
         }
@@ -285,7 +319,21 @@ pub fn prepare(
         &config.default_source_locale,
         &store,
     )
-    .map_err(BuildFailure::Link)?;
+    .map_err(|failure| {
+        let places = Places::new(&units);
+        BuildFailure::Link(
+            failure,
+            intents
+                .iter()
+                .map(|intent| {
+                    (
+                        intent.intent_id().value().as_str().to_owned(),
+                        places.of(intent.declaration()),
+                    )
+                })
+                .collect(),
+        )
+    })?;
 
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
@@ -614,10 +662,13 @@ mod tests {
             "  save.title = intent('Save the draft')\n  brand.textContent",
         );
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        assert!(matches!(
-            prepare(&config, &overrides),
-            Err(BuildFailure::Unresolved(items)) if !items.is_empty()
-        ));
+        let Err(BuildFailure::Unresolved(items)) = prepare(&config, &overrides) else {
+            panic!("the build is not refused for the new declaration");
+        };
+        assert_eq!(
+            items,
+            ["src/app.ts:13:23  'Save the draft'\n    the registry holds no identity for it yet"]
+        );
     }
 
     #[test]
@@ -636,9 +687,17 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Link(LinkFailure::Missing(missing))) if missing.len() == 3
+            &failure,
+            BuildFailure::Link(LinkFailure::Missing(missing), _) if missing.len() == 3
         ));
+        // Each message is named by its declaration's place and text.
+        let text = failure.to_string();
+        assert!(text.starts_with("3 message(s) have no selected definition; run `intlify sync`"));
+        assert!(
+            text.contains("\n  src/app.ts:10:22  'Save'  in ja"),
+            "{text}"
+        );
     }
 }
