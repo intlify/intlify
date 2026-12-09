@@ -34,6 +34,7 @@ function activeIds(): string[] {
 let server: ViteDevServer
 let socket: WebSocket
 const warnings: string[] = []
+let reloads = 0
 /** Settles when the page is first told to reload. */
 let reloaded: Promise<void>
 
@@ -66,6 +67,7 @@ beforeAll(async () => {
   reloaded = new Promise(resolve => {
     socket.addEventListener('message', event => {
       if ((JSON.parse(String(event.data)) as { type: string }).type === 'full-reload') {
+        reloads += 1
         resolve()
       }
     })
@@ -103,9 +105,16 @@ describe('after an edit to a source unit', () => {
     before = activeIds()
     writeFileSync(app, edited)
     await reloaded
+    // The update writes the registry's files too; wait out the rest of the
+    // burst before counting the reloads.
+    await new Promise(resolve => setTimeout(resolve, 1000))
     // The modules the reloaded page loads.
     en = await served('en')
     ja = await served('ja')
+  })
+
+  test('the page reloads once for the whole burst', () => {
+    expect(reloads).toBe(1)
   })
 
   test('the registry keeps a copy of the edited unit', () => {
@@ -131,7 +140,9 @@ describe('after an edit to a source unit', () => {
     expect(ja).toContain('ようこそ')
   })
 
-  test('the dev server says that a message shows its source text', () => {
-    expect(warnings.join('\n')).toContain('1 message(s) show their source text until translated')
+  test('the dev server names the message shown as source by place and text', () => {
+    expect(warnings.join('\n')).toContain(
+      "1 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja"
+    )
   })
 })

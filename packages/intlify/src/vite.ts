@@ -16,7 +16,8 @@
  * the kept files under `.intlify`, none of which they import, and so does
  * each lowered unit, whose handles number the messages of the whole project.
  * On the dev server, a change to any of them regenerates the modules, lowers
- * the units again and reloads the page.
+ * the units again and reloads the page, once for a burst of changes such as
+ * the files one update writes.
  *
  * On the dev server, a message without a translation shows its source text,
  * and the server log lists them. With `devUpdates`, the dev server is an
@@ -60,6 +61,8 @@ type DevServer = {
 }
 
 const CATALOG = 'virtual:intlify/locales'
+// How long the dev server waits for more changes before it reloads the page.
+const RELOAD_DELAY_MS = 100
 const LOCALE = 'virtual:intlify/locale/'
 const RESOLVED = '\0'
 
@@ -80,17 +83,27 @@ export default function intlify(
   let reported = ''
   const profile = options.profile ?? null
   const report = (server: DevServer | undefined, lines: string[]): void => {
-    const text = lines.join(', ')
+    const text = lines.join('\n  ')
     if (server !== undefined && text !== reported) {
       reported = text
       if (lines.length > 0) {
         server.config.logger.warn(
-          `[intlify] ${lines.length} message(s) show their source text until translated (run \`intlify sync\`): ${text}`
+          `[intlify] ${lines.length} message(s) show their source text until translated (run \`intlify sync\`):\n  ${text}`
         )
       }
     }
   }
   let devServer: DevServer | undefined
+  let pendingReload: ReturnType<typeof setTimeout> | undefined
+  const reloadSoon = (server: DevServer): void => {
+    if (pendingReload !== undefined) {
+      clearTimeout(pendingReload)
+    }
+    pendingReload = setTimeout(() => {
+      pendingReload = undefined
+      server.ws.send({ type: 'full-reload' })
+    }, RELOAD_DELAY_MS)
+  }
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -148,8 +161,10 @@ export default function intlify(
             dev.config.logger.info(`[intlify] identity registry updated: ${changed}`)
           }
         } catch (error) {
+          // The reason says what settles it; `intlify identity update`
+          // would refuse the same way.
           dev.config.logger.warn(
-            `[intlify] the identity registry was not updated; run \`intlify identity update\`\n${error instanceof Error ? error.message : String(error)}`
+            `[intlify] the identity registry was not updated:\n${error instanceof Error ? error.message : String(error)}`
           )
         }
       }
@@ -158,7 +173,7 @@ export default function intlify(
           dev.moduleGraph.invalidateModule(module as never)
         }
       }
-      dev.ws.send({ type: 'full-reload' })
+      reloadSoon(dev)
       return []
     }
   }

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
 
@@ -56,6 +56,13 @@ function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serv
 }
 
 describe('intlify/vite', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   test('serves the generated modules under their virtual ids', () => {
     const { native, hook } = plugin()
     expect(hook('resolveId')('virtual:intlify/locales')).toBe('\0virtual:intlify/locales')
@@ -96,16 +103,32 @@ describe('intlify/vite', () => {
     // A unit is lowered again too: its handles number the messages of the
     // whole project, so a message added elsewhere can move them.
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
     for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
       invalidated.length = 0
       expect(hook('handleHotUpdate')({ file, server })).toEqual([])
       expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+      vi.advanceTimersByTime(100)
     }
     expect(sent).toHaveLength(3)
     // Anything else is not this plugin's.
     expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    vi.advanceTimersByTime(100)
     expect(sent).toHaveLength(3)
+  })
+
+  test('a burst of changes reloads the page once', () => {
+    const { hook, server, sent } = plugin()
+    hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })
+    for (const name of ['current.json', 'artifacts/registry.json', 'artifacts/inventory.json']) {
+      vi.advanceTimersByTime(60)
+      hook('handleHotUpdate')({ file: resolve(root, '.intlify/registry', name), server })
+    }
+    vi.advanceTimersByTime(99)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
   test('the dev server builds the locale modules for development', () => {
@@ -119,7 +142,18 @@ describe('intlify/vite', () => {
     hook('load')('\0virtual:intlify/locale/ja')
     hook('load')('\0virtual:intlify/locale/ja')
     expect(logged).toEqual([
-      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`): a in ja'
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja'
+    ])
+  })
+
+  test('the dev server reports a changed list again, one message per line', () => {
+    const { native, hook, logged } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    native.untranslated.mockImplementation(() => ['a in ja', 'b in ja'])
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(logged).toEqual([
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja',
+      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
     ])
   })
 
@@ -128,6 +162,7 @@ describe('intlify/vite', () => {
     expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
     expect(native.devUpdate).not.toHaveBeenCalled()
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
@@ -138,6 +173,7 @@ describe('intlify/vite', () => {
     expect(logged).toEqual([
       'info [intlify] identity registry updated: 1 continued, 0 allocated, 0 retired'
     ])
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
@@ -147,6 +183,7 @@ describe('intlify/vite', () => {
       hook('handleHotUpdate')({ file: resolve(root, '.intlify/store/ja.json'), server })
     ).toEqual([])
     expect(native.devUpdate).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
@@ -162,8 +199,11 @@ describe('intlify/vite', () => {
       throw new Error('1 identity association(s) are not established')
     })
     hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })
-    expect(logged[0]).toContain('run `intlify identity update`')
-    expect(logged[0]).toContain('are not established')
+    // The reason says what settles it; another update would refuse the same.
+    expect(logged).toEqual([
+      'warn [intlify] the identity registry was not updated:\n1 identity association(s) are not established'
+    ])
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 })

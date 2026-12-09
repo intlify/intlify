@@ -50,6 +50,7 @@ pub struct Build {
     locales: Vec<String>,
     modules: BTreeMap<String, String>,
     untranslated: Vec<Requirement>,
+    places: BTreeMap<String, Place>,
 }
 
 #[derive(Debug, Clone)]
@@ -335,6 +336,19 @@ pub fn prepare_for(
         &config.requested_locales,
     )
     .map_err(BuildFailure::Store)?;
+    // Where each message is declared, to name it for a reader.
+    let places: BTreeMap<String, Place> = {
+        let places = Places::new(&units);
+        intents
+            .iter()
+            .map(|intent| {
+                (
+                    intent.intent_id().value().as_str().to_owned(),
+                    places.of(intent.declaration()),
+                )
+            })
+            .collect()
+    };
     let (linked, untranslated) = match mode {
         Mode::Production => (
             link(
@@ -343,21 +357,7 @@ pub fn prepare_for(
                 &config.default_source_locale,
                 &store,
             )
-            .map_err(|failure| {
-                let places = Places::new(&units);
-                BuildFailure::Link(
-                    failure,
-                    intents
-                        .iter()
-                        .map(|intent| {
-                            (
-                                intent.intent_id().value().as_str().to_owned(),
-                                places.of(intent.declaration()),
-                            )
-                        })
-                        .collect(),
-                )
-            })?,
+            .map_err(|failure| BuildFailure::Link(failure, places.clone()))?,
             Vec::new(),
         ),
         Mode::Development => link_for_development(
@@ -477,6 +477,7 @@ pub fn prepare_for(
         locales: linked.locales,
         modules,
         untranslated,
+        places,
     })
 }
 
@@ -490,6 +491,11 @@ impl Build {
     /// no translation is selected for them; always empty in production.
     pub fn untranslated(&self) -> &[Requirement] {
         &self.untranslated
+    }
+
+    /// Where the message of `intent_id` is declared, for a reader.
+    pub fn place_of(&self, intent_id: &str) -> Option<&Place> {
+        self.places.get(intent_id)
     }
 
     /// Whether `path`, below the project root, is a source unit.
@@ -754,6 +760,16 @@ mod tests {
             .untranslated()
             .iter()
             .all(|requirement| requirement.locale == "ja"));
+        // Each is named by its declaration's place and text.
+        let texts: Vec<String> = build
+            .untranslated()
+            .iter()
+            .map(|requirement| build.place_of(&requirement.intent_id).unwrap().to_string())
+            .collect();
+        assert!(
+            texts.contains(&"src/app.ts:10:22  'Save'".to_owned()),
+            "{texts:?}"
+        );
         let module = build.locale_module("ja").unwrap();
         assert!(module.contains("return \"Save\""));
         assert!(prepare_for(&config, &BTreeMap::new(), Mode::Production).is_err());

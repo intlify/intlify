@@ -94,14 +94,18 @@ pub fn catalog_module(
     Ok(prepared(&config, profile.as_deref(), development)?.catalog_module())
 }
 
-/// The messages a development build shows as source text, one line each.
+/// The messages a development build shows as source text, one line each,
+/// named by the place and text of their declaration.
 #[napi]
 pub fn untranslated(config: String, profile: Option<String>) -> Result<Vec<String>> {
     let build = prepared(&config, profile.as_deref(), Some(true))?;
     Ok(build
         .untranslated()
         .iter()
-        .map(|requirement| format!("{} in {}", requirement.intent_id, requirement.locale))
+        .map(|requirement| match build.place_of(&requirement.intent_id) {
+            Some(place) => format!("{place}  in {}", requirement.locale),
+            None => format!("{} in {}", requirement.intent_id, requirement.locale),
+        })
         .collect())
 }
 
