@@ -93,15 +93,32 @@ describe('intlify/vite', () => {
   })
 })
 
-describe('unitPath and isKept', () => {
-  test('a unit is a script under src, and kept files are under .intlify', () => {
+describe('unitPath', () => {
+  test('a script under src is a unit, named by its path from the project root', () => {
     expect(unitPath(config, resolve(root, 'src/app.ts'))).toBe('src/app.ts')
+  })
+
+  test('the query of a module id is not part of the path', () => {
     expect(unitPath(config, `${resolve(root, 'src/lib/a.mjs')}?v=1`)).toBe('src/lib/a.mjs')
+  })
+
+  test('declaration files and files other than scripts are not units', () => {
     expect(unitPath(config, resolve(root, 'src/types.d.ts'))).toBeUndefined()
     expect(unitPath(config, resolve(root, 'src/style.css'))).toBeUndefined()
+  })
+
+  test('a script outside src is not a unit', () => {
     expect(unitPath(config, resolve(root, 'vite.config.ts'))).toBeUndefined()
     expect(unitPath(config, resolve('/elsewhere/src/app.ts'))).toBeUndefined()
+  })
+})
+
+describe('isKept', () => {
+  test('a file under .intlify is kept', () => {
     expect(isKept(config, resolve(root, '.intlify/registry/current.json'))).toBe(true)
+  })
+
+  test('a file elsewhere is not kept', () => {
     expect(isKept(config, resolve(root, 'src/app.ts'))).toBe(false)
   })
 })
