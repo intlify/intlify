@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node", "vite-plus/client"]
   },
-  "include": ["src/**/*.ts", "e2e/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "e2e/**/*.ts", "e2e-dev/**/*.ts", "vite.config.ts"]
 }
