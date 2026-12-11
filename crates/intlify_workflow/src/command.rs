@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
-use crate::identity::{self, unresolved_report, Choice, IdentityFailure, UpdateReport, STATE_DIR};
+use crate::identity::{self, Choice, IdentityFailure, UpdateReport, STATE_DIR};
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.
@@ -298,10 +298,7 @@ fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) ->
             }
             CommandOutput::success(out)
         }
-        Err(IdentityFailure::Unresolved(items)) => {
-            CommandOutput::failure(1, &unresolved_report(&items, options))
-        }
-        Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        Err(failure) => CommandOutput::failure(1, &failure.report(options)),
     }
 }
 

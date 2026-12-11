@@ -260,11 +260,35 @@ impl fmt::Display for IdentityFailure {
     }
 }
 
+impl IdentityFailure {
+    /// What to tell the developer: the failure, and when some identity is
+    /// not established, the command that settles it, given `options` first.
+    #[must_use]
+    pub fn report(&self, options: &[String]) -> String {
+        match self {
+            Self::Unresolved(items) => unresolved_report(items, options),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// The options that make a suggested command read the configuration file at
+/// `config` and the profile from any directory: `--config` with the file's
+/// absolute path, and `--profile` when one is named.
+#[must_use]
+pub fn options_from_anywhere(config: &Path, profile: Option<&str>) -> Vec<String> {
+    let config = std::path::absolute(config).unwrap_or_else(|_| config.to_path_buf());
+    let mut options = vec!["--config".to_owned(), config.display().to_string()];
+    if let Some(profile) = profile {
+        options.extend(["--profile".to_owned(), profile.to_owned()]);
+    }
+    options
+}
+
 /// The report of an update that stopped: each identity not established,
 /// and how to settle them. The command that confirms keeping the replaced
 /// IDs is given `options` first.
-#[must_use]
-pub fn unresolved_report(items: &[Unestablished], options: &[String]) -> String {
+fn unresolved_report(items: &[Unestablished], options: &[String]) -> String {
     let mut out = format!(
         "{} identity association(s) are not established, so nothing was updated:\n",
         items.len()
@@ -1081,6 +1105,41 @@ mod tests {
         assert!(report.contains(
             "  intlify identity confirm --config conf/intlify.config.json --continue src/app.ts:3:7 --from 0a1b\n"
         ));
+    }
+
+    #[test]
+    fn a_stopped_update_reports_the_command_with_the_options() {
+        let failure = IdentityFailure::Unresolved(vec![stopped(
+            place(3, 7, "'a'"),
+            vec![candidate("0a1b", "'a'")],
+        )]);
+        let options = ["--profile".to_owned(), "web".to_owned()];
+        assert!(failure.report(&options).contains(
+            "  intlify identity confirm --profile web --continue src/app.ts:3:7 --from 0a1b\n"
+        ));
+    }
+
+    #[test]
+    fn another_failure_reports_itself() {
+        let failure = IdentityFailure::Choice(ChoiceFailure::NoEntry("0a1b".to_owned()));
+        let options = ["--profile".to_owned(), "web".to_owned()];
+        assert_eq!(failure.report(&options), failure.to_string());
+    }
+
+    #[test]
+    fn a_configuration_is_named_by_its_absolute_path() {
+        let options = options_from_anywhere(Path::new("conf/intlify.config.json"), None);
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0], "--config");
+        let config = Path::new(&options[1]);
+        assert!(config.is_absolute(), "{}", config.display());
+        assert!(config.ends_with("conf/intlify.config.json"));
+    }
+
+    #[test]
+    fn a_named_profile_follows_the_configuration() {
+        let options = options_from_anywhere(Path::new("intlify.config.json"), Some("web-app"));
+        assert_eq!(options[2..], ["--profile", "web-app"]);
     }
 
     #[test]
