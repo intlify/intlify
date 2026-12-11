@@ -244,9 +244,12 @@ pub(crate) fn compile_project(
 /// What synchronization needs of each compiled message, in Intent ID order.
 pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
     let Compiled {
-        analysis, scope, ..
+        units,
+        analysis,
+        scope,
     } = compile_project(config, &BTreeMap::new())?;
     let inventory = analysis.inventory.inventory();
+    let places = Places::new(&units);
     let mut messages = Vec::with_capacity(scope.intents().len());
     for intent in scope.intents().iter().map(AuthoringArtifact::body) {
         let declaration = inventory
@@ -254,6 +257,7 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
             .iter()
             .find(|facts| facts.occurrence() == intent.declaration())
             .ok_or_else(|| BuildFailure::Compile("an Intent without its declaration".to_owned()))?;
+        let place = places.of(declaration.occurrence());
         messages.push(SourceMessage {
             intent_id: intent.intent_id().value().as_str().to_owned(),
             revision: intent.intent_revision().as_str().to_owned(),
@@ -264,6 +268,8 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
                 .description
                 .as_ref()
                 .map(|description| description.as_str().to_owned()),
+            place: place.location(),
+            text: place.text,
         });
     }
     messages.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
@@ -715,6 +721,17 @@ mod tests {
             items,
             ["src/app.ts:13:23  'Save the draft'\n    the registry holds no identity for it yet"]
         );
+    }
+
+    #[test]
+    fn a_source_message_carries_where_it_is_declared() {
+        let (_dir, config) = project(APP);
+        let messages = source_messages(&config).unwrap();
+        let save = messages
+            .iter()
+            .find(|message| message.text == "'Save'")
+            .unwrap();
+        assert_eq!(save.place, "src/app.ts:10:22");
     }
 
     #[test]

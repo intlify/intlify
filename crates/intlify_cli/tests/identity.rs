@@ -247,6 +247,212 @@ fn an_edit_at_a_literal_end_stops_the_update_and_writes_nothing() {
     assert_eq!(kept(dir.path()), before);
 }
 
+/// The command a stopped update suggests, as arguments after `intlify`.
+fn suggested(stderr: &str) -> Vec<String> {
+    stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("  intlify "))
+        .expect("a suggested command")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
+    let dir = project();
+    let registry = artifact(dir.path(), "registry.json");
+    let id = entry_for(dir.path(), &registry, "'Save'")["intentId"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    let (line, column) = place(dir.path(), "'Save'");
+    assert!(result
+        .stderr
+        .contains(&format!("\n    the edit replaced {id} here: 'Save'\n")));
+    assert_eq!(
+        suggested(&result.stderr),
+        [
+            "identity".to_owned(),
+            "confirm".to_owned(),
+            "--continue".to_owned(),
+            format!("src/app.ts:{line}:{column}"),
+            "--from".to_owned(),
+            id,
+        ]
+    );
+}
+
+#[test]
+fn a_stopped_update_suggests_the_profile_it_was_given() {
+    let dir = project();
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    let result = intlify_cli::run(["identity", "update", "--profile", "web-app"], dir.path());
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(
+        suggested(&result.stderr)[..4],
+        ["identity", "confirm", "--profile", "web-app"]
+    );
+}
+
+#[test]
+fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
+    let dir = project();
+    let registry = artifact(dir.path(), "registry.json");
+    let id = entry_for(dir.path(), &registry, "'Save'")["intentId"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    let stopped = identity(dir.path(), "update");
+    let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    let (line, column) = place(dir.path(), "'Save'");
+    assert!(
+        result.stdout.contains(&format!(
+            "continued  {id}  src/app.ts:{line}:{column}  'Save'"
+        )),
+        "{}",
+        result.stdout
+    );
+    let updated = artifact(dir.path(), "registry.json");
+    assert_eq!(ids(&updated, "active"), ids(&registry, "active"));
+    assert_eq!(
+        identity(dir.path(), "update").stdout,
+        "The identity registry is up to date.\n"
+    );
+}
+
+/// The ID of the active entry declared by `text`, before any edit.
+fn id_of(dir: &Path, text: &str) -> String {
+    let registry = artifact(dir, "registry.json");
+    entry_for(dir, &registry, text)["intentId"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// Two edits far apart that each stop: the IDs and places of Save and of
+/// the greeting.
+fn two_stopped_edits(dir: &Path) -> [(String, String); 2] {
+    let save = id_of(dir, "'Save'");
+    let greeting = id_of(dir, "mf2`Hello {$name}!`");
+    edit(dir, "'Save'\n", "'Save';\n");
+    edit(dir, "mf2`Hello {$name}!`\n", "mf2`Hello {$name}!`;\n");
+    let at = |text: &str| {
+        let (line, column) = place(dir, text);
+        format!("src/app.ts:{line}:{column}")
+    };
+    [(save, at("'Save'")), (greeting, at("mf2`Hello"))]
+}
+
+#[test]
+fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
+    let dir = project();
+    let [(save, save_place), (greeting, greeting_place)] = two_stopped_edits(dir.path());
+    let before = kept(dir.path());
+    let result = intlify_cli::run(
+        [
+            "identity",
+            "confirm",
+            "--continue",
+            &save_place,
+            "--from",
+            &save,
+            "--reason",
+            "Punctuated",
+        ],
+        dir.path(),
+    );
+    assert_eq!(result.exit_code, 1);
+    assert_eq!(kept(dir.path()), before);
+    assert_eq!(
+        suggested(&result.stderr),
+        [
+            "identity",
+            "confirm",
+            "--continue",
+            &save_place,
+            "--from",
+            &save,
+            "--reason",
+            "Punctuated",
+            "--continue",
+            &greeting_place,
+            "--from",
+            &greeting,
+        ]
+    );
+}
+
+#[test]
+fn the_command_a_partial_confirmation_suggests_keeps_every_id() {
+    let dir = project();
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    let [(save, save_place), (greeting, greeting_place)] = two_stopped_edits(dir.path());
+    let stopped = intlify_cli::run(
+        [
+            "identity",
+            "confirm",
+            "--continue",
+            &save_place,
+            "--from",
+            &save,
+        ],
+        dir.path(),
+    );
+    let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    for (id, place) in [(&save, &save_place), (&greeting, &greeting_place)] {
+        assert!(
+            result
+                .stdout
+                .contains(&format!("continued  {id}  {place}  ")),
+            "{}",
+            result.stdout
+        );
+    }
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
+#[test]
+fn a_confirmation_keeps_the_id_an_edit_would_replace() {
+    let dir = project();
+    let registry = artifact(dir.path(), "registry.json");
+    let id = entry_for(dir.path(), &registry, "'Welcome'")["intentId"]["value"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
+    let (line, column) = place(dir.path(), "'Welcome {$name}'");
+    let place = format!("src/app.ts:{line}:{column}");
+    let result = intlify_cli::run(
+        [
+            "identity",
+            "confirm",
+            "--continue",
+            &place,
+            "--from",
+            &id,
+            "--reason",
+            "The greeting now names the user",
+        ],
+        dir.path(),
+    );
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result
+        .stdout
+        .contains(&format!("continued  {id}  {place}  'Welcome {{$name}}'")));
+    let update = artifact(dir.path(), "update.json").to_string();
+    assert!(update.contains("The greeting now names the user"));
+}
+
 #[test]
 fn initialization_happens_once_and_only_where_nothing_is_kept() {
     let dir = project();

@@ -205,3 +205,36 @@ describe('after a source unit is created', () => {
     expect(activeIds()).toEqual(expect.arrayContaining(before))
   })
 })
+
+describe('after an edit that needs an explicit decision', () => {
+  let earlier = 0
+  let before: string[] = []
+
+  beforeAll(async () => {
+    earlier = reloads
+    before = activeIds()
+    // A semicolon right after the literal touches the declaration's end.
+    writeFileSync(app, edited.replace("'Save now'\n", "'Save now';\n"))
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+  })
+
+  test('the dev server names the ID the edit replaced and the command that keeps it', () => {
+    expect(warnings.join('\n')).toMatch(
+      /the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:23:22 --from [0-9a-f]{32}\n/
+    )
+  })
+
+  test('the command reads the configuration and profile of the dev server from any directory', () => {
+    // A path a shell would split is quoted.
+    const config = join(root, 'intlify.config.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    expect(warnings.join('\n')).toMatch(
+      new RegExp(
+        `\\n {2}intlify identity confirm --config '?${config}'? --profile web-app --continue `
+      )
+    )
+  })
+
+  test('the registry stays as it was', () => {
+    expect(activeIds()).toEqual(before)
+  })
+})

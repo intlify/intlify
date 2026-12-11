@@ -24,7 +24,9 @@
  * explicitly enabled development session: when a source unit is created,
  * changed or deleted, the registry is updated before the page reloads, as a
  * separate operation that publishes only what it can prove. A change that
- * needs an explicit decision is reported instead of published.
+ * needs an explicit decision is reported instead of published, with the IDs
+ * its edit replaced and the `intlify identity confirm` command that keeps
+ * them; the session never takes such a decision itself.
  *
  * @module
  */
@@ -166,8 +168,8 @@ export default function intlify(
             dev.config.logger.info(`[intlify] identity registry updated: ${changed}`)
           }
         } catch (error) {
-          // The reason says what settles it; `intlify identity update`
-          // would refuse the same way.
+          // The reason says what settles it: the IDs the edit replaced, and
+          // the `intlify identity confirm` that keeps them.
           dev.config.logger.warn(
             `[intlify] the identity registry was not updated:\n${error instanceof Error ? error.message : String(error)}`
           )

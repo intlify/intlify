@@ -16,7 +16,7 @@ use std::path::Path;
 
 use intlify_workflow::build::{prepare_for, transform_unit as transform, Build, Mode};
 use intlify_workflow::config::{read_config, ProjectConfig};
-use intlify_workflow::identity::{update_in_development, UpdateReport};
+use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
 use napi::{Error, Result};
 use napi_derive::napi;
 
@@ -110,12 +110,17 @@ pub fn untranslated(config: String, profile: Option<String>) -> Result<Vec<Strin
 }
 
 /// Update the registry in a development session, and describe what changed.
-/// An edit that needs an explicit decision fails with the reason, and
-/// nothing is written.
+/// An edit that needs an explicit decision fails with the reason and the
+/// `intlify identity confirm` command that settles it, and nothing is
+/// written. The command names this configuration file by its absolute path
+/// and the profile, so it reads them from any directory.
 #[napi]
 pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
+    let options = options_from_anywhere(Path::new(&config), profile.as_deref());
     let config = config_of(&config, profile.as_deref())?;
-    match update_in_development(&config).map_err(|failure| reason(&failure))? {
+    match update_in_development(&config)
+        .map_err(|failure| Error::from_reason(failure.report(&options)))?
+    {
         UpdateReport::Unchanged => Ok(String::new()),
         UpdateReport::Updated(changes) => Ok(format!(
             "{} continued, {} allocated, {} retired",

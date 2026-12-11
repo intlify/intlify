@@ -12,19 +12,28 @@
 //! reconcile. A plan is published and kept with the sources it was made from;
 //! an unchanged registry writes nothing; and when some identity is not
 //! established, nothing is written and the report says which declaration and
-//! why. No explicit decision is taken here.
+//! why, with each ID its edit replaced at that place as a candidate and the
+//! command that confirms keeping it.
+//!
+//! An explicit continuation is taken only as [`confirm`] names it: the
+//! developer's choice, confirmed for exactly the registry and the sources
+//! current then, and published in the same invocation. Nothing of a choice
+//! is kept but what the update publishes.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    AdmissionFailure, AuthoringContext, ByteRange, Occurrence, SourceBytes, SourceSnapshot, Token,
+    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Occurrence,
+    SourceBytes, SourceSnapshot, Token,
 };
 use intlify_authoring_identity::{
-    admit_registry, admit_update, BasisGap, DeclarationClass, EntryClass, EntryState,
-    IdentityLimits, RetainedSources, SourceEdit,
+    admit_registry, admit_update, AdmittedRegistry, BasisGap, ContinuationBasis, DeclarationClass,
+    EntryClass, EntryState, ExplicitBasis, ExplicitDecision, IdentityDecision, IdentityLimits,
+    RegistryEntry, RetainedSources, SourceEdit, Unresolved,
 };
 use intlify_local_host::host::{
     create_state, derive_edit, read_state, write_state, Acquisition, DeriveFailure, HostFailure,
@@ -75,13 +84,17 @@ pub struct Place {
     pub text: String,
 }
 
+impl Place {
+    /// The place without its text, as `path:line:column`.
+    #[must_use]
+    pub fn location(&self) -> String {
+        format!("{}:{}:{}", self.path, self.line, self.column)
+    }
+}
+
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}  {}",
-            self.path, self.line, self.column, self.text
-        )
+        write!(f, "{}  {}", self.location(), self.text)
     }
 }
 
@@ -111,17 +124,78 @@ pub struct Changes {
 /// One identity the evidence does not establish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unestablished {
-    /// A current declaration whose identity is not shown.
-    Declaration(Place, String),
+    /// A current declaration whose identity is not shown, why, and each ID
+    /// its edit replaced at its place.
+    Declaration(Place, String, Vec<Candidate>),
     /// An ID whose declaration's fate is not shown.
     Entry(String, String),
+}
+
+/// An ID an edit replaced at a stopped declaration's place, which an
+/// explicit continuation could keep. It is shown, never taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Candidate {
+    /// The Intent ID.
+    pub id: String,
+    /// The source text it was declared by, shortened.
+    pub text: String,
 }
 
 impl fmt::Display for Unestablished {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Declaration(place, reason) => write!(f, "{place}\n    {reason}"),
+            Self::Declaration(place, reason, candidates) => {
+                write!(f, "{place}\n    {reason}")?;
+                for candidate in candidates {
+                    write!(
+                        f,
+                        "\n    the edit replaced {} here: {}",
+                        candidate.id, candidate.text
+                    )?;
+                }
+                Ok(())
+            }
             Self::Entry(id, reason) => write!(f, "{id}\n    {reason}"),
+        }
+    }
+}
+
+/// One explicit continuation a developer names: keep the ID `from` through
+/// the edit to the declaration at `place`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// The current declaration, as `path:line:column`.
+    pub place: String,
+    /// The Intent ID it keeps.
+    pub from: String,
+    /// Why, in the developer's words. Without them, the reason says what
+    /// the declaration was and is.
+    pub reason: Option<String>,
+}
+
+/// Why a named choice does not fit the sources or the registry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChoiceFailure {
+    /// No current declaration is at this place.
+    NoDeclaration(String),
+    /// The registry keeps no such ID.
+    NoEntry(String),
+    /// The ID is retired; giving one back is not supported yet.
+    Retired(String),
+    /// Two choices name this place or ID.
+    Repeated(String),
+}
+
+impl fmt::Display for ChoiceFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoDeclaration(place) => write!(f, "no declaration is at {place}"),
+            Self::NoEntry(id) => write!(f, "the registry keeps no ID {id}"),
+            Self::Retired(id) => write!(
+                f,
+                "{id} is retired, and giving a retired ID back is not supported yet"
+            ),
+            Self::Repeated(what) => write!(f, "{what} is named by two choices"),
         }
     }
 }
@@ -147,6 +221,8 @@ pub enum IdentityFailure {
     Derive(String, DeriveFailure),
     /// The host refused an operation.
     Host(HostFailure),
+    /// A named choice does not fit; nothing was written.
+    Choice(ChoiceFailure),
     /// Some identity is not established; nothing was written.
     Unresolved(Vec<Unestablished>),
 }
@@ -178,21 +254,103 @@ impl fmt::Display for IdentityFailure {
                 write!(f, "no edit can be derived for {unit}: {failure:?}")
             }
             Self::Host(failure) => write!(f, "the registry host refused: {failure:?}"),
-            Self::Unresolved(items) => {
-                writeln!(
-                    f,
-                    "{} identity association(s) are not established, so nothing was updated:",
-                    items.len()
-                )?;
-                for item in items {
-                    writeln!(f, "  {item}")?;
-                }
-                write!(
-                    f,
-                    "Undo the edit, or remove the declaration, update, and add it again (it gets a new ID)."
-                )
-            }
+            Self::Choice(failure) => write!(f, "{failure}, so nothing was updated"),
+            Self::Unresolved(items) => f.write_str(&unresolved_report(items, &[])),
         }
+    }
+}
+
+impl IdentityFailure {
+    /// What to tell the developer: the failure, and when some identity is
+    /// not established, the command that settles it, given `options` first.
+    #[must_use]
+    pub fn report(&self, options: &[String]) -> String {
+        match self {
+            Self::Unresolved(items) => unresolved_report(items, options),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// The options that make a suggested command read the configuration file at
+/// `config` and the profile from any directory: `--config` with the file's
+/// absolute path, and `--profile` when one is named.
+#[must_use]
+pub fn options_from_anywhere(config: &Path, profile: Option<&str>) -> Vec<String> {
+    let config = std::path::absolute(config).unwrap_or_else(|_| config.to_path_buf());
+    let mut options = vec!["--config".to_owned(), config.display().to_string()];
+    if let Some(profile) = profile {
+        options.extend(["--profile".to_owned(), profile.to_owned()]);
+    }
+    options
+}
+
+/// The report of an update that stopped: each identity not established,
+/// and how to settle them. The command that confirms keeping the replaced
+/// IDs is given `options` first.
+fn unresolved_report(items: &[Unestablished], options: &[String]) -> String {
+    let mut out = format!(
+        "{} identity association(s) are not established, so nothing was updated:\n",
+        items.len()
+    );
+    for item in items {
+        let _ = writeln!(out, "  {item}");
+    }
+    let stopped: Vec<(&Place, &[Candidate])> = items
+        .iter()
+        .filter_map(|item| match item {
+            Unestablished::Declaration(place, _, candidates) if !candidates.is_empty() => {
+                Some((place, candidates.as_slice()))
+            }
+            _ => None,
+        })
+        .collect();
+    if stopped.is_empty() {
+        out.push_str(
+            "Undo the edit, or remove the declaration, update, and add it again (it gets a new ID).",
+        );
+        return out;
+    }
+    let mut command = String::from("intlify identity confirm");
+    for option in options {
+        let _ = write!(command, " {}", shell_word(option));
+    }
+    let mut ids = BTreeSet::new();
+    let unique = stopped
+        .iter()
+        .all(|(_, candidates)| candidates.len() == 1 && ids.insert(candidates[0].id.as_str()));
+    if unique {
+        for (place, candidates) in &stopped {
+            let _ = write!(
+                command,
+                " --continue {} --from {}",
+                shell_word(&place.location()),
+                shell_word(&candidates[0].id)
+            );
+        }
+        let _ = writeln!(out, "To keep the replaced ID(s), run:\n  {command}");
+    } else {
+        let _ = writeln!(
+            out,
+            "To keep a replaced ID, choose one for each declaration and run:\n  {command} --continue <place> --from <ID> ..."
+        );
+    }
+    out.push_str(
+        "Otherwise, undo the edit, or remove the declaration, update, and add it again (it gets a new ID).",
+    );
+    out
+}
+
+/// `word` as one shell word: as it is when that is safe, else quoted.
+fn shell_word(word: &str) -> Cow<'_, str> {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-./:@%+=,".contains(c));
+    if plain {
+        Cow::Borrowed(word)
+    } else {
+        Cow::Owned(format!("'{}'", word.replace('\'', r"'\''")))
     }
 }
 
@@ -237,17 +395,33 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
 /// Update the registry from the project's current sources, as an explicit
 /// manual update.
 pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
-    update_in(config, UpdateMode::Manual)
+    update_in(config, UpdateMode::Manual, &[])
 }
 
 /// Update the registry in an explicitly enabled development session: only
 /// proven continuations, new declarations and retirements are published,
 /// and a plan that needs an explicit decision is refused as manual work.
 pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
-    update_in(config, UpdateMode::Development)
+    update_in(config, UpdateMode::Development, &[])
 }
 
-fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, IdentityFailure> {
+/// Keep each ID `choices` name through the edit to the declaration at its
+/// place, as the developer's explicit choice, and update the registry with
+/// them in the same invocation, as an explicit manual update. Each choice is
+/// confirmed for exactly the registry and the sources current now, and when
+/// some identity is still not established, nothing is written.
+pub fn confirm(
+    config: &ProjectConfig,
+    choices: &[Choice],
+) -> Result<UpdateReport, IdentityFailure> {
+    update_in(config, UpdateMode::Manual, choices)
+}
+
+fn update_in(
+    config: &ProjectConfig,
+    mode: UpdateMode,
+    choices: &[Choice],
+) -> Result<UpdateReport, IdentityFailure> {
     let dir = state_dir(&config.root);
     let kept = match read_state(&dir, &STATE_LIMITS).map_err(IdentityFailure::State)? {
         StateRead::Absent => return Err(IdentityFailure::Uninitialized(dir)),
@@ -290,6 +464,16 @@ fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, I
             },
         )
         .map_err(IdentityFailure::Host)?;
+    let places = Places::new(&units);
+    let read = session.read(None).map_err(IdentityFailure::Host)?;
+    let base = read.registry();
+    // Each choice is confirmed before the plan it is part of is accepted.
+    let explicit = continuations(choices, base, &analysis.inventory, &places, &kept)?;
+    let confirmations = explicit
+        .iter()
+        .map(|decision| session.confirm(&analysis.inventory, decision))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(IdentityFailure::Host)?;
     let preparation = session
         .prepare(
             &analysis.inventory,
@@ -297,51 +481,28 @@ fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, I
                 sources: &retained,
                 edits: &edits,
                 membership: &membership,
-                explicit: &[],
+                explicit: &explicit,
                 links: &[],
             },
         )
         .map_err(IdentityFailure::Host)?;
-    let places = Places::new(&units);
-    let prepared =
-        match preparation {
-            Preparation::Unchanged => return Ok(UpdateReport::Unchanged),
-            Preparation::Unresolved(report) => {
-                let classification = report.classification();
-                let mut items: Vec<Unestablished> = classification
-                    .declarations()
-                    .iter()
-                    .filter_map(|(occurrence, class)| match class {
-                        DeclarationClass::Unresolved(gap) => Some(Unestablished::Declaration(
-                            places.of(occurrence),
-                            gap_reason(*gap).to_owned(),
-                        )),
-                        DeclarationClass::Conflict(conflict) => Some(Unestablished::Declaration(
-                            places.of(occurrence),
-                            format!("inputs conflict: {conflict:?}"),
-                        )),
-                        _ => None,
-                    })
-                    .collect();
-                items.extend(classification.entries().iter().filter_map(
-                    |(id, class)| match class {
-                        EntryClass::Unresolved(gap) => Some(Unestablished::Entry(
-                            id.value().as_str().to_owned(),
-                            gap_reason(*gap).to_owned(),
-                        )),
-                        EntryClass::Conflict(conflict) => Some(Unestablished::Entry(
-                            id.value().as_str().to_owned(),
-                            format!("inputs conflict: {conflict:?}"),
-                        )),
-                        _ => None,
-                    },
-                ));
-                return Err(IdentityFailure::Unresolved(items));
-            }
-            Preparation::Prepared(prepared) => prepared,
-        };
+    let prepared = match preparation {
+        Preparation::Unchanged => return Ok(UpdateReport::Unchanged),
+        Preparation::Unresolved(report) => {
+            return Err(IdentityFailure::Unresolved(unestablished(
+                &report,
+                &Stopped {
+                    base,
+                    edits: &edits,
+                    kept: &kept,
+                    places: &places,
+                },
+            )));
+        }
+        Preparation::Prepared(prepared) => prepared,
+    };
     session
-        .publish(&prepared, &[], mode)
+        .publish(&prepared, &confirmations, mode)
         .map_err(IdentityFailure::Host)?;
 
     let plan = prepared.plan();
@@ -350,7 +511,8 @@ fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, I
     for (occurrence, class) in plan.classification().declarations() {
         match class {
             DeclarationClass::Retained(_) => changes.kept += 1,
-            DeclarationClass::Continued(id) => changes
+            // Here an explicit decision is only ever a named continuation.
+            DeclarationClass::Continued(id) | DeclarationClass::Explicit(id) => changes
                 .continued
                 .push((id.value().as_str().to_owned(), places.of(occurrence))),
             DeclarationClass::New => {
@@ -395,6 +557,183 @@ fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, I
     )
     .map_err(IdentityFailure::State)?;
     Ok(UpdateReport::Updated(changes))
+}
+
+/// The explicit continuations `choices` name, each bound to the registry
+/// and the inventory it is made for.
+fn continuations(
+    choices: &[Choice],
+    base: &AdmittedRegistry,
+    inventory: &AdmittedInventory,
+    places: &Places<'_>,
+    kept: &StoredState,
+) -> Result<Vec<ExplicitDecision>, IdentityFailure> {
+    let refuse = |failure| Err(IdentityFailure::Choice(failure));
+    let (mut named_places, mut named_ids) = (BTreeSet::new(), BTreeSet::new());
+    let mut decisions = Vec::with_capacity(choices.len());
+    for choice in choices {
+        if !named_places.insert(choice.place.as_str()) {
+            return refuse(ChoiceFailure::Repeated(choice.place.clone()));
+        }
+        if !named_ids.insert(choice.from.as_str()) {
+            return refuse(ChoiceFailure::Repeated(choice.from.clone()));
+        }
+        let Some(to) = inventory
+            .inventory()
+            .declarations()
+            .iter()
+            .map(DeclarationFacts::occurrence)
+            .find(|occurrence| places.of(occurrence).location() == choice.place)
+        else {
+            return refuse(ChoiceFailure::NoDeclaration(choice.place.clone()));
+        };
+        let Some(entry) = base
+            .snapshot()
+            .entries()
+            .iter()
+            .find(|entry| entry.intent_id().value().as_str() == choice.from)
+        else {
+            return refuse(ChoiceFailure::NoEntry(choice.from.clone()));
+        };
+        if entry.state() == EntryState::Retired {
+            return refuse(ChoiceFailure::Retired(choice.from.clone()));
+        }
+        let reason = match choice.reason.as_deref() {
+            Some(reason) if !reason.is_empty() => reason.to_owned(),
+            _ => format!(
+                "Continued by hand: {} → {}",
+                kept_text(kept, entry.declaration()),
+                places.of(to).text
+            ),
+        };
+        let decision = IdentityDecision::continuation(
+            entry.intent_id().clone(),
+            entry.declaration().clone(),
+            to.clone(),
+            ContinuationBasis::Explicit(ExplicitBasis::new(&reason).expect("a reason is nonempty")),
+        );
+        decisions.push(
+            ExplicitDecision::new(base.reference(), inventory.reference(), decision)
+                .expect("an explicit continuation is explicit"),
+        );
+    }
+    Ok(decisions)
+}
+
+/// The source text a kept declaration was, shortened, from the bytes kept
+/// with the registry; empty when they are not kept.
+fn kept_text(kept: &StoredState, occurrence: &Occurrence) -> String {
+    kept.sources
+        .iter()
+        .find(|source| &source.snapshot == occurrence.source())
+        .map_or_else(String::new, |source| {
+            place_in("", &source.bytes, occurrence.range()).text
+        })
+}
+
+/// What a stopped update has at hand to report what it could not establish.
+struct Stopped<'a> {
+    base: &'a AdmittedRegistry,
+    edits: &'a [SourceEdit],
+    kept: &'a StoredState,
+    places: &'a Places<'a>,
+}
+
+/// Each identity `report` does not establish: a stopped declaration, with
+/// each unresolved ID whose kept declaration its edit replaced at its place,
+/// and a stopped ID.
+fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablished> {
+    let classification = report.classification();
+    // The report classifies active entries only.
+    let open: BTreeSet<&str> = classification
+        .entries()
+        .iter()
+        .filter(|(_, class)| matches!(class, EntryClass::Unresolved(_)))
+        .map(|(id, _)| id.value().as_str())
+        .collect();
+    let entries: Vec<&RegistryEntry> = stopped
+        .base
+        .snapshot()
+        .entries()
+        .iter()
+        .filter(|entry| open.contains(entry.intent_id().value().as_str()))
+        .collect();
+    let mut items: Vec<Unestablished> = classification
+        .declarations()
+        .iter()
+        .filter_map(|(occurrence, class)| {
+            let reason = match class {
+                DeclarationClass::Unresolved(gap) => gap_reason(*gap).to_owned(),
+                DeclarationClass::Conflict(conflict) => format!("inputs conflict: {conflict:?}"),
+                _ => return None,
+            };
+            let candidates = entries
+                .iter()
+                .filter(|entry| replaced(stopped.edits, entry.declaration(), occurrence))
+                .map(|entry| Candidate {
+                    id: entry.intent_id().value().as_str().to_owned(),
+                    text: kept_text(stopped.kept, entry.declaration()),
+                })
+                .collect();
+            Some(Unestablished::Declaration(
+                stopped.places.of(occurrence),
+                reason,
+                candidates,
+            ))
+        })
+        .collect();
+    items.extend(
+        classification
+            .entries()
+            .iter()
+            .filter_map(|(id, class)| match class {
+                EntryClass::Unresolved(gap) => Some(Unestablished::Entry(
+                    id.value().as_str().to_owned(),
+                    gap_reason(*gap).to_owned(),
+                )),
+                EntryClass::Conflict(conflict) => Some(Unestablished::Entry(
+                    id.value().as_str().to_owned(),
+                    format!("inputs conflict: {conflict:?}"),
+                )),
+                _ => None,
+            }),
+    );
+    items
+}
+
+/// Whether one derived edit replaced the kept declaration `old` with bytes
+/// the current declaration `new` lies on.
+fn replaced(edits: &[SourceEdit], old: &Occurrence, new: &Occurrence) -> bool {
+    edits.iter().any(|edit| {
+        edit.before() == Some(old.source())
+            && edit.after() == Some(new.source())
+            && replaced_at(edit, old.range(), new.range())
+    })
+}
+
+/// Whether one replacement of `edit` falls on `old` in the bytes before the
+/// edit, and its text on `new` in the bytes after it.
+fn replaced_at(edit: &SourceEdit, old: ByteRange, new: ByteRange) -> bool {
+    // Replacements are in `before` order, so each one's text starts after
+    // every earlier one's, shifted by what they removed and inserted.
+    let (mut removed, mut inserted) = (0, 0);
+    for replacement in edit.replacements() {
+        let range = replacement.range();
+        let length = replacement.text().len() as u64;
+        let start = range.start() - removed + inserted;
+        if falls_on(range.start(), range.end(), old) && falls_on(start, start + length, new) {
+            return true;
+        }
+        removed += range.end() - range.start();
+        inserted += length;
+    }
+    false
+}
+
+/// Whether the bytes `start..end` fall on `declaration`: they share a byte
+/// with it or touch one of its ends, as an edit at its boundary does.
+const fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
+    start <= declaration.end() && declaration.start() <= end
 }
 
 /// The edits since the kept sources, and the bytes of every snapshot they
@@ -488,7 +827,8 @@ fn setup<'a>(config: &'a ProjectConfig, context: &TestContext) -> HostSetup<'a> 
                 principals: 1,
                 sources: 256,
                 anchors: 4,
-                confirmations: 1,
+                // One for each explicit choice an invocation names.
+                confirmations: 256,
             },
             generations: 4,
         },
@@ -605,6 +945,8 @@ fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
 
 #[cfg(test)]
 mod tests {
+    use intlify_authoring_identity::Replacement;
+
     use super::*;
 
     fn range(start: u64, end: u64) -> ByteRange {
@@ -638,17 +980,37 @@ mod tests {
         assert!(!place.text.contains('\n'));
     }
 
+    fn place(line: usize, column: usize, text: &str) -> Place {
+        Place {
+            path: "src/app.ts".to_owned(),
+            line,
+            column,
+            text: text.to_owned(),
+        }
+    }
+
+    fn candidate(id: &str, text: &str) -> Candidate {
+        Candidate {
+            id: id.to_owned(),
+            text: text.to_owned(),
+        }
+    }
+
+    fn stopped(place: Place, candidates: Vec<Candidate>) -> Unestablished {
+        Unestablished::Declaration(
+            place,
+            gap_reason(BasisGap::EditAtBoundary).to_owned(),
+            candidates,
+        )
+    }
+
     #[test]
     fn every_unestablished_identity_names_its_place_and_reason() {
         let failure = IdentityFailure::Unresolved(vec![
             Unestablished::Declaration(
-                Place {
-                    path: "src/app.ts".to_owned(),
-                    line: 3,
-                    column: 7,
-                    text: "'Hi'".to_owned(),
-                },
+                place(3, 7, "'Hi'"),
                 gap_reason(BasisGap::NewUnproven).to_owned(),
+                vec![],
             ),
             Unestablished::Entry(
                 "0123".to_owned(),
@@ -661,5 +1023,545 @@ mod tests {
             "src/app.ts:3:7  'Hi'\n    the edit does not show that the declaration is new"
         ));
         assert!(text.contains("0123\n    the edit touches an end of the declaration"));
+    }
+
+    #[test]
+    fn a_stopped_declaration_names_each_id_its_edit_replaced() {
+        let item = stopped(
+            place(3, 7, "intent('Hi {$name}', { name })"),
+            vec![candidate("0a1b", "intent('Hi')")],
+        );
+        assert_eq!(
+            item.to_string(),
+            concat!(
+                "src/app.ts:3:7  intent('Hi {$name}', { name })\n",
+                "    the edit touches an end of the declaration, so whether it is the same one is not shown\n",
+                "    the edit replaced 0a1b here: intent('Hi')"
+            )
+        );
+    }
+
+    #[test]
+    fn without_a_candidate_the_report_says_how_to_start_over() {
+        let report = unresolved_report(&[stopped(place(3, 7, "'Hi'"), vec![])], &[]);
+        assert!(!report.contains("intlify identity confirm"));
+        assert!(report.ends_with(
+            "\nUndo the edit, or remove the declaration, update, and add it again (it gets a new ID)."
+        ));
+    }
+
+    #[test]
+    fn one_candidate_for_each_declaration_gives_the_command_to_run() {
+        let report = unresolved_report(
+            &[
+                stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
+                stopped(place(9, 2, "'b'"), vec![candidate("2c3d", "'b'")]),
+                Unestablished::Entry("0a1b".to_owned(), "why".to_owned()),
+            ],
+            &[],
+        );
+        assert!(report.contains(concat!(
+            "To keep the replaced ID(s), run:\n",
+            "  intlify identity confirm --continue src/app.ts:3:7 --from 0a1b",
+            " --continue src/app.ts:9:2 --from 2c3d\n",
+            "Otherwise, undo the edit,"
+        )));
+    }
+
+    #[test]
+    fn several_candidates_for_a_declaration_ask_for_a_choice() {
+        let report = unresolved_report(
+            &[stopped(
+                place(3, 7, "'a'"),
+                vec![candidate("0a1b", "'a'"), candidate("2c3d", "'b'")],
+            )],
+            &[],
+        );
+        assert!(report.contains(concat!(
+            "To keep a replaced ID, choose one for each declaration and run:\n",
+            "  intlify identity confirm --continue <place> --from <ID> ...\n"
+        )));
+    }
+
+    #[test]
+    fn a_candidate_two_declarations_share_asks_for_a_choice() {
+        let report = unresolved_report(
+            &[
+                stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
+                stopped(place(4, 7, "'a'"), vec![candidate("0a1b", "'a'")]),
+            ],
+            &[],
+        );
+        assert!(report.contains("choose one for each declaration"));
+    }
+
+    #[test]
+    fn the_suggested_command_is_given_the_options_first() {
+        let options = ["--config".to_owned(), "conf/intlify.config.json".to_owned()];
+        let report = unresolved_report(
+            &[stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")])],
+            &options,
+        );
+        assert!(report.contains(
+            "  intlify identity confirm --config conf/intlify.config.json --continue src/app.ts:3:7 --from 0a1b\n"
+        ));
+    }
+
+    #[test]
+    fn a_stopped_update_reports_the_command_with_the_options() {
+        let failure = IdentityFailure::Unresolved(vec![stopped(
+            place(3, 7, "'a'"),
+            vec![candidate("0a1b", "'a'")],
+        )]);
+        let options = ["--profile".to_owned(), "web".to_owned()];
+        assert!(failure.report(&options).contains(
+            "  intlify identity confirm --profile web --continue src/app.ts:3:7 --from 0a1b\n"
+        ));
+    }
+
+    #[test]
+    fn another_failure_reports_itself() {
+        let failure = IdentityFailure::Choice(ChoiceFailure::NoEntry("0a1b".to_owned()));
+        let options = ["--profile".to_owned(), "web".to_owned()];
+        assert_eq!(failure.report(&options), failure.to_string());
+    }
+
+    #[test]
+    fn a_configuration_is_named_by_its_absolute_path() {
+        let options = options_from_anywhere(Path::new("conf/intlify.config.json"), None);
+        assert_eq!(options.len(), 2);
+        assert_eq!(options[0], "--config");
+        let config = Path::new(&options[1]);
+        assert!(config.is_absolute(), "{}", config.display());
+        assert!(config.ends_with("conf/intlify.config.json"));
+    }
+
+    #[test]
+    fn a_named_profile_follows_the_configuration() {
+        let options = options_from_anywhere(Path::new("intlify.config.json"), Some("web-app"));
+        assert_eq!(options[2..], ["--profile", "web-app"]);
+    }
+
+    #[test]
+    fn a_word_a_shell_would_split_is_quoted() {
+        assert_eq!(shell_word("src/my app.ts:1:2"), "'src/my app.ts:1:2'");
+        assert_eq!(shell_word("it's"), r"'it'\''s'");
+        assert_eq!(shell_word(""), "''");
+    }
+
+    #[test]
+    fn a_plain_word_is_left_as_it_is() {
+        assert_eq!(shell_word("src/app-1.ts:3:7"), "src/app-1.ts:3:7");
+    }
+
+    #[test]
+    fn bytes_sharing_one_with_a_declaration_fall_on_it() {
+        assert!(falls_on(2, 5, range(4, 9)));
+        assert!(falls_on(5, 6, range(4, 9)));
+    }
+
+    #[test]
+    fn bytes_touching_an_end_of_a_declaration_fall_on_it() {
+        assert!(falls_on(9, 10, range(4, 9)));
+        assert!(falls_on(2, 4, range(4, 9)));
+        assert!(falls_on(9, 9, range(4, 9)));
+    }
+
+    #[test]
+    fn bytes_apart_from_a_declaration_do_not_fall_on_it() {
+        assert!(!falls_on(10, 12, range(4, 9)));
+        assert!(!falls_on(0, 3, range(4, 9)));
+    }
+
+    #[test]
+    fn a_replacement_is_found_where_earlier_ones_shifted_it() {
+        // The first replacement grows the text by 18 bytes, so the insertion
+        // at the kept declaration's end lands at the current one's end.
+        let edit = SourceEdit::new(
+            None,
+            None,
+            vec![
+                Replacement::new(range(0, 2), &"x".repeat(20)),
+                Replacement::new(range(10, 10), ";"),
+            ],
+        );
+        assert!(replaced_at(&edit, range(4, 10), range(22, 28)));
+    }
+
+    #[test]
+    fn a_replacement_away_from_both_declarations_is_not_theirs() {
+        let edit = SourceEdit::new(None, None, vec![Replacement::new(range(0, 2), "xy")]);
+        assert!(!replaced_at(&edit, range(4, 10), range(4, 10)));
+    }
+
+    #[test]
+    fn a_replacement_on_only_the_kept_declaration_is_not_the_current_ones() {
+        let edit = SourceEdit::new(None, None, vec![Replacement::new(range(4, 10), "")]);
+        assert!(!replaced_at(&edit, range(4, 10), range(20, 26)));
+    }
+
+    #[test]
+    fn a_choice_that_does_not_fit_says_which_part() {
+        for (failure, text) in [
+            (
+                ChoiceFailure::NoDeclaration("src/app.ts:9:1".to_owned()),
+                "no declaration is at src/app.ts:9:1",
+            ),
+            (
+                ChoiceFailure::NoEntry("0a1b".to_owned()),
+                "the registry keeps no ID 0a1b",
+            ),
+            (
+                ChoiceFailure::Retired("0a1b".to_owned()),
+                "0a1b is retired, and giving a retired ID back is not supported yet",
+            ),
+            (
+                ChoiceFailure::Repeated("0a1b".to_owned()),
+                "0a1b is named by two choices",
+            ),
+        ] {
+            assert_eq!(
+                IdentityFailure::Choice(failure).to_string(),
+                format!("{text}, so nothing was updated")
+            );
+        }
+    }
+
+    const CONFIG: &str = r#"{
+  "schemaVersion": "0",
+  "profiles": {
+    "web-app": {
+      "projectId": "storefront",
+      "selectionScope": "storefront.web",
+      "requestedLocales": ["en"],
+      "defaultRequestedLocale": "en",
+      "defaultSourceLocale": "en",
+      "policies": {},
+      "targetProfiles": {},
+      "deploymentGroups": {}
+    }
+  }
+}
+"#;
+
+    const APP: &str = concat!(
+        "import { intent } from 'intlify'\n",
+        "\n",
+        "export function render(): void {\n",
+        "  const save = document.querySelector('#save')!\n",
+        "  const heading = document.querySelector('#heading')!\n",
+        "  save.textContent = 'Save'\n",
+        "  heading.textContent = intent('Welcome')\n",
+        "  const draft = document.querySelector('#draft')!\n",
+        "  draft.textContent = 'Draft'\n",
+        "}\n",
+    );
+
+    /// A project whose registry is current, and the ID of each declaration
+    /// by its text.
+    fn project() -> (tempfile::TempDir, ProjectConfig, BTreeMap<String, String>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        let config =
+            crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        init(&config).unwrap();
+        let UpdateReport::Updated(changes) = update(&config).unwrap() else {
+            panic!("the first update allocates");
+        };
+        let ids = changes
+            .allocated
+            .into_iter()
+            .map(|(id, place)| (place.text, id))
+            .collect();
+        (dir, config, ids)
+    }
+
+    fn edit(dir: &Path, from: &str, to: &str) {
+        let path = dir.join("src/app.ts");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches(from).count(), 1, "{from}");
+        std::fs::write(path, text.replacen(from, to, 1)).unwrap();
+    }
+
+    /// Every file kept under the registry directory, with its bytes.
+    fn kept_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(dir: &Path, files: &mut Vec<(PathBuf, Vec<u8>)>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, files);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    files.push((path, bytes));
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&dir.join(STATE_DIR), &mut files);
+        files.sort();
+        files
+    }
+
+    fn kept_update(dir: &Path) -> String {
+        std::fs::read_to_string(dir.join(STATE_DIR).join("artifacts/update.json")).unwrap()
+    }
+
+    /// The candidates of the stopped declaration at `line` and `column`.
+    fn candidates_at(items: &[Unestablished], line: usize, column: usize) -> &[Candidate] {
+        items
+            .iter()
+            .find_map(|item| match item {
+                Unestablished::Declaration(place, _, candidates)
+                    if (place.line, place.column) == (line, column) =>
+                {
+                    Some(candidates.as_slice())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a stopped declaration at {line}:{column}"))
+    }
+
+    fn keep(place: &str, from: &str) -> Choice {
+        Choice {
+            place: place.to_owned(),
+            from: from.to_owned(),
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn an_edit_at_an_end_stops_with_the_id_it_replaced_as_a_candidate() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        assert_eq!(
+            candidates_at(&items, 6, 22),
+            [candidate(&ids["'Save'"], "'Save'")]
+        );
+    }
+
+    #[test]
+    fn confirming_the_candidate_keeps_its_id_and_updates() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let save = &ids["'Save'"];
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:22", save)])
+        else {
+            panic!("the confirmation updates");
+        };
+        assert!(changes
+            .continued
+            .contains(&(save.clone(), place(6, 22, "'Save'"))));
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn the_default_reason_says_what_the_declaration_was_and_is() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
+        let welcome = &ids["'Welcome'"];
+        // Without the choice, this edit would retire the ID and allocate a
+        // new one; the confirmation keeps it.
+        let Ok(UpdateReport::Updated(changes)) =
+            confirm(&config, &[keep("src/app.ts:7:32", welcome)])
+        else {
+            panic!("the confirmation updates");
+        };
+        assert!(changes
+            .continued
+            .contains(&(welcome.clone(), place(7, 32, "'Welcome {$name}'"))));
+        assert!(kept_update(dir.path())
+            .contains("\"Continued by hand: 'Welcome' → 'Welcome {$name}'\""));
+    }
+
+    #[test]
+    fn a_given_reason_is_kept_as_it_is() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let mut choice = keep("src/app.ts:6:22", &ids["'Save'"]);
+        choice.reason = Some("Only a semicolon was added".to_owned());
+        confirm(&config, &[choice]).unwrap();
+        assert!(kept_update(dir.path()).contains("\"Only a semicolon was added\""));
+    }
+
+    #[test]
+    fn a_confirmation_leaving_another_identity_stopped_writes_nothing() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Draft'\n", "'Draft';\n");
+        let before = kept_files(dir.path());
+        let Err(IdentityFailure::Unresolved(items)) =
+            confirm(&config, &[keep("src/app.ts:6:22", &ids["'Save'"])])
+        else {
+            panic!("the confirmation stops");
+        };
+        assert_eq!(
+            candidates_at(&items, 9, 23),
+            [candidate(&ids["'Draft'"], "'Draft'")]
+        );
+        assert_eq!(kept_files(dir.path()), before);
+    }
+
+    #[test]
+    fn each_stopped_declaration_gets_only_the_id_replaced_at_its_place() {
+        let (dir, config, ids) = project();
+        // A second unit with the very same bytes, edited the same way.
+        std::fs::copy(
+            dir.path().join("src/app.ts"),
+            dir.path().join("src/other.ts"),
+        )
+        .unwrap();
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the second unit is allocated");
+        };
+        let other = changes
+            .allocated
+            .iter()
+            .find(|(_, place)| place.path == "src/other.ts" && place.text == "'Save'")
+            .map(|(id, _)| id.clone())
+            .unwrap();
+        for unit in ["src/app.ts", "src/other.ts"] {
+            let path = dir.path().join(unit);
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(path, text.replacen("'Save'\n", "'Save';\n", 1)).unwrap();
+        }
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let named: Vec<(&str, Vec<&str>)> = items
+            .iter()
+            .filter_map(|item| match item {
+                Unestablished::Declaration(place, _, candidates) => Some((
+                    place.path.as_str(),
+                    candidates
+                        .iter()
+                        .map(|candidate| candidate.id.as_str())
+                        .collect(),
+                )),
+                Unestablished::Entry(..) => None,
+            })
+            .collect();
+        assert_eq!(
+            named,
+            [
+                ("src/app.ts", vec![ids["'Save'"].as_str()]),
+                ("src/other.ts", vec![other.as_str()])
+            ]
+        );
+    }
+
+    #[test]
+    fn an_id_the_plan_retires_is_not_a_candidate() {
+        let (dir, config, ids) = project();
+        // On adjacent lines the two edits make one replacement, over which
+        // the second declaration is replaced: its ID is retired, not stopped.
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Welcome')", "'Welcome' )");
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        assert_eq!(
+            candidates_at(&items, 6, 22),
+            [candidate(&ids["'Save'"], "'Save'")]
+        );
+    }
+
+    #[test]
+    fn several_choices_are_confirmed_and_published_together() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Draft'\n", "'Draft';\n");
+        let (save, draft) = (&ids["'Save'"], &ids["'Draft'"]);
+        let Ok(UpdateReport::Updated(changes)) = confirm(
+            &config,
+            &[
+                keep("src/app.ts:6:22", save),
+                keep("src/app.ts:9:23", draft),
+            ],
+        ) else {
+            panic!("the confirmation updates");
+        };
+        assert!(changes
+            .continued
+            .contains(&(save.clone(), place(6, 22, "'Save'"))));
+        assert!(changes
+            .continued
+            .contains(&(draft.clone(), place(9, 23, "'Draft'"))));
+    }
+
+    #[test]
+    fn an_empty_reason_is_no_reason() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let mut choice = keep("src/app.ts:6:22", &ids["'Save'"]);
+        choice.reason = Some(String::new());
+        confirm(&config, &[choice]).unwrap();
+        assert!(kept_update(dir.path()).contains("\"Continued by hand: 'Save' → 'Save'\""));
+    }
+
+    #[test]
+    fn a_choice_naming_no_declaration_is_refused() {
+        let (_dir, config, ids) = project();
+        assert_eq!(
+            confirm(&config, &[keep("src/app.ts:9:1", &ids["'Save'"])]),
+            Err(IdentityFailure::Choice(ChoiceFailure::NoDeclaration(
+                "src/app.ts:9:1".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn a_choice_naming_an_id_the_registry_does_not_keep_is_refused() {
+        let (_dir, config, _ids) = project();
+        let id = "f".repeat(32);
+        assert_eq!(
+            confirm(&config, &[keep("src/app.ts:6:22", &id)]),
+            Err(IdentityFailure::Choice(ChoiceFailure::NoEntry(id)))
+        );
+    }
+
+    #[test]
+    fn a_retired_id_is_not_given_back() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        update(&config).unwrap();
+        let save = ids["'Save'"].clone();
+        assert_eq!(
+            confirm(&config, &[keep("src/app.ts:6:32", &save)]),
+            Err(IdentityFailure::Choice(ChoiceFailure::Retired(save)))
+        );
+    }
+
+    #[test]
+    fn a_place_named_twice_is_refused() {
+        let (_dir, config, ids) = project();
+        let choices = [
+            keep("src/app.ts:6:22", &ids["'Save'"]),
+            keep("src/app.ts:6:22", &ids["'Welcome'"]),
+        ];
+        assert_eq!(
+            confirm(&config, &choices),
+            Err(IdentityFailure::Choice(ChoiceFailure::Repeated(
+                "src/app.ts:6:22".to_owned()
+            )))
+        );
+    }
+
+    #[test]
+    fn an_id_named_twice_is_refused() {
+        let (_dir, config, ids) = project();
+        let save = ids["'Save'"].clone();
+        let choices = [
+            keep("src/app.ts:6:22", &save),
+            keep("src/app.ts:7:32", &save),
+        ];
+        assert_eq!(
+            confirm(&config, &choices),
+            Err(IdentityFailure::Choice(ChoiceFailure::Repeated(save)))
+        );
     }
 }

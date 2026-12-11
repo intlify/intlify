@@ -9,16 +9,20 @@
 //! never stored as truth.
 //!
 //! Exporting writes the work set as a request file: per item, only what a
-//! translator may see, with an empty candidate to fill. Exporting dispatches
-//! nothing and writes nothing to the Store. Importing a filled file is one
-//! complete synchronization: the work set is derived again, each item is
-//! answered by the entry with exactly its key, and only when every item has
-//! a valid candidate and no entry is unsolicited are they all selected at
-//! once. Text, order, or position in the file never associates an entry with
-//! an item.
+//! translator may see, with an empty candidate to fill. The message is
+//! written in the simplest MF2 that means the same, and where it is declared
+//! and its source text come along as context, outside the item's key.
+//! Exporting dispatches nothing and writes nothing to the Store.
+//!
+//! Importing a filled file is one complete synchronization: the work set is
+//! derived again, each item is answered by the entry with exactly its key,
+//! and only when every item has a valid candidate and no entry is
+//! unsolicited are they all selected at once. Text, order, or position in
+//! the file never associates an entry with an item; a rejection names an
+//! item or entry by where its message is declared.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::collections::{btree_map, BTreeMap};
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -31,6 +35,9 @@ use serde::{Deserialize, Serialize};
 const FORMAT: &str = "intlify-local-work-set";
 const REVISION: &str = "0";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The most characters a rejection shows of one value of an item or entry.
+const SHOWN_CHARS: usize = 80;
 
 /// What synchronization needs to know about one message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +52,10 @@ pub struct SourceMessage {
     pub parameters: Vec<String>,
     /// What the author said about it, if anything.
     pub description: Option<String>,
+    /// Where it is declared, as `path:line:column` below the project root.
+    pub place: String,
+    /// The declaration's source text, shortened.
+    pub text: String,
 }
 
 /// One work item, as the request file carries it.
@@ -59,7 +70,16 @@ pub struct WorkItem {
     pub locale: String,
     /// The source locale.
     pub source_locale: String,
-    /// The message in the source locale, in MF2.
+    /// Where the message is declared, as `path:line:column` below the
+    /// project root: context for whoever fills the file, never part of the
+    /// item's key.
+    #[serde(default)]
+    pub place: String,
+    /// The declaration's source text, shortened; context like `place`.
+    #[serde(default)]
+    pub text: String,
+    /// The message in the source locale, in the simplest MF2 that means the
+    /// same.
     pub source: String,
     /// The parameter names the translation has to use, exactly.
     pub parameters: Vec<String>,
@@ -76,6 +96,14 @@ impl WorkItem {
             intent_id: self.intent_id.clone(),
             revision: self.intent_revision.clone(),
             locale: self.locale.clone(),
+        }
+    }
+
+    fn subject(&self) -> Subject {
+        Subject {
+            requirement: self.requirement(),
+            place: self.place.clone(),
+            text: self.text.clone(),
         }
     }
 }
@@ -104,11 +132,67 @@ pub enum SyncFailure {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rejection {
     /// A work item has no entry.
-    Missing(Requirement),
+    Missing(Subject),
     /// An entry answers no current work item.
-    Unsolicited(Requirement),
-    /// An entry's candidate is not valid.
-    Invalid(Requirement, CandidateFailure),
+    Unsolicited(Subject),
+    /// An entry's candidate is not valid; the item it answers.
+    Invalid(Subject, CandidateFailure),
+}
+
+/// The item or entry a rejection names: its key, and where its message is
+/// declared as the work set or the filled file says, which may be empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Subject {
+    /// The key.
+    pub requirement: Requirement,
+    /// Where the message is declared, as `path:line:column`.
+    pub place: String,
+    /// The declaration's source text, shortened.
+    pub text: String,
+}
+
+impl fmt::Display for Subject {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Requirement {
+            intent_id,
+            revision,
+            locale,
+        } = &self.requirement;
+        if self.place.is_empty() {
+            return write!(
+                f,
+                "{} in {} ({})",
+                Shown(intent_id),
+                Shown(locale),
+                Shown(revision)
+            );
+        }
+        write!(f, "{}", Shown(&self.place))?;
+        if !self.text.is_empty() {
+            write!(f, "  {}", Shown(&self.text))?;
+        }
+        write!(f, "  in {}", Shown(locale))
+    }
+}
+
+/// One value of an item or entry, shown on one line of a diagnostic: its
+/// control characters escaped, and cut short past [`SHOWN_CHARS`].
+struct Shown<'a>(&'a str);
+
+impl fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, c) in self.0.chars().enumerate() {
+            if index == SHOWN_CHARS {
+                return f.write_char('…');
+            }
+            if c.is_control() {
+                write!(f, "{}", c.escape_default())?;
+            } else {
+                f.write_char(c)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Display for SyncFailure {
@@ -123,23 +207,17 @@ impl fmt::Display for SyncFailure {
                     rejections.len()
                 )?;
                 for rejection in rejections {
-                    let (requirement, reason) = match rejection {
-                        Rejection::Missing(requirement) => {
-                            (requirement, "no filled entry answers it".to_owned())
+                    let (subject, reason) = match rejection {
+                        Rejection::Missing(subject) => {
+                            (subject, "no filled entry answers it".to_owned())
                         }
-                        Rejection::Unsolicited(requirement) => (
-                            requirement,
+                        Rejection::Unsolicited(subject) => (
+                            subject,
                             "the entry answers nothing that needs a translation now".to_owned(),
                         ),
-                        Rejection::Invalid(requirement, failure) => {
-                            (requirement, failure.to_string())
-                        }
+                        Rejection::Invalid(subject, failure) => (subject, failure.to_string()),
                     };
-                    write!(
-                        f,
-                        "\n  {} in {} ({}): {reason}",
-                        requirement.intent_id, requirement.locale, requirement.revision
-                    )?;
+                    write!(f, "\n  {subject}: {reason}")?;
                 }
                 Ok(())
             }
@@ -177,7 +255,9 @@ pub fn derive_work_set(
                     intent_revision: message.revision.clone(),
                     locale: locale.clone(),
                     source_locale: source_locale.to_owned(),
-                    source: message.mf2_source.clone(),
+                    place: message.place.clone(),
+                    text: message.text.clone(),
+                    source: simplest(&message.mf2_source).to_owned(),
                     parameters: message.parameters.clone(),
                     description: message.description.clone(),
                     candidate: String::new(),
@@ -189,6 +269,31 @@ pub fn derive_work_set(
         (&left.intent_id, &left.locale).cmp(&(&right.intent_id, &right.locale))
     });
     items
+}
+
+/// The simplest MF2 that means the same as `mf2`, a valid message: a quoted
+/// pattern alone is written as the simple message it quotes, unless that
+/// starts with whitespace, a bidirectional mark, or `.`, which a simple
+/// message cannot start with.
+fn simplest(mf2: &str) -> &str {
+    let Some(pattern) = mf2
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+    else {
+        return mf2;
+    };
+    match pattern.chars().next() {
+        Some(first) if first == '.' || first.is_whitespace() || is_bidi_mark(first) => mf2,
+        _ => pattern,
+    }
+}
+
+/// Whether `c` is one of the bidirectional marks MF2 lets surround syntax.
+const fn is_bidi_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// Write the work set as a request file; an empty work set removes it. The
@@ -249,15 +354,21 @@ pub fn answer(
     let mut entries: BTreeMap<Requirement, &WorkItem> = BTreeMap::new();
     let mut rejections = Vec::new();
     for entry in filled {
-        if entries.insert(entry.requirement(), entry).is_some() {
-            rejections.push(Rejection::Unsolicited(entry.requirement()));
+        // The first entry with a key answers it; a later one is unsolicited.
+        match entries.entry(entry.requirement()) {
+            btree_map::Entry::Vacant(slot) => {
+                slot.insert(entry);
+            }
+            btree_map::Entry::Occupied(_) => {
+                rejections.push(Rejection::Unsolicited(entry.subject()));
+            }
         }
     }
     let mut translations = Vec::with_capacity(current.len());
     for item in current {
         let requirement = item.requirement();
         match entries.remove(&requirement) {
-            None => rejections.push(Rejection::Missing(requirement)),
+            None => rejections.push(Rejection::Missing(item.subject())),
             Some(entry) => match validate_candidate(owner, &item.parameters, &entry.candidate) {
                 Ok(_) => translations.push(Translation {
                     intent_id: item.intent_id.clone(),
@@ -265,11 +376,15 @@ pub fn answer(
                     definition_locale: item.locale.clone(),
                     mf2_source: entry.candidate.clone(),
                 }),
-                Err(failure) => rejections.push(Rejection::Invalid(requirement, failure)),
+                Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
             },
         }
     }
-    rejections.extend(entries.into_keys().map(Rejection::Unsolicited));
+    rejections.extend(
+        entries
+            .into_values()
+            .map(|entry| Rejection::Unsolicited(entry.subject())),
+    );
     if rejections.is_empty() {
         Ok(translations)
     } else {
@@ -294,6 +409,20 @@ mod tests {
             mf2_source: mf2.to_owned(),
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
             description: None,
+            place: format!("src/{id}.ts:2:9"),
+            text: format!("'{id}'"),
+        }
+    }
+
+    fn subject(place: &str, text: &str) -> Subject {
+        Subject {
+            requirement: Requirement {
+                intent_id: "a".to_owned(),
+                revision: "rev-a".to_owned(),
+                locale: "ja".to_owned(),
+            },
+            place: place.to_owned(),
+            text: text.to_owned(),
         }
     }
 
@@ -429,8 +558,12 @@ mod tests {
             panic!("rejected");
         };
         assert_eq!(rejections.len(), 2);
-        assert!(matches!(&rejections[0], Rejection::Missing(r) if r.intent_id == "b"));
-        assert!(matches!(&rejections[1], Rejection::Unsolicited(r) if r.revision == "rev-old"));
+        assert!(
+            matches!(&rejections[0], Rejection::Missing(r) if r.requirement.intent_id == "b" && r.place == "src/b.ts:2:9")
+        );
+        assert!(
+            matches!(&rejections[1], Rejection::Unsolicited(r) if r.requirement.revision == "rev-old" && r.text == "'b'")
+        );
         // The same key twice.
         let mut twice = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         twice.push(twice[0].clone());
@@ -438,5 +571,174 @@ mod tests {
         assert!(rejected
             .to_string()
             .starts_with("1 problem(s) in the filled work set"));
+    }
+
+    #[test]
+    fn a_later_entry_with_the_same_key_is_unsolicited() {
+        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let mut twice = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
+        let mut later = twice[0].clone();
+        later.place = "src/a.ts:7:9".to_owned();
+        later.candidate = String::new();
+        twice.push(later);
+        let SyncFailure::Rejected(rejections) = answer(&owner(), &current, &twice).unwrap_err()
+        else {
+            panic!("rejected");
+        };
+        assert!(
+            matches!(rejections.as_slice(), [Rejection::Unsolicited(r)] if r.place == "src/a.ts:7:9")
+        );
+    }
+
+    #[test]
+    fn an_invalid_candidate_is_named_by_the_item_it_answers() {
+        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let mut answers = filled(&current, &[("b", "こんにちは、{$name}！")]);
+        answers[0].place = "src/elsewhere.ts:1:1".to_owned();
+        let SyncFailure::Rejected(rejections) = answer(&owner(), &current, &answers).unwrap_err()
+        else {
+            panic!("rejected");
+        };
+        assert!(
+            matches!(rejections.as_slice(), [Rejection::Invalid(r, CandidateFailure::Empty)] if r.place == "src/a.ts:2:9")
+        );
+    }
+
+    #[test]
+    fn each_item_carries_where_its_message_is_declared() {
+        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        assert_eq!(items[0].place, "src/a.ts:2:9");
+        assert_eq!(items[0].text, "'a'");
+    }
+
+    #[test]
+    fn an_item_holds_its_message_in_the_simplest_mf2() {
+        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        assert_eq!(items[0].source, "Save");
+        assert_eq!(items[1].source, "Hello {$name}!");
+    }
+
+    #[test]
+    fn a_filled_file_without_place_and_text_reads_them_as_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        fs::write(
+            &path,
+            concat!(
+                r#"{"format":"intlify-local-work-set","revision":"0","items":[{"intentId":"a","#,
+                r#""intentRevision":"rev-a","locale":"ja","sourceLocale":"en","source":"Save","#,
+                r#""parameters":[],"candidate":"保存"}]}"#
+            ),
+        )
+        .unwrap();
+        let items = read_filled(&path).unwrap();
+        assert_eq!((items[0].place.as_str(), items[0].text.as_str()), ("", ""));
+    }
+
+    #[test]
+    fn a_quoted_pattern_alone_is_written_as_the_simple_message_it_quotes() {
+        assert_eq!(simplest("{{Cancel}}"), "Cancel");
+    }
+
+    #[test]
+    fn a_pattern_starting_with_a_placeholder_is_simple_too() {
+        assert_eq!(simplest("{{{$count} items}}"), "{$count} items");
+    }
+
+    #[test]
+    fn escapes_stay_as_they_are() {
+        assert_eq!(simplest(r"{{\{a|b\}}}"), r"\{a|b\}");
+    }
+
+    #[test]
+    fn an_empty_quoted_pattern_is_the_empty_message() {
+        assert_eq!(simplest("{{}}"), "");
+    }
+
+    #[test]
+    fn a_pattern_starting_with_whitespace_stays_quoted() {
+        assert_eq!(simplest("{{ Cancel}}"), "{{ Cancel}}");
+    }
+
+    #[test]
+    fn a_pattern_starting_with_a_full_stop_stays_quoted() {
+        assert_eq!(simplest("{{.5 km}}"), "{{.5 km}}");
+    }
+
+    #[test]
+    fn a_pattern_starting_with_a_bidirectional_mark_stays_quoted() {
+        for mark in ['\u{061C}', '\u{200E}', '\u{200F}', '\u{2066}', '\u{2069}'] {
+            let mf2 = format!("{{{{{mark}Cancel}}}}");
+            assert_eq!(simplest(&mf2), mf2);
+        }
+    }
+
+    #[test]
+    fn a_quoted_pattern_with_whitespace_after_it_stays_as_it_is() {
+        assert_eq!(simplest("{{Cancel}} "), "{{Cancel}} ");
+    }
+
+    #[test]
+    fn a_message_with_declarations_stays_as_it_is() {
+        let mf2 = ".input {$count :number}\n{{{$count} items}}";
+        assert_eq!(simplest(mf2), mf2);
+    }
+
+    #[test]
+    fn a_simple_message_stays_as_it_is() {
+        assert_eq!(simplest("Hello {$name}!"), "Hello {$name}!");
+    }
+
+    #[test]
+    fn a_rejection_names_an_item_by_its_place_and_text() {
+        assert_eq!(
+            subject("src/app.ts:29:24", "'Cancel'").to_string(),
+            "src/app.ts:29:24  'Cancel'  in ja"
+        );
+    }
+
+    #[test]
+    fn a_place_without_text_is_shown_alone() {
+        assert_eq!(
+            subject("src/app.ts:29:24", "").to_string(),
+            "src/app.ts:29:24  in ja"
+        );
+    }
+
+    #[test]
+    fn without_a_place_a_rejection_names_the_id() {
+        assert_eq!(subject("", "'Cancel'").to_string(), "a in ja (rev-a)");
+    }
+
+    #[test]
+    fn control_characters_of_a_value_are_escaped() {
+        assert_eq!(
+            subject("src/app.ts:1:1", "'\u{1b}[31mx'").to_string(),
+            r"src/app.ts:1:1  '\u{1b}[31mx'  in ja"
+        );
+    }
+
+    #[test]
+    fn a_long_value_is_cut_short() {
+        let shown = subject(&"p".repeat(SHOWN_CHARS + 1), "").to_string();
+        assert_eq!(shown, format!("{}…  in ja", "p".repeat(SHOWN_CHARS)));
+    }
+
+    #[test]
+    fn every_rejection_is_listed_with_its_subject_and_reason() {
+        let failure = SyncFailure::Rejected(vec![
+            Rejection::Missing(subject("src/a.ts:2:9", "'a'")),
+            Rejection::Unsolicited(subject("src/a.ts:2:9", "'a'")),
+            Rejection::Invalid(subject("src/a.ts:2:9", "'a'"), CandidateFailure::Empty),
+        ]);
+        assert_eq!(
+            failure.to_string(),
+            concat!(
+                "3 problem(s) in the filled work set, so nothing was imported:\n",
+                "  src/a.ts:2:9  'a'  in ja: no filled entry answers it\n",
+                "  src/a.ts:2:9  'a'  in ja: the entry answers nothing that needs a translation now\n",
+                "  src/a.ts:2:9  'a'  in ja: the candidate is empty"
+            )
+        );
     }
 }
