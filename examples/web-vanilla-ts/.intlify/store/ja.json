@@ -1,0 +1,25 @@
+{
+  "format": "intlify-local-store",
+  "revision": "0",
+  "locale": "ja",
+  "translations": [
+    {
+      "intentId": "54ed5b0e312db4d6e5bb671188e7a42b",
+      "intentRevision": "sha256:9ee114f61ae860ecbc4ce106cdebe29a7b69b06921bd0ce35c9ed388217f8bae",
+      "definitionLocale": "ja",
+      "mf2Source": "ようこそ"
+    },
+    {
+      "intentId": "c68971d20c5c86d5fa5c25b4aeb568af",
+      "intentRevision": "sha256:2b742302f99beb9a1ccf0f4237a0300c1ce6e59b3e63408c41b337b3b893735c",
+      "definitionLocale": "ja",
+      "mf2Source": "こんにちは、{$name}さん！"
+    },
+    {
+      "intentId": "d70993cd5b0745964bfb12a692bb9c38",
+      "intentRevision": "sha256:822eed5987c9330f8242d5227881722ffcf79ead674b52a370fb088ff982ff92",
+      "definitionLocale": "ja",
+      "mf2Source": "保存"
+    }
+  ]
+}

@@ -16,25 +16,29 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
-use intlify_authoring::{AuthoringArtifact, Occurrence, OccurrenceRole};
+use intlify_authoring::{AuthoringArtifact, Detail, Diagnostic, Occurrence, OccurrenceRole};
 use intlify_authoring_identity::{
-    compile, Compilation, CompileEvidence, IdentityWorkspace, PreviousUpdate, RetainedSources,
+    compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, PreviousUpdate,
+    RetainedSources,
 };
 use intlify_authoring_js::Grammar;
 use intlify_local_host::host::{read_state, StateRead};
-use intlify_planning::{link, LinkFailure, Message, NoSelections};
+use intlify_planning::{link, LinkFailure, Message};
+use intlify_store::{Store, StoreFailure};
+use intlify_sync::SourceMessage;
 use intlify_target_web::{
     check_message, emit_locale_module, imports_values_from, lower_module, LocaleMessage,
     LoweringFailure, Site, Unsupported,
 };
 
-use crate::analysis::{self, INTRINSICS_MODULE};
+use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::identity::{
-    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, CAPTURE_LIMITS,
-    STATE_LIMITS,
+    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, Place, Places,
+    CAPTURE_LIMITS, STATE_LIMITS,
 };
-use crate::sources::{capture_sources, snapshot_of, unit_of};
+use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
+use crate::sync::store_dir;
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -59,13 +63,16 @@ struct UnitBuild {
 pub enum BuildFailure {
     /// The registry or the sources cannot be read or analyzed.
     Identity(IdentityFailure),
-    /// The registry does not establish some declaration; an identity update
-    /// has to settle it first.
+    /// The registry does not establish some declarations, each with its
+    /// place and why; an identity update has to settle them first.
     Unresolved(Vec<String>),
     /// Compilation could not run.
     Compile(String),
-    /// Some requested locale has no definition for some message.
-    Link(LinkFailure),
+    /// The Store cannot be read.
+    Store(StoreFailure),
+    /// Some requested locale has no definition for some message; the places
+    /// of the messages' declarations, by Intent ID, name them.
+    Link(LinkFailure, BTreeMap<String, Place>),
     /// A message is outside the first execution profile.
     Unsupported {
         /// Its Intent ID.
@@ -97,7 +104,25 @@ impl fmt::Display for BuildFailure {
                 Ok(())
             }
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
-            Self::Link(failure) => write!(f, "{failure}"),
+            Self::Store(failure) => write!(f, "{failure}"),
+            Self::Link(LinkFailure::Missing(requirements), places) => {
+                write!(
+                    f,
+                    "{} message(s) have no selected definition; run `intlify sync` and `intlify import`:",
+                    requirements.len()
+                )?;
+                for requirement in requirements {
+                    match places.get(&requirement.intent_id) {
+                        Some(place) => write!(f, "\n  {place}  in {}", requirement.locale)?,
+                        None => write!(
+                            f,
+                            "\n  {} ({}) in {}",
+                            requirement.intent_id, requirement.revision, requirement.locale
+                        )?,
+                    }
+                }
+                Ok(())
+            }
             Self::Unsupported {
                 intent_id,
                 locale,
@@ -121,12 +146,35 @@ pub fn transform_unit(
     prepare(config, &BTreeMap::new())?.transform(path, code)
 }
 
-/// Prepare a build of the project, with `overrides` replacing the captured
-/// bytes of units by their path below the project root.
-pub fn prepare(
+/// One declaration the registry does not establish, by its place and why.
+fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> String {
+    let location = diagnostic.location();
+    let place = match location.range() {
+        Some(range) => places.at(location.source(), range).to_string(),
+        None => location.source().unit().as_str().to_owned(),
+    };
+    let reason = match diagnostic.detail().map(Detail::as_str) {
+        Some("identity-association-missing") => "the registry holds no identity for it yet",
+        Some(detail) => detail,
+        None => diagnostic.origin().code(),
+    };
+    format!("{place}\n    {reason}")
+}
+
+/// The project compiled against its kept registry.
+pub(crate) struct Compiled {
+    units: Vec<CapturedUnit>,
+    analysis: Analysis,
+    scope: Box<CompiledScope>,
+}
+
+/// Compile the project against its kept registry, with `overrides`
+/// replacing the captured bytes of units by their path below the project
+/// root. Nothing is written.
+pub(crate) fn compile_project(
     config: &ProjectConfig,
     overrides: &BTreeMap<String, Vec<u8>>,
-) -> Result<Build, BuildFailure> {
+) -> Result<Compiled, BuildFailure> {
     let dir = state_dir(&config.root);
     let kept = match read_state(&dir, &STATE_LIMITS)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::State(failure)))?
@@ -173,14 +221,62 @@ pub fn prepare(
     let scope = match compilation {
         Compilation::Compiled(scope) => scope,
         Compilation::Unresolved(diagnostics) => {
+            let places = Places::new(&units);
             return Err(BuildFailure::Unresolved(
                 diagnostics
                     .iter()
-                    .map(|diagnostic| format!("{diagnostic:?}"))
+                    .map(|diagnostic| unresolved(&places, diagnostic))
                     .collect(),
             ));
         }
     };
+    Ok(Compiled {
+        units,
+        analysis,
+        scope,
+    })
+}
+
+/// What synchronization needs of each compiled message, in Intent ID order.
+pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
+    let Compiled {
+        analysis, scope, ..
+    } = compile_project(config, &BTreeMap::new())?;
+    let inventory = analysis.inventory.inventory();
+    let mut messages = Vec::with_capacity(scope.intents().len());
+    for intent in scope.intents().iter().map(AuthoringArtifact::body) {
+        let declaration = inventory
+            .declarations()
+            .iter()
+            .find(|facts| facts.occurrence() == intent.declaration())
+            .ok_or_else(|| BuildFailure::Compile("an Intent without its declaration".to_owned()))?;
+        messages.push(SourceMessage {
+            intent_id: intent.intent_id().value().as_str().to_owned(),
+            revision: intent.intent_revision().as_str().to_owned(),
+            mf2_source: declaration.mf2_source().to_owned(),
+            parameters: declaration.projection().parameters.to_vec(),
+            description: declaration
+                .projection()
+                .description
+                .as_ref()
+                .map(|description| description.as_str().to_owned()),
+        });
+    }
+    messages.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
+    Ok(messages)
+}
+
+/// Prepare a build of the project, with `overrides` replacing the captured
+/// bytes of units by their path below the project root.
+pub fn prepare(
+    config: &ProjectConfig,
+    overrides: &BTreeMap<String, Vec<u8>>,
+) -> Result<Build, BuildFailure> {
+    let Compiled {
+        units,
+        analysis,
+        scope,
+    } = compile_project(config, overrides)?;
 
     // Handles in Intent ID order.
     let inventory = analysis.inventory.inventory();
@@ -211,13 +307,33 @@ pub fn prepare(
             source: declaration.projection().message.clone(),
         });
     }
+    let store = Store::read(
+        &store_dir(&config.root),
+        &config.owner,
+        &config.requested_locales,
+    )
+    .map_err(BuildFailure::Store)?;
     let linked = link(
         &messages,
         &config.requested_locales,
         &config.default_source_locale,
-        &NoSelections,
+        &store,
     )
-    .map_err(BuildFailure::Link)?;
+    .map_err(|failure| {
+        let places = Places::new(&units);
+        BuildFailure::Link(
+            failure,
+            intents
+                .iter()
+                .map(|intent| {
+                    (
+                        intent.intent_id().value().as_str().to_owned(),
+                        places.of(intent.declaration()),
+                    )
+                })
+                .collect(),
+        )
+    })?;
 
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
@@ -546,10 +662,13 @@ mod tests {
             "  save.title = intent('Save the draft')\n  brand.textContent",
         );
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        assert!(matches!(
-            prepare(&config, &overrides),
-            Err(BuildFailure::Unresolved(items)) if !items.is_empty()
-        ));
+        let Err(BuildFailure::Unresolved(items)) = prepare(&config, &overrides) else {
+            panic!("the build is not refused for the new declaration");
+        };
+        assert_eq!(
+            items,
+            ["src/app.ts:13:23  'Save the draft'\n    the registry holds no identity for it yet"]
+        );
     }
 
     #[test]
@@ -568,9 +687,17 @@ mod tests {
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         assert!(matches!(
-            prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Link(LinkFailure::Missing(missing))) if missing.len() == 3
+            &failure,
+            BuildFailure::Link(LinkFailure::Missing(missing), _) if missing.len() == 3
         ));
+        // Each message is named by its declaration's place and text.
+        let text = failure.to_string();
+        assert!(text.starts_with("3 message(s) have no selected definition; run `intlify sync`"));
+        assert!(
+            text.contains("\n  src/app.ts:10:22  'Save'  in ja"),
+            "{text}"
+        );
     }
 }

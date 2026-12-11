@@ -1,0 +1,107 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! `intlify sync` and `intlify import`: the untranslated messages written as
+//! a work set to fill, and a filled work set validated into the Store.
+//!
+//! Both compile the project against its kept registry first, so they refuse
+//! a source the registry does not cover. Neither runs a build.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use intlify_store::{Store, StoreFailure};
+use intlify_sync::{answer, derive_work_set, export, read_filled, SyncFailure};
+
+use crate::build::{source_messages, BuildFailure};
+use crate::config::ProjectConfig;
+
+/// Where the Store is kept, below the project root.
+pub const STORE_DIR: &str = ".intlify/store";
+
+/// Where the work set is written, below the project root.
+pub const WORK_SET: &str = ".intlify/work-set.json";
+
+/// Why synchronization did not complete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncError {
+    /// The project cannot be compiled against its registry.
+    Build(BuildFailure),
+    /// The Store cannot be read or written.
+    Store(StoreFailure),
+    /// The work set cannot be written, read, or accepted.
+    Sync(SyncFailure),
+}
+
+impl fmt::Display for SyncError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Build(failure) => write!(f, "{failure}"),
+            Self::Store(failure) => write!(f, "{failure}"),
+            Self::Sync(failure) => write!(f, "{failure}"),
+        }
+    }
+}
+
+/// The Store directory of a project rooted at `root`.
+pub fn store_dir(root: &Path) -> PathBuf {
+    root.join(STORE_DIR)
+}
+
+/// The work set file of a project rooted at `root`.
+pub fn work_set_path(root: &Path) -> PathBuf {
+    root.join(WORK_SET)
+}
+
+/// Write the work set, and return how many items it holds. An empty work
+/// set removes the file.
+pub fn sync(config: &ProjectConfig) -> Result<usize, SyncError> {
+    let messages = source_messages(config).map_err(SyncError::Build)?;
+    let store = read_store(config)?;
+    let items = derive_work_set(
+        &messages,
+        &config.requested_locales,
+        &config.default_source_locale,
+        &store,
+    );
+    export(&work_set_path(&config.root), &items).map_err(SyncError::Sync)?;
+    Ok(items.len())
+}
+
+/// Validate the filled work set into the Store, select every translation at
+/// once, remove the file, and return how many translations were selected.
+pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
+    let messages = source_messages(config).map_err(SyncError::Build)?;
+    let mut store = read_store(config)?;
+    let current = derive_work_set(
+        &messages,
+        &config.requested_locales,
+        &config.default_source_locale,
+        &store,
+    );
+    let path = work_set_path(&config.root);
+    let filled = read_filled(&path).map_err(SyncError::Sync)?;
+    let translations = answer(&config.owner, &current, &filled).map_err(SyncError::Sync)?;
+    let count = translations.len();
+    store.select(translations);
+    let locales: Vec<String> = config
+        .requested_locales
+        .iter()
+        .filter(|locale| **locale != config.default_source_locale)
+        .cloned()
+        .collect();
+    store
+        .write(&store_dir(&config.root), &locales)
+        .map_err(SyncError::Store)?;
+    export(&path, &[]).map_err(SyncError::Sync)?;
+    Ok(count)
+}
+
+fn read_store(config: &ProjectConfig) -> Result<Store, SyncError> {
+    Store::read(
+        &store_dir(&config.root),
+        &config.owner,
+        &config.requested_locales,
+    )
+    .map_err(SyncError::Store)
+}

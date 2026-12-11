@@ -40,10 +40,19 @@ pub struct Requirement {
     pub locale: String,
 }
 
+/// A selected definition and the parameter names it requires.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Selection {
+    /// The definition.
+    pub message: MessageProjection,
+    /// Its canonical parameter names.
+    pub parameters: Vec<String>,
+}
+
 /// Where selected translations are read from.
 pub trait Selections {
     /// The definition selected for exactly this requirement, if any.
-    fn selected(&self, requirement: &Requirement) -> Option<MessageProjection>;
+    fn selected(&self, requirement: &Requirement) -> Option<Selection>;
 }
 
 /// No translation is selected.
@@ -51,7 +60,7 @@ pub trait Selections {
 pub struct NoSelections;
 
 impl Selections for NoSelections {
-    fn selected(&self, _requirement: &Requirement) -> Option<MessageProjection> {
+    fn selected(&self, _requirement: &Requirement) -> Option<Selection> {
         None
     }
 }
@@ -68,7 +77,8 @@ pub struct Linked {
 /// Why a link failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LinkFailure {
-    /// These requirements have no definition.
+    /// These requirements have no definition, or one whose parameter names
+    /// are not the source's.
     Missing(Vec<Requirement>),
 }
 
@@ -116,8 +126,10 @@ pub fn link(
                 locale: locale.clone(),
             };
             match selections.selected(&requirement) {
-                Some(definition) => linked.push(definition),
-                None => missing.push(requirement),
+                Some(selection) if selection.parameters == message.parameters => {
+                    linked.push(selection.message);
+                }
+                _ => missing.push(requirement),
             }
         }
         definitions.push(linked);
@@ -161,14 +173,21 @@ mod tests {
     struct Table(BTreeMap<(String, String, String), MessageProjection>);
 
     impl Selections for Table {
-        fn selected(&self, requirement: &Requirement) -> Option<MessageProjection> {
+        fn selected(&self, requirement: &Requirement) -> Option<Selection> {
             self.0
                 .get(&(
                     requirement.intent_id.clone(),
                     requirement.revision.clone(),
                     requirement.locale.clone(),
                 ))
-                .cloned()
+                .map(|message| Selection {
+                    message: message.clone(),
+                    parameters: if requirement.intent_id == "p" {
+                        vec!["name".to_owned()]
+                    } else {
+                        vec![]
+                    },
+                })
         }
     }
 
@@ -230,5 +249,22 @@ mod tests {
         assert!(failure
             .to_string()
             .starts_with("4 message(s) have no selected definition:"));
+    }
+
+    #[test]
+    fn a_selection_with_other_parameters_is_no_selection() {
+        let messages = [message("a", "Save")];
+        let mut with_parameter = messages[0].clone();
+        with_parameter.intent_id = "p".to_owned();
+        with_parameter.revision = "rev-p".to_owned();
+        let table = Table(BTreeMap::from([(
+            ("p".to_owned(), "rev-p".to_owned(), "ja".to_owned()),
+            text("保存"),
+        )]));
+        // The source of p takes no parameter, the selection one.
+        assert!(matches!(
+            link(&[with_parameter], &locales(&["ja"]), "en", &table),
+            Err(LinkFailure::Missing(missing)) if missing.len() == 1
+        ));
     }
 }

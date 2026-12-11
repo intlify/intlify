@@ -24,6 +24,10 @@ intlify_authoring_identity = { path = "../intlify_authoring_identity" }
 intlify_local_host = { path = "../intlify_local_host", features = ["test-authority"] }
 # A build links each message for each requested locale.
 intlify_planning = { path = "../intlify_planning" }
+# Translations are selected in the local Store, and supplied through an
+# explicit synchronization.
+intlify_store = { path = "../intlify_store" }
+intlify_sync = { path = "../intlify_sync" }
 # A build generates the Web target's modules and lowers the application.
 intlify_target_web = { path = "../intlify_target_web" }
 # Source snapshots name their bytes by digest.

@@ -1,0 +1,677 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The local Store of the first increment: one file of selected translations
+//! per locale, kept beside the identity registry and reviewed as source.
+//!
+//! A record names exactly what it translates: the Intent ID, the Intent
+//! revision, and the locale, with the MF2 text. A candidate is validated by
+//! the same message analysis that reads source declarations, and its
+//! parameter names have to be exactly the source's. A build reads a record
+//! only for the exact requirement it was selected for, so a record of an
+//! older revision never stands in for the current one.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use intlify_authoring::{
+    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail, Diagnostic,
+    IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity,
+    SourceSnapshot, VersionedIdentity,
+};
+use intlify_planning::{Requirement, Selection, Selections};
+use intlify_shared_json::encoding::digest_bytes;
+use serde::{Deserialize, Serialize};
+
+const FORMAT: &str = "intlify-local-store";
+const REVISION: &str = "0";
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const TEMPORARY_ATTEMPTS: usize = 64;
+
+/// One selected translation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Translation {
+    /// The Intent ID it translates.
+    pub intent_id: String,
+    /// The Intent revision it was made for.
+    pub intent_revision: String,
+    /// The locale it is in.
+    pub definition_locale: String,
+    /// The message, in MF2.
+    pub mf2_source: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LocaleFile {
+    format: String,
+    revision: String,
+    locale: String,
+    translations: Vec<Translation>,
+}
+
+/// Why the Store cannot be read or written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreFailure {
+    /// The file system refused an operation on this path.
+    Io(PathBuf, io::ErrorKind),
+    /// A file is not a Store file of this locale, or repeats a requirement.
+    Unreadable(PathBuf, String),
+    /// The file of a locale would be larger than a Store file may be read.
+    TooLarge(PathBuf),
+}
+
+impl fmt::Display for StoreFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(path, kind) => write!(f, "cannot read or write {}: {kind}", path.display()),
+            Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
+            Self::TooLarge(path) => write!(
+                f,
+                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a Store file may hold",
+                path.display()
+            ),
+        }
+    }
+}
+
+/// Why a candidate cannot be selected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CandidateFailure {
+    /// The candidate is empty.
+    Empty,
+    /// The candidate is not valid MF2; each diagnostic's code says why, and
+    /// where when it names a part of the candidate.
+    Invalid(Vec<String>),
+    /// The candidate's parameter names are not the source's.
+    Parameters {
+        /// The source's names.
+        expected: Vec<String>,
+        /// The candidate's names.
+        found: Vec<String>,
+    },
+}
+
+impl fmt::Display for CandidateFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("the candidate is empty"),
+            Self::Invalid(codes) => {
+                write!(f, "the candidate is not valid MF2 ({})", codes.join(", "))
+            }
+            Self::Parameters { expected, found } => write!(
+                f,
+                "the candidate's parameters ({}) are not the source's ({})",
+                found.join(", "),
+                expected.join(", ")
+            ),
+        }
+    }
+}
+
+/// The selected translations of the requested locales.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Store {
+    owner: Option<OwnerIdentity>,
+    by_requirement: BTreeMap<(String, String, String), Translation>,
+}
+
+/// The path of a locale's file in a Store directory.
+pub fn locale_path(dir: &Path, locale: &str) -> PathBuf {
+    dir.join(format!("{locale}.json"))
+}
+
+impl Store {
+    /// An empty Store of `owner`'s messages.
+    pub fn new(owner: &OwnerIdentity) -> Self {
+        Self {
+            owner: Some(owner.clone()),
+            by_requirement: BTreeMap::new(),
+        }
+    }
+
+    /// Read the files of `locales` from `dir`. A locale without a file has
+    /// no translation.
+    pub fn read(
+        dir: &Path,
+        owner: &OwnerIdentity,
+        locales: &[String],
+    ) -> Result<Self, StoreFailure> {
+        let mut store = Self::new(owner);
+        for locale in locales {
+            let path = locale_path(dir, locale);
+            let bytes = match fs::metadata(&path) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(StoreFailure::Io(path, error.kind())),
+                Ok(metadata) if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES => {
+                    return Err(StoreFailure::Unreadable(
+                        path,
+                        "not a bounded regular file".to_owned(),
+                    ));
+                }
+                Ok(_) => {
+                    fs::read(&path).map_err(|error| StoreFailure::Io(path.clone(), error.kind()))?
+                }
+            };
+            let file: LocaleFile = serde_json::from_slice(&bytes)
+                .map_err(|error| StoreFailure::Unreadable(path.clone(), error.to_string()))?;
+            if file.format != FORMAT || file.revision != REVISION || file.locale != *locale {
+                return Err(StoreFailure::Unreadable(
+                    path,
+                    format!("not a {FORMAT} file of {locale}"),
+                ));
+            }
+            for translation in file.translations {
+                if translation.definition_locale != *locale {
+                    return Err(StoreFailure::Unreadable(
+                        path,
+                        format!(
+                            "a translation into {} in the file of {locale}",
+                            translation.definition_locale
+                        ),
+                    ));
+                }
+                let key = key_of(&translation);
+                if store.by_requirement.insert(key, translation).is_some() {
+                    return Err(StoreFailure::Unreadable(
+                        path,
+                        "a requirement is selected twice".to_owned(),
+                    ));
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    /// The translation selected for exactly `requirement`.
+    pub fn translation(&self, requirement: &Requirement) -> Option<&Translation> {
+        self.by_requirement.get(&(
+            requirement.intent_id.clone(),
+            requirement.revision.clone(),
+            requirement.locale.clone(),
+        ))
+    }
+
+    /// Select `translations`, each replacing what was selected for the same
+    /// Intent and locale, at any revision.
+    pub fn select(&mut self, translations: impl IntoIterator<Item = Translation>) {
+        for translation in translations {
+            self.by_requirement.retain(|(id, _, locale), _| {
+                !(id == &translation.intent_id && locale == &translation.definition_locale)
+            });
+            self.by_requirement
+                .insert(key_of(&translation), translation);
+        }
+    }
+
+    /// Write the file of each of `locales` into `dir`, in Intent ID order.
+    ///
+    /// Every file is written and synced under a temporary name of its own
+    /// before any of them replaces its locale's file, so a failure while
+    /// writing them, a file over the bound included, changes nothing. The
+    /// replacements themselves are one rename per file: a failure among
+    /// them leaves the locales before it replaced.
+    pub fn write(&self, dir: &Path, locales: &[String]) -> Result<(), StoreFailure> {
+        fs::create_dir_all(dir).map_err(|error| StoreFailure::Io(dir.to_owned(), error.kind()))?;
+        let mut staged = Vec::with_capacity(locales.len());
+        for locale in locales {
+            let path = locale_path(dir, locale);
+            let bytes = self.file_bytes(locale);
+            let temporary = if bytes.len() as u64 > MAX_FILE_BYTES {
+                Err(StoreFailure::TooLarge(path.clone()))
+            } else {
+                stage(&path, &bytes).map_err(|error| StoreFailure::Io(path.clone(), error.kind()))
+            };
+            match temporary {
+                Ok(temporary) => staged.push((temporary, path)),
+                Err(failure) => {
+                    remove_all(staged.iter().map(|(temporary, _)| temporary));
+                    return Err(failure);
+                }
+            }
+        }
+        let mut renames = staged.into_iter();
+        while let Some((temporary, path)) = renames.next() {
+            if let Err(error) = fs::rename(&temporary, &path) {
+                let _ = fs::remove_file(&temporary);
+                remove_all(renames.by_ref().map(|(temporary, _)| temporary));
+                return Err(StoreFailure::Io(path, error.kind()));
+            }
+        }
+        Ok(())
+    }
+
+    /// The bytes of `locale`'s file: its selected translations in Intent ID
+    /// order.
+    fn file_bytes(&self, locale: &str) -> Vec<u8> {
+        let mut translations: Vec<Translation> = self
+            .by_requirement
+            .values()
+            .filter(|translation| translation.definition_locale == locale)
+            .cloned()
+            .collect();
+        translations.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
+        let file = LocaleFile {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            locale: locale.to_owned(),
+            translations,
+        };
+        let mut bytes = serde_json::to_vec_pretty(&file).expect("a Store file serializes");
+        bytes.push(b'\n');
+        bytes
+    }
+}
+
+impl Selections for Store {
+    fn selected(&self, requirement: &Requirement) -> Option<Selection> {
+        let translation = self.translation(requirement)?;
+        let owner = self.owner.as_ref()?;
+        // A record that no longer validates is not a selection.
+        let (message, parameters) = analyze(owner, &translation.mf2_source).ok()?;
+        Some(Selection {
+            message,
+            parameters,
+        })
+    }
+}
+
+/// Validate a candidate against the source's parameter names, and give its
+/// projection.
+pub fn validate_candidate(
+    owner: &OwnerIdentity,
+    source_parameters: &[String],
+    mf2: &str,
+) -> Result<MessageProjection, CandidateFailure> {
+    if mf2.is_empty() {
+        return Err(CandidateFailure::Empty);
+    }
+    let (message, parameters) = analyze(owner, mf2)?;
+    if parameters != source_parameters {
+        return Err(CandidateFailure::Parameters {
+            expected: source_parameters.to_vec(),
+            found: parameters,
+        });
+    }
+    Ok(message)
+}
+
+fn analyze(
+    owner: &OwnerIdentity,
+    mf2: &str,
+) -> Result<(MessageProjection, Vec<String>), CandidateFailure> {
+    let digest = IntegrityDigest::from_hash(digest_bytes(mf2.as_bytes()));
+    let snapshot = SourceSnapshot::new(
+        owner.clone(),
+        "store.candidate",
+        &digest.as_str()[7..23],
+        VersionedIdentity::literal("intlify-store-candidate", "0"),
+        mf2.len() as u64,
+        digest.as_str(),
+    )
+    .map_err(|_| CandidateFailure::Invalid(vec!["snapshot".to_owned()]))?;
+    let occurrence = Occurrence::new(
+        snapshot,
+        ByteRange::new(0, mf2.len() as u64).expect("a whole range"),
+        OccurrenceRole::Mf2Declaration,
+    )
+    .map_err(|_| CandidateFailure::Invalid(vec!["occurrence".to_owned()]))?;
+    let analysis = analyze_message(
+        MessageInput::Mf2(mf2),
+        &occurrence,
+        &limits(),
+        &mut AnalysisWorkspace::new(),
+    )
+    .map_err(|failure| CandidateFailure::Invalid(vec![format!("{failure:?}")]))?;
+    let Some(facts) = analysis.facts().filter(|_| !analysis.is_blocked()) else {
+        return Err(CandidateFailure::Invalid(
+            analysis
+                .diagnostics()
+                .iter()
+                .map(|diagnostic| reason(mf2, diagnostic))
+                .collect(),
+        ));
+    };
+    Ok((facts.message().clone(), facts.parameters().to_vec()))
+}
+
+/// Why `diagnostic` refuses the candidate `mf2`, with the character the
+/// part it names starts at. The candidate is the MF2 itself, so a range in
+/// the message is a range in the candidate.
+fn reason(mf2: &str, diagnostic: &Diagnostic) -> String {
+    let code = diagnostic
+        .detail()
+        .map_or(diagnostic.origin().code(), Detail::as_str);
+    match diagnostic.message_range() {
+        Some(range) => {
+            let start = usize::try_from(range.range().start()).unwrap_or(usize::MAX);
+            let before = mf2.get(..start).unwrap_or(mf2);
+            format!("{code} at character {}", before.chars().count() + 1)
+        }
+        None => code.to_owned(),
+    }
+}
+
+fn limits() -> AuthoringLimits {
+    AuthoringLimits {
+        declarations: 1,
+        message_text_bytes: 64 * 1024,
+        emitted_mf2_bytes: 128 * 1024,
+        extraction_segments: 4096,
+        parameter_names: 64,
+        parameter_name_bytes: 256,
+        metadata_value_bytes: 16 * 1024,
+        vocabulary_members: 256,
+        projection_nodes: 1 << 16,
+        projection_depth: 64,
+        diagnostics: 256,
+    }
+}
+
+fn key_of(translation: &Translation) -> (String, String, String) {
+    (
+        translation.intent_id.clone(),
+        translation.intent_revision.clone(),
+        translation.definition_locale.clone(),
+    )
+}
+
+/// Replace the file at `path` with `bytes`, written and synced under a
+/// temporary name of their own beside it and renamed over it, so a reader
+/// sees the old file or the new one, whole, and a concurrent writer never
+/// writes into this one's temporary file.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = stage(path, bytes)?;
+    fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
+}
+
+/// Write `bytes` to a new temporary file beside `path`, synced, and give
+/// its path. A failure leaves no temporary file behind.
+fn stage(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (temporary, mut file) = create_temporary(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    match written {
+        Ok(()) => Ok(temporary),
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
+/// Create a file beside `path` under a name this process has not used.
+///
+/// The file is created only where nothing exists, so whatever is already in
+/// the directory under that name, a link or another writer's temporary
+/// file, is never followed or truncated: the next name is tried instead.
+fn create_temporary(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    for _ in 0..TEMPORARY_ATTEMPTS {
+        let temporary = path.with_file_name(format!(
+            ".{name}.{}-{}.tmp",
+            process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn remove_all<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use intlify_authoring::OwnerKind;
+
+    use super::*;
+
+    fn owner() -> OwnerIdentity {
+        OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap()
+    }
+
+    fn translation(id: &str, revision: &str, locale: &str, mf2: &str) -> Translation {
+        Translation {
+            intent_id: id.to_owned(),
+            intent_revision: revision.to_owned(),
+            definition_locale: locale.to_owned(),
+            mf2_source: mf2.to_owned(),
+        }
+    }
+
+    fn requirement(id: &str, revision: &str, locale: &str) -> Requirement {
+        Requirement {
+            intent_id: id.to_owned(),
+            revision: revision.to_owned(),
+            locale: locale.to_owned(),
+        }
+    }
+
+    fn locales() -> Vec<String> {
+        vec!["ja".to_owned(), "fr".to_owned()]
+    }
+
+    /// The names in `dir`, sorted.
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_store_reads_back_what_it_wrote_in_intent_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::read(dir.path(), &owner(), &locales()).unwrap();
+        assert_eq!(store.translation(&requirement("b", "r1", "ja")), None);
+        store.select([
+            translation("b", "r1", "ja", "ようこそ"),
+            translation("a", "r1", "ja", "保存"),
+        ]);
+        store.write(dir.path(), &locales()).unwrap();
+        let text = fs::read_to_string(locale_path(dir.path(), "ja")).unwrap();
+        assert!(text.find("保存").unwrap() < text.find("ようこそ").unwrap());
+        let read = Store::read(dir.path(), &owner(), &locales()).unwrap();
+        assert_eq!(
+            read.translation(&requirement("a", "r1", "ja"))
+                .unwrap()
+                .mf2_source,
+            "保存"
+        );
+        assert!(fs::read_to_string(locale_path(dir.path(), "fr"))
+            .unwrap()
+            .contains("\"translations\": []"));
+        // No temporary file is left behind.
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_file_over_the_bound_is_refused_before_any_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::read(dir.path(), &owner(), &locales()).unwrap();
+        store.select([translation("a", "r1", "ja", "保存")]);
+        store.write(dir.path(), &locales()).unwrap();
+        let before = fs::read(locale_path(dir.path(), "ja")).unwrap();
+        // The Japanese file, written first, would change; the French one
+        // would be larger than a Store file may be read.
+        store.select([
+            translation("a", "r1", "ja", "保存する"),
+            translation("b", "r1", "fr", &"x".repeat(MAX_FILE_BYTES as usize)),
+        ]);
+        assert_eq!(
+            store.write(dir.path(), &locales()),
+            Err(StoreFailure::TooLarge(locale_path(dir.path(), "fr")))
+        );
+        assert_eq!(fs::read(locale_path(dir.path(), "ja")).unwrap(), before);
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(&owner());
+        store.select([translation("a", "r1", "ja", "保存")]);
+        // Nothing can be renamed over a directory with a file in it.
+        fs::create_dir(locale_path(dir.path(), "fr")).unwrap();
+        fs::write(locale_path(dir.path(), "fr").join("kept"), "").unwrap();
+        assert!(matches!(
+            store.write(dir.path(), &locales()),
+            Err(StoreFailure::Io(path, _)) if path == locale_path(dir.path(), "fr")
+        ));
+        // The renames are one per file, so the Japanese file, renamed
+        // first, stays replaced.
+        assert!(fs::read_to_string(locale_path(dir.path(), "ja"))
+            .unwrap()
+            .contains("保存"));
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_replacement_writes_under_a_temporary_name_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        fs::write(&path, "old").unwrap();
+        // A name another writer could also take is left alone.
+        fs::create_dir(dir.path().join("work-set.json.tmp")).unwrap();
+        replace_file(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(entries(dir.path()), ["work-set.json", "work-set.json.tmp"]);
+    }
+
+    #[test]
+    fn a_temporary_name_that_is_taken_is_never_written_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        fs::write(&path, "old").unwrap();
+        // Every name this process tries next is taken, as by other writers.
+        let taken: Vec<PathBuf> = (0..512)
+            .map(|n| {
+                dir.path()
+                    .join(format!(".work-set.json.{}-{n}.tmp", process::id()))
+            })
+            .collect();
+        for name in &taken {
+            fs::write(name, "other").unwrap();
+        }
+        assert_eq!(
+            replace_file(&path, b"new").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        for name in &taken {
+            assert_eq!(fs::read(name).unwrap(), b"other");
+        }
+    }
+
+    #[test]
+    fn a_selection_replaces_the_older_revision_and_answers_only_its_own() {
+        let mut store = Store::default();
+        store.select([translation("a", "r1", "ja", "保存")]);
+        store.select([translation("a", "r2", "ja", "保存する")]);
+        assert_eq!(store.translation(&requirement("a", "r1", "ja")), None);
+        assert_eq!(
+            store
+                .translation(&requirement("a", "r2", "ja"))
+                .unwrap()
+                .mf2_source,
+            "保存する"
+        );
+        assert_eq!(store.translation(&requirement("a", "r2", "fr")), None);
+    }
+
+    #[test]
+    fn a_store_file_of_another_shape_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for text in [
+            "{",
+            r#"{"format":"intlify-local-store","revision":"0","locale":"fr","translations":[]}"#,
+            r#"{"format":"intlify-local-store","revision":"0","locale":"ja","translations":[{"intentId":"a","intentRevision":"r","definitionLocale":"fr","mf2Source":"x"}]}"#,
+            r#"{"format":"intlify-local-store","revision":"0","locale":"ja","translations":[{"intentId":"a","intentRevision":"r","definitionLocale":"ja","mf2Source":"x"},{"intentId":"a","intentRevision":"r","definitionLocale":"ja","mf2Source":"y"}]}"#,
+        ] {
+            fs::write(locale_path(dir.path(), "ja"), text).unwrap();
+            assert!(
+                matches!(
+                    Store::read(dir.path(), &owner(), &locales()),
+                    Err(StoreFailure::Unreadable(..))
+                ),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_candidate_is_valid_mf2_with_the_sources_parameters() {
+        let name = vec!["name".to_owned()];
+        assert!(validate_candidate(&owner(), &name, "こんにちは、{$name}！").is_ok());
+        assert!(validate_candidate(&owner(), &[], "保存").is_ok());
+        assert_eq!(
+            validate_candidate(&owner(), &[], ""),
+            Err(CandidateFailure::Empty)
+        );
+        let Err(CandidateFailure::Invalid(reasons)) =
+            validate_candidate(&owner(), &name, "こんにちは、{$name")
+        else {
+            panic!("an unterminated placeholder is valid");
+        };
+        // Each reason is a code, and names the character a part starts at.
+        assert!(!reasons.is_empty());
+        for reason in &reasons {
+            assert!(
+                !reason.contains("None") && !reason.contains("Some("),
+                "{reason}"
+            );
+        }
+        assert!(
+            reasons
+                .iter()
+                .any(|reason| reason.ends_with(" at character 7")),
+            "{reasons:?}"
+        );
+        assert_eq!(
+            validate_candidate(&owner(), &name, "こんにちは、{$user}！"),
+            Err(CandidateFailure::Parameters {
+                expected: name.clone(),
+                found: vec!["user".to_owned()],
+            })
+        );
+        assert!(matches!(
+            validate_candidate(&owner(), &name, "こんにちは！"),
+            Err(CandidateFailure::Parameters { .. })
+        ));
+    }
+
+    #[test]
+    fn a_selection_carries_its_definition_and_parameters() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::read(dir.path(), &owner(), &locales()).unwrap();
+        store.select([translation("g", "r1", "ja", "こんにちは、{$name}！")]);
+        let selection = store.selected(&requirement("g", "r1", "ja")).unwrap();
+        assert_eq!(selection.parameters, ["name"]);
+        assert_eq!(store.selected(&requirement("g", "r0", "ja")), None);
+    }
+}

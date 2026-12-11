@@ -51,11 +51,17 @@ unicode-normalization = "0.1"
 [dev-dependencies]
 # The identity tests read a message's revision as the authoring crate defines it.
 intlify_authoring = { path = "../intlify_authoring" }
+# The sync tests check that an imported translation links, as a build would.
+intlify_workflow = { path = "../intlify_workflow" }
 tempfile = "3"
 
 # The identity commands exist only with the experimental feature.
 [[test]]
 name = "identity"
+required-features = ["experimental"]
+
+[[test]]
+name = "sync"
 required-features = ["experimental"]
 
 [build-dependencies]

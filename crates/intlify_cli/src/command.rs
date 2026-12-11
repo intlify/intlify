@@ -46,7 +46,7 @@ pub(crate) const fn reserved_messages_prune() -> ReservedCommand {
 }
 
 pub(crate) fn top_level_help() -> String {
-    concat!(
+    let mut help = concat!(
         "Usage: intlify [options] [command]\n",
         "\n",
         "Commands:\n",
@@ -55,14 +55,26 @@ pub(crate) fn top_level_help() -> String {
         "  lint                        Lint source and resource files.\n",
         "  check                       Run project checks.\n",
         "  init                        Scaffold project configuration.\n",
+    )
+    .to_owned();
+    // Only a build with the `experimental` feature has these commands.
+    #[cfg(feature = "experimental")]
+    help.push_str(concat!(
+        "\n",
+        "Experimental commands:\n",
+        "  identity                    Keep the project's identity registry.\n",
+        "  sync                        Write the untranslated messages to a work set.\n",
+        "  import                      Validate the filled work set into the Store.\n",
+    ));
+    help.push_str(concat!(
         "\n",
         "Options:\n",
         "  -h, --help                 Show help.\n",
         "  -V, --version              Show version.\n",
         "      --config <path>        Use an explicit project config path.\n",
         "      --reporter <text|json> Select the output reporter.\n"
-    )
-    .to_owned()
+    ));
+    help
 }
 
 pub(crate) fn messages_help() -> String {

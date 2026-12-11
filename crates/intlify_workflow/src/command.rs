@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
 use crate::identity::{self, UpdateReport, STATE_DIR};
+use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.
 pub const DEFAULT_CONFIG: &str = "intlify.config.json";
@@ -52,11 +53,14 @@ impl CommandOutput {
 /// command. Any other command is not this module's, and gives `None`.
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     let (first, rest) = args.split_first()?;
-    if first != "identity" {
-        return None;
-    }
-    Some(match parse(rest) {
-        Ok(Parsed::Help) => CommandOutput::success(help()),
+    let (parsed, help) = match first.as_str() {
+        "identity" => (parse(rest, None), identity_help()),
+        "sync" => (parse(rest, Some(Operation::Sync)), sync_help()),
+        "import" => (parse(rest, Some(Operation::Import)), import_help()),
+        _ => return None,
+    };
+    Some(match parsed {
+        Ok(Parsed::Help) => CommandOutput::success(help),
         Ok(Parsed::Run {
             operation,
             config,
@@ -65,7 +69,7 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
         Err(message) => CommandOutput {
             exit_code: 2,
             stdout: String::new(),
-            stderr: format!("error: {message}\n\n{}", help()),
+            stderr: format!("error: {message}\n\n{help}"),
         },
     })
 }
@@ -74,6 +78,8 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
 enum Operation {
     Init,
     Update,
+    Sync,
+    Import,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,12 +92,14 @@ enum Parsed {
     },
 }
 
-fn parse(args: &[String]) -> Result<Parsed, String> {
+/// Parse the arguments after the command. A top-level command is its own
+/// operation; `identity` takes `init` or `update`.
+fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> {
     // Help wins over anything else on the line, an error included.
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         return Ok(Parsed::Help);
     }
-    let mut operation = None;
+    let mut operation = command;
     let mut config = None;
     let mut profile = None;
     let mut iter = args.iter();
@@ -121,7 +129,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                     return Err(format!("{name} is given twice"));
                 }
             }
-            "init" | "update" if operation.is_none() => {
+            "init" | "update" if operation.is_none() && command.is_none() => {
                 operation = Some(if name == "init" {
                     Operation::Init
                 } else {
@@ -187,10 +195,25 @@ fn execute(operation: Operation, config_path: &Path, profile: Option<&str>) -> C
             }
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
+        Operation::Sync => match sync::sync(&config) {
+            Ok(0) => CommandOutput::success(
+                "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
+            ),
+            Ok(count) => CommandOutput::success(format!(
+                "Wrote {count} untranslated message(s) to {WORK_SET}.\nFill each candidate in MF2 and run `intlify import`.\n"
+            )),
+            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        },
+        Operation::Import => match sync::import(&config) {
+            Ok(count) => CommandOutput::success(format!(
+                "Imported {count} translation(s) into {STORE_DIR}.\n"
+            )),
+            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        },
     }
 }
 
-fn help() -> String {
+fn identity_help() -> String {
     concat!(
         "Usage: intlify identity <command> [options]\n",
         "\n",
@@ -208,9 +231,41 @@ fn help() -> String {
     .to_owned()
 }
 
+fn sync_help() -> String {
+    concat!(
+        "Usage: intlify sync [options]\n",
+        "\n",
+        "Write the untranslated messages to .intlify/work-set.json (experimental).\n",
+        "\n",
+        "Options:\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn import_help() -> String {
+    concat!(
+        "Usage: intlify import [options]\n",
+        "\n",
+        "Validate the filled .intlify/work-set.json into .intlify/store (experimental).\n",
+        "\n",
+        "Options:\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_identity(args: &[String]) -> Result<Parsed, String> {
+        parse(args, None)
+    }
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
@@ -225,7 +280,7 @@ mod tests {
     #[test]
     fn options_are_read_in_both_spellings() {
         assert_eq!(
-            parse(&args(
+            parse_identity(&args(
                 "update --config conf/intlify.config.json --profile web-app"
             )),
             Ok(Parsed::Run {
@@ -235,16 +290,16 @@ mod tests {
             })
         );
         assert_eq!(
-            parse(&args("--profile=web-app init")),
+            parse_identity(&args("--profile=web-app init")),
             Ok(Parsed::Run {
                 operation: Operation::Init,
                 config: PathBuf::from(DEFAULT_CONFIG),
                 profile: Some("web-app".to_owned()),
             })
         );
-        assert_eq!(parse(&args("")), Ok(Parsed::Help));
-        assert_eq!(parse(&args("update --help")), Ok(Parsed::Help));
-        assert_eq!(parse(&args("update --force -h")), Ok(Parsed::Help));
+        assert_eq!(parse_identity(&args("")), Ok(Parsed::Help));
+        assert_eq!(parse_identity(&args("update --help")), Ok(Parsed::Help));
+        assert_eq!(parse_identity(&args("update --force -h")), Ok(Parsed::Help));
     }
 
     #[test]
@@ -257,7 +312,11 @@ mod tests {
             ("update init", "unexpected argument `init`"),
             ("sync", "unexpected argument `sync`"),
         ] {
-            assert_eq!(parse(&args(line)), Err(message.to_owned()), "{line}");
+            assert_eq!(
+                parse_identity(&args(line)),
+                Err(message.to_owned()),
+                "{line}"
+            );
         }
         let output = run(&args("identity update --force"), Path::new(".")).unwrap();
         assert_eq!(output.exit_code, 2);
