@@ -1,0 +1,137 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { createLogger, createServer } from 'vite-plus'
+import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
+
+import type { ViteDevServer } from 'vite-plus'
+
+// Vitest's browser mode serves the page without watching files, so these
+// tests start the example's own dev server, connect to it as a page does, edit
+// a source unit, and read the modules the reloaded page would load.
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const app = join(root, 'src/app.ts')
+const kept = join(root, '.intlify')
+const backup = mkdtempSync(join(tmpdir(), 'intlify-dev-'))
+const source = readFileSync(app, 'utf8')
+const edited = source.replace("'Save'", "'Save now'")
+
+type Registry = { body: { entries: { intentId: { value: string }; state: string }[] } }
+
+function activeIds(): string[] {
+  const registry = JSON.parse(
+    readFileSync(join(kept, 'registry/artifacts/registry.json'), 'utf8')
+  ) as Registry
+  return registry.body.entries
+    .filter(entry => entry.state === 'active')
+    .map(entry => entry.intentId.value)
+    .toSorted((a, b) => a.localeCompare(b))
+}
+
+let server: ViteDevServer
+let socket: WebSocket
+const warnings: string[] = []
+/** Settles when the page is first told to reload. */
+let reloaded: Promise<void>
+
+/**
+ * The module the page loads for `locale`, as the dev server serves it.
+ *
+ * @param locale - A requested locale.
+ * @returns The module's code.
+ */
+async function served(locale: string): Promise<string> {
+  const result = await server.transformRequest(`virtual:intlify/locale/${locale}`)
+  return result?.code ?? ''
+}
+
+beforeAll(async () => {
+  cpSync(kept, join(backup, '.intlify'), { recursive: true })
+  const logger = createLogger('warn')
+  logger.warn = message => {
+    warnings.push(message)
+  }
+  server = await createServer({
+    root,
+    configFile: join(root, 'vite.config.ts'),
+    customLogger: logger,
+    server: { host: '127.0.0.1', port: 0 }
+  })
+  await server.listen()
+  const url = server.resolvedUrls?.local[0] ?? ''
+  socket = new WebSocket(url.replace(/^http/, 'ws'), 'vite-hmr')
+  reloaded = new Promise(resolve => {
+    socket.addEventListener('message', event => {
+      if ((JSON.parse(String(event.data)) as { type: string }).type === 'full-reload') {
+        resolve()
+      }
+    })
+  })
+  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }))
+})
+
+afterAll(async () => {
+  socket.close()
+  await server.close()
+  writeFileSync(app, source)
+  rmSync(kept, { recursive: true, force: true })
+  cpSync(join(backup, '.intlify'), kept, { recursive: true })
+  rmSync(backup, { recursive: true, force: true })
+})
+
+describe('before an edit', () => {
+  let ja = ''
+
+  beforeAll(async () => {
+    ja = await served('ja')
+  })
+
+  test('ja shows the kept Japanese text', () => {
+    expect(ja).toContain('保存')
+  })
+})
+
+describe('after an edit to a source unit', () => {
+  let before: string[] = []
+  let en = ''
+  let ja = ''
+
+  beforeAll(async () => {
+    before = activeIds()
+    writeFileSync(app, edited)
+    await reloaded
+    // The modules the reloaded page loads.
+    en = await served('en')
+    ja = await served('ja')
+  })
+
+  test('the registry keeps a copy of the edited unit', () => {
+    expect(readFileSync(join(kept, 'registry/sources/src.app.ts'), 'utf8')).toBe(edited)
+  })
+
+  test('the active Intent IDs stay the same', () => {
+    expect(activeIds()).toEqual(before)
+  })
+
+  test('en shows the edited text', () => {
+    expect(en).toContain('Save now')
+  })
+
+  // The kept Japanese text was selected for the earlier revision, so it no
+  // longer stands for this one.
+  test('ja shows the source text for the edited message', () => {
+    expect(ja).toContain('Save now')
+    expect(ja).not.toContain('保存')
+  })
+
+  test('ja keeps the other messages translated', () => {
+    expect(ja).toContain('ようこそ')
+  })
+
+  test('the dev server says that a message shows its source text', () => {
+    expect(warnings.join('\n')).toContain('1 message(s) show their source text until translated')
+  })
+})
