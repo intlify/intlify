@@ -3,17 +3,19 @@
 
 //! The `identity` commands, from command-line arguments to output text.
 //!
-//! `intlify identity init` creates an empty registry where none is kept, and
-//! `intlify identity update` updates it from the current sources. Both read
-//! the configuration file named by `--config`, or `intlify.config.json` in
-//! the working directory, and the profile named by `--profile` when the file
-//! declares more than one.
+//! `intlify identity init` creates an empty registry where none is kept,
+//! `intlify identity update` updates it from the current sources, and
+//! `intlify identity confirm` keeps each ID a `--continue <place> --from
+//! <ID>` names through its edit, as the developer's explicit choice, and
+//! updates it in the same run. Each reads the configuration file named by
+//! `--config`, or `intlify.config.json` in the working directory, and the
+//! profile named by `--profile` when the file declares more than one.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
-use crate::identity::{self, UpdateReport, STATE_DIR};
+use crate::identity::{self, unresolved_report, Choice, IdentityFailure, UpdateReport, STATE_DIR};
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.
@@ -65,7 +67,17 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
             operation,
             config,
             profile,
-        }) => execute(operation, &cwd.join(config), profile.as_deref()),
+            choices,
+        }) => {
+            let options = suggested_options(&config, profile.as_deref());
+            execute(
+                operation,
+                &cwd.join(config),
+                profile.as_deref(),
+                &choices,
+                &options,
+            )
+        }
         Err(message) => CommandOutput {
             exit_code: 2,
             stdout: String::new(),
@@ -74,10 +86,24 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     })
 }
 
+/// The options a command the output suggests is given, so that it reads
+/// the same configuration and profile.
+fn suggested_options(config: &Path, profile: Option<&str>) -> Vec<String> {
+    let mut options = Vec::new();
+    if config != Path::new(DEFAULT_CONFIG) {
+        options.extend(["--config".to_owned(), config.display().to_string()]);
+    }
+    if let Some(profile) = profile {
+        options.extend(["--profile".to_owned(), profile.to_owned()]);
+    }
+    options
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Operation {
     Init,
     Update,
+    Confirm,
     Sync,
     Import,
 }
@@ -89,11 +115,14 @@ enum Parsed {
         operation: Operation,
         config: PathBuf,
         profile: Option<String>,
+        choices: Vec<Choice>,
     },
 }
 
 /// Parse the arguments after the command. A top-level command is its own
-/// operation; `identity` takes `init` or `update`.
+/// operation; `identity` takes `init`, `update` or `confirm`, and each
+/// `--continue` of a confirmation is followed by its `--from` and, if any,
+/// its `--reason`.
 fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> {
     // Help wins over anything else on the line, an error included.
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
@@ -102,6 +131,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
     let mut operation = command;
     let mut config = None;
     let mut profile = None;
+    let mut choices: Vec<Choice> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
@@ -129,28 +159,80 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
                     return Err(format!("{name} is given twice"));
                 }
             }
-            "init" | "update" if operation.is_none() && command.is_none() => {
-                operation = Some(if name == "init" {
-                    Operation::Init
-                } else {
-                    Operation::Update
+            "--continue" | "--from" | "--reason" => {
+                let value = match inline {
+                    Some(value) => value,
+                    None => iter
+                        .next()
+                        .cloned()
+                        .ok_or_else(|| format!("{name} needs a value"))?,
+                };
+                if value.is_empty() {
+                    return Err(format!("{name} needs a value"));
+                }
+                if name == "--continue" {
+                    choices.push(Choice {
+                        place: value,
+                        from: String::new(),
+                        reason: None,
+                    });
+                    continue;
+                }
+                let choice = choices.last_mut().filter(|choice| {
+                    if name == "--from" {
+                        choice.from.is_empty()
+                    } else {
+                        choice.reason.is_none()
+                    }
+                });
+                match choice {
+                    None => return Err(format!("{name} belongs after a --continue <place>")),
+                    Some(choice) if name == "--from" => choice.from = value,
+                    Some(choice) => choice.reason = Some(value),
+                }
+            }
+            "init" | "update" | "confirm" if operation.is_none() && command.is_none() => {
+                operation = Some(match name {
+                    "init" => Operation::Init,
+                    "update" => Operation::Update,
+                    _ => Operation::Confirm,
                 });
             }
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             other => return Err(format!("unexpected argument `{other}`")),
         }
     }
+    if let Some(choice) = choices.iter().find(|choice| choice.from.is_empty()) {
+        return Err(format!("--continue {} needs a --from <ID>", choice.place));
+    }
+    match operation {
+        Some(Operation::Confirm) if choices.is_empty() => {
+            Err("confirm needs a --continue <place> --from <ID>".to_owned())
+        }
+        Some(Operation::Confirm) | None => Ok(()),
+        Some(_) if !choices.is_empty() => {
+            Err("--continue is only for `identity confirm`".to_owned())
+        }
+        Some(_) => Ok(()),
+    }?;
     match operation {
         None => Ok(Parsed::Help),
         Some(operation) => Ok(Parsed::Run {
             operation,
             config: PathBuf::from(config.unwrap_or_else(|| DEFAULT_CONFIG.to_owned())),
             profile,
+            choices,
         }),
     }
 }
 
-fn execute(operation: Operation, config_path: &Path, profile: Option<&str>) -> CommandOutput {
+fn execute(
+    operation: Operation,
+    config_path: &Path,
+    profile: Option<&str>,
+    choices: &[Choice],
+    options: &[String],
+) -> CommandOutput {
     let config = match read_config(config_path, profile) {
         Ok(config) => config,
         Err(failure) => return CommandOutput::failure(1, &failure.to_string()),
@@ -162,39 +244,8 @@ fn execute(operation: Operation, config_path: &Path, profile: Option<&str>) -> C
             )),
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
-        Operation::Update => match identity::update(&config) {
-            Ok(UpdateReport::Unchanged) => {
-                CommandOutput::success("The identity registry is up to date.\n".to_owned())
-            }
-            Ok(UpdateReport::Updated(changes)) => {
-                let mut out = format!("Updated the identity registry in {STATE_DIR}:\n");
-                for (label, count) in [
-                    ("kept", changes.kept),
-                    ("continued", changes.continued.len()),
-                    ("allocated", changes.allocated.len()),
-                    ("retired", changes.retired.len()),
-                ] {
-                    let _ = writeln!(out, "  {label:<10} {count}");
-                }
-                if !(changes.continued.is_empty()
-                    && changes.allocated.is_empty()
-                    && changes.retired.is_empty())
-                {
-                    out.push('\n');
-                }
-                for (id, place) in &changes.continued {
-                    let _ = writeln!(out, "continued  {id}  {place}");
-                }
-                for (id, place) in &changes.allocated {
-                    let _ = writeln!(out, "allocated  {id}  {place}");
-                }
-                for id in &changes.retired {
-                    let _ = writeln!(out, "retired    {id}");
-                }
-                CommandOutput::success(out)
-            }
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
-        },
+        Operation::Update => updated(identity::update(&config), options),
+        Operation::Confirm => updated(identity::confirm(&config, choices), options),
         Operation::Sync => match sync::sync(&config) {
             Ok(0) => CommandOutput::success(
                 "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
@@ -213,6 +264,47 @@ fn execute(operation: Operation, config_path: &Path, profile: Option<&str>) -> C
     }
 }
 
+/// What an update or a confirmation printed. A command the report of a
+/// stopped one suggests is given `options` first.
+fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) -> CommandOutput {
+    match result {
+        Ok(UpdateReport::Unchanged) => {
+            CommandOutput::success("The identity registry is up to date.\n".to_owned())
+        }
+        Ok(UpdateReport::Updated(changes)) => {
+            let mut out = format!("Updated the identity registry in {STATE_DIR}:\n");
+            for (label, count) in [
+                ("kept", changes.kept),
+                ("continued", changes.continued.len()),
+                ("allocated", changes.allocated.len()),
+                ("retired", changes.retired.len()),
+            ] {
+                let _ = writeln!(out, "  {label:<10} {count}");
+            }
+            if !(changes.continued.is_empty()
+                && changes.allocated.is_empty()
+                && changes.retired.is_empty())
+            {
+                out.push('\n');
+            }
+            for (id, place) in &changes.continued {
+                let _ = writeln!(out, "continued  {id}  {place}");
+            }
+            for (id, place) in &changes.allocated {
+                let _ = writeln!(out, "allocated  {id}  {place}");
+            }
+            for id in &changes.retired {
+                let _ = writeln!(out, "retired    {id}");
+            }
+            CommandOutput::success(out)
+        }
+        Err(IdentityFailure::Unresolved(items)) => {
+            CommandOutput::failure(1, &unresolved_report(&items, options))
+        }
+        Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+    }
+}
+
 fn identity_help() -> String {
     concat!(
         "Usage: intlify identity <command> [options]\n",
@@ -222,8 +314,12 @@ fn identity_help() -> String {
         "Commands:\n",
         "  init                        Create an empty identity registry.\n",
         "  update                      Update the registry from the current sources.\n",
+        "  confirm                     Keep IDs through edits, as your choice, and update.\n",
         "\n",
         "Options:\n",
+        "      --continue <place>     For confirm: a declaration, as path:line:column.\n",
+        "      --from <ID>            For confirm: the ID it keeps, after its --continue.\n",
+        "      --reason <text>        For confirm: why, kept in the registry, after its --continue.\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
         "  -h, --help                 Show help.\n"
@@ -287,6 +383,7 @@ mod tests {
                 operation: Operation::Update,
                 config: PathBuf::from("conf/intlify.config.json"),
                 profile: Some("web-app".to_owned()),
+                choices: vec![],
             })
         );
         assert_eq!(
@@ -295,6 +392,7 @@ mod tests {
                 operation: Operation::Init,
                 config: PathBuf::from(DEFAULT_CONFIG),
                 profile: Some("web-app".to_owned()),
+                choices: vec![],
             })
         );
         assert_eq!(parse_identity(&args("")), Ok(Parsed::Help));
@@ -311,6 +409,36 @@ mod tests {
             ("update --force", "unknown option --force"),
             ("update init", "unexpected argument `init`"),
             ("sync", "unexpected argument `sync`"),
+            ("confirm", "confirm needs a --continue <place> --from <ID>"),
+            (
+                "confirm --from 0a1b",
+                "--from belongs after a --continue <place>",
+            ),
+            (
+                "confirm --reason why",
+                "--reason belongs after a --continue <place>",
+            ),
+            (
+                "confirm --continue src/a.ts:1:2",
+                "--continue src/a.ts:1:2 needs a --from <ID>",
+            ),
+            (
+                "confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
+                "--from belongs after a --continue <place>",
+            ),
+            (
+                "confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
+                "--reason belongs after a --continue <place>",
+            ),
+            ("confirm --continue", "--continue needs a value"),
+            (
+                "confirm --continue= --from 0a1b",
+                "--continue needs a value",
+            ),
+            (
+                "update --continue src/a.ts:1:2 --from 0a1b",
+                "--continue is only for `identity confirm`",
+            ),
         ] {
             assert_eq!(
                 parse_identity(&args(line)),
@@ -321,6 +449,47 @@ mod tests {
         let output = run(&args("identity update --force"), Path::new(".")).unwrap();
         assert_eq!(output.exit_code, 2);
         assert!(output.stderr.starts_with("error: unknown option --force\n"));
+    }
+
+    #[test]
+    fn a_confirmation_reads_each_choice_with_its_from_and_reason() {
+        let choice = |place: &str, from: &str, reason: Option<&str>| Choice {
+            place: place.to_owned(),
+            from: from.to_owned(),
+            reason: reason.map(str::to_owned),
+        };
+        assert_eq!(
+            parse_identity(&args(
+                "confirm --continue src/a.ts:1:2 --from 0a1b --reason=moved --continue=src/b.ts:3:4 --from=2c3d"
+            )),
+            Ok(Parsed::Run {
+                operation: Operation::Confirm,
+                config: PathBuf::from(DEFAULT_CONFIG),
+                profile: None,
+                choices: vec![
+                    choice("src/a.ts:1:2", "0a1b", Some("moved")),
+                    choice("src/b.ts:3:4", "2c3d", None),
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn a_suggested_command_reads_the_same_configuration_and_profile() {
+        assert_eq!(
+            suggested_options(Path::new("conf/intlify.config.json"), Some("web-app")),
+            [
+                "--config",
+                "conf/intlify.config.json",
+                "--profile",
+                "web-app"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_default_configuration_is_not_named_again() {
+        assert!(suggested_options(Path::new(DEFAULT_CONFIG), None).is_empty());
     }
 
     #[test]
