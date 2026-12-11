@@ -1,6 +1,6 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { createLogger, createServer } from 'vite-plus'
@@ -35,8 +35,8 @@ let server: ViteDevServer
 let socket: WebSocket
 const warnings: string[] = []
 let reloads = 0
-/** Settles when the page is first told to reload. */
-let reloaded: Promise<void>
+/** What the dev server's watcher and the page's socket saw, to say where a wait stopped. */
+const seen: string[] = []
 
 /**
  * The module the page loads for `locale`, as the dev server serves it.
@@ -47,6 +47,35 @@ let reloaded: Promise<void>
 async function served(locale: string): Promise<string> {
   const result = await server.transformRequest(`virtual:intlify/locale/${locale}`)
   return result?.code ?? ''
+}
+
+/**
+ * Wait until `done` holds, or fail with what was seen.
+ *
+ * @param done - The condition to wait for.
+ * @param failure - What a wait that runs out means.
+ * @param ms - How long to wait.
+ */
+async function until(done: () => boolean, failure: string, ms: number): Promise<void> {
+  const end = Date.now() + ms
+  while (!done()) {
+    if (Date.now() > end) {
+      throw new Error(
+        `${failure}; seen: ${seen.join(', ') || 'nothing'}; warnings: ${warnings.join(' | ') || 'none'}`
+      )
+    }
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+/**
+ * Whether the dev server's watcher watches `file`.
+ *
+ * @param file - An absolute path.
+ * @returns Whether it is watched.
+ */
+function watched(file: string): boolean {
+  return server.watcher.getWatched()[dirname(file)]?.includes(basename(file)) ?? false
 }
 
 beforeAll(async () => {
@@ -61,16 +90,18 @@ beforeAll(async () => {
     customLogger: logger,
     server: { host: '127.0.0.1', port: 0 }
   })
+  server.watcher.on('all', (event, path) => {
+    seen.push(`${event} ${relative(root, path)}`)
+  })
   await server.listen()
   const url = server.resolvedUrls?.local[0] ?? ''
   socket = new WebSocket(url.replace(/^http/, 'ws'), 'vite-hmr')
-  reloaded = new Promise(resolve => {
-    socket.addEventListener('message', event => {
-      if ((JSON.parse(String(event.data)) as { type: string }).type === 'full-reload') {
-        reloads += 1
-        resolve()
-      }
-    })
+  socket.addEventListener('message', event => {
+    const { type } = JSON.parse(String(event.data)) as { type: string }
+    seen.push(`socket ${type}`)
+    if (type === 'full-reload') {
+      reloads += 1
+    }
   })
   await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }))
 })
@@ -102,9 +133,11 @@ describe('after an edit to a source unit', () => {
   let ja = ''
 
   beforeAll(async () => {
+    // The dev server sees an edit only once its watcher watches the unit.
+    await until(() => watched(app), 'the dev server does not watch src/app.ts', 10_000)
     before = activeIds()
     writeFileSync(app, edited)
-    await reloaded
+    await until(() => reloads > 0, 'the page was not told to reload', 40_000)
     // The update writes the registry's files too; wait out the rest of the
     // burst before counting the reloads.
     await new Promise(resolve => setTimeout(resolve, 1000))
