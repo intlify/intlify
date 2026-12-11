@@ -154,7 +154,7 @@ A person or an agent supplies candidates outside the invocation through a second
 
 The host may export the work set derived in step 2 as an inert request file. For each work item, in canonical order, the file holds the Provider-visible request facts without a correlation, which only an attempt issues. An export dispatches nothing, writes nothing to the Store, and is not an acquisition attempt. It discloses that projection, so it needs the same `disclose-source` authorization as a dispatch.
 
-An invocation that supplies the filled file is an ordinary complete synchronization. It derives the work set again from its own current inputs and matches each request by exact work key and source basis, as the fixture adapter does. An entry whose key is not a current work item is an unsolicited result, a work item without an entry is a missing response, and no candidate is staged unless every work item succeeds. Text, order, labels, and positions in the file never associate an entry with a request. The file's layout and member spelling stay host-private until 017 adopts an interchange representation for them.
+An invocation that supplies the filled file is an ordinary complete synchronization. It derives the work set again from its own current inputs and matches each request by exact work key and source basis, as the fixture adapter does. An entry whose key is not a current work item is an unsolicited result, a work item without an entry is a missing response, and no candidate is staged unless every work item succeeds. Text, order, labels, and positions in the file never associate an entry with a request. Each request may also carry, as context for whoever fills it, where its declaration is in the source and the declaration's source text. That context is part of the disclosed projection and not part of the work key or the source basis, and a filled file's copy of it only names an entry in a diagnostic. The file's layout and member spelling stay host-private until 017 adopts an interchange representation for them.
 
 ## Requests, Responses, and Acquisition Provenance
 
@@ -322,6 +322,7 @@ This document does not claim those formats, hosts, or consumers are already impl
 | 022-009 | Keep refresh, replay, current authority, and separate governance distinct | Equal wording and old acquisition do not transfer approval or publication permission |
 | 022-010 | Apply bounded shared storage/workspaces and stage-separated measurement from the start | Avoids per-placement duplication and conflating Provider wait with compiler performance |
 | 022-011 | Admit a local response-file adapter with the fixture adapter's shape, and let the host export the derived work set as an inert request file | A person or an agent can supply candidates without credentials or a service, while association, validation, and complete-batch publication stay the same |
+| 022-012 | Let the exported request file carry each declaration's source location and text as context, inside the disclosed projection and outside the work key | Whoever fills the file sees where and how the message is written, and a diagnostic can name an entry, while text and position still never associate an entry with a request |
 
 ## Deferred Follow-Up Notes
 
