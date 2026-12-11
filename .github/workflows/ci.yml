@@ -525,8 +525,9 @@ jobs:
       - name: Run binding benchmark E2E smoke
         run: vp run bench:bindings:e2e:smoke
 
-  # The example application of the experimental Web build, built with the
-  # intlify Vite integration and opened in a real browser. The integration
+  # The example application of the experimental Web build. It must build with
+  # the intlify Vite integration, and Vitest's browser mode opens its page,
+  # served through the same integration, in a real browser. The integration
   # loads a native binding built here, which no other job needs.
   e2e:
     runs-on: ubuntu-latest
@@ -565,6 +566,9 @@ jobs:
       - name: Install browser
         working-directory: examples/web-vanilla-ts
         run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Build the example
+        run: vp run web-vanilla-ts#build:app
 
       - name: Run the example's end-to-end tests
         run: vp run web-vanilla-ts#test:e2e
