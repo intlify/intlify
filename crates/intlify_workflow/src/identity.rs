@@ -24,7 +24,7 @@ use intlify_authoring::{
 };
 use intlify_authoring_identity::{
     admit_registry, admit_update, BasisGap, DeclarationClass, EntryClass, EntryState,
-    IdentityLimits, RetainedSources,
+    IdentityLimits, RetainedSources, SourceEdit,
 };
 use intlify_local_host::host::{
     create_state, derive_edit, read_state, write_state, Acquisition, DeriveFailure, HostFailure,
@@ -51,13 +51,13 @@ const PRINCIPAL: &str = "local-developer";
 /// The most lines one derived edit may change.
 const MAX_CHANGED_LINES: usize = 4096;
 
-const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
+pub(crate) const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
     units: 256,
     unit_bytes: 1024 * 1024,
     total_bytes: 16 * 1024 * 1024,
 };
 
-const STATE_LIMITS: StateLimits = StateLimits {
+pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
     file_bytes: 64 * 1024 * 1024,
     sources: 256,
 };
@@ -255,33 +255,7 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
     let analysis =
         analysis::analyze(config, &context, &units).map_err(IdentityFailure::Analysis)?;
 
-    // One edit for each unit whose snapshot changed, added or removed.
-    let mut sides: BTreeMap<&Token, (Option<&StoredSource>, Option<&CapturedUnit>)> =
-        BTreeMap::new();
-    for source in &kept.sources {
-        sides.entry(source.snapshot.unit()).or_default().0 = Some(source);
-    }
-    for unit in &units {
-        sides.entry(unit.snapshot.unit()).or_default().1 = Some(unit);
-    }
-    let mut edits = Vec::new();
-    let mut retained: Vec<(SourceSnapshot, &[u8])> = Vec::new();
-    for (unit, (before, after)) in &sides {
-        let before = before.map(|source| (&source.snapshot, source.bytes.as_slice()));
-        let after = after.map(|unit| (&unit.snapshot, unit.bytes.as_slice()));
-        if let (Some(before), Some(after)) = (before, after) {
-            if before.0 == after.0 {
-                retained.push((after.0.clone(), after.1));
-                continue;
-            }
-        }
-        edits.push(
-            derive_edit(before, after, MAX_CHANGED_LINES)
-                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
-        );
-        retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
-        retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
-    }
+    let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(|failure| {
         IdentityFailure::Unadmissible(format!("retained sources: {failure:?}"))
     })?;
@@ -407,8 +381,47 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
     Ok(UpdateReport::Updated(changes))
 }
 
+/// The edits since the kept sources, and the bytes of every snapshot they
+/// name.
+pub(crate) type KeptEdits<'a> = (Vec<SourceEdit>, Vec<(SourceSnapshot, &'a [u8])>);
+
+/// The edit of each unit whose snapshot changed, was added or was removed
+/// since `kept`, and the bytes of every snapshot they name.
+pub(crate) fn edits_from_kept<'a>(
+    kept: &'a StoredState,
+    units: &'a [CapturedUnit],
+) -> Result<KeptEdits<'a>, IdentityFailure> {
+    let mut sides: BTreeMap<&Token, (Option<&StoredSource>, Option<&CapturedUnit>)> =
+        BTreeMap::new();
+    for source in &kept.sources {
+        sides.entry(source.snapshot.unit()).or_default().0 = Some(source);
+    }
+    for unit in units {
+        sides.entry(unit.snapshot.unit()).or_default().1 = Some(unit);
+    }
+    let mut edits = Vec::new();
+    let mut retained: Vec<(SourceSnapshot, &[u8])> = Vec::new();
+    for (unit, (before, after)) in &sides {
+        let before = before.map(|source| (&source.snapshot, source.bytes.as_slice()));
+        let after = after.map(|unit| (&unit.snapshot, unit.bytes.as_slice()));
+        if let (Some(before), Some(after)) = (before, after) {
+            if before.0 == after.0 {
+                retained.push((after.0.clone(), after.1));
+                continue;
+            }
+        }
+        edits.push(
+            derive_edit(before, after, MAX_CHANGED_LINES)
+                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
+        );
+        retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
+        retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
+    }
+    Ok((edits, retained))
+}
+
 /// Admit the kept artifacts into the generation to resume from.
-fn restored(
+pub(crate) fn restored(
     context: &TestContext,
     kept: &StoredState,
 ) -> Result<RestoredGeneration, IdentityFailure> {
@@ -475,7 +488,7 @@ fn principal() -> Principal {
     TestAuthority::principal(PRINCIPAL).expect("the principal is a token")
 }
 
-fn identity_limits() -> IdentityLimits {
+pub(crate) fn identity_limits() -> IdentityLimits {
     IdentityLimits {
         entries: 1 << 14,
         decisions: 1 << 14,

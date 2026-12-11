@@ -1,0 +1,234 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Requirement planning and linking for the first increment.
+//!
+//! A build needs one definition for each message and each requested locale:
+//! the requirement is the message's Intent ID, its revision, and the locale.
+//! A requirement in the message's source locale is linked to the definition
+//! the compiler derived from source. Any other requirement is linked only to
+//! a definition selected for exactly that Intent ID, revision and locale;
+//! there is no fallback to another locale or revision, and a requirement
+//! without one fails the link, listed with every other.
+
+use std::fmt;
+
+use intlify_authoring::MessageProjection;
+
+/// One message of a build: its identity, its parameters, and the definition
+/// its source declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// The Intent ID.
+    pub intent_id: String,
+    /// The Intent revision.
+    pub revision: String,
+    /// The canonical parameter names.
+    pub parameters: Vec<String>,
+    /// The definition the source declares, in the source locale.
+    pub source: MessageProjection,
+}
+
+/// One requirement: a message's identity and a locale.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Requirement {
+    /// The Intent ID.
+    pub intent_id: String,
+    /// The Intent revision.
+    pub revision: String,
+    /// The requested locale.
+    pub locale: String,
+}
+
+/// Where selected translations are read from.
+pub trait Selections {
+    /// The definition selected for exactly this requirement, if any.
+    fn selected(&self, requirement: &Requirement) -> Option<MessageProjection>;
+}
+
+/// No translation is selected.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoSelections;
+
+impl Selections for NoSelections {
+    fn selected(&self, _requirement: &Requirement) -> Option<MessageProjection> {
+        None
+    }
+}
+
+/// Every requirement linked: one definition per locale and message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linked {
+    /// The requested locales, in the order given.
+    pub locales: Vec<String>,
+    /// For each locale, each message's definition, in message order.
+    pub definitions: Vec<Vec<MessageProjection>>,
+}
+
+/// Why a link failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkFailure {
+    /// These requirements have no definition.
+    Missing(Vec<Requirement>),
+}
+
+impl fmt::Display for LinkFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing(requirements) => {
+                write!(
+                    f,
+                    "{} message(s) have no selected definition:",
+                    requirements.len()
+                )?;
+                for requirement in requirements {
+                    write!(
+                        f,
+                        "\n  {} ({}) in {}",
+                        requirement.intent_id, requirement.revision, requirement.locale
+                    )?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Link every message for every requested locale.
+pub fn link(
+    messages: &[Message],
+    requested: &[String],
+    source_locale: &str,
+    selections: &dyn Selections,
+) -> Result<Linked, LinkFailure> {
+    let mut missing = Vec::new();
+    let mut definitions = Vec::with_capacity(requested.len());
+    for locale in requested {
+        let mut linked = Vec::with_capacity(messages.len());
+        for message in messages {
+            if locale == source_locale {
+                linked.push(message.source.clone());
+                continue;
+            }
+            let requirement = Requirement {
+                intent_id: message.intent_id.clone(),
+                revision: message.revision.clone(),
+                locale: locale.clone(),
+            };
+            match selections.selected(&requirement) {
+                Some(definition) => linked.push(definition),
+                None => missing.push(requirement),
+            }
+        }
+        definitions.push(linked);
+    }
+    if missing.is_empty() {
+        Ok(Linked {
+            locales: requested.to_vec(),
+            definitions,
+        })
+    } else {
+        missing.sort();
+        Err(LinkFailure::Missing(missing))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use super::*;
+
+    fn text(value: &str) -> MessageProjection {
+        serde_json::from_value(json!({
+            "declarations": [],
+            "body": { "kind": "pattern", "parts": [{ "kind": "text", "value": value }] }
+        }))
+        .unwrap()
+    }
+
+    fn message(id: &str, source: &str) -> Message {
+        Message {
+            intent_id: id.to_owned(),
+            revision: format!("rev-{id}"),
+            parameters: vec![],
+            source: text(source),
+        }
+    }
+
+    struct Table(BTreeMap<(String, String, String), MessageProjection>);
+
+    impl Selections for Table {
+        fn selected(&self, requirement: &Requirement) -> Option<MessageProjection> {
+            self.0
+                .get(&(
+                    requirement.intent_id.clone(),
+                    requirement.revision.clone(),
+                    requirement.locale.clone(),
+                ))
+                .cloned()
+        }
+    }
+
+    fn locales(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_source_locale_links_the_source_definitions() {
+        let messages = [message("a", "Save"), message("b", "Welcome")];
+        let linked = link(&messages, &locales(&["en"]), "en", &NoSelections).unwrap();
+        assert_eq!(linked.locales, ["en"]);
+        assert_eq!(linked.definitions, [vec![text("Save"), text("Welcome")]]);
+    }
+
+    #[test]
+    fn another_locale_links_only_exact_selections() {
+        let messages = [message("a", "Save"), message("b", "Welcome")];
+        let table = Table(BTreeMap::from([
+            (
+                ("a".to_owned(), "rev-a".to_owned(), "ja".to_owned()),
+                text("保存"),
+            ),
+            // Another revision does not stand in.
+            (
+                ("b".to_owned(), "rev-old".to_owned(), "ja".to_owned()),
+                text("ようこそ"),
+            ),
+        ]));
+        assert_eq!(
+            link(&messages, &locales(&["en", "ja"]), "en", &table),
+            Err(LinkFailure::Missing(vec![Requirement {
+                intent_id: "b".to_owned(),
+                revision: "rev-b".to_owned(),
+                locale: "ja".to_owned(),
+            }]))
+        );
+        let table = Table(BTreeMap::from([
+            (
+                ("a".to_owned(), "rev-a".to_owned(), "ja".to_owned()),
+                text("保存"),
+            ),
+            (
+                ("b".to_owned(), "rev-b".to_owned(), "ja".to_owned()),
+                text("ようこそ"),
+            ),
+        ]));
+        let linked = link(&messages, &locales(&["en", "ja"]), "en", &table).unwrap();
+        assert_eq!(linked.definitions[1], [text("保存"), text("ようこそ")]);
+    }
+
+    #[test]
+    fn every_missing_requirement_is_listed() {
+        let messages = [message("b", "Welcome"), message("a", "Save")];
+        let failure = link(&messages, &locales(&["fr", "ja"]), "en", &NoSelections).unwrap_err();
+        let LinkFailure::Missing(missing) = &failure;
+        assert_eq!(missing.len(), 4);
+        assert_eq!(missing[0].intent_id, "a");
+        assert!(failure
+            .to_string()
+            .starts_with("4 message(s) have no selected definition:"));
+    }
+}

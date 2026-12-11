@@ -10,7 +10,9 @@ export default defineConfig({
     '*': 'vp check --fix'
   },
   test: {
-    exclude: ['**/node_modules/**', '**/.git/**', 'refers/**']
+    // The examples' browser tests run from each example, in Vitest's browser
+    // mode with the example's own configuration.
+    exclude: ['**/node_modules/**', '**/.git/**', 'refers/**', 'examples/*/e2e*/**']
   },
   fmt: defineFmtConfig({
     ignorePatterns: [

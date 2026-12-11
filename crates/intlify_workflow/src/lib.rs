@@ -17,9 +17,12 @@
 //! - [`analysis`] analyzes them into one admitted inventory.
 //! - [`identity`] initializes and updates the registry kept in
 //!   `.intlify/registry`.
+//! - [`build`] prepares a Web build without writing anything: the lowered
+//!   modules and each locale's generated module.
 //! - [`command`] runs the `identity` commands from command-line arguments.
 
 pub mod analysis;
+pub mod build;
 pub mod command;
 pub mod config;
 pub mod identity;
