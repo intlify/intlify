@@ -52,7 +52,13 @@ function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serv
   }
   hook('configResolved')({ root, command })
   hook('configureServer')(server)
-  return { native, hook, server, invalidated, logged, sent }
+  // The dev server tells each of its environments, the page's first.
+  const update = (
+    file: string,
+    type: 'create' | 'update' | 'delete' = 'update',
+    environment = 'client'
+  ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
+  return { native, hook, update, server, invalidated, logged, sent }
 }
 
 describe('intlify/vite', () => {
@@ -98,8 +104,8 @@ describe('intlify/vite', () => {
   })
 
   test('a changed unit, kept file or configuration regenerates the modules and reloads', () => {
-    const { hook, server, invalidated, sent } = plugin()
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
     // A unit is lowered again too: its handles number the messages of the
     // whole project, so a message added elsewhere can move them.
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
@@ -107,23 +113,23 @@ describe('intlify/vite', () => {
     expect(sent).toEqual([{ type: 'full-reload' }])
     for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
       invalidated.length = 0
-      expect(hook('handleHotUpdate')({ file, server })).toEqual([])
+      expect(update(file)).toEqual([])
       expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
       vi.advanceTimersByTime(100)
     }
     expect(sent).toHaveLength(3)
     // Anything else is not this plugin's.
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    expect(update(resolve(root, 'index.html'))).toBeUndefined()
     vi.advanceTimersByTime(100)
     expect(sent).toHaveLength(3)
   })
 
   test('a burst of changes reloads the page once', () => {
-    const { hook, server, sent } = plugin()
-    hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })
+    const { update, sent } = plugin()
+    update(resolve(root, 'src/app.ts'))
     for (const name of ['current.json', 'artifacts/registry.json', 'artifacts/inventory.json']) {
       vi.advanceTimersByTime(60)
-      hook('handleHotUpdate')({ file: resolve(root, '.intlify/registry', name), server })
+      update(resolve(root, '.intlify/registry', name))
     }
     vi.advanceTimersByTime(99)
     expect(sent).toEqual([])
@@ -158,8 +164,8 @@ describe('intlify/vite', () => {
   })
 
   test('a changed unit reloads the page without an update when devUpdates is off', () => {
-    const { native, hook, server, invalidated, sent } = plugin({}, 'serve')
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    const { native, update, invalidated, sent } = plugin({}, 'serve')
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
     expect(native.devUpdate).not.toHaveBeenCalled()
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
     vi.advanceTimersByTime(100)
@@ -167,8 +173,8 @@ describe('intlify/vite', () => {
   })
 
   test('a changed unit updates the registry when devUpdates is on, then reloads the page', () => {
-    const { native, hook, server, logged, sent } = plugin({ devUpdates: true }, 'serve')
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    const { native, update, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
     expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
     expect(logged).toEqual([
       'info [intlify] identity registry updated: 1 continued, 0 allocated, 0 retired'
@@ -177,28 +183,59 @@ describe('intlify/vite', () => {
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
+  test('a created unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/new.ts'), 'create')).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a deleted unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'), 'delete')).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a created kept file regenerates the modules and reloads the page', () => {
+    const { update, invalidated, sent } = plugin({}, 'serve')
+    expect(update(resolve(root, '.intlify/store/fr.json'), 'create')).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('another environment of the dev server is left alone', () => {
+    const { native, update, invalidated, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'), 'update', 'ssr')).toBeUndefined()
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    expect(invalidated).toEqual([])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
+  })
+
   test('a changed kept file reloads the page without an update, even when devUpdates is on', () => {
-    const { native, hook, server, sent } = plugin({ devUpdates: true }, 'serve')
-    expect(
-      hook('handleHotUpdate')({ file: resolve(root, '.intlify/store/ja.json'), server })
-    ).toEqual([])
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, '.intlify/store/ja.json'))).toEqual([])
     expect(native.devUpdate).not.toHaveBeenCalled()
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
   test('another file is left alone, even when devUpdates is on', () => {
-    const { native, hook, server } = plugin({ devUpdates: true }, 'serve')
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    const { native, update } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'index.html'))).toBeUndefined()
     expect(native.devUpdate).not.toHaveBeenCalled()
   })
 
   test('an update that needs a decision is reported, not published', () => {
-    const { native, hook, server, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    const { native, update, logged, sent } = plugin({ devUpdates: true }, 'serve')
     native.devUpdate.mockImplementation(() => {
       throw new Error('1 identity association(s) are not established')
     })
-    hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })
+    update(resolve(root, 'src/app.ts'))
     // The reason says what settles it; another update would refuse the same.
     expect(logged).toEqual([
       'warn [intlify] the identity registry was not updated:\n1 identity association(s) are not established'

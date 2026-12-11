@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +14,7 @@ import type { ViteDevServer } from 'vite-plus'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const app = join(root, 'src/app.ts')
+const created = join(root, 'src/created.ts')
 const kept = join(root, '.intlify')
 const backup = mkdtempSync(join(tmpdir(), 'intlify-dev-'))
 const source = readFileSync(app, 'utf8')
@@ -110,6 +111,7 @@ afterAll(async () => {
   socket.close()
   await server.close()
   writeFileSync(app, source)
+  rmSync(created, { force: true })
   rmSync(kept, { recursive: true, force: true })
   cpSync(join(backup, '.intlify'), kept, { recursive: true })
   rmSync(backup, { recursive: true, force: true })
@@ -177,5 +179,29 @@ describe('after an edit to a source unit', () => {
     expect(warnings.join('\n')).toContain(
       "1 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja"
     )
+  })
+})
+
+describe('after a source unit is created', () => {
+  let earlier = 0
+  let before: string[] = []
+
+  beforeAll(async () => {
+    earlier = reloads
+    before = activeIds()
+    writeFileSync(
+      created,
+      "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n"
+    )
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+  })
+
+  test('the registry keeps a copy of the created unit', () => {
+    expect(existsSync(join(kept, 'registry/sources/src.created.ts'))).toBe(true)
+  })
+
+  test('the created message gets an Intent ID of its own', () => {
+    expect(activeIds()).toHaveLength(before.length + 1)
+    expect(activeIds()).toEqual(expect.arrayContaining(before))
   })
 })

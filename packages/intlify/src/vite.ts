@@ -15,16 +15,16 @@
  * The generated modules depend on every source unit, the configuration and
  * the kept files under `.intlify`, none of which they import, and so does
  * each lowered unit, whose handles number the messages of the whole project.
- * On the dev server, a change to any of them regenerates the modules, lowers
- * the units again and reloads the page, once for a burst of changes such as
- * the files one update writes.
+ * On the dev server, any of them being created, changed or deleted
+ * regenerates the modules, lowers the units again and reloads the page, once
+ * for a burst of changes such as the files one update writes.
  *
  * On the dev server, a message without a translation shows its source text,
  * and the server log lists them. With `devUpdates`, the dev server is an
- * explicitly enabled development session: when a source unit changes, the
- * registry is updated before the page reloads, as a separate operation that
- * publishes only what it can prove. A change that needs an explicit decision
- * is reported for `intlify identity update` instead.
+ * explicitly enabled development session: when a source unit is created,
+ * changed or deleted, the registry is updated before the page reloads, as a
+ * separate operation that publishes only what it can prove. A change that
+ * needs an explicit decision is reported instead of published.
  *
  * @module
  */
@@ -45,8 +45,8 @@ export interface IntlifyOptions {
   /** The profile to use when the file declares several. */
   readonly profile?: string
   /**
-   * Update the identity registry while the dev server runs, as sources
-   * change (default: `false`). Builds never do.
+   * Update the identity registry while the dev server runs, as source units
+   * are created, changed or deleted (default: `false`). Builds never do.
    */
   readonly devUpdates?: boolean
 }
@@ -148,7 +148,12 @@ export default function intlify(
       const lowered = native().transformUnit(config, profile, path, code, development)
       return lowered === null ? undefined : { code: lowered, map: null }
     },
-    handleHotUpdate({ file, server }) {
+    hotUpdate({ file, server }) {
+      // Every environment of the dev server is told; the page's is the one
+      // these modules are served to, and it is told first.
+      if (this.environment.name !== 'client') {
+        return undefined
+      }
       const dev = server as unknown as DevServer
       const unit = unitPath(config, file) !== undefined
       if (!unit && !isKept(config, file) && relative(config, file) !== '') {
