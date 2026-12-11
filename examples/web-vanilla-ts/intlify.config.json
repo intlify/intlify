@@ -4,7 +4,7 @@
     "web-app": {
       "projectId": "web-vanilla-ts",
       "selectionScope": "web-vanilla-ts.web",
-      "requestedLocales": ["en"],
+      "requestedLocales": ["en", "ja"],
       "defaultRequestedLocale": "en",
       "defaultSourceLocale": "en",
       "policies": {},
