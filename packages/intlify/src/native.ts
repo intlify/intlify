@@ -18,26 +18,51 @@ export interface NativeBinding {
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param path - The unit's path below the project root, with `/` separators.
    * @param code - The unit's current code.
+   * @param development - Whether this is a development build.
    * @returns The lowered code, or `null` when the unit uses no intrinsic.
    */
-  transformUnit(config: string, profile: string | null, path: string, code: string): string | null
+  transformUnit(
+    config: string,
+    profile: string | null,
+    path: string,
+    code: string,
+    development: boolean
+  ): string | null
   /**
    * Generate one locale's module.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param locale - A requested locale.
+   * @param development - Whether an untranslated message formats its source text.
    * @returns The module's code.
    */
-  localeModule(config: string, profile: string | null, locale: string): string
+  localeModule(config: string, profile: string | null, locale: string, development: boolean): string
   /**
    * Generate the module listing each locale's module.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
+   * @param development - Whether this is a development build.
    * @returns The module's code.
    */
-  catalogModule(config: string, profile: string | null): string
+  catalogModule(config: string, profile: string | null, development: boolean): string
+  /**
+   * List what a development build shows as source text.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns One line per untranslated message and locale.
+   */
+  untranslated(config: string, profile: string | null): string[]
+  /**
+   * Update the identity registry in a development session.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns What changed, or an empty string when nothing did.
+   */
+  devUpdate(config: string, profile: string | null): string
 }
 
 let binding: NativeBinding | undefined

@@ -8,7 +8,8 @@
     "dev": "vp dev",
     "build:app": "vp build",
     "preview": "vp preview",
-    "test:e2e": "vp test"
+    "test:e2e": "vp test",
+    "test:e2e:dev": "vp test --config e2e-dev/vite.config.ts"
   },
   "dependencies": {
     "intlify": "workspace:*"

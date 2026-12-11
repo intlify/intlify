@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 
-import { describe, expect, test, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
 
@@ -9,7 +9,7 @@ import type { NativeBinding } from '../src/native.ts'
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
 
-function plugin() {
+function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serve' = 'build') {
   const native = {
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
@@ -17,9 +17,11 @@ function plugin() {
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
     ),
-    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog')
+    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog'),
+    untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
+    devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
-  const instance = intlify({ profile: 'web-app' }, () => native)
+  const instance = intlify({ profile: 'web-app', ...options }, () => native)
   const hook = (name: string) => {
     const value = (instance as unknown as Record<string, unknown>)[name]
     return (typeof value === 'function' ? value : (value as { handler: unknown }).handler) as (
@@ -27,8 +29,15 @@ function plugin() {
     ) => unknown
   }
   const invalidated: unknown[] = []
+  const logged: string[] = []
   const sent: unknown[] = []
   const server = {
+    config: {
+      logger: {
+        info: (message: string) => logged.push(`info ${message}`),
+        warn: (message: string) => logged.push(`warn ${message}`)
+      }
+    },
     moduleGraph: {
       idToModuleMap: new Map<string, unknown>([
         ['\0virtual:intlify/locales', 'catalog-module'],
@@ -41,11 +50,25 @@ function plugin() {
     },
     ws: { send: (payload: unknown) => sent.push(payload) }
   }
-  hook('configResolved')({ root })
-  return { native, hook, server, invalidated, sent }
+  hook('configResolved')({ root, command })
+  hook('configureServer')(server)
+  // The dev server tells each of its environments, the page's first.
+  const update = (
+    file: string,
+    type: 'create' | 'update' | 'delete' = 'update',
+    environment = 'client'
+  ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
+  return { native, hook, update, server, invalidated, logged, sent }
 }
 
 describe('intlify/vite', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   test('serves the generated modules under their virtual ids', () => {
     const { native, hook } = plugin()
     expect(hook('resolveId')('virtual:intlify/locales')).toBe('\0virtual:intlify/locales')
@@ -53,7 +76,7 @@ describe('intlify/vite', () => {
     expect(hook('resolveId')('./app.ts')).toBeUndefined()
     expect(hook('load')('\0virtual:intlify/locales')).toBe('catalog')
     expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
     expect(hook('load')(resolve(root, 'src/app.ts'))).toBeUndefined()
   })
 
@@ -63,7 +86,13 @@ describe('intlify/vite', () => {
       code: 'lowered:code',
       map: null
     })
-    expect(native.transformUnit).toHaveBeenCalledWith(config, 'web-app', 'src/app.ts', 'code')
+    expect(native.transformUnit).toHaveBeenCalledWith(
+      config,
+      'web-app',
+      'src/app.ts',
+      'code',
+      false
+    )
     expect(hook('transform')('code', resolve(root, 'src/main.ts'))).toBeUndefined()
     expect(hook('transform')('code', resolve(root, 'node_modules/x/index.js'))).toBeUndefined()
     expect(native.transformUnit).toHaveBeenCalledTimes(2)
@@ -75,21 +104,144 @@ describe('intlify/vite', () => {
   })
 
   test('a changed unit, kept file or configuration regenerates the modules and reloads', () => {
-    const { hook, server, invalidated, sent } = plugin()
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
     // A unit is lowered again too: its handles number the messages of the
     // whole project, so a message added elsewhere can move them.
     expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
     for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
       invalidated.length = 0
-      expect(hook('handleHotUpdate')({ file, server })).toEqual([])
+      expect(update(file)).toEqual([])
       expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+      vi.advanceTimersByTime(100)
     }
     expect(sent).toHaveLength(3)
     // Anything else is not this plugin's.
-    expect(hook('handleHotUpdate')({ file: resolve(root, 'index.html'), server })).toBeUndefined()
+    expect(update(resolve(root, 'index.html'))).toBeUndefined()
+    vi.advanceTimersByTime(100)
     expect(sent).toHaveLength(3)
+  })
+
+  test('a burst of changes reloads the page once', () => {
+    const { update, sent } = plugin()
+    update(resolve(root, 'src/app.ts'))
+    for (const name of ['current.json', 'artifacts/registry.json', 'artifacts/inventory.json']) {
+      vi.advanceTimersByTime(60)
+      update(resolve(root, '.intlify/registry', name))
+    }
+    vi.advanceTimersByTime(99)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('the dev server builds the locale modules for development', () => {
+    const { native, hook } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true)
+  })
+
+  test('the dev server reports the messages shown as source once for the same list', () => {
+    const { hook, logged } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(logged).toEqual([
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja'
+    ])
+  })
+
+  test('the dev server reports a changed list again, one message per line', () => {
+    const { native, hook, logged } = plugin({}, 'serve')
+    hook('load')('\0virtual:intlify/locale/ja')
+    native.untranslated.mockImplementation(() => ['a in ja', 'b in ja'])
+    hook('load')('\0virtual:intlify/locale/ja')
+    expect(logged).toEqual([
+      'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja',
+      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
+    ])
+  })
+
+  test('a changed unit reloads the page without an update when devUpdates is off', () => {
+    const { native, update, invalidated, sent } = plugin({}, 'serve')
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a changed unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, update, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    expect(logged).toEqual([
+      'info [intlify] identity registry updated: 1 continued, 0 allocated, 0 retired'
+    ])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a created unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/new.ts'), 'create')).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a deleted unit updates the registry when devUpdates is on, then reloads the page', () => {
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'), 'delete')).toEqual([])
+    expect(native.devUpdate).toHaveBeenCalledWith(config, 'web-app')
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a created kept file regenerates the modules and reloads the page', () => {
+    const { update, invalidated, sent } = plugin({}, 'serve')
+    expect(update(resolve(root, '.intlify/store/fr.json'), 'create')).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('another environment of the dev server is left alone', () => {
+    const { native, update, invalidated, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'src/app.ts'), 'update', 'ssr')).toBeUndefined()
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    expect(invalidated).toEqual([])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
+  })
+
+  test('a changed kept file reloads the page without an update, even when devUpdates is on', () => {
+    const { native, update, sent } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, '.intlify/store/ja.json'))).toEqual([])
+    expect(native.devUpdate).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('another file is left alone, even when devUpdates is on', () => {
+    const { native, update } = plugin({ devUpdates: true }, 'serve')
+    expect(update(resolve(root, 'index.html'))).toBeUndefined()
+    expect(native.devUpdate).not.toHaveBeenCalled()
+  })
+
+  test('an update that needs a decision is reported, not published', () => {
+    const { native, update, logged, sent } = plugin({ devUpdates: true }, 'serve')
+    native.devUpdate.mockImplementation(() => {
+      throw new Error('1 identity association(s) are not established')
+    })
+    update(resolve(root, 'src/app.ts'))
+    // The reason says what settles it; another update would refuse the same.
+    expect(logged).toEqual([
+      'warn [intlify] the identity registry was not updated:\n1 identity association(s) are not established'
+    ])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
   })
 })
 

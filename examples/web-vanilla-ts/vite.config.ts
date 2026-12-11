@@ -3,7 +3,7 @@ import { defineConfig } from 'vite-plus'
 import { playwright } from 'vite-plus/test/browser-playwright'
 
 export default defineConfig({
-  plugins: [intlify({ config: './intlify.config.json', profile: 'web-app' })],
+  plugins: [intlify({ config: './intlify.config.json', profile: 'web-app', devUpdates: true })],
   test: {
     include: ['e2e/**/*.test.ts'],
     browser: {

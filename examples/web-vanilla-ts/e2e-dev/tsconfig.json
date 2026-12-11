@@ -1,0 +1,7 @@
+{
+  // A program of its own: the dev server's types come from vite-plus's Vite,
+  // and checked with ../vite.config.ts, whose plugin types come from the
+  // workspace's vite, TypeScript fails while comparing the two.
+  "extends": "../tsconfig.json",
+  "include": ["*.ts"]
+}

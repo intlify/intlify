@@ -1,0 +1,207 @@
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { createLogger, createServer } from 'vite-plus'
+import { afterAll, beforeAll, describe, expect, test } from 'vite-plus/test'
+
+import type { ViteDevServer } from 'vite-plus'
+
+// Vitest's browser mode serves the page without watching files, so these
+// tests start the example's own dev server, connect to it as a page does, edit
+// a source unit, and read the modules the reloaded page would load.
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const app = join(root, 'src/app.ts')
+const created = join(root, 'src/created.ts')
+const kept = join(root, '.intlify')
+const backup = mkdtempSync(join(tmpdir(), 'intlify-dev-'))
+const source = readFileSync(app, 'utf8')
+const edited = source.replace("'Save'", "'Save now'")
+
+type Registry = { body: { entries: { intentId: { value: string }; state: string }[] } }
+
+function activeIds(): string[] {
+  const registry = JSON.parse(
+    readFileSync(join(kept, 'registry/artifacts/registry.json'), 'utf8')
+  ) as Registry
+  return registry.body.entries
+    .filter(entry => entry.state === 'active')
+    .map(entry => entry.intentId.value)
+    .toSorted((a, b) => a.localeCompare(b))
+}
+
+let server: ViteDevServer
+let socket: WebSocket
+const warnings: string[] = []
+let reloads = 0
+/** What the dev server's watcher and the page's socket saw, to say where a wait stopped. */
+const seen: string[] = []
+
+/**
+ * The module the page loads for `locale`, as the dev server serves it.
+ *
+ * @param locale - A requested locale.
+ * @returns The module's code.
+ */
+async function served(locale: string): Promise<string> {
+  const result = await server.transformRequest(`virtual:intlify/locale/${locale}`)
+  return result?.code ?? ''
+}
+
+/**
+ * Wait until `done` holds, or fail with what was seen.
+ *
+ * @param done - The condition to wait for.
+ * @param failure - What a wait that runs out means.
+ * @param ms - How long to wait.
+ */
+async function until(done: () => boolean, failure: string, ms: number): Promise<void> {
+  const end = Date.now() + ms
+  while (!done()) {
+    if (Date.now() > end) {
+      throw new Error(
+        `${failure}; seen: ${seen.join(', ') || 'nothing'}; warnings: ${warnings.join(' | ') || 'none'}`
+      )
+    }
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+/**
+ * Whether the dev server's watcher watches `file`.
+ *
+ * @param file - An absolute path.
+ * @returns Whether it is watched.
+ */
+function watched(file: string): boolean {
+  return server.watcher.getWatched()[dirname(file)]?.includes(basename(file)) ?? false
+}
+
+beforeAll(async () => {
+  cpSync(kept, join(backup, '.intlify'), { recursive: true })
+  const logger = createLogger('warn')
+  logger.warn = message => {
+    warnings.push(message)
+  }
+  server = await createServer({
+    root,
+    configFile: join(root, 'vite.config.ts'),
+    customLogger: logger,
+    server: { host: '127.0.0.1', port: 0 }
+  })
+  server.watcher.on('all', (event, path) => {
+    seen.push(`${event} ${relative(root, path)}`)
+  })
+  await server.listen()
+  const url = server.resolvedUrls?.local[0] ?? ''
+  socket = new WebSocket(url.replace(/^http/, 'ws'), 'vite-hmr')
+  socket.addEventListener('message', event => {
+    const { type } = JSON.parse(String(event.data)) as { type: string }
+    seen.push(`socket ${type}`)
+    if (type === 'full-reload') {
+      reloads += 1
+    }
+  })
+  await new Promise(resolve => socket.addEventListener('open', resolve, { once: true }))
+})
+
+afterAll(async () => {
+  socket.close()
+  await server.close()
+  writeFileSync(app, source)
+  rmSync(created, { force: true })
+  rmSync(kept, { recursive: true, force: true })
+  cpSync(join(backup, '.intlify'), kept, { recursive: true })
+  rmSync(backup, { recursive: true, force: true })
+})
+
+describe('before an edit', () => {
+  let ja = ''
+
+  beforeAll(async () => {
+    ja = await served('ja')
+  })
+
+  test('ja shows the kept Japanese text', () => {
+    expect(ja).toContain('保存')
+  })
+})
+
+describe('after an edit to a source unit', () => {
+  let before: string[] = []
+  let en = ''
+  let ja = ''
+
+  beforeAll(async () => {
+    // The dev server sees an edit only once its watcher watches the unit.
+    await until(() => watched(app), 'the dev server does not watch src/app.ts', 10_000)
+    before = activeIds()
+    writeFileSync(app, edited)
+    await until(() => reloads > 0, 'the page was not told to reload', 40_000)
+    // The update writes the registry's files too; wait out the rest of the
+    // burst before counting the reloads.
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    // The modules the reloaded page loads.
+    en = await served('en')
+    ja = await served('ja')
+  })
+
+  test('the page reloads once for the whole burst', () => {
+    expect(reloads).toBe(1)
+  })
+
+  test('the registry keeps a copy of the edited unit', () => {
+    expect(readFileSync(join(kept, 'registry/sources/src.app.ts'), 'utf8')).toBe(edited)
+  })
+
+  test('the active Intent IDs stay the same', () => {
+    expect(activeIds()).toEqual(before)
+  })
+
+  test('en shows the edited text', () => {
+    expect(en).toContain('Save now')
+  })
+
+  // The kept Japanese text was selected for the earlier revision, so it no
+  // longer stands for this one.
+  test('ja shows the source text for the edited message', () => {
+    expect(ja).toContain('Save now')
+    expect(ja).not.toContain('保存')
+  })
+
+  test('ja keeps the other messages translated', () => {
+    expect(ja).toContain('ようこそ')
+  })
+
+  test('the dev server names the message shown as source by place and text', () => {
+    expect(warnings.join('\n')).toContain(
+      "1 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja"
+    )
+  })
+})
+
+describe('after a source unit is created', () => {
+  let earlier = 0
+  let before: string[] = []
+
+  beforeAll(async () => {
+    earlier = reloads
+    before = activeIds()
+    writeFileSync(
+      created,
+      "import { intent } from 'intlify'\n\nexport function render(): string {\n  return intent('Created')\n}\n"
+    )
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+  })
+
+  test('the registry keeps a copy of the created unit', () => {
+    expect(existsSync(join(kept, 'registry/sources/src.created.ts'))).toBe(true)
+  })
+
+  test('the created message gets an Intent ID of its own', () => {
+    expect(activeIds()).toHaveLength(before.length + 1)
+    expect(activeIds()).toEqual(expect.arrayContaining(before))
+  })
+})

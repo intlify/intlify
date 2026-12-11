@@ -234,8 +234,20 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     Ok(dir.display().to_string())
 }
 
-/// Update the registry from the project's current sources.
+/// Update the registry from the project's current sources, as an explicit
+/// manual update.
 pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+    update_in(config, UpdateMode::Manual)
+}
+
+/// Update the registry in an explicitly enabled development session: only
+/// proven continuations, new declarations and retirements are published,
+/// and a plan that needs an explicit decision is refused as manual work.
+pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+    update_in(config, UpdateMode::Development)
+}
+
+fn update_in(config: &ProjectConfig, mode: UpdateMode) -> Result<UpdateReport, IdentityFailure> {
     let dir = state_dir(&config.root);
     let kept = match read_state(&dir, &STATE_LIMITS).map_err(IdentityFailure::State)? {
         StateRead::Absent => return Err(IdentityFailure::Uninitialized(dir)),
@@ -248,6 +260,10 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
         restored(&context, &kept)?,
     )
     .map_err(IdentityFailure::Restore)?;
+    if mode == UpdateMode::Development {
+        host.start_development_session()
+            .map_err(IdentityFailure::Host)?;
+    }
     grant(&host)?;
 
     let units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
@@ -325,7 +341,7 @@ pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
             Preparation::Prepared(prepared) => prepared,
         };
     session
-        .publish(&prepared, &[], UpdateMode::Manual)
+        .publish(&prepared, &[], mode)
         .map_err(IdentityFailure::Host)?;
 
     let plan = prepared.plan();

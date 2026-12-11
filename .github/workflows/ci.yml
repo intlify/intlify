@@ -572,3 +572,6 @@ jobs:
 
       - name: Run the example's end-to-end tests
         run: vp run web-vanilla-ts#test:e2e
+
+      - name: Run the example's dev-server check
+        run: vp run web-vanilla-ts#test:e2e:dev

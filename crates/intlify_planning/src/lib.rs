@@ -145,6 +145,54 @@ pub fn link(
     }
 }
 
+/// Link for a development preview: a requirement without a definition is
+/// linked to the message's source definition instead, and reported.
+///
+/// This is never a production link. The reported requirements are what a
+/// developer sees as untranslated or stale while the preview shows the
+/// source text in their place.
+pub fn link_for_development(
+    messages: &[Message],
+    requested: &[String],
+    source_locale: &str,
+    selections: &dyn Selections,
+) -> (Linked, Vec<Requirement>) {
+    let mut missing = Vec::new();
+    let mut definitions = Vec::with_capacity(requested.len());
+    for locale in requested {
+        let mut linked = Vec::with_capacity(messages.len());
+        for message in messages {
+            if locale == source_locale {
+                linked.push(message.source.clone());
+                continue;
+            }
+            let requirement = Requirement {
+                intent_id: message.intent_id.clone(),
+                revision: message.revision.clone(),
+                locale: locale.clone(),
+            };
+            match selections.selected(&requirement) {
+                Some(selection) if selection.parameters == message.parameters => {
+                    linked.push(selection.message);
+                }
+                _ => {
+                    linked.push(message.source.clone());
+                    missing.push(requirement);
+                }
+            }
+        }
+        definitions.push(linked);
+    }
+    missing.sort();
+    (
+        Linked {
+            locales: requested.to_vec(),
+            definitions,
+        },
+        missing,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -266,5 +314,19 @@ mod tests {
             link(&[with_parameter], &locales(&["ja"]), "en", &table),
             Err(LinkFailure::Missing(missing)) if missing.len() == 1
         ));
+    }
+
+    #[test]
+    fn a_development_link_shows_the_source_for_what_is_missing_and_reports_it() {
+        let messages = [message("a", "Save"), message("b", "Welcome")];
+        let table = Table(BTreeMap::from([(
+            ("a".to_owned(), "rev-a".to_owned(), "ja".to_owned()),
+            text("保存"),
+        )]));
+        let (linked, missing) =
+            link_for_development(&messages, &locales(&["en", "ja"]), "en", &table);
+        assert_eq!(linked.definitions[1], [text("保存"), text("Welcome")]);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].intent_id, "b");
     }
 }
