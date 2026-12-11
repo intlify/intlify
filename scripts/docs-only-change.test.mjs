@@ -33,6 +33,12 @@ const unscannedFiles = new Set([
 const designDocumentPath =
   /(["'])(?:\.{1,2}\/|\/)*(?<path>design\/(?:assets\/[\w./-]+|[\w./-]+\.md))\1/g
 
+/**
+ * How long the scan may take: it reads every tracked file that could name a
+ * design document, so a run grows with the repository.
+ */
+const SCAN = { timeout: 30_000 }
+
 // Git in a scratch repository must not reach the repository that runs the tests.
 const scratchGitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))
@@ -69,7 +75,7 @@ test('needs every job for an empty change', () => {
   expect(isDocsOnlyChange([])).toBe(false)
 })
 
-test('knows every design document that code names by path', async () => {
+test('knows every design document that code names by path', SCAN, async () => {
   const files = execFileSync('git', ['ls-files', '-z'], { cwd: rootDir, encoding: 'utf8' })
     .split('\0')
     .filter(file => scannedFile.test(file) && !/^(?:design|refers)\//.test(file))
