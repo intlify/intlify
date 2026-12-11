@@ -498,6 +498,14 @@ mod tests {
         let build = prepare(&config, &BTreeMap::new()).unwrap();
         let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
         assert!(!lowered.contains("from 'intlify'"));
+        // One that names only types is left to the TypeScript compiler,
+        // though lowering would refuse its exported type.
+        let types = "import { type MessageParameters } from 'intlify'\n\
+                     export type Params = MessageParameters\n";
+        fs::write(dir.path().join("src/types.ts"), types).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert_eq!(build.transform("src/types.ts", types).unwrap(), None);
     }
 
     #[test]

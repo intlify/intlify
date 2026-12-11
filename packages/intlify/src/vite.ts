@@ -13,9 +13,10 @@
  * build, and `intlify identity update` settles it.
  *
  * The generated modules depend on every source unit, the configuration and
- * the kept files under `.intlify`, none of which they import, so on the dev
- * server a change to any of them regenerates the modules and reloads the
- * page.
+ * the kept files under `.intlify`, none of which they import, and so does
+ * each lowered unit, whose handles number the messages of the whole project.
+ * On the dev server, a change to any of them regenerates the modules, lowers
+ * the units again and reloads the page.
  *
  * @module
  */
@@ -108,7 +109,7 @@ export default function intlify(
       }
       const dev = server as unknown as DevServer
       for (const [id, module] of dev.moduleGraph.idToModuleMap) {
-        if (id.startsWith(RESOLVED + 'virtual:intlify/')) {
+        if (id.startsWith(RESOLVED + 'virtual:intlify/') || unitPath(config, id) !== undefined) {
           dev.moduleGraph.invalidateModule(module as never)
         }
       }

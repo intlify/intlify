@@ -24,7 +24,10 @@ use std::fmt;
 use std::ops::Range;
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{CallExpression, Declaration, Statement, VariableDeclarationKind};
+use oxc_ast::ast::{
+    CallExpression, Declaration, ImportDeclaration, ImportDeclarationSpecifier, Statement,
+    VariableDeclarationKind,
+};
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -327,7 +330,8 @@ pub fn lower_module(
 
 /// Whether `source` imports values from `module`. Such a module is lowered
 /// even when it uses no intrinsic, so that the import never reaches the
-/// runtime; a type-only import is left for the TypeScript compiler to erase.
+/// runtime. An import that names only types, with `import type` or with
+/// `type` on each of its names, is left to the TypeScript compiler.
 pub fn imports_values_from(source: &str, typescript: bool, module: &str) -> bool {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(typescript)).parse();
@@ -335,9 +339,25 @@ pub fn imports_values_from(source: &str, typescript: bool, module: &str) -> bool
         matches!(
             statement,
             Statement::ImportDeclaration(import)
-                if import.source.value == module && import.import_kind.is_value()
+                if import.source.value == module && imports_a_value(import)
         )
     })
+}
+
+/// Whether an import binds a value or runs its module: a side-effect or an
+/// empty import does, and so does a list of names unless each is a type.
+fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
+    import.import_kind.is_value()
+        && import.specifiers.as_ref().is_none_or(|specifiers| {
+            specifiers.is_empty()
+                || specifiers.iter().any(|specifier| match specifier {
+                    ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                        named.import_kind.is_value()
+                    }
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(_)
+                    | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
+                })
+        })
 }
 
 fn source_type(typescript: bool) -> SourceType {
@@ -825,10 +845,19 @@ mod tests {
         ));
         assert!(imports_values_from("import 'intlify'\n", false, "intlify"));
         for source in [
+            "import {} from 'intlify'\n",
+            "import * as intrinsics from 'intlify'\n",
+            "import { intent, type MessageParameters } from 'intlify'\n",
+        ] {
+            assert!(imports_values_from(source, true, "intlify"), "{source}");
+        }
+        for source in [
             "console.log('intlify')\n",
             "// import { intent } from 'intlify'\n",
             "const text = \"from 'intlify'\"\n",
             "import type { Intent } from 'intlify'\n",
+            "import { type MessageParameters } from 'intlify'\n",
+            "import { type MessageParameters, type MessageDeclaration } from 'intlify'\n",
             "import { createLocalizer } from 'intlify/runtime'\n",
         ] {
             assert!(!imports_values_from(source, true, "intlify"), "{source}");

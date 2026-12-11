@@ -33,7 +33,9 @@ function plugin() {
       idToModuleMap: new Map<string, unknown>([
         ['\0virtual:intlify/locales', 'catalog-module'],
         ['\0virtual:intlify/locale/ja', 'ja-module'],
-        [resolve(root, 'src/app.ts'), 'app-module']
+        [resolve(root, 'src/app.ts'), 'app-module'],
+        [resolve(root, 'index.html'), 'page-module'],
+        [resolve(root, 'node_modules/intlify/dist/runtime.js'), 'runtime-module']
       ]),
       invalidateModule: (module: unknown) => invalidated.push(module)
     },
@@ -75,10 +77,14 @@ describe('intlify/vite', () => {
   test('a changed unit, kept file or configuration regenerates the modules and reloads', () => {
     const { hook, server, invalidated, sent } = plugin()
     expect(hook('handleHotUpdate')({ file: resolve(root, 'src/app.ts'), server })).toEqual([])
-    expect(invalidated).toEqual(['catalog-module', 'ja-module'])
+    // A unit is lowered again too: its handles number the messages of the
+    // whole project, so a message added elsewhere can move them.
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
     expect(sent).toEqual([{ type: 'full-reload' }])
     for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
+      invalidated.length = 0
       expect(hook('handleHotUpdate')({ file, server })).toEqual([])
+      expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
     }
     expect(sent).toHaveLength(3)
     // Anything else is not this plugin's.
