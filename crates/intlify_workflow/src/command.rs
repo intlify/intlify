@@ -209,11 +209,9 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
         Some(Operation::Confirm) if choices.is_empty() => {
             Err("confirm needs a --continue <place> --from <ID>".to_owned())
         }
-        Some(Operation::Confirm) | None => Ok(()),
-        Some(_) if !choices.is_empty() => {
-            Err("--continue is only for `identity confirm`".to_owned())
-        }
-        Some(_) => Ok(()),
+        Some(Operation::Confirm) => Ok(()),
+        _ if !choices.is_empty() => Err("--continue is only for `identity confirm`".to_owned()),
+        _ => Ok(()),
     }?;
     match operation {
         None => Ok(Parsed::Help),
@@ -245,7 +243,13 @@ fn execute(
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
         Operation::Update => updated(identity::update(&config), options),
-        Operation::Confirm => updated(identity::confirm(&config, choices), options),
+        Operation::Confirm => {
+            // Nothing of a stopped confirmation is kept, so the command it
+            // suggests names these choices again.
+            let mut options = options.to_vec();
+            options.extend(choices.iter().flat_map(choice_options));
+            updated(identity::confirm(&config, choices), &options)
+        }
         Operation::Sync => match sync::sync(&config) {
             Ok(0) => CommandOutput::success(
                 "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
@@ -262,6 +266,20 @@ fn execute(
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
     }
+}
+
+/// The options that name `choice` again, its reason included.
+fn choice_options(choice: &Choice) -> Vec<String> {
+    let mut options = vec![
+        "--continue".to_owned(),
+        choice.place.clone(),
+        "--from".to_owned(),
+        choice.from.clone(),
+    ];
+    if let Some(reason) = &choice.reason {
+        options.extend(["--reason".to_owned(), reason.clone()]);
+    }
+    options
 }
 
 /// What an update or a confirmation printed. A command the report of a
@@ -434,6 +452,10 @@ mod tests {
             ),
             (
                 "update --continue src/a.ts:1:2 --from 0a1b",
+                "--continue is only for `identity confirm`",
+            ),
+            (
+                "--continue src/a.ts:1:2 --from 0a1b",
                 "--continue is only for `identity confirm`",
             ),
         ] {
