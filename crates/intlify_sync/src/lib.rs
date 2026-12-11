@@ -24,8 +24,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::OwnerIdentity;
-use intlify_planning::Requirement;
-use intlify_store::{validate_candidate, CandidateFailure, Store, Translation};
+use intlify_planning::{Requirement, Selections};
+use intlify_store::{replace_file, validate_candidate, CandidateFailure, Store, Translation};
 use serde::{Deserialize, Serialize};
 
 const FORMAT: &str = "intlify-local-work-set";
@@ -150,6 +150,10 @@ impl fmt::Display for SyncFailure {
 /// Derive the work set: every message in every requested locale other than
 /// the source's without a translation selected for exactly it, in Intent ID
 /// and locale order.
+///
+/// A translation counts only as a build would link it: a record that no
+/// longer validates, or whose parameter names are not the message's, leaves
+/// the message to translate again.
 pub fn derive_work_set(
     messages: &[SourceMessage],
     requested: &[String],
@@ -164,7 +168,10 @@ pub fn derive_work_set(
                 revision: message.revision.clone(),
                 locale: locale.clone(),
             };
-            if store.translation(&requirement).is_none() {
+            let linked = store
+                .selected(&requirement)
+                .is_some_and(|selection| selection.parameters == message.parameters);
+            if !linked {
                 items.push(WorkItem {
                     intent_id: message.intent_id.clone(),
                     intent_revision: message.revision.clone(),
@@ -184,7 +191,8 @@ pub fn derive_work_set(
     items
 }
 
-/// Write the work set as a request file; an empty work set removes it.
+/// Write the work set as a request file; an empty work set removes it. The
+/// file is replaced whole, so an import reading it never sees part of it.
 pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     if items.is_empty() {
         return match fs::remove_file(path) {
@@ -205,7 +213,7 @@ pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
         fs::create_dir_all(parent)
             .map_err(|error| SyncFailure::Io(parent.to_owned(), error.kind()))?;
     }
-    fs::write(path, bytes).map_err(|error| SyncFailure::Io(path.to_owned(), error.kind()))
+    replace_file(path, &bytes).map_err(|error| SyncFailure::Io(path.to_owned(), error.kind()))
 }
 
 /// Read a filled request file.
@@ -315,7 +323,7 @@ mod tests {
 
     #[test]
     fn the_work_set_is_every_untranslated_message_of_another_locale() {
-        let mut store = Store::default();
+        let mut store = Store::new(&owner());
         let items = derive_work_set(&messages(), &locales(), "en", &store);
         assert_eq!(
             items
@@ -341,10 +349,42 @@ mod tests {
     }
 
     #[test]
+    fn a_record_a_build_cannot_link_is_work_again() {
+        let mut store = Store::new(&owner());
+        store.select([
+            // No longer valid MF2.
+            Translation {
+                intent_id: "a".to_owned(),
+                intent_revision: "rev-a".to_owned(),
+                definition_locale: "ja".to_owned(),
+                mf2_source: "{{保存".to_owned(),
+            },
+            // Another parameter name than the message's.
+            Translation {
+                intent_id: "b".to_owned(),
+                intent_revision: "rev-b".to_owned(),
+                definition_locale: "ja".to_owned(),
+                mf2_source: "こんにちは、{$user}！".to_owned(),
+            },
+        ]);
+        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.intent_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        // Filled again, both items are answered.
+        let answers = filled(&items, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
+        assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 2);
+    }
+
+    #[test]
     fn the_request_file_reads_back_and_an_empty_work_set_removes_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
-        let items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         export(&path, &items).unwrap();
         assert_eq!(read_filled(&path).unwrap(), items);
         export(&path, &[]).unwrap();
@@ -354,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_complete_filled_work_set_answers_every_item() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut reversed = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         reversed.reverse();
         let translations = answer(&owner(), &current, &reversed).unwrap();
@@ -365,7 +405,7 @@ mod tests {
 
     #[test]
     fn a_missing_unsolicited_or_invalid_answer_rejects_them_all() {
-        let current = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         // An empty candidate.
         let rejected = answer(&owner(), &current, &filled(&current, &[("a", "保存")])).unwrap_err();
         assert!(

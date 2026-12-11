@@ -16,6 +16,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::process;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::{
     analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail, Diagnostic,
@@ -29,6 +31,7 @@ use serde::{Deserialize, Serialize};
 const FORMAT: &str = "intlify-local-store";
 const REVISION: &str = "0";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const TEMPORARY_ATTEMPTS: usize = 64;
 
 /// One selected translation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +63,8 @@ pub enum StoreFailure {
     Io(PathBuf, io::ErrorKind),
     /// A file is not a Store file of this locale, or repeats a requirement.
     Unreadable(PathBuf, String),
+    /// The file of a locale would be larger than a Store file may be read.
+    TooLarge(PathBuf),
 }
 
 impl fmt::Display for StoreFailure {
@@ -67,6 +72,11 @@ impl fmt::Display for StoreFailure {
         match self {
             Self::Io(path, kind) => write!(f, "cannot read or write {}: {kind}", path.display()),
             Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
+            Self::TooLarge(path) => write!(
+                f,
+                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a Store file may hold",
+                path.display()
+            ),
         }
     }
 }
@@ -118,6 +128,14 @@ pub fn locale_path(dir: &Path, locale: &str) -> PathBuf {
 }
 
 impl Store {
+    /// An empty Store of `owner`'s messages.
+    pub fn new(owner: &OwnerIdentity) -> Self {
+        Self {
+            owner: Some(owner.clone()),
+            by_requirement: BTreeMap::new(),
+        }
+    }
+
     /// Read the files of `locales` from `dir`. A locale without a file has
     /// no translation.
     pub fn read(
@@ -125,10 +143,7 @@ impl Store {
         owner: &OwnerIdentity,
         locales: &[String],
     ) -> Result<Self, StoreFailure> {
-        let mut store = Self {
-            owner: Some(owner.clone()),
-            by_requirement: BTreeMap::new(),
-        };
+        let mut store = Self::new(owner);
         for locale in locales {
             let path = locale_path(dir, locale);
             let bytes = match fs::metadata(&path) {
@@ -196,27 +211,61 @@ impl Store {
     }
 
     /// Write the file of each of `locales` into `dir`, in Intent ID order.
+    ///
+    /// Every file is written and synced under a temporary name of its own
+    /// before any of them replaces its locale's file, so a failure while
+    /// writing them, a file over the bound included, changes nothing. The
+    /// replacements themselves are one rename per file: a failure among
+    /// them leaves the locales before it replaced.
     pub fn write(&self, dir: &Path, locales: &[String]) -> Result<(), StoreFailure> {
         fs::create_dir_all(dir).map_err(|error| StoreFailure::Io(dir.to_owned(), error.kind()))?;
+        let mut staged = Vec::with_capacity(locales.len());
         for locale in locales {
-            let mut translations: Vec<Translation> = self
-                .by_requirement
-                .values()
-                .filter(|translation| translation.definition_locale == *locale)
-                .cloned()
-                .collect();
-            translations.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
-            let file = LocaleFile {
-                format: FORMAT.to_owned(),
-                revision: REVISION.to_owned(),
-                locale: locale.clone(),
-                translations,
+            let path = locale_path(dir, locale);
+            let bytes = self.file_bytes(locale);
+            let temporary = if bytes.len() as u64 > MAX_FILE_BYTES {
+                Err(StoreFailure::TooLarge(path.clone()))
+            } else {
+                stage(&path, &bytes).map_err(|error| StoreFailure::Io(path.clone(), error.kind()))
             };
-            let mut bytes = serde_json::to_vec_pretty(&file).expect("a Store file serializes");
-            bytes.push(b'\n');
-            replace(&locale_path(dir, locale), &bytes)?;
+            match temporary {
+                Ok(temporary) => staged.push((temporary, path)),
+                Err(failure) => {
+                    remove_all(staged.iter().map(|(temporary, _)| temporary));
+                    return Err(failure);
+                }
+            }
+        }
+        let mut renames = staged.into_iter();
+        while let Some((temporary, path)) = renames.next() {
+            if let Err(error) = fs::rename(&temporary, &path) {
+                let _ = fs::remove_file(&temporary);
+                remove_all(renames.by_ref().map(|(temporary, _)| temporary));
+                return Err(StoreFailure::Io(path, error.kind()));
+            }
         }
         Ok(())
+    }
+
+    /// The bytes of `locale`'s file: its selected translations in Intent ID
+    /// order.
+    fn file_bytes(&self, locale: &str) -> Vec<u8> {
+        let mut translations: Vec<Translation> = self
+            .by_requirement
+            .values()
+            .filter(|translation| translation.definition_locale == locale)
+            .cloned()
+            .collect();
+        translations.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
+        let file = LocaleFile {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            locale: locale.to_owned(),
+            translations,
+        };
+        let mut bytes = serde_json::to_vec_pretty(&file).expect("a Store file serializes");
+        bytes.push(b'\n');
+        bytes
     }
 }
 
@@ -333,19 +382,65 @@ fn key_of(translation: &Translation) -> (String, String, String) {
     )
 }
 
-fn replace(path: &Path, bytes: &[u8]) -> Result<(), StoreFailure> {
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
-    let written = fs::File::create(&temporary).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
-    if let Err(error) = written.and_then(|()| fs::rename(&temporary, path)) {
+/// Replace the file at `path` with `bytes`, written and synced under a
+/// temporary name of their own beside it and renamed over it, so a reader
+/// sees the old file or the new one, whole, and a concurrent writer never
+/// writes into this one's temporary file.
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = stage(path, bytes)?;
+    fs::rename(&temporary, path).inspect_err(|_| {
         let _ = fs::remove_file(&temporary);
-        return Err(StoreFailure::Io(path.to_owned(), error.kind()));
+    })
+}
+
+/// Write `bytes` to a new temporary file beside `path`, synced, and give
+/// its path. A failure leaves no temporary file behind.
+fn stage(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let (temporary, mut file) = create_temporary(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    match written {
+        Ok(()) => Ok(temporary),
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error)
+        }
     }
-    Ok(())
+}
+
+/// Create a file beside `path` under a name this process has not used.
+///
+/// The file is created only where nothing exists, so whatever is already in
+/// the directory under that name, a link or another writer's temporary
+/// file, is never followed or truncated: the next name is tried instead.
+fn create_temporary(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    for _ in 0..TEMPORARY_ATTEMPTS {
+        let temporary = path.with_file_name(format!(
+            ".{name}.{}-{}.tmp",
+            process::id(),
+            COUNT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+        {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn remove_all<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) {
+    for path in paths {
+        let _ = fs::remove_file(path);
+    }
 }
 
 #[cfg(test)]
@@ -379,6 +474,16 @@ mod tests {
         vec!["ja".to_owned(), "fr".to_owned()]
     }
 
+    /// The names in `dir`, sorted.
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn a_store_reads_back_what_it_wrote_in_intent_order() {
         let dir = tempfile::tempdir().unwrap();
@@ -401,6 +506,86 @@ mod tests {
         assert!(fs::read_to_string(locale_path(dir.path(), "fr"))
             .unwrap()
             .contains("\"translations\": []"));
+        // No temporary file is left behind.
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_file_over_the_bound_is_refused_before_any_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::read(dir.path(), &owner(), &locales()).unwrap();
+        store.select([translation("a", "r1", "ja", "保存")]);
+        store.write(dir.path(), &locales()).unwrap();
+        let before = fs::read(locale_path(dir.path(), "ja")).unwrap();
+        // The Japanese file, written first, would change; the French one
+        // would be larger than a Store file may be read.
+        store.select([
+            translation("a", "r1", "ja", "保存する"),
+            translation("b", "r1", "fr", &"x".repeat(MAX_FILE_BYTES as usize)),
+        ]);
+        assert_eq!(
+            store.write(dir.path(), &locales()),
+            Err(StoreFailure::TooLarge(locale_path(dir.path(), "fr")))
+        );
+        assert_eq!(fs::read(locale_path(dir.path(), "ja")).unwrap(), before);
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(&owner());
+        store.select([translation("a", "r1", "ja", "保存")]);
+        // Nothing can be renamed over a directory with a file in it.
+        fs::create_dir(locale_path(dir.path(), "fr")).unwrap();
+        fs::write(locale_path(dir.path(), "fr").join("kept"), "").unwrap();
+        assert!(matches!(
+            store.write(dir.path(), &locales()),
+            Err(StoreFailure::Io(path, _)) if path == locale_path(dir.path(), "fr")
+        ));
+        // The renames are one per file, so the Japanese file, renamed
+        // first, stays replaced.
+        assert!(fs::read_to_string(locale_path(dir.path(), "ja"))
+            .unwrap()
+            .contains("保存"));
+        assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_replacement_writes_under_a_temporary_name_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        fs::write(&path, "old").unwrap();
+        // A name another writer could also take is left alone.
+        fs::create_dir(dir.path().join("work-set.json.tmp")).unwrap();
+        replace_file(&path, b"new").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(entries(dir.path()), ["work-set.json", "work-set.json.tmp"]);
+    }
+
+    #[test]
+    fn a_temporary_name_that_is_taken_is_never_written_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        fs::write(&path, "old").unwrap();
+        // Every name this process tries next is taken, as by other writers.
+        let taken: Vec<PathBuf> = (0..512)
+            .map(|n| {
+                dir.path()
+                    .join(format!(".work-set.json.{}-{n}.tmp", process::id()))
+            })
+            .collect();
+        for name in &taken {
+            fs::write(name, "other").unwrap();
+        }
+        assert_eq!(
+            replace_file(&path, b"new").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        for name in &taken {
+            assert_eq!(fs::read(name).unwrap(), b"other");
+        }
     }
 
     #[test]
