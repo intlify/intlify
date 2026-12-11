@@ -3,10 +3,41 @@ import { MessageFormat, parseMessage } from 'messageformat'
 import { messageFromCST, parseCST } from 'messageformat/cst'
 
 export const jsParserTargets = {
+  /**
+   * Parse with messageformat's message parser.
+   *
+   * @param source - Message source.
+   * @returns The data model of the message.
+   */
   'messageformat-parse-message': source => parseMessage(source),
+  /**
+   * Parse with messageformat's concrete syntax tree parser.
+   *
+   * @param source - Message source.
+   * @returns The concrete syntax tree.
+   */
   'messageformat-parse-cst': source => parseCST(source),
+  /**
+   * Parse with messageformat's concrete syntax tree parser, then build the
+   * data model from the tree.
+   *
+   * @param source - Message source.
+   * @returns The data model of the message.
+   */
   'messageformat-cst-to-message': source => messageFromCST(parseCST(source)),
+  /**
+   * Construct messageformat's `MessageFormat` for the source.
+   *
+   * @param source - Message source.
+   * @returns The constructed formatter.
+   */
   'messageformat-constructor': source => new MessageFormat('en', source),
+  /**
+   * Parse with FormatJS's ICU message parser.
+   *
+   * @param source - Message source.
+   * @returns The ICU message AST.
+   */
   'formatjs-icu-parse': source => parseIcuMessage(source)
 }
 

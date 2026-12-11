@@ -201,8 +201,7 @@ function isNames(value) {
  */
 function compiles(source) {
   try {
-    void new RegExp(source, 'u')
-    return true
+    return new RegExp(source, 'u').unicode
   } catch {
     return false
   }

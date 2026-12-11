@@ -4,7 +4,6 @@ import {
   MESSAGE_BENCHMARK_BOUNDARIES,
   MESSAGE_BENCHMARK_NON_INTERVALS,
   MESSAGE_BENCHMARK_PHASES,
-  MESSAGE_BENCHMARK_OVERLAP_TOPOLOGY,
   assertValidBoundaryRegistry,
   resource_host_parse_and_entry_extraction
 } from './benchmark-phases.mjs'
@@ -772,5 +771,3 @@ function assertNonNegativeNumber(value, pointer) {
     throw new Error(`${pointer} must be a non-negative finite number`)
   }
 }
-
-void MESSAGE_BENCHMARK_OVERLAP_TOPOLOGY
