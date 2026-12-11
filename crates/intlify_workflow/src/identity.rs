@@ -75,13 +75,17 @@ pub struct Place {
     pub text: String,
 }
 
+impl Place {
+    /// The place without its text, as `path:line:column`.
+    #[must_use]
+    pub fn location(&self) -> String {
+        format!("{}:{}:{}", self.path, self.line, self.column)
+    }
+}
+
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}  {}",
-            self.path, self.line, self.column, self.text
-        )
+        write!(f, "{}  {}", self.location(), self.text)
     }
 }
 

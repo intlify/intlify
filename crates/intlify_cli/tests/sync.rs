@@ -124,7 +124,15 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["intentId"], allocated.as_str());
     assert_eq!(items[0]["locale"], "ja");
-    assert_eq!(items[0]["source"], "{{Saved}}");
+    assert_eq!(items[0]["source"], "Saved");
+    let (line, column) = fs::read_to_string(&path)
+        .unwrap()
+        .lines()
+        .enumerate()
+        .find_map(|(index, line)| line.find("'Saved'").map(|at| (index + 1, at + 1)))
+        .unwrap();
+    assert_eq!(items[0]["place"], format!("src/app.ts:{line}:{column}"));
+    assert_eq!(items[0]["text"], "'Saved'");
     assert_eq!(items[0]["candidate"], "");
 
     set["items"][0]["candidate"] = Value::from("保存しました");
@@ -181,6 +189,16 @@ fn a_partly_filled_or_wrong_work_set_imports_nothing() {
         import.stderr.contains("the candidate is empty"),
         "{}",
         import.stderr
+    );
+    // The item is named by where its message is declared.
+    let empty = import
+        .stderr
+        .lines()
+        .find(|line| line.ends_with(": the candidate is empty"))
+        .unwrap();
+    assert!(
+        empty.starts_with("  src/app.ts:") && empty.contains("  in ja: "),
+        "{empty}"
     );
 
     for item in set["items"].as_array_mut().unwrap() {
