@@ -6,10 +6,10 @@
 
 use std::process::ExitCode;
 
-use intlify_authoring::benchmark::facade::smoke_main;
+use intlify_authoring::benchmark::facade::{AuthoringSemantics, RUNNER};
 
 fn main() -> ExitCode {
-    smoke_main(std::env::args_os().skip(1).collect(), || {
+    RUNNER.main::<AuthoringSemantics>(std::env::args_os().skip(1).collect(), || {
         Ok(tempfile::Builder::new()
             .prefix("intlify-authoring-smoke-")
             .tempdir()?
