@@ -14,10 +14,10 @@ use super::{LocatedNode, Locus, MaterializedDocument, NodeId, NodeKind, ObjectMe
 
 impl MaterializedDocument {
     /// The document of the canonical tree at `root`, its nodes in canonical
-    /// preorder: each node before what it holds, array elements by index,
-    /// and object members by key bytes. None when the tree holds a
-    /// marker. Built without recursion, so a tree as deep as the capability
-    /// admits cannot exhaust the stack (plan 025 decision #298).
+    /// preorder: each node before what it holds, array elements by index, and
+    /// object members by key bytes. None when the tree holds a marker. Built
+    /// without recursion, so a tree as deep as the capability admits cannot
+    /// exhaust the stack.
     pub(crate) fn from_snapshot(root: &Node) -> Option<Self> {
         let nodes = preorder(root)
             .into_iter()
@@ -31,11 +31,10 @@ impl MaterializedDocument {
         })
     }
 
-    /// The canonical tree of the document's value, without its loci: the
-    /// tree of a marker-free Snapshot of the same value, whichever entry
-    /// materialized it. Both number a document's nodes in preorder, so built
-    /// in reverse, each node is built after what it holds, without recursion
-    /// (plan 025 decision #298).
+    /// The canonical tree of the document's value, without its loci: the tree
+    /// of a marker-free Snapshot of the same value, whichever entry
+    /// materialized it. Both number a document's nodes in preorder, so built in
+    /// reverse, each node is built after what it holds, without recursion.
     pub(crate) fn canonical_value(&self) -> Node {
         let mut built: Vec<Option<Node>> = Vec::with_capacity(self.nodes.len());
         built.resize_with(self.nodes.len(), || None);
@@ -246,9 +245,9 @@ mod tests {
         }
     }
 
-    /// A tree far deeper than a stack holds is materialized without
-    /// recursion: each level is the node after the one that holds it, down
-    /// to the innermost value (plan 025 decision #298).
+    /// A tree far deeper than a stack holds is materialized without recursion:
+    /// each level is the node after the one that holds it, down to the
+    /// innermost value.
     #[test]
     fn a_deep_snapshot_is_materialized_without_recursion() {
         const LEVELS: usize = 100_000;

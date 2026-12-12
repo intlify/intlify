@@ -156,15 +156,15 @@ impl ConstructionRecipe {
 }
 
 /// Each construction bound the committed input can be grown to, with whether
-/// one past it is reachable too, in the bounds' canonical order (plan 025,
-/// #134). A first-over input names its bound only if no bound before it in
-/// that order is exceeded. Not here: the collection entries (every entry is a
-/// node, so the nodes exceed their bound first), the total string bytes
-/// (decoded strings never outgrow the artifacts' bytes, which exceed theirs
-/// first), the registries' total bytes (three bodies of at most the input's
-/// single-artifact bound), one past the single registry member's bytes (the
-/// input's single-artifact bound comes first), and the two validation-work
-/// bounds, whose cases [`VALIDATION_WORK_EDGES`] declares after these.
+/// one past it is reachable too, in the bounds' canonical order. A first-over
+/// input names its bound only if no bound before it in that order is exceeded.
+/// Not here: the collection entries (every entry is a node, so the nodes exceed
+/// their bound first), the total string bytes (decoded strings never outgrow
+/// the artifacts' bytes, which exceed theirs first), the registries' total
+/// bytes (three bodies of at most the input's single-artifact bound), one past
+/// the single registry member's bytes (the input's single-artifact bound comes
+/// first), and the two validation-work bounds, whose cases
+/// [`VALIDATION_WORK_EDGES`] declares after these.
 pub(in crate::benchmark) const EDGES: [(LimitKind, bool); 13] = [
     (LimitKind::ConstructionTotalArtifactBytes, true),
     (LimitKind::ConstructionSingleArtifactBytes, true),

@@ -4,44 +4,40 @@
 //! Design 015's reporting slices: the records each evaluation unit reports
 //! into the two diagnostic domains, before their bounds.
 //!
-//! Phases 0 and 1 report their Findings and statuses into the Entry domain,
-//! and every later phase into the Shared one, while the occurrences of every
+//! Phases 0 and 1 report their Findings and statuses into the Entry domain, and
+//! every later phase into the Shared one, while the occurrences of every
 //! Finding, with the Evidence they refer to, are Entry records whatever the
-//! phase (plan 025 interpretation #222). A unit's Entry
-//! slice therefore holds its Entry Findings and status, the occurrences of all
-//! its Findings, the Coverage Decision Evidence it owns, the
-//! source-evidence-index records it is the first to refer to, and the
+//! phase. A unit's Entry slice therefore holds its Entry Findings and status,
+//! the occurrences of all its Findings, the Coverage Decision Evidence it owns,
+//! the source-evidence-index records it is the first to refer to, and the
 //! Shared-unavailability causes that name its Findings; its Shared slice holds
-//! its Shared Findings and status and the Coverage Decision Basis it owns.
-//! The unit owns every record of its slices, and units
-//! report in canonical unit order, so the earliest unit that refers to an
-//! Evidence owns its index record. The owner of an
-//! established group's semantic dependency reports it into its Shared slice,
-//! the materialized dependencies' owner reports one for every slot into its
-//! Shared slice, and the entry dependencies' owner reports the entry's, which
-//! the caller supplies, into its Entry slice after the index records.
+//! its Shared Findings and status and the Coverage Decision Basis it owns. The
+//! unit owns every record of its slices, and units report in canonical unit
+//! order, so the earliest unit that refers to an Evidence owns its index
+//! record. The owner of an established group's semantic dependency reports it
+//! into its Shared slice, the materialized dependencies' owner reports one for
+//! every slot into its Shared slice, and the entry dependencies' owner reports
+//! the entry's, which the caller supplies, into its Entry slice after the index
+//! records.
 //!
-//! A slice has two stages. Its candidates are what the candidate
-//! stage counts before any ordinal or record exists: each Finding candidate,
-//! as an occurrence candidate in the Entry domain and before key
-//! deduplication in the Shared one; in the Entry domain
-//! each related-Evidence occurrence and `C` of each primary and related
-//! Evidence occurrence; and each causal Finding Key of
+//! A slice has two stages. Its candidates are what the candidate stage counts
+//! before any ordinal or record exists: each Finding candidate, as an
+//! occurrence candidate in the Entry domain and before key deduplication in the
+//! Shared one; in the Entry domain each related-Evidence occurrence and `C` of
+//! each primary and related Evidence occurrence; and each causal Finding Key of
 //! the slice's not-evaluated status, each value's before they merge into one
-//! duplicate-free set (plan 025 interpretation #223).
-//! Its records are what the record stage builds: each
-//! retained record with `C` of its accounting view. The bounds of
-//! each stage come with their own stage.
+//! duplicate-free set. Its records are what the record stage builds: each
+//! retained record with `C` of its accounting view. The bounds of each stage
+//! come with their own stage.
 //!
 //! The resolver's own Evidence metadata work is checked against the
-//! capability's `evidenceMetadata` bounds in two scopes, each before its
-//! domain plans any slice: the Shared projection stage checks the Shared
-//! scope's, and the Entry projection stage then passes the Evidence of every
-//! candidate through path admission and checks the complete invocation's
-//! (plan 025 decision #253). A domain whose scope exceeds one
-//! of them plans no slice, and only the subject tokens of the Shared scope,
-//! when it fits, and those the reserved terminal records name are assigned
-//! (plan 025 decisions #229, #236, and #247, interpretation #237).
+//! capability's `evidenceMetadata` bounds in two scopes, each before its domain
+//! plans any slice: the Shared projection stage checks the Shared scope's, and
+//! the Entry projection stage then passes the Evidence of every candidate
+//! through path admission and checks the complete invocation's. A domain whose
+//! scope exceeds one of them plans no slice, and only the subject tokens of the
+//! Shared scope, when it fits, and those the reserved terminal records name are
+//! assigned.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -252,14 +248,12 @@ impl<'e, 's> Reporting<'e, 's> {
     /// The reporting of `evaluation`'s Shared domain, which the Shared
     /// projection stage plans: its records' views are built under the subject
     /// tokens of the Shared scope, `scope`, when the scope is within every
-    /// `evidenceMetadata` bound, and a domain whose scope exceeds one plans
-    /// no slice (plan 025 decisions #229 and #253). Besides
-    /// the subjects of its own scope, a Shared record names only the Phase 0
-    /// Finding that leaves a group unestablished, as the cause in its
-    /// owner's status, and Phase 0's unit is the Entry
-    /// domain's first, so the views also hold the tokens that the Entry
-    /// domain's reserved terminal records name, which every outcome assigns
-    /// (plan 025 interpretations #237 and #257). The Entry projection stage
+    /// `evidenceMetadata` bound, and a domain whose scope exceeds one plans no
+    /// slice. Besides the subjects of its own scope, a Shared record names only
+    /// the Phase 0 Finding that leaves a group unestablished, as the cause in
+    /// its owner's status, and Phase 0's unit is the Entry domain's first, so
+    /// the views also hold the tokens that the Entry domain's reserved terminal
+    /// records name, which every outcome assigns. The Entry projection stage
     /// completes it ([`Self::complete`]), and a replay, which has no entry,
     /// finalizes the Shared domain alone ([`Self::alone`]); until then it
     /// reports the Shared domain alone, which no entry input reaches.
@@ -319,19 +313,17 @@ impl<'e, 's> Reporting<'e, 's> {
     }
 
     /// The reporting of both domains, which the Entry projection stage
-    /// completes from the Shared projection stage's, `self`, with `entry`,
-    /// what the entry dependency records name, and `admission`, what path
-    /// admission and the Evidence metadata work of the complete invocation
-    /// leave. Within every bound,
-    /// `digest` assigned the subject tokens of every unit the evaluation
-    /// recorded and the evidence tokens of every Evidence its records may
-    /// carry. When only the complete invocation exceeds a bound,
+    /// completes from the Shared projection stage's, `self`, with `entry`, what
+    /// the entry dependency records name, and `admission`, what path admission
+    /// and the Evidence metadata work of the complete invocation leave. Within
+    /// every bound, `digest` assigned the subject tokens of every unit the
+    /// evaluation recorded and the evidence tokens of every Evidence its
+    /// records may carry. When only the complete invocation exceeds a bound,
     /// the Shared domain reports with its own subject tokens, as within every
-    /// bound (plan 025 decision #247). The reserved terminal records of a
-    /// domain whose scope exceeds a bound name the subject token of its first
-    /// unit, whose subject kind's colliding sets are its own, so `digest`
-    /// assigns the tokens of that kind's subjects alone (plan 025
-    /// interpretation #237).
+    /// bound. The reserved terminal records of a domain whose scope exceeds a
+    /// bound name the subject token of its first unit, whose subject kind's
+    /// colliding sets are its own, so `digest` assigns the tokens of that
+    /// kind's subjects alone.
     pub(crate) fn complete(
         mut self,
         entry: &'e EntryInputs,
@@ -375,14 +367,13 @@ impl<'e, 's> Reporting<'e, 's> {
         self
     }
 
-    /// The reporting of the Shared domain alone, which a replay finalizes
-    /// from the Shared projection stage's, `self`, with no Entry projection
-    /// stage, since it has no entry. Within the Shared scope's
-    /// bounds its views already name what the Shared domain retains. Past
-    /// one, the domain retains only its reserved terminal records, which name
-    /// its first unit's subject, so `digest` assigns that subject kind's
-    /// tokens, as the Entry projection stage then does (plan 025
-    /// interpretation #237).
+    /// The reporting of the Shared domain alone, which a replay finalizes from
+    /// the Shared projection stage's, `self`, with no Entry projection stage,
+    /// since it has no entry. Within the Shared scope's bounds its views
+    /// already name what the Shared domain retains. Past one, the domain
+    /// retains only its reserved terminal records, which name its first unit's
+    /// subject, so `digest` assigns that subject kind's tokens, as the Entry
+    /// projection stage then does.
     pub(crate) fn alone(mut self, digest: &impl Digest) -> Self {
         if self.exceeded.shared.is_some() {
             let shared = &[ReportingDomain::Shared];
@@ -398,8 +389,8 @@ impl<'e, 's> Reporting<'e, 's> {
         self
     }
 
-    /// The `evidenceMetadata` bound `domain`'s scope exceeds, if one does:
-    /// then the domain plans no ordinary slice (plan 025 decisions #229 and #247).
+    /// The `evidenceMetadata` bound `domain`'s scope exceeds, if one does: then
+    /// the domain plans no ordinary slice.
     pub(crate) const fn exceeded(&self, domain: ReportingDomain) -> Option<MetadataBound> {
         self.exceeded.of(domain)
     }
@@ -437,13 +428,13 @@ impl<'e, 's> Reporting<'e, 's> {
         let found = self.occurrences.get(unit).map_or(&[][..], Vec::as_slice);
         // Every raw occurrence candidate, whether or not its Evidence was
         // admitted, so the Shared domain counts the same Finding candidates
-        // when only the Entry domain is exhausted (plan 025 decision #247).
+        // when only the Entry domain is exhausted.
         let mut candidates = Candidates {
             findings: self.found.get(unit).copied().unwrap_or(0),
             ..Candidates::default()
         };
-        // A unit is not evaluated only when its prerequisites exclude every
-        // value, each with the keys of the checks that exclude it (plan 025 interpretation #223).
+        // A unit is not evaluated only when its prerequisites exclude every value, each with the
+        // keys of the checks that exclude it.
         if let Some(Status::NotEvaluated(_)) = self.evaluation.status(unit) {
             for status in self.statuses.get(unit).into_iter().flatten() {
                 if let Status::NotEvaluated(keys) = status {
@@ -528,7 +519,7 @@ impl<'e, 's> Reporting<'e, 's> {
                 }
                 // The owner requires no check, so it is evaluated whenever
                 // `structural-admission` runs, and every slot is established
-                // then (plan 025 interpretation #246).
+                // then.
                 if *unit == MATERIALIZED_OWNER {
                     for slot in MaterializedSlot::ALL {
                         records.push(self.retained(
@@ -673,7 +664,7 @@ impl<'e, 's> Reporting<'e, 's> {
         }
         // The owner requires no check, so it is evaluated whenever
         // `entry-admission` runs, and an entry's slots are established then,
-        // three or, beside a sidecar, four (plan 025 interpretation #246).
+        // three or, beside a sidecar, four.
         if *unit == ENTRY_OWNER {
             let dependencies = self
                 .entry
@@ -727,10 +718,10 @@ impl<'e, 's> Reporting<'e, 's> {
 }
 
 /// The tokens that the reserved terminal records of `domains` name, under
-/// `digest`: each domain's first unit's subject is named, whose subject
-/// kind's colliding sets are its own, so the tokens of that kind's subjects
-/// alone are the invocation's (plan 025 interpretation #237). `found` counts
-/// the occurrence candidates of each unit that found something.
+/// `digest`: each domain's first unit's subject is named, whose subject kind's
+/// colliding sets are its own, so the tokens of that kind's subjects alone are
+/// the invocation's. `found` counts the occurrence candidates of each unit that
+/// found something.
 fn reserved(
     evaluation: &Evaluation,
     found: &BTreeMap<&Unit, u64>,
@@ -800,8 +791,7 @@ fn basis_view((locale, surface): &(CanonicalLocale, Token), basis: &Basis) -> Va
     })
 }
 
-/// The length of `C` of `view`, past the encoder's reader capacity
-/// (plan 025 decision #224).
+/// The length of `C` of `view`, past the encoder's reader capacity.
 fn bytes(view: &Value) -> u64 {
     encoded_length(view).expect("a record view is a shallow number-free value")
 }
@@ -870,13 +860,12 @@ mod tests {
         revision: "0",
     };
 
-    /// Of the units that report into the Entry domain, only Phase 0's can be
-    /// the cause in the status of a unit that reports into the Shared one:
-    /// the only later row that waits on a Phase 0 or Phase 1 row is the
-    /// profile specification group's owner, waiting on Phase 0's (plan 025 interpretation #257).
-    /// Phase 0's unit is the Entry domain's first, so the Shared projection
-    /// stage's views need no other Entry subject's token than those the
-    /// Entry domain's reserved terminal records name.
+    /// Of the units that report into the Entry domain, only Phase 0's can be the cause in the
+    /// status of a unit that reports into the Shared one: the only later row that waits on a
+    /// Phase 0 or Phase 1 row is the profile specification group's owner, waiting on Phase 0's.
+    /// Phase 0's unit is the Entry domain's first, so the Shared projection stage's views need
+    /// no other Entry subject's token than those the Entry domain's reserved terminal records
+    /// name.
     #[test]
     fn only_phase_0_is_a_cause_a_shared_status_can_name() {
         let registry = CheckRegistry::revision_zero();

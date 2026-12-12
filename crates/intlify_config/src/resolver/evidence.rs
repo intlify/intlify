@@ -65,10 +65,9 @@ pub(crate) struct Source<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Location {
     Entry(Option<InputPath>),
-    /// Entry Source Evidence whose Logical input path, of this size, is past
-    /// a path bound path admission applies: never projected, since path
-    /// admission leaves it absent, and kept only as the size the bounds
-    /// count (plan 025 decision #299).
+    /// Entry Source Evidence whose Logical input path, of this size, is past a
+    /// path bound path admission applies: never projected, since path admission
+    /// leaves it absent, and kept only as the size the bounds count.
     Measured(PathSize),
     Value(ValueLocation),
 }
@@ -114,11 +113,11 @@ impl EvidenceProjection {
         Self::configuration(origin, source, |_| Ok(Location::Entry(path)), span)
     }
 
-    /// Entry Source Evidence as Phase 1 establishes it under the path bounds
-    /// of `limits`, the ones path admission applies: as [`Self::entry_source`]
+    /// Entry Source Evidence as Phase 1 establishes it under the path bounds of
+    /// `limits`, the ones path admission applies: as [`Self::entry_source`]
     /// when `path` is within both, and otherwise with `path` only measured,
     /// never projected, since path admission leaves it absent, so a candidate
-    /// holds no path past them (plan 025 decision #299).
+    /// holds no path past them.
     ///
     /// # Errors
     ///
@@ -228,9 +227,9 @@ impl EvidenceProjection {
     ///
     /// # Errors
     ///
-    /// Returns the first path bound, in the table's order, that the record's
-    /// value locator or component path exceeds, which leaves the record
-    /// invalid with no other form to replace it (plan 025 decisions #232 and #236).
+    /// Returns the first path bound, in the table's order, that the record's value
+    /// locator or component path exceeds, which leaves the record invalid with no
+    /// other form to replace it.
     pub(crate) fn admitted(&self, limits: &EvidenceMetadataLimits) -> Result<Self, MetadataBound> {
         if let Some(size) = self.required_path() {
             path_holds(limits, size)?;
@@ -264,9 +263,9 @@ impl EvidenceProjection {
         }
     }
 
-    /// The metadata work units of the record: one for each source identity,
-    /// locator, Logical input path or value locator, selector, and component
-    /// path it carries, a path only measured being none it carries (plan 025 interpretation #239).
+    /// The metadata work units of the record: one for each source identity, locator, Logical input
+    /// path or value locator, selector, and component path it carries, a path only measured being
+    /// none it carries.
     pub(crate) fn work(&self) -> u64 {
         match &self.parts {
             Parts::Configuration {
@@ -810,10 +809,10 @@ mod tests {
         }
     }
 
-    /// At both path bounds a record is admitted unchanged. One past either,
-    /// its Logical input path is absent, as path absence is, while a value
-    /// locator or component path leaves the record invalid, naming the
-    /// segments before the bytes (plan 025 decisions #232 and #236).
+    /// At both path bounds a record is admitted unchanged. One past either, its
+    /// Logical input path is absent, as path absence is, while a value locator
+    /// or component path leaves the record invalid, naming the segments before
+    /// the bytes.
     #[test]
     fn path_admission_drops_a_logical_input_path_and_refuses_a_required_one() {
         let identity = exact(FILE);
@@ -876,12 +875,12 @@ mod tests {
         assert_eq!(selector.required_path(), None);
     }
 
-    /// Phase 1 projects a Logical input path only within both path bounds,
-    /// as path admission keeps it. One past either, only its size is kept,
-    /// which path admission measures as it would the projected path, and
-    /// leaves absent; meanwhile the record carries, counts, and retains no
-    /// path, as an absent one. Absence stays absence, and an origin that
-    /// supplies no Logical input path is refused either way (plan 025 decision #299).
+    /// Phase 1 projects a Logical input path only within both path bounds, as path
+    /// admission keeps it. One past either, only its size is kept, which path
+    /// admission measures as it would the projected path, and leaves absent;
+    /// meanwhile the record carries, counts, and retains no path, as an absent one.
+    /// Absence stays absence, and an origin that supplies no Logical input path is
+    /// refused either way.
     #[test]
     fn phase_1_projects_a_logical_input_path_only_within_the_path_bounds() {
         let identity = exact(FILE);
@@ -941,7 +940,7 @@ mod tests {
 
     /// A record's metadata work units are one for its source identity, its
     /// locator, and its Logical input path or value locator, or one for its
-    /// selector or component path (plan 025 interpretation #239).
+    /// selector or component path.
     #[test]
     fn a_record_counts_a_work_unit_for_each_part_it_carries() {
         let identity = exact(FILE);

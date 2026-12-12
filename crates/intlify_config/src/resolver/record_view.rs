@@ -30,7 +30,7 @@
 //! record's Evidence record owner as a unit view.
 //!
 //! Nothing outside the tests takes a view yet: the Findings and statuses of
-//! Resolution Evidence come later (plan 025 PRs 5d to 5h).
+//! Resolution Evidence come later.
 
 use serde_json::{json, Map, Value};
 
@@ -71,10 +71,10 @@ pub(crate) enum ViewInvariant {
 pub(crate) struct RecordViews<'a> {
     specification: Specification<'a>,
     tokens: Tokens,
-    /// The token of the diagnostic domain, which the terminal
-    /// reporting-limit Finding of an exhausted domain names while no unit is
-    /// recorded over it (plan 025 decision #227). The domain is the
-    /// one subject of its kind, so its token is the same assigned alone.
+    /// The token of the diagnostic domain, which the terminal reporting-limit
+    /// Finding of an exhausted domain names while no unit is recorded over it.
+    /// The domain is the one subject of its kind, so its token is the same
+    /// assigned alone.
     domain: Tokens,
 }
 
@@ -361,8 +361,7 @@ fn member_value(finding: &Finding<'_>, member: DetailsMember) -> Option<Value> {
         (M::Bound, Some(Details::Exhausted(ExhaustedBound::Domain(bound)))) => {
             bound.name.to_owned()
         }
-        // An `evidenceMetadata` bound is named by its capability bound path
-        // (plan 025 decision #231).
+        // An `evidenceMetadata` bound is named by its capability bound path.
         (M::Bound, Some(Details::Exhausted(ExhaustedBound::Capability(bound)))) => {
             let bound = CapabilityBound::BootstrapOnly(*bound);
             format!("{}.{}", bound.namespace(), bound.path())

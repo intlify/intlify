@@ -24,14 +24,13 @@
 //! the construction-admission body that holds the construction rows. Draft 7
 //! ignores the keyword, so it changes nothing that the schema admits.
 //!
-//! What a manifest names besides itself, its fixtures, takes the form the
-//! cases that read it give it: the forms of the input and expected-outcome
-//! fixtures join this schema with those cases, as revision `"0"` is written
-//! (plan 027 decision 32). A manifest refers to a fixture by a
-//! suite-root-relative path and a file digest only. The construction input
-//! fixture is here: each of the five components as its declared tuple, a
-//! decoded JSON value, and its bytes, the two containers with their members
-//! by `schemaVersion` and by role. Bytes are lowercase
+//! What a manifest names besides itself, its fixtures, takes the form the cases
+//! that read it give it: the forms of the input and expected-outcome fixtures
+//! join this schema with those cases, as revision `"0"` is written. A manifest
+//! refers to a fixture by a suite-root-relative path and a file digest only.
+//! The construction input fixture is here: each of the five components as its
+//! declared tuple, a decoded JSON value, and its bytes, the two containers with
+//! their members by `schemaVersion` and by role. Bytes are lowercase
 //! hexadecimal or a reference to a file the case keeps them in.
 
 use serde_json::{json, Map, Value};

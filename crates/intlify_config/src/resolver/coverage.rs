@@ -20,16 +20,15 @@
 //! declaration's file. Not the vocabulary's admission.
 //!
 //! A count past its bound is observed where its table's Scope sits in the
-//! declaration, beside the confirmed policy, which supplies the bound:
-//! the rules for the rule and selector-item counts,
-//! the nearest location holding every item, and for the rule-to-cell
-//! comparisons, the factor that bound adds; the requested locales for the
-//! cells, the factor the declaration supplies (plan 025 decision #198). Each
-//! rule holding a selector is a raw parent of its own, so a selector item's
-//! Findings, and a locale item's notice, are observed at the items naming
-//! their subject in every such rule. A domain several rules
-//! hold, and a cell whose maximally specific rules select two modes, are
-//! observed at each of those rules beside the others.
+//! declaration, beside the confirmed policy, which supplies the bound: the
+//! rules for the rule and selector-item counts, the nearest location holding
+//! every item, and for the rule-to-cell comparisons, the factor that bound
+//! adds; the requested locales for the cells, the factor the declaration
+//! supplies. Each rule holding a selector is a raw parent of its own, so a
+//! selector item's Findings, and a locale item's notice, are observed at the
+//! items naming their subject in every such rule. A domain several rules hold,
+//! and a cell whose maximally specific rules select two modes, are observed at
+//! each of those rules beside the others.
 //!
 //! A rule or item structural admission did not admit holds back only what
 //! needs it. The rule count and each selector count take
@@ -580,7 +579,7 @@ pub(crate) fn resolve_coverage<Id: Clone, P: Provider>(
     )
     .map(|_| ());
     // The cells span the requested locales, the factor the declaration
-    // supplies, observed beside the policy alone (plan 025 decision #198).
+    // supplies, observed beside the policy alone.
     let at_requested = match &requested {
         Ok(_) => beside(confirmed, observer, |observer| {
             observer.value(&["requestedLocales"])
@@ -639,10 +638,9 @@ pub(crate) fn resolve_coverage<Id: Clone, P: Provider>(
         )?,
         Err(causes) => Err(causes),
     };
-    // The table owns every cell's Basis and its Coverage Decision Evidence,
-    // so neither exists unless every cell is decided (plan 025 decision #225).
-    // The Evidence observes the decision sources in the
-    // declaration's file.
+    // The table owns every cell's Basis and its Coverage Decision Evidence, so
+    // neither exists unless every cell is decided. The Evidence observes the
+    // decision sources in the declaration's file.
     let owner = unit(CoverageSubject::Table, Check::CompleteTable);
     // An unknown mode blocks the table whichever cells take it, a rule's even
     // where narrower rules decide all its cells, or where its selector failed
@@ -2780,7 +2778,7 @@ mod tests {
             exactly(MAX_COVERAGE_DECISION_CELLS, 8, 9)
         );
         // Observed at the factor the declaration supplies, beside the policy
-        // alone (plan 025 decision #198).
+        // alone.
         assert_eq!(
             observed(&over.evaluation),
             [(
@@ -2835,7 +2833,7 @@ mod tests {
             exactly(MAX_COVERAGE_RULE_CELL_COMPARISONS, 26, 27)
         );
         // Observed at the factor this bound adds to the cells, the rules,
-        // beside the policy alone (plan 025 decision #198).
+        // beside the policy alone.
         assert_eq!(
             observed(&over.evaluation)
                 .into_iter()

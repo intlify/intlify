@@ -32,7 +32,7 @@
 //! candidate; and the collection a reference fails to resolve in. A related
 //! record equal to the primary one is omitted, so a
 //! member that only a redacted key names relates no other member. What 015
-//! leaves open is read as plan 025 records it: a total derived from several
+//! leaves open is read this way: a total derived from several
 //! configuration locations is `configuration-value`, with the bound source
 //! alone related; the locale canonicalization data, which validates a
 //! spelling rather than being compared with it, is not related; a Target

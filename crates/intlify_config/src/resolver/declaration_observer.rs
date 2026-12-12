@@ -332,10 +332,9 @@ impl<'a> DeclarationObserver<'a> {
         Ok(())
     }
 
-    /// The selector `input`, under the Safe Origin Kind the entry fixes for
-    /// it, projected under its final authority `authority`, beside
-    /// the declarations when they are `available` (plan 025 interpretation #215).
-    /// A selector past the bound names no declaration.
+    /// The selector `input`, under the Safe Origin Kind the entry fixes for it,
+    /// projected under its final authority `authority`, beside the declarations
+    /// when they are `available`. A selector past the bound names no declaration.
     ///
     /// # Errors
     ///

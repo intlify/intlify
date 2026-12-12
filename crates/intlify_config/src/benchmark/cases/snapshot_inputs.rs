@@ -2,13 +2,12 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The formal Snapshots a binding submits for `programmatic_snapshot_admission`:
-//! the value of each recipe a `file_decode_and_source_map` case
-//! materializes, other than the padded one, whose value is Minimal's, so a
-//! file and a Snapshot of one value pair; Minimal's value
-//! holding rejected-node markers, which the boundary admits and no document
-//! holds; and Minimal's value with a long string as its last
-//! node in traversal order, whose envelope can be represented one over its
-//! bound (plan 025 decision #325).
+//! the value of each recipe a `file_decode_and_source_map` case materializes,
+//! other than the padded one, whose value is Minimal's, so a file and a Snapshot
+//! of one value pair; Minimal's value holding rejected-node markers, which the
+//! boundary admits and no document holds; and Minimal's value with a long string
+//! as its last node in traversal order, whose envelope can be represented one
+//! over its bound.
 //!
 //! A Snapshot's tree is what the file's bytes spell: each object's members in
 //! the order the file writes them, so the reversed recipe submits them
@@ -39,16 +38,15 @@ use super::workflow_inputs::ROOM;
 use super::{LimitKind, Recipe};
 
 /// Each `bootstrapOnly.snapshot` bound with edges, in the table's order, and
-/// the first recipe whose count of it is over its minimum, so that an
-/// Admitted Implementation Capability can hold both the count and one under
-/// it, and whose first-over Snapshot the boundary admits.
-/// One under a recipe's envelope, the first overrun is its last node in
-/// traversal order, which in the recipes before `TrailingString` frames
-/// shorter than the terminal marker taking its place, so the Snapshot is over
-/// the bound it names. `maxSingleMarkerCanonicalBytes` has no edge:
-/// no marker frames as long as its minimum, and the terminal marker frames
-/// longer than any ordinary one it would take the place of (plan 025
-/// decisions #132, #134, #263, and #325).
+/// the first recipe whose count of it is over its minimum, so that an Admitted
+/// Implementation Capability can hold both the count and one under it, and
+/// whose first-over Snapshot the boundary admits. One under a recipe's
+/// envelope, the first overrun is its last node in traversal order, which in
+/// the recipes before `TrailingString` frames shorter than the terminal marker
+/// taking its place, so the Snapshot is over the bound it names.
+/// `maxSingleMarkerCanonicalBytes` has no edge: no marker frames as long as its
+/// minimum, and the terminal marker frames longer than any ordinary one it
+/// would take the place of.
 pub(in crate::benchmark) const EDGES: [(LimitKind, SnapshotRecipe); 8] = [
     (LimitKind::SnapshotNodes, SnapshotRecipe::Minimal),
     (LimitKind::SnapshotDepth, SnapshotRecipe::Minimal),
@@ -301,10 +299,10 @@ fn tree_of(
 }
 
 /// A file document's value as a binding submits it: each object's members in
-/// the order their keys' tokens have in the file, and each number as its
-/// token reads. Built without recursion, each node after the nodes it holds,
-/// which a preorder walk lists after it, so a tree as deep as a file can be
-/// cannot exhaust the stack (plan 025 decision #298).
+/// the order their keys' tokens have in the file, and each number as its token
+/// reads. Built without recursion, each node after the nodes it holds, which a
+/// preorder walk lists after it, so a tree as deep as a file can be cannot
+/// exhaust the stack.
 fn submitted(doc: &MaterializedDocument) -> Option<SubmittedNode> {
     let mut preorder = Vec::new();
     let mut pending = vec![doc.root()];
@@ -492,9 +490,8 @@ mod tests {
         assert!(*admitted.root() == canonical);
     }
 
-    /// Plan 025 decision #298: a file far deeper than any recipe's is
-    /// submitted and admitted with no recursion over its depth, which on a
-    /// test thread's stack would overflow.
+    /// A file far deeper than any recipe's is submitted and admitted with no
+    /// recursion over its depth, which on a test thread's stack would overflow.
     #[test]
     fn a_deep_value_is_submitted_without_recursion() {
         const DEPTH: usize = 100_000;
@@ -549,16 +546,14 @@ mod tests {
         read_report(Some(&report), &bounded(bound, limit)).map(|_| ())
     }
 
-    /// Plan 025 decisions #132, #263, and #325: every
-    /// bound but `maxSingleMarkerCanonicalBytes` has edges, in the table's
-    /// order, each on the first recipe whose count of it is over the bound's
-    /// minimum, so the limit one under it is admissible too, and whose
-    /// first-over Snapshot the boundary admits.
-    /// Only the envelope's passes recipes over: from `LongString` on, those
-    /// that reach its minimum frame their last node in traversal order
-    /// shorter than the terminal marker that takes its place, so their
-    /// first-over Snapshot is over the bound. A file entry's bound names no
-    /// Snapshot bound.
+    /// Every bound but `maxSingleMarkerCanonicalBytes` has edges, in the
+    /// table's order, each on the first recipe whose count of it is over the
+    /// bound's minimum, so the limit one under it is admissible too, and whose
+    /// first-over Snapshot the boundary admits. Only the envelope's passes
+    /// recipes over: from `LongString` on, those that reach its minimum frame
+    /// their last node in traversal order shorter than the terminal marker that
+    /// takes its place, so their first-over Snapshot is over the bound. A file
+    /// entry's bound names no Snapshot bound.
     #[test]
     fn each_edge_is_on_the_first_recipe_that_reaches_it() {
         use SnapshotRecipe as R;
@@ -670,12 +665,11 @@ mod tests {
         }
     }
 
-    /// Plan 025 decision #263: each edge's case is
-    /// admitted under its bound at the count its recipe's unbounded case
-    /// reports, or one under it, and every other bound at the room. The
-    /// exact edge admits the recipe's Snapshot. The first-over edge's holds
-    /// the recipe's nodes in traversal order up to the first one that takes
-    /// the count over the limit, in whose place the marker of the bound
+    /// Each edge's case is admitted under its bound at the count its recipe's
+    /// unbounded case reports, or one under it, and every other bound at the
+    /// room. The exact edge admits the recipe's Snapshot. The first-over edge's
+    /// holds the recipe's nodes in traversal order up to the first one that
+    /// takes the count over the limit, in whose place the marker of the bound
     /// stands, its witness one over the limit.
     #[test]
     fn each_edge_is_at_its_count_or_its_first_overrun() {

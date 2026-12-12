@@ -170,8 +170,8 @@ mod tests {
     /// The resolver acquires nothing: no module of it reads a file, reaches the
     /// network, the environment, or another process, or embeds a file. Its
     /// inputs are values its caller already acquired, so it can query no Store
-    /// and hold no credential either (plan 017's exit criteria for Phase 3).
-    /// Tests may read fixtures; the scan leaves them out.
+    /// and hold no credential either. Tests may read fixtures; the scan leaves
+    /// them out.
     #[test]
     fn no_resolver_module_reads_files_the_network_the_environment_or_processes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

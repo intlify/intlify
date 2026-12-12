@@ -18,24 +18,22 @@
 //!
 //! The checks under the capability observe their Findings beside the
 //! capability's bound: those of the collection at its root, or at each member
-//! past one artifact's bound under a key that keeps only its JSON type
-//! (plan 025 interpretation #200), and those of the selected
-//! declaration's references at the declaration, or at each reference's value,
-//! in the file Phase 1 read. After selection, the
-//! work bounds and the body are observed at the chosen candidate, beside the
+//! past one artifact's bound under a key that keeps only its JSON type, and
+//! those of the selected declaration's references at the declaration, or at
+//! each reference's value, in the file Phase 1 read. After selection, the work
+//! bounds and the body are observed at the chosen candidate, beside the
 //! selected reference and, for a work bound, the capability's bootstrap bound
-//! or, for the body, the pins where they do not authenticate the candidate;
-//! the comparison is observed at the admitted Policy, beside the reference and
-//! the capability's bound it needs more of. Candidate
-//! selection observes a reference that names nothing admissible at the
-//! reference, beside what it compared the reference with, and each occurrence
-//! of a selected group at the member, beside the reference. The
-//! rechecks are observed beside the admitted Policy that supplies the bound:
-//! the `artifactAdmission` ones where their checks under the
-//! capability are, and the `configurationInput` ones at the materialized
-//! root, each string past the bound, the declarations, each declared Profile
-//! ID's key, or the selector under the policy's bound.
-//! Every Finding of Phase 4 carries occurrence Evidence.
+//! or, for the body, the pins where they do not authenticate the candidate; the
+//! comparison is observed at the admitted Policy, beside the reference and the
+//! capability's bound it needs more of. Candidate selection observes a
+//! reference that names nothing admissible at the reference, beside what it
+//! compared the reference with, and each occurrence of a selected group at the
+//! member, beside the reference. The rechecks are observed beside the admitted
+//! Policy that supplies the bound: the `artifactAdmission` ones where their
+//! checks under the capability are, and the `configurationInput` ones at the
+//! materialized root, each string past the bound, the declarations, each
+//! declared Profile ID's key, or the selector under the policy's bound. Every
+//! Finding of Phase 4 carries occurrence Evidence.
 
 use std::collections::BTreeMap;
 
@@ -288,8 +286,8 @@ pub(crate) struct DeclarationReferences<'a> {
 /// reference and has no entry.
 pub(crate) struct PolicyReferences<'a> {
     pub(crate) slots: Vec<(PolicySlot, Admitted<&'a PolicyReference>)>,
-    /// The object's own checks: an undeclared member is in no slot, so it
-    /// stops no reference, and both semantic groups wait on it (plan 025 interpretation #346).
+    /// The object's own checks: an undeclared member is in no slot, so it stops no reference,
+    /// and both semantic groups wait on it.
     pub(crate) object: Admitted<()>,
 }
 
@@ -524,9 +522,9 @@ impl Stage<'_> {
             .transpose()
     }
 
-    /// What this stage's unit of a member key observes past one artifact's
-    /// `bound`: each member under the key, with its canonical bytes, at the
-    /// member no Set admitted, beside what supplies the bound (plan 025 interpretation #200).
+    /// What this stage's unit of a member key observes past one artifact's `bound`: each
+    /// member under the key, with its canonical bytes, at the member no Set admitted, beside
+    /// what supplies the bound.
     fn at_members(
         self,
         members: &[&FormalMember],
@@ -621,12 +619,12 @@ struct Inspected {
 
 /// Phase 4. The bounds over the collection need nothing earlier, so they are
 /// checked whatever the selection; the reference bounds need the selected
-/// declaration's fields; the decision needs the `resourceLimits` reference,
-/// every collection bound, and that reference's own bytes; the comparison
-/// needs the admitted policy; and each recheck needs the compatible policy and
-/// what it measures. A reference that failed structural admission has no bytes
-/// the bounds protect, so it holds no confirmation back; a recheck's Finding
-/// does, and so does a complete input it cannot measure (plan 025 decision #342).
+/// declaration's fields; the decision needs the `resourceLimits` reference, every
+/// collection bound, and that reference's own bytes; the comparison needs the
+/// admitted policy; and each recheck needs the compatible policy and what it
+/// measures. A reference that failed structural admission has no bytes the bounds
+/// protect, so it holds no confirmation back; a recheck's Finding does, and so
+/// does a complete input it cannot measure.
 pub(crate) fn admit_resource_policy(
     evaluation: &mut Evaluation,
     capability: &ImplementationCapability,
@@ -744,8 +742,8 @@ fn admit_and_compare(
         }
         _ => None,
     };
-    // A member that selection compares establishes a tuple, so it is an
-    // envelope, a JSON object, which no Set admitted (plan 025 interpretation #200).
+    // A member that selection compares establishes a tuple, so it is an envelope, a
+    // JSON object, which no Set admitted.
     let envelope = ComponentPath::artifact_member(Key::Unsafe(JsonType::Object))
         .map(EvidenceProjection::resolver_input)?;
     let root = collection_root()?;
@@ -757,7 +755,7 @@ fn admit_and_compare(
                 .map_err(|rejected| rejection(rejected, reference.as_ref(), (&envelope, &root)))
         },
     )?;
-    // The chosen candidate, which no Set admitted yet (plan 025 interpretation #200).
+    // The chosen candidate, which no Set admitted yet.
     let chosen = selected
         .as_ref()
         .ok()
@@ -1274,12 +1272,12 @@ fn body_bounds(
 }
 
 /// Each reference's own bytes: whether the `resourceLimits` reference's hold,
-/// and whether every one that has bytes does. The selected reference is
-/// checked from what selection admitted, even when the rest of `policies` was
-/// not. One without bytes waits on why, and holds nothing back.
-/// Without a selected declaration each slot still names its unit, which waits
-/// on what held the selection back (plan 025 interpretation #220).
-/// The units commit in canonical order whatever order they run in.
+/// and whether every one that has bytes does. The selected reference is checked
+/// from what selection admitted, even when the rest of `policies` was not. One
+/// without bytes waits on why, and holds nothing back. Without a selected
+/// declaration each slot still names its unit, which waits on what held the
+/// selection back. The units commit in canonical order whatever order they run
+/// in.
 fn each_reference(
     evaluation: &mut Evaluation,
     stage: Stage<'_>,
@@ -2504,10 +2502,10 @@ mod tests {
         }
     }
 
-    /// Each member past one artifact's bound is observed at the member, under
-    /// a key that keeps only its JSON type, beside the capability's bound: two
+    /// Each member past one artifact's bound is observed at the member, under a
+    /// key that keeps only its JSON type, beside the capability's bound: two
     /// bodies of one tuple are two occurrences of one Finding, told apart by
-    /// their ordinals (plan 025 interpretation #200).
+    /// their ordinals.
     #[test]
     fn each_member_past_one_artifacts_bound_is_observed_at_the_member() {
         let mut inputs = Inputs::new();
@@ -2741,8 +2739,7 @@ mod tests {
     }
 
     /// Each work bound after selection is observed at the chosen candidate,
-    /// beside the selected reference and the capability's bootstrap bound
-    /// (plan 025 interpretation #200).
+    /// beside the selected reference and the capability's bootstrap bound.
     #[test]
     fn each_work_bound_after_selection_is_observed_at_the_candidate() {
         for (check, work_bound, total) in bootstrap_totals().into_iter().skip(1) {
@@ -2979,7 +2976,7 @@ mod tests {
 
     /// A selector past the policy's bound is rechecked under it, its final
     /// projection authority, as over the limit, beside the declarations when
-    /// they are available and the policy (plan 025 interpretation #215).
+    /// they are available and the policy.
     #[test]
     fn a_selector_past_the_policy_bound_is_rechecked_over_the_limit() {
         let at = recheck(PolicySubject::Selector);
@@ -3064,8 +3061,7 @@ mod tests {
     }
 
     /// Each member past one artifact's bound under the admitted policy is
-    /// observed at the member, as under the capability, beside the policy
-    /// (plan 025 interpretation #200).
+    /// observed at the member, as under the capability, beside the policy.
     #[test]
     fn each_member_past_one_artifacts_recheck_is_observed_at_the_member() {
         let (inputs, policy) = rechecking(|limits| {
@@ -4014,7 +4010,7 @@ mod tests {
             keys(&work)
         );
         // A reference that failed waits alone: the count and the total hold
-        // over the others (plan 025 decision #342).
+        // over the others.
         assert_eq!(
             waits_on(
                 &evaluation,

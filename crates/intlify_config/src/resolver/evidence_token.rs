@@ -788,8 +788,7 @@ mod tests {
         }
     }
 
-    /// Components with one record build one token record (plan 025
-    /// interpretation #239).
+    /// Components with one record build one token record.
     #[test]
     fn components_with_one_record_build_one_token_record() {
         let cases = every_kind();

@@ -21,18 +21,16 @@
 //! is outside the JSON-compatible domain, and each root-value bound the
 //! complete value exceeds, the single-string bound as its first-over witness.
 //!
-//! Every candidate is observed through the file's Entry Source Evidence:
-//! the file's bytes with neither path nor span, the parser's
-//! tokens and a syntax or UTF-8 failure at the span that stopped parsing, a
-//! duplicate member at its key, beside every other member of its name,
-//! a value outside the domain at its token, a total at the root,
-//! and a string past the single-string bound at its token. A path is the
-//! fact's internal path with each member classified, so no unsafe name is
-//! retained, and a bound is observed beside the capability's
-//! bound it exceeds. A Logical input path is projected only within the path
-//! bounds path admission applies, past which it would be absent, so a
-//! candidate holds no path past them, only its size, which those bounds count
-//! (plan 025 decision #299).
+//! Every candidate is observed through the file's Entry Source Evidence: the
+//! file's bytes with neither path nor span, the parser's tokens and a syntax or
+//! UTF-8 failure at the span that stopped parsing, a duplicate member at its
+//! key, beside every other member of its name, a value outside the domain at
+//! its token, a total at the root, and a string past the single-string bound at
+//! its token. A path is the fact's internal path with each member classified,
+//! so no unsafe name is retained, and a bound is observed beside the
+//! capability's bound it exceeds. A Logical input path is projected only within
+//! the path bounds path admission applies, past which it would be absent, so a
+//! candidate holds no path past them, only its size, which those bounds count.
 
 use std::sync::Arc;
 
@@ -216,9 +214,9 @@ impl ConfigurationEntry for EntryFile<'_> {
 }
 
 impl EntryFile<'_> {
-    /// Entry Source Evidence at the internal path `path` when one was
-    /// established, the root when it has no step, and at `span`, its Logical
-    /// input path projected only within the path bounds of `paths` (plan 025 decision #299).
+    /// Entry Source Evidence at the internal path `path` when one was established, the root
+    /// when it has no step, and at `span`, its Logical input path projected only within the
+    /// path bounds of `paths`.
     fn evidence(
         &self,
         path: Option<&[PathStep]>,
@@ -260,11 +258,11 @@ impl EntryFile<'_> {
 /// Phase 1 over `file`, under the bounds `limits` the Admitted Implementation
 /// Capability gives `bootstrapOnly.rawInput` and
 /// `policyComparable.configurationInput`: the materialized document, or the
-/// causes of its absence, which are the blocking Findings of Phase 1 the
-/// Shared projection is unavailable for. A candidate's Logical
-/// input path is projected only within the path bounds of `paths`, the
-/// capability's `bootstrapOnly.evidenceMetadata`, under which path admission
-/// would leave it absent (plan 025 decision #299).
+/// causes of its absence, which are the blocking Findings of Phase 1 the Shared
+/// projection is unavailable for. A candidate's Logical input path is projected
+/// only within the path bounds of `paths`, the capability's
+/// `bootstrapOnly.evidenceMetadata`, under which path admission would leave it
+/// absent.
 ///
 /// # Errors
 ///
@@ -1267,12 +1265,11 @@ mod tests {
             .collect()
     }
 
-    /// A duplicate's Logical input path is projected
-    /// only within the path bounds, for its primary and every related
-    /// Evidence alike. Past them each keeps only its size, measured as the
-    /// projected path would be, and path admission leaves each candidate as
-    /// it would have left the projected one, while a path within them is
-    /// kept (plan 025 decision #299).
+    /// A duplicate's Logical input path is projected only within the path
+    /// bounds, for its primary and every related Evidence alike. Past them each
+    /// keeps only its size, measured as the projected path would be, and path
+    /// admission leaves each candidate as it would have left the projected one,
+    /// while a path within them is kept.
     #[test]
     fn a_duplicates_path_past_a_path_bound_is_never_projected() {
         let source = br#"{"profiles":{"app":{"x":1,"x":2}},"schemaVersion":0,"schemaVersion":0}"#;

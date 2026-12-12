@@ -214,8 +214,8 @@ fn measured(segments: &[Segment]) -> Vec<PathSegment> {
 }
 
 /// What 015's path bounds count of a projected path: its segments, and the
-/// length of `C` of the view Evidence retains it as, each token written
-/// without a collision ordinal (plan 025 interpretations #234 and #238).
+/// length of `C` of the view Evidence retains it as, each token written without
+/// a collision ordinal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PathSize {
     pub(crate) segments: u64,
@@ -271,9 +271,9 @@ impl InputPath {
     }
 
     /// What the path bounds count of the path `steps` project to, the
-    /// [`Self::size`] of their projection under any origin, without
-    /// projecting it: a redacted member is measured as a token without a
-    /// collision ordinal whatever its origin (plan 025 decision #299).
+    /// [`Self::size`] of their projection under any origin, without projecting
+    /// it: a redacted member is measured as a token without a collision ordinal
+    /// whatever its origin.
     pub(crate) fn measure(steps: &[Step<'_>]) -> PathSize {
         let segments: Vec<PathSegment> = steps
             .iter()
@@ -1101,8 +1101,7 @@ mod tests {
     /// A path's size is its segments and the length of `C` of its retained
     /// view, each token written as one without a collision ordinal is, so a
     /// collision adds nothing; an exact pointer's segments are its reference
-    /// tokens, which an escaped `/` does not separate (plan 025
-    /// interpretations #234 and #238).
+    /// tokens, which an escaped `/` does not separate.
     #[test]
     fn a_path_is_measured_as_evidence_retains_it_without_collision_ordinals() {
         let bytes = |view: &serde_json::Value| encoded_length(view).unwrap();
@@ -1147,7 +1146,7 @@ mod tests {
 
     /// Steps are measured as their projection is under either origin that
     /// supplies a Logical input path: the root, each kind of segment, a name
-    /// that needs escaping, and a mixed path (plan 025 decision #299).
+    /// that needs escaping, and a mixed path.
     #[test]
     fn steps_are_measured_as_their_projection_is() {
         let paths: [&[Step<'_>]; 7] = [

@@ -262,8 +262,8 @@ pub fn document() -> Value {
             &Node::Marker(Marker::BootstrapLimitExceeded { bound, witness }),
         ));
     }
-    // The largest witness is one over the largest bound, `u64::MAX - 1`, so
-    // its U64 has every bit set (plan 025 decision #297).
+    // The largest witness is one over the largest bound, `u64::MAX - 1`, so its
+    // U64 has every bit set.
     snapshots.push(vector(
         "bootstrap-largest-witness",
         &Node::Marker(Marker::BootstrapLimitExceeded {

@@ -1166,10 +1166,10 @@ pub(super) fn declarations() -> Vec<Declaration> {
             ));
         }
     }
-    // Append the construction-root bounds without changing any of the 318
-    // rows: each bound the committed input can be grown to, and one past it
-    // where that is reachable (plan 025, #134); then, without changing any
-    // of those 343 rows, the two validation-work bounds.
+    // Append the construction-root bounds without changing any of the 318 rows:
+    // each bound the committed input can be grown to, and one past it where
+    // that is reachable; then, without changing any of those 343 rows, the two
+    // validation-work bounds.
     for (limit, first_over) in construction_inputs::EDGES
         .into_iter()
         .chain(construction_inputs::VALIDATION_WORK_EDGES)
@@ -1196,7 +1196,7 @@ pub(super) fn declarations() -> Vec<Declaration> {
     }
     // Append 015's Shared projection stage without changing any of the 347
     // rows: one file entry's complete invocation of each recipe with a value,
-    // whose Shared domain commits whole (plan 025 decisions #34 and #255).
+    // whose Shared domain commits whole.
     for recipe in EvidenceRecipe::VALUED {
         cases.push(declaration(
             Operation::SharedEvidence,
@@ -1206,8 +1206,7 @@ pub(super) fn declarations() -> Vec<Declaration> {
         ));
     }
     // Then its Entry projection stage over each recipe, the ones without a
-    // value too, whose Entry domain commits whole (plan 025 decisions #260
-    // and #264).
+    // value too, whose Entry domain commits whole.
     for recipe in EvidenceRecipe::ENTRY {
         cases.push(declaration(
             Operation::EntryEvidence,
@@ -1217,7 +1216,7 @@ pub(super) fn declarations() -> Vec<Declaration> {
         ));
     }
     // Then outcome finalization over each recipe: the example checked, and
-    // every other recipe blocked (plan 025 decision #262).
+    // every other recipe blocked.
     for recipe in EvidenceRecipe::ALL {
         cases.push(declaration(
             Operation::OutcomeFinalization,
@@ -1231,8 +1230,8 @@ pub(super) fn declarations() -> Vec<Declaration> {
         ));
     }
     // Then the exact and first-over edges of each bound the Shared projection
-    // stage counts: at the count the Shared domain commits whole, and one
-    // under it the bound exhausts it (plan 025 decisions #256 and #263).
+    // stage counts: at the count the Shared domain commits whole, and one under
+    // it the bound exhausts it.
     for (limit, recipe) in evidence_inputs::SHARED_EDGES {
         for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
             let mut case = declaration(
@@ -1250,8 +1249,8 @@ pub(super) fn declarations() -> Vec<Declaration> {
         }
     }
     // Then the exact and first-over edges of each bound the Entry projection
-    // stage counts: at the count the Entry domain commits whole, and one
-    // under it the bound exhausts it (plan 025 decisions #256 and #264).
+    // stage counts: at the count the Entry domain commits whole, and one under
+    // it the bound exhausts it.
     for (limit, recipe) in evidence_inputs::ENTRY_EDGES {
         for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
             let mut case = declaration(
@@ -1268,17 +1267,14 @@ pub(super) fn declarations() -> Vec<Declaration> {
             cases.push(case);
         }
     }
-    // Append one file entry's complete invocation of each recipe without
-    // changing any of the 413 rows: from the pre-invocation admission of what
-    // a binding submits through the outcome, on the resolver preparation
-    // constructed and every interval reuses, the example checked and every
-    // other recipe blocked. No bound has an edge here: a first-over
-    // pre-invocation bound refuses the set, which is no outcome (plan 025 decisions #34 and #316).
-    // Then, without changing any of those
-    // 419 rows, the same invocations on a resolver constructed before each
-    // start mark, and on the prepared one right after it resolved the
-    // Blocked recipe before each start mark, whose outcomes are the reused
-    // one's (plan 025 decision #33).
+    // Append one file entry's complete invocation of each recipe without changing any of the 413
+    // rows: from the pre-invocation admission of what a binding submits through the outcome, on
+    // the resolver preparation constructed and every interval reuses, the example checked and
+    // every other recipe blocked. No bound has an edge here: a first-over pre-invocation bound
+    // refuses the set, which is no outcome. Then, without changing any of those 419 rows, the same
+    // invocations on a resolver constructed before each start mark, and on the prepared one right
+    // after it resolved the Blocked recipe before each start mark, whose outcomes are the reused
+    // one's.
     for resolver in [
         ResolverState::Reused,
         ResolverState::Fresh,
@@ -1298,12 +1294,11 @@ pub(super) fn declarations() -> Vec<Declaration> {
         }
     }
     // Append the admission of an already constructed Snapshot through its
-    // document without changing any of the 431 rows: the value of each
-    // recipe a file materialization case materializes but the padded one,
-    // whose file case it pairs with, and Minimal's value holding rejected
-    // markers, admitted with no document (plan 025 decision #316);
-    // then, without changing any of those 443 rows, Minimal's
-    // value ending with a long string (plan 025 decision #325).
+    // document without changing any of the 431 rows: the value of each recipe a
+    // file materialization case materializes but the padded one, whose file
+    // case it pairs with, and Minimal's value holding rejected markers,
+    // admitted with no document; then, without changing any of those 443 rows,
+    // Minimal's value ending with a long string.
     for recipe in SnapshotRecipe::ALL {
         cases.push(declaration(
             Operation::ProgrammaticSnapshotAdmission,
@@ -1318,9 +1313,8 @@ pub(super) fn declarations() -> Vec<Declaration> {
     }
     // Then, without changing any of those 444 rows, the exact and first-over
     // edges of each `bootstrapOnly.snapshot` bound a recipe reaches: at the
-    // count of the recipe's Snapshot, admitted as it is, and one under it,
-    // with the terminal marker where a binding finds the first overrun
-    // (plan 025 decisions #132, #263, and #325).
+    // count of the recipe's Snapshot, admitted as it is, and one under it, with
+    // the terminal marker where a binding finds the first overrun.
     for (limit, recipe) in snapshot_inputs::EDGES {
         for edge in [LimitEdge::Exact, LimitEdge::FirstOver] {
             let mut case = declaration(
@@ -1337,11 +1331,11 @@ pub(super) fn declarations() -> Vec<Declaration> {
             cases.push(case);
         }
     }
-    // Append one programmatic entry's complete invocation of each recipe
-    // without changing any of the 460 rows: through the admission of the
-    // formal Snapshot of the value a recipe's file spells, which pairs with
-    // that file's case, or the example's value holding an ordinary marker, on
-    // a resolver in each state the file entry's cases run on (plan 025 decision #316).
+    // Append one programmatic entry's complete invocation of each recipe without
+    // changing any of the 460 rows: through the admission of the formal Snapshot of
+    // the value a recipe's file spells, which pairs with that file's case, or the
+    // example's value holding an ordinary marker, on a resolver in each state the file
+    // entry's cases run on.
     for resolver in [
         ResolverState::Reused,
         ResolverState::Fresh,
@@ -1362,10 +1356,10 @@ pub(super) fn declarations() -> Vec<Declaration> {
     }
     // Then, without changing any of those 475 rows, 015's Evidence
     // materialization stages over one programmatic entry's invocation, whose
-    // entry kind each case names: the Shared projection stage over each
-    // recipe with a value, the Entry projection stage over each but the one
-    // its file's cases leave to the Shared edges, and outcome finalization
-    // over each, the example checked (plan 025 decision #255).
+    // entry kind each case names: the Shared projection stage over each recipe
+    // with a value, the Entry projection stage over each but the one its file's
+    // cases leave to the Shared edges, and outcome finalization over each, the
+    // example checked.
     let programmatic = [
         (Operation::SharedEvidence, &ProgrammaticRecipe::VALUED[..]),
         (Operation::EntryEvidence, &ProgrammaticRecipe::ENTRY[..]),
@@ -1387,9 +1381,9 @@ pub(super) fn declarations() -> Vec<Declaration> {
             ));
         }
     }
-    // Then, without changing any of those 487 rows, the replay of the
-    // Materialized Resolution Input Set of one file entry's invocation of
-    // each replay recipe, on the resolver that invocation ran on (plan 025 decisions #34 and #316).
+    // Then, without changing any of those 487 rows, the replay of the Materialized Resolution Input
+    // Set of one file entry's invocation of each replay recipe, on the resolver that invocation ran
+    // on.
     for recipe in ReplayRecipe::ALL {
         cases.push(declaration(
             Operation::MaterializedReresolution,

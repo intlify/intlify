@@ -452,7 +452,7 @@ fn every_projection_declares_the_common_dimensions_it_serializes() {
         assert_eq!(common.memory_domain, None);
         assert!(value.get("memoryObservationDomain").is_none());
         // Only an Evidence stage's case, whose cost both entry kinds have,
-        // declares its entry kind (plan 025 decision #255).
+        // declares its entry kind.
         let evidence = projection.owner_phase == "profile_evidence_materialize";
         let programmatic = value["variant"]["recipe"]
             .get("programmatic-evidence")
@@ -463,8 +463,8 @@ fn every_projection_declares_the_common_dimensions_it_serializes() {
             evidence.then(|| json!(entry)).as_ref()
         );
         // Only a complete invocation's case, which runs on a resolver in a
-        // declared state, names that state, as its recipe does (plan 025
-        // decision #33); a replay's resolver is no variant of its own.
+        // declared state, names that state, as its recipe does; a replay's
+        // resolver is no variant of its own.
         let replay = projection.owner_cost == "materialized_reresolution";
         let e2e = projection.owner_phase == "profile_resolve_e2e" && !replay;
         let resolver = value["variant"].get("resolver");

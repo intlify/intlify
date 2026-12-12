@@ -16,16 +16,13 @@
 //! A checked or a blocked outcome is an expected result; a refused set or a
 //! resolver defect is a benchmark failure.
 //!
-//! `file_entry_complete_workflow` and `programmatic_entry_complete_workflow`
-//! measure that path on a resolver in one of three states (plan 025 decision #33): constructed before each
-//! start mark from the input its preparation constructed from, the one its
-//! preparation constructed and every interval reuses, or that one right after
-//! it resolved the Blocked recipe's same entry before each start mark, which
-//! shows the invocation reset. Its identity is derived
-//! before the start mark. The submission, the slot for the admitted set, and
-//! the storage the outcome borrows are made before it; the outcome and the
-//! Materialized Resolution Input Set beside it are copied out after the end
-//! mark, and what the interval admitted is counted then.
+//! `file_entry_complete_workflow` and `programmatic_entry_complete_workflow` measure that path on a
+//! resolver in one of three states: constructed before each start mark from the input its preparation
+//! constructed from, the one its preparation constructed and every interval reuses, or that one right
+//! after it resolved the Blocked recipe's same entry before each start mark, which shows the invocation
+//! reset. Its identity is derived before the start mark. The submission, the slot for the admitted set,
+//! and the storage the outcome borrows are made before it; the outcome and the Materialized Resolution
+//! Input Set beside it are copied out after the end mark, and what the interval admitted is counted then.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -81,11 +78,10 @@ use super::quantity::Quantity;
 const ENTRY: &str = "intlify-programmatic-entry.v0:storefront";
 const LOCATOR: &str = "storefront-app";
 
-/// The entry a binding submits. The file is named by [`FILE`], which its
-/// owner marks non-secret, with the revision of its bytes and no locator, as
-/// the Evidence stages' file is; the programmatic entry by [`ENTRY`] at
-/// [`LOCATOR`], its revision the Snapshot's digest, with no call-site
-/// sidecar (plan 025 decision #316).
+/// The entry a binding submits. The file is named by [`FILE`], which its owner
+/// marks non-secret, with the revision of its bytes and no locator, as the
+/// Evidence stages' file is; the programmatic entry by [`ENTRY`] at
+/// [`LOCATOR`], its revision the Snapshot's digest, with no call-site sidecar.
 #[derive(Clone, PartialEq)]
 pub(super) enum RawEntry {
     File {
@@ -261,7 +257,7 @@ where
 }
 
 /// What each repetition of a complete invocation case runs before its start
-/// mark, by the state of the resolver it invokes (plan 025 decision #33).
+/// mark, by the state of the resolver it invokes.
 #[derive(PartialEq)]
 pub(in crate::benchmark) enum Before {
     /// Nothing: the resolver preparation constructed is invoked again.
@@ -270,8 +266,7 @@ pub(in crate::benchmark) enum Before {
     /// from, and invoked once.
     Fresh,
     /// The resolver preparation constructed resolves this submission, of the
-    /// same entry's Blocked recipe, whose outcome must be blocked (plan 025
-    /// decision #316).
+    /// same entry's Blocked recipe, whose outcome must be blocked.
     AfterBlocked(Box<RawInvocation>),
 }
 
@@ -600,13 +595,12 @@ pub(in crate::benchmark) fn require_observable(
 }
 
 /// The outcome's Shared semantic output and its entry-specific Evidence in
-/// separate checksum domains (plan 025 decision #316): the Resolver
-/// Construction Identity, the Shared projection or its absence, a checked
-/// outcome's profile view and bindings with `C(member)` of each, and whether
-/// a Materialized Resolution Input Set came beside the outcome with the digest
-/// of its value in the shared domain, and the Entry projection in the entry
-/// domain. Neither domain names the entry kind, so either entry of one value
-/// can share the shared one.
+/// separate checksum domains: the Resolver Construction Identity, the Shared
+/// projection or its absence, a checked outcome's profile view and bindings
+/// with `C(member)` of each, and whether a Materialized Resolution Input Set
+/// came beside the outcome with the digest of its value in the shared domain,
+/// and the Entry projection in the entry domain. Neither domain names the entry
+/// kind, so either entry of one value can share the shared one.
 pub(in crate::benchmark) fn observe(resolved: &Resolved) -> Result<Observation, OutputFailure> {
     let retained = require_observable(resolved)?;
     let specification = Specification {
@@ -634,7 +628,7 @@ pub(in crate::benchmark) fn observe(resolved: &Resolved) -> Result<Observation, 
 
 /// Whether `profile` is present, and its view and each binding's tuple and
 /// `C(member)` of its member, as an outcome's and a replay's shared domains
-/// frame them (plan 025 decision #316).
+/// frame them.
 pub(in crate::benchmark) fn frame_profile(
     frame: &mut Frame,
     profile: Option<&(ProfileView, Vec<Binding>)>,
@@ -797,12 +791,11 @@ pub(in crate::benchmark) mod tests {
         require_observable(resolved).unwrap()
     }
 
-    /// plan 025 decision #316: a programmatic entry's
-    /// invocation of the value a file spells frames the Shared domain that
-    /// file's case in the same state does, the Materialized Resolution Input
-    /// Set of that value with it, and an Entry domain of its own. The
-    /// example's value holding a marker has no value: no Shared projection,
-    /// no set, and a blocked outcome.
+    /// A programmatic entry's invocation of the value a file spells frames the
+    /// Shared domain that file's case in the same state does, the Materialized
+    /// Resolution Input Set of that value with it, and an Entry domain of its
+    /// own. The example's value holding a marker has no value: no Shared
+    /// projection, no set, and a blocked outcome.
     #[test]
     fn a_programmatic_entry_shares_the_shared_domain_of_its_files_case() {
         for state in STATES {
@@ -1083,10 +1076,10 @@ pub(in crate::benchmark) mod tests {
         assert_eq!(observe(&resolved).unwrap(), framed);
     }
 
-    /// Plan 025 decision #316: the shared domain tells apart the identity,
-    /// the Shared projection and its terminal state, the profile, each
-    /// binding and its body, and the set and its value, and the entry domain
-    /// the Entry projection; neither tells apart what the other does.
+    /// The shared domain tells apart the identity, the Shared projection and
+    /// its terminal state, the profile, each binding and its body, and the set
+    /// and its value, and the entry domain the Entry projection; neither tells
+    /// apart what the other does.
     #[test]
     fn every_part_of_the_outcome_and_the_set_is_observed_in_its_domain() {
         let resolved = prepared(R::Storefront).resolve().unwrap();

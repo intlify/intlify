@@ -25,16 +25,15 @@
 //! mandatory reserve ([`super::finalization`]).
 //!
 //! The outcome comes in three crate-private stages, which the
-//! `profile_evidence_materialize` benchmark measures one at a time:
-//! the Shared projection, which counts the Shared scope's
-//! Evidence metadata work and plans the Shared domain's slices; the Entry
-//! projection, which then admits the paths of every candidate's Evidence,
-//! counts the complete invocation's work, and plans the Entry domain's; and
-//! outcome finalization, which orders each domain's records, verifies them,
-//! and projects the profile (plan 025 decision #253). The
-//! Shared projection stage reads no entry input, so a replay of a
-//! Materialized Resolution Input Set runs it as an invocation does and then
-//! finalizes the Shared domain alone ([`replayed`]).
+//! `profile_evidence_materialize` benchmark measures one at a time: the Shared
+//! projection, which counts the Shared scope's Evidence metadata work and plans
+//! the Shared domain's slices; the Entry projection, which then admits the
+//! paths of every candidate's Evidence, counts the complete invocation's work,
+//! and plans the Entry domain's; and outcome finalization, which orders each
+//! domain's records, verifies them, and projects the profile. The Shared
+//! projection stage reads no entry input, so a replay of a Materialized
+//! Resolution Input Set runs it as an invocation does and then finalizes the
+//! Shared domain alone ([`replayed`]).
 
 use crate::construction::identity::ConstructionIdentity;
 
@@ -159,14 +158,13 @@ impl<'e> EntryStage<'e, '_> {
 
 /// The outcome of one entry's invocation, which `evaluation` recorded and
 /// `invoked` left ([`super::profile_resolution::invoke_file`] or
-/// [`super::profile_resolution::invoke_programmatic`]), under
-/// `identity`: its three stages in turn, the Shared projection, the Entry
-/// projection, and outcome finalization (plan 025 decision #253).
-/// The subject and evidence tokens `digest` assigns once the
-/// resolver's own Evidence metadata work is within the capability's
+/// [`super::profile_resolution::invoke_programmatic`]), under `identity`: its
+/// three stages in turn, the Shared projection, the Entry projection, and
+/// outcome finalization. The subject and evidence tokens `digest` assigns once
+/// the resolver's own Evidence metadata work is within the capability's
 /// `evidenceMetadata` bounds, and each domain reports under the capability's
-/// `policyComparable` bounds until Phase 4 admits a Resource Limit Policy,
-/// and under the Policy's from then on.
+/// `policyComparable` bounds until Phase 4 admits a Resource Limit Policy, and
+/// under the Policy's from then on.
 ///
 /// # Errors
 ///
@@ -185,12 +183,11 @@ pub(crate) fn outcome<'e, 's, Id: AsRef<str>>(
     finalize(entry, evaluation, invoked, identity, invocation)
 }
 
-/// The Shared projection stage: the Evidence metadata work of the Shared
-/// scope of the invocation `evaluation` recorded and `invoked` left, whose
-/// subject tokens `digest` assigns once it is within the capability's
-/// `evidenceMetadata` bounds, and then the slices of the Shared domain
-/// (plan 025 decision #253). Without a value no unit
-/// reports into the Shared domain, which then commits nothing.
+/// The Shared projection stage: the Evidence metadata work of the Shared scope
+/// of the invocation `evaluation` recorded and `invoked` left, whose subject
+/// tokens `digest` assigns once it is within the capability's
+/// `evidenceMetadata` bounds, and then the slices of the Shared domain. Without
+/// a value no unit reports into the Shared domain, which then commits nothing.
 ///
 /// # Errors
 ///
@@ -234,11 +231,11 @@ fn shared_stage<'e, 'a, Id: AsRef<str>>(
     })
 }
 
-/// The Entry projection stage, after the Shared projection stage `stage`:
-/// path admission and the Evidence metadata work of the complete invocation,
-/// whose remaining subject tokens and evidence tokens `digest` assigns once
-/// it is within the capability's `evidenceMetadata` bounds, and then the
-/// slices of the Entry domain (plan 025 decision #253).
+/// The Entry projection stage, after the Shared projection stage `stage`: path
+/// admission and the Evidence metadata work of the complete invocation, whose
+/// remaining subject tokens and evidence tokens `digest` assigns once it is
+/// within the capability's `evidenceMetadata` bounds, and then the slices of
+/// the Entry domain.
 ///
 /// # Errors
 ///
@@ -518,9 +515,9 @@ pub(crate) mod tests {
     }
 
     /// `complete`'s profile without its project default and with a target
-    /// locale that is no locale. The two are independent: the default's
-    /// Finding holds back what inherits it, and Phase 7 still finds the
-    /// target's locale (plan 025 interpretation #252).
+    /// locale that is no locale. The two are independent: the default's Finding
+    /// holds back what inherits it, and Phase 7 still finds the target's
+    /// locale.
     pub(crate) fn blocked() -> Inputs {
         let mut inputs = Inputs::complete();
         let declaration = inputs.declaration();
@@ -625,9 +622,9 @@ pub(crate) mod tests {
     }
 
     /// A Phase 0 Finding blocks the outcome beside a complete Shared
-    /// projection, in which the owner of the group it leaves unestablished
-    /// is not evaluated, its status naming the Entry-owned Phase 0 Finding as
-    /// its cause (plan 025 interpretation #257).
+    /// projection, in which the owner of the group it leaves unestablished is
+    /// not evaluated, its status naming the Entry-owned Phase 0 Finding as its
+    /// cause.
     #[test]
     fn the_shared_projection_names_a_phase_0_finding_as_a_cause() {
         let mut inputs = Inputs::complete();
@@ -715,11 +712,10 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// Past a count of the Shared scope, the Shared projection stage plans no
-    /// slice, and every domain is exhausted at its first unit, each terminal
-    /// Finding naming the bound by its capability path. Past only a count of
-    /// the complete invocation, only the Entry domain is, and the Shared
-    /// projection is the one within every bound (plan 025 decisions #229, #231, #247, and #253).
+    /// Past a count of the Shared scope, the Shared projection stage plans no slice, and every
+    /// domain is exhausted at its first unit, each terminal Finding naming the bound by its
+    /// capability path. Past only a count of the complete invocation, only the Entry domain is,
+    /// and the Shared projection is the one within every bound.
     #[test]
     fn an_evidence_metadata_bound_exhausts_the_domains_of_its_scope() {
         let shared = |unit: &Unit| ReportingDomain::of(unit.phase) == ReportingDomain::Shared;
@@ -868,7 +864,7 @@ pub(crate) mod tests {
 
     /// A structural failure of one reference or target no longer holds the
     /// selection back, and the phases after it run, but a profile needs the
-    /// whole root, so the outcome stays blocked (plan 025 decision #342).
+    /// whole root, so the outcome stays blocked.
     #[test]
     fn a_confirmed_selection_beside_a_structural_failure_stays_blocked() {
         let edits: [fn(&mut Value); 3] = [

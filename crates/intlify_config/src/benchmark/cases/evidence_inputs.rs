@@ -30,11 +30,10 @@ use crate::resolver::specification::SpecificationInput;
 use super::policy_inputs::{capacity, reference_value, selected_policy, tuple_of};
 use super::{LimitEdge, LimitKind};
 
-/// Each bound the Shared projection stage counts itself, and the recipe
-/// whose count of it is at least 2, so that its first-over edge is a bound:
-/// the Finding and cause counts are the blocked recipe's, the others the
-/// example's. A collision comparison under SHA-256 is never counted, so it
-/// has no edge (plan 025 decisions #256 and #263).
+/// Each bound the Shared projection stage counts itself, and the recipe whose
+/// count of it is at least 2, so that its first-over edge is a bound: the
+/// Finding and cause counts are the blocked recipe's, the others the example's.
+/// A collision comparison under SHA-256 is never counted, so it has no edge.
 pub(in crate::benchmark) const SHARED_EDGES: [(LimitKind, EvidenceRecipe); 10] = [
     (LimitKind::SharedFindingOccurrences, EvidenceRecipe::Blocked),
     (LimitKind::SharedFindings, EvidenceRecipe::Blocked),
@@ -72,9 +71,8 @@ pub(in crate::benchmark) const SHARED_EDGES: [(LimitKind, EvidenceRecipe); 10] =
 /// Each bound the Entry projection stage counts itself, and the recipe whose
 /// count of it is at least 2: the Entry Finding, related Evidence, and cause
 /// counts are the inadmissible recipe's, the others the example's, whose
-/// largest path is one Evidence cannot do without. A collision comparison
-/// under SHA-256 is never counted, so it has no edge (plan 025 decisions
-/// #256 and #264).
+/// largest path is one Evidence cannot do without. A collision comparison under
+/// SHA-256 is never counted, so it has no edge.
 pub(in crate::benchmark) const ENTRY_EDGES: [(LimitKind, EvidenceRecipe); 16] = [
     (
         LimitKind::EntryFindingOccurrences,
@@ -431,25 +429,25 @@ pub(in crate::benchmark) enum EvidenceRecipe {
     /// 015's example: no Finding.
     Storefront,
     /// The example without its project default and with an invalid target
-    /// locale: blocking Findings after materialization, neither of which
-    /// holds the other back (plan 025 interpretation #252).
+    /// locale: blocking Findings after materialization, neither of which holds
+    /// the other back.
     Blocked,
     /// The example with [`DENSE`] more targets, each requesting a locale
     /// outside the project's that its Target Profile has no direction for:
     /// many Findings, each of a target of its own.
     Dense,
-    /// The example's file without its last byte, which is no JSON: no value,
-    /// so no unit reports into the Shared domain (plan 025 decision #260).
+    /// The example's file without its last byte, which is no JSON: no value, so
+    /// no unit reports into the Shared domain.
     Malformed,
-    /// The example under a Shared `maxRecords` its Shared records outgrow:
-    /// the Shared domain is exhausted, so the bundle is incomplete and the
-    /// outcome blocked (plan 025 decision #262).
+    /// The example under a Shared `maxRecords` its Shared records outgrow: the
+    /// Shared domain is exhausted, so the bundle is incomplete and the outcome
+    /// blocked.
     Truncated,
     /// The example's file with its project default three times and a locale
     /// string a lone surrogate: two Entry Findings, one of the duplicate
-    /// members, whose two occurrences each relate the other two, and one of
-    /// the string that is no JSON-compatible value, and the statuses that
-    /// wait on both name both as causes; no value (plan 025 decision #264).
+    /// members, whose two occurrences each relate the other two, and one of the
+    /// string that is no JSON-compatible value, and the statuses that wait on
+    /// both name both as causes; no value.
     Inadmissible,
     /// The example under a selected policy whose `maxProfileIdBytes` is
     /// below `app`, which the capability admits: Phase 4 admits the policy,
@@ -1116,10 +1114,10 @@ mod tests {
         }
     }
 
-    /// What counts each edge's bound, and the bound by its group's path and
-    /// its name, written apart from [`EvidenceBound::of`], which the edges'
-    /// preparation reads, so that two bounds counting alike cannot trade
-    /// places unseen (plan 025 decision #295).
+    /// What counts each edge's bound, and the bound by its group's path and its
+    /// name, written apart from [`EvidenceBound::of`], which the edges'
+    /// preparation reads, so that two bounds counting alike cannot trade places
+    /// unseen.
     const COUNTED: [(LimitKind, WorkKind, &str); 42] = [
         (
             LimitKind::SharedFindingOccurrences,
@@ -1419,8 +1417,7 @@ mod tests {
     /// first-over edge on its recipe, one apart: the exact edge's limit is the
     /// count the recipe's unbounded case reports in its logical work, and its
     /// Shared domain commits whole, and the first-over edge's bound exhausts
-    /// the Shared domain, which its terminal Finding names (plan 025 decision
-    /// #263).
+    /// the Shared domain, which its terminal Finding names.
     #[test]
     fn each_shared_edge_sits_at_its_count_and_one_under() {
         use crate::benchmark::operation::{Operation, Output};
@@ -1440,10 +1437,9 @@ mod tests {
 
     /// Each bound the Entry projection stage counts has an exact and a
     /// first-over edge on its recipe, one apart: the exact edge's limit is the
-    /// count the recipe's unbounded Entry case reports in its logical work,
-    /// and its Entry domain commits whole, and the first-over edge's bound
-    /// exhausts the Entry domain, which its terminal Finding names (plan 025
-    /// decision #264).
+    /// count the recipe's unbounded Entry case reports in its logical work, and
+    /// its Entry domain commits whole, and the first-over edge's bound exhausts
+    /// the Entry domain, which its terminal Finding names.
     #[test]
     fn each_entry_edge_sits_at_its_count_and_one_under() {
         use crate::benchmark::operation::{Operation, Output};

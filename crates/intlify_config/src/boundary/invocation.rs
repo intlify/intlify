@@ -6,16 +6,15 @@
 //! exactly one file or programmatic Entry Admission Input Set.
 //!
 //! The three are admitted in stages of their own: the reference at its
-//! boundary, the common set in its step, and the entry in the step of its
-//! kind, each with that step's own order. Every stage is
-//! evaluated whatever the others yield, and each keeps its own typed result,
-//! so several invalid components give several results, never one combined
-//! failure. The entry step reads the capability the common step's
-//! capability boundary admitted, and leaves its bound-reading boundaries
-//! unevaluated only when that boundary refused it, never because another
-//! common component was refused (plan 025 decision #304). The Verification
-//! Input assertion is the trusted setup path's parameter beside the set.
-//! The set exists only when every stage admits its part.
+//! boundary, the common set in its step, and the entry in the step of its kind,
+//! each with that step's own order. Every stage is evaluated whatever the
+//! others yield, and each keeps its own typed result, so several invalid
+//! components give several results, never one combined failure. The entry step
+//! reads the capability the common step's capability boundary admitted, and
+//! leaves its bound-reading boundaries unevaluated only when that boundary
+//! refused it, never because another common component was refused. The
+//! Verification Input assertion is the trusted setup path's parameter beside
+//! the set. The set exists only when every stage admits its part.
 
 use std::sync::Arc;
 
@@ -131,7 +130,7 @@ where
         construction_identity::admit(submitted.construction_identity, identity);
     let common = common::admit(submitted.common, capability, assertion);
     // The capability's own boundary alone decides whether the entry's
-    // bound-reading boundaries are evaluated (plan 025 decision #304).
+    // bound-reading boundaries are evaluated.
     let read = match &common {
         Ok(set) => Some(&set.capability),
         Err(refused) => refused.capability.as_deref(),
@@ -334,7 +333,7 @@ mod tests {
     /// Another refused common component, or the capability's own refused
     /// origin, leaves the capability admitted, so the entry's bound-reading
     /// boundaries are evaluated: an admitted entry has no failures, and a
-    /// refused one its own (plan 025 decision #304).
+    /// refused one its own.
     #[test]
     fn a_refused_component_leaves_the_entry_read_under_the_admitted_capability() {
         let inputs = inputs();

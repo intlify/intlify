@@ -143,8 +143,7 @@ impl LogicalWork {
             self.set(kind, WorkStage::OperationResult, WorkValue::exact(value));
         }
         // A path past its bound ends the count before what path admission
-        // leaves, as a file past its bytes ends it before its value (plan 025
-        // decisions #232 and #265).
+        // leaves, as a file past its bytes ends it before its value.
         let admitted = invocation.admitted;
         for (kind, value) in [
             (

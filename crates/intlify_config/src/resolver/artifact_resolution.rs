@@ -10,13 +10,12 @@
 //! declaration's references against the Set comes after it.
 //!
 //! The collection keeps every submitted occurrence for Finding Occurrence
-//! multiplicity, so a collection check's Finding is observed once
-//! for each occurrence that found it: a member key's checks see
-//! every occurrence of every body under the key, and a conflict group's check
-//! every occurrence of every body in the group. No Set admitted the member,
-//! so each is observed at a `redacted-key` that keeps only a JSON type, and
-//! the occurrences of one type are one presentation component, which the
-//! ordinals count (plan 025 interpretation #200).
+//! multiplicity, so a collection check's Finding is observed once for each
+//! occurrence that found it: a member key's checks see every occurrence of
+//! every body under the key, and a conflict group's check every occurrence of
+//! every body in the group. No Set admitted the member, so each is observed at
+//! a `redacted-key` that keeps only a JSON type, and the occurrences of one
+//! type are one presentation component, which the ordinals count.
 
 use std::collections::BTreeMap;
 
@@ -138,8 +137,8 @@ impl From<ComponentInvariant> for CollectionInvariant {
 }
 
 /// Resolver-input Evidence of a collection member no Set admitted, under a
-/// `redacted-key` that keeps only the member's JSON type: for an envelope
-/// that establishes a tuple, its tuple view's, an object (plan 025 interpretation #200).
+/// `redacted-key` that keeps only the member's JSON type: for an envelope that
+/// establishes a tuple, its tuple view's, an object.
 ///
 /// # Errors
 ///
@@ -149,9 +148,9 @@ pub(crate) fn unadmitted(member: &FormalMember) -> Result<EvidenceProjection, Co
         .map(EvidenceProjection::resolver_input)
 }
 
-/// Resolver-input Evidence of an admitted envelope, a member of the Set or
-/// the Resource Limit Policy bootstrap admitted, under the canonical
-/// exact-reference identity that keys it (plan 025 interpretation #200).
+/// Resolver-input Evidence of an admitted envelope, a member of the Set or the
+/// Resource Limit Policy bootstrap admitted, under the canonical
+/// exact-reference identity that keys it.
 ///
 /// # Errors
 ///
@@ -262,9 +261,9 @@ pub(crate) fn admit_collection<'a>(
             continue;
         };
         let at = unadmitted(first.member)?;
-        // Every body is checked, and each that fails is found once for each
-        // of its occurrences. Bodies under a tuple fail only as invalid
-        // envelopes, so they share one key (plan 025 interpretation #99).
+        // Every body is checked, and each that fails is found once for each of
+        // its occurrences. Bodies under a tuple fail only as invalid envelopes,
+        // so they share one key.
         let admitted = evaluation.check_found(
             member(Check::AdmissibleMember),
             prerequisite.clone(),

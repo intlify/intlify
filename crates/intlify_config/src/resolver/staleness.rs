@@ -39,8 +39,7 @@ use crate::construction::staleness::{
     self as construction, ConstructionComparison, ConstructionContext,
 };
 
-/// How a later invocation compares with an earlier one, by 015's names
-/// (plan 025 decision #124).
+/// How a later invocation compares with an earlier one, by 015's names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Staleness {
     /// One construction, and every logical field and occurrence equal.
@@ -432,9 +431,9 @@ mod tests {
         }
     }
 
-    /// Plan 025 decision #306: span candidates compare as numbers, so a
-    /// sidecar with NaN candidates is `fresh` against itself, whatever NaN it
-    /// holds, `-0` is `+0`, and NaN is no other number.
+    /// Span candidates compare as numbers, so a sidecar with NaN candidates is
+    /// `fresh` against itself, whatever NaN it holds, `-0` is `+0`, and NaN is
+    /// no other number.
     #[test]
     fn span_candidates_compare_as_numbers() {
         let (resolver, raw) = (resolver(), example(|inputs| inputs));
@@ -609,7 +608,7 @@ mod tests {
         assert_eq!(before.checked, after.checked);
     }
 
-    /// Plan 025 decision #124: the four names are 015's.
+    /// The four names are 015's.
     #[test]
     fn the_names_are_015s() {
         let names = [Fresh, ConstructionStale, InvocationStale, Corrupt].map(Staleness::id);

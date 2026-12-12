@@ -9,39 +9,31 @@
 //! checks, which read the admitted Snapshot alone, the JSON-compatible domain
 //! on them, and the five root-value bounds on the domain.
 //!
-//! The boundary admitted at most one bootstrap marker, the terminal one: the
-//! last node in canonical traversal order, its witness its bound's limit plus
-//! one, and the tree without it and the edge that holds it within every
-//! Snapshot bound. Phase 1 counts neither for any bound, so
-//! only the check of the bound the marker names fails, reporting that bound,
-//! its limit, and the witness as an at-least total, and the other eight hold.
-//! Each ordinary marker is a candidate of the
-//! JSON-compatible domain, its reason the marker's. The
-//! domain reports them even when a terminal marker follows, since the values
-//! that prove them stay admitted, and without them passes only once every
-//! Snapshot bound holds, never on a suffix no inspection reached (plan 025 decision #266).
-//! The root-value bounds count the marker-free
-//! tree as they count a file of the same value and report alike,
-//! and a document exists only when every check holds.
+//! The boundary admitted at most one bootstrap marker, the terminal one: the last node in
+//! canonical traversal order, its witness its bound's limit plus one, and the tree without
+//! it and the edge that holds it within every Snapshot bound. Phase 1 counts neither for
+//! any bound, so only the check of the bound the marker names fails, reporting that bound,
+//! its limit, and the witness as an at-least total, and the other eight hold. Each ordinary
+//! marker is a candidate of the JSON-compatible domain, its reason the marker's. The domain
+//! reports them even when a terminal marker follows, since the values that prove them stay
+//! admitted, and without them passes only once every Snapshot bound holds, never on a
+//! suffix no inspection reached. The root-value bounds count the marker-free tree as they
+//! count a file of the same value and report alike, and a document exists only when every
+//! check holds.
 //!
-//! Every candidate is observed through the programmatic entry's Entry Source
-//! Evidence, at the Logical input path the resolver projects from the
-//! position's Snapshot Structural Path, each member classified as for a file,
-//! so no raw key is retained. As for a file, the
-//! path is projected only within the path bounds path admission applies, past
-//! which it would be absent, while the position is kept, since the sidecar
-//! maps a span by it. Positions share their prefixes, as a file's facts'
-//! paths do, so the edges Phase 1 holds grow with the nodes on the
-//! candidates' paths, never with the candidates times their depth (plan 025 decision #299).
-//! A marker and a
-//! string are the values at their positions, a key past the single-string
-//! bound is its member's key, and a total is the root's value. The Evidence
-//! names the call-site source and the span the admitted sidecar maps for the
-//! role that location selects, and without such a span the Programmatic
-//! Entry's identity and locator. A terminal marker
-//! for a key past a string bound stands at the object that owns the key, and
-//! is observed there. A bound is observed beside the capability's
-//! bound it exceeds.
+//! Every candidate is observed through the programmatic entry's Entry Source Evidence, at
+//! the Logical input path the resolver projects from the position's Snapshot Structural
+//! Path, each member classified as for a file, so no raw key is retained. As for a file,
+//! the path is projected only within the path bounds path admission applies, past which it
+//! would be absent, while the position is kept, since the sidecar maps a span by it.
+//! Positions share their prefixes, as a file's facts' paths do, so the edges Phase 1 holds
+//! grow with the nodes on the candidates' paths, never with the candidates times their
+//! depth. A marker and a string are the values at their positions, a key past the
+//! single-string bound is its member's key, and a total is the root's value. The Evidence
+//! names the call-site source and the span the admitted sidecar maps for the role that
+//! location selects, and without such a span the Programmatic Entry's identity and locator.
+//! A terminal marker for a key past a string bound stands at the object that owns the key,
+//! and is observed there. A bound is observed beside the capability's bound it exceeds.
 //!
 //! The phases after Phase 1 observe the entry through [`ProgrammaticEntry`],
 //! which names a value or a key of the document by its locus, under the
@@ -124,8 +116,8 @@ pub(crate) struct SnapshotEntryLimits {
     pub(crate) value: ValueLimits,
 }
 
-/// What Phase 1 observes a Snapshot's candidates through: `entry` and the
-/// path bounds `paths` path admission applies (plan 025 decision #299).
+/// What Phase 1 observes a Snapshot's candidates through: `entry` and the path
+/// bounds `paths` path admission applies.
 struct Observer<'e, 'a> {
     entry: &'e EntrySnapshot<'a>,
     paths: &'e EvidenceMetadataLimits,
@@ -207,11 +199,11 @@ impl ConfigurationEntry for ProgrammaticEntry<'_> {
 }
 
 /// Phase 1 over `entry` under `limits`: the materialized document, or the
-/// causes of its absence, which are the blocking Findings of Phase 1 the
-/// Shared projection is unavailable for. A candidate's Logical
-/// input path is projected only within the path bounds of `paths`, the
-/// capability's `bootstrapOnly.evidenceMetadata`, under which path admission
-/// would leave it absent (plan 025 decision #299).
+/// causes of its absence, which are the blocking Findings of Phase 1 the Shared
+/// projection is unavailable for. A candidate's Logical input path is projected
+/// only within the path bounds of `paths`, the capability's
+/// `bootstrapOnly.evidenceMetadata`, under which path admission would leave it
+/// absent.
 ///
 /// # Errors
 ///
@@ -264,8 +256,7 @@ struct Findings {
     compatible: Option<Found>,
     /// The root-value bounds', in check-rank order, found only without a
     /// marker: a marker holds back every root-value bound, as a file's facts
-    /// do, so none of their candidates would be evaluated (plan 025 decision
-    /// #299).
+    /// do, so none of their candidates would be evaluated.
     bounds: [Option<Found>; 5],
 }
 
@@ -362,11 +353,10 @@ const fn incompatible(reason: MarkerReason) -> Blocking {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Position(usize);
 
-/// The positions a Snapshot's candidates stand at, and those that lead to
-/// them, each entered once after the position that holds it, so candidates
-/// share their common prefixes as a file's facts' paths do (plan 025 decision
-/// #299). An edge holds an actual key, which only the classification and the
-/// sidecar lookup read.
+/// The positions a Snapshot's candidates stand at, and those that lead to them,
+/// each entered once after the position that holds it, so candidates share
+/// their common prefixes as a file's facts' paths do. An edge holds an actual
+/// key, which only the classification and the sidecar lookup read.
 #[derive(Debug, Default)]
 struct Positions<'s>(Vec<(Option<Position>, Edge<'s>)>);
 
@@ -407,8 +397,8 @@ struct Scan<'s> {
     /// The terminal marker, with the bound it names and its witness.
     terminal: Option<(SnapshotBound, u64, Option<Position>)>,
     /// Each string and key longer than `limit`, a key at its member, until a
-    /// marker is found: a marker holds back every root-value bound, so none
-    /// of them would be observed (plan 025 decision #299).
+    /// marker is found: a marker holds back every root-value bound, so none of
+    /// them would be observed.
     long: Vec<(Option<Position>, Located)>,
 }
 
@@ -422,7 +412,7 @@ enum Step<'s> {
 impl<'s> Scan<'s> {
     /// The traversal of the tree at `root` under the single-string bound
     /// `limit`, without recursion, so a Snapshot as deep as the capability
-    /// admits cannot exhaust the stack (plan 025 decision #298).
+    /// admits cannot exhaust the stack.
     fn of(root: &'s Node, limit: Bound) -> Result<Self, EntryInvariant> {
         let mut scan = Self {
             limit,
@@ -1000,10 +990,10 @@ mod tests {
         "schemaVersion": "!maxRejectedMarkers"
     }"#;
 
-    /// Plan 025 decision #266: ordinary markers before
-    /// the terminal marker are reported, one Finding for each reason and an
-    /// occurrence for each marker, and what needs the complete value waits
-    /// on both their Findings and the overrun, as the Shared projection does.
+    /// Ordinary markers before the terminal marker are reported, one Finding
+    /// for each reason and an occurrence for each marker, and what needs the
+    /// complete value waits on both their Findings and the overrun, as the
+    /// Shared projection does.
     #[test]
     fn ordinary_markers_before_the_terminal_marker_are_reported() {
         let value: Value = serde_json::from_str(MARKED).unwrap();
@@ -1200,7 +1190,7 @@ mod tests {
     /// The units a Snapshot records, each made to block in turn, hold back
     /// exactly what the Check Registry says waits on them among those units:
     /// each wait is on a row the dependent requires, and each prerequisite a
-    /// row lists is waited on (plan 025 decision #279).
+    /// row lists is waited on.
     #[test]
     fn each_programmatic_stage_holds_back_what_waits_on_it() {
         let registry = CheckRegistry::revision_zero();
@@ -1325,11 +1315,10 @@ mod tests {
             .collect()
     }
 
-    /// A tree far deeper than a stack holds is scanned without recursion,
-    /// each candidate at its full path: a long string, and an ordinary marker
-    /// after one, below arrays, and a long key holding the terminal marker
-    /// below objects (plan 025 decision #298). A marker drops the long
-    /// strings found before it (plan 025 decision #299).
+    /// A tree far deeper than a stack holds is scanned without recursion, each
+    /// candidate at its full path: a long string, and an ordinary marker after
+    /// one, below arrays, and a long key holding the terminal marker below
+    /// objects. A marker drops the long strings found before it.
     #[test]
     fn a_deep_snapshot_is_scanned_without_recursion() {
         const LEVELS: usize = 100_000;
@@ -1377,9 +1366,9 @@ mod tests {
     }
 
     /// Many candidates under a deep shared prefix hold each edge once: the
-    /// positions grow with the nodes on the candidates' paths, never with
-    /// the candidates times their depth, and each candidate still stands at
-    /// its full path (plan 025 decision #299).
+    /// positions grow with the nodes on the candidates' paths, never with the
+    /// candidates times their depth, and each candidate still stands at its
+    /// full path.
     #[test]
     fn candidates_under_a_deep_shared_prefix_hold_each_edge_once() {
         const DEPTH: usize = 1_000;
@@ -1414,11 +1403,10 @@ mod tests {
         }
     }
 
-    /// A marker holds back every root-value bound, so once the scan finds
-    /// one it keeps no string past the bound, those found before it dropped,
-    /// and Phase 1 builds no root-value candidate: only the markers' Findings
-    /// are reported, an ordinary marker's or the terminal one's (plan 025
-    /// decision #299).
+    /// A marker holds back every root-value bound, so once the scan finds one
+    /// it keeps no string past the bound, those found before it dropped, and
+    /// Phase 1 builds no root-value candidate: only the markers' Findings are
+    /// reported, an ordinary marker's or the terminal one's.
     #[test]
     fn a_marker_leaves_no_root_value_candidate() {
         let long = "x".repeat(5);
@@ -1494,11 +1482,10 @@ mod tests {
             .collect()
     }
 
-    /// Phase 1 projects a marker's Logical input path only
-    /// within the path bounds. Past them only its size is kept, measured as
-    /// the projected path would be, and path admission leaves each candidate
-    /// as it would have left the projected one, while a path within them is
-    /// kept (plan 025 decision #299).
+    /// Phase 1 projects a marker's Logical input path only within the path
+    /// bounds. Past them only its size is kept, measured as the projected path
+    /// would be, and path admission leaves each candidate as it would have left
+    /// the projected one, while a path within them is kept.
     #[test]
     fn a_logical_input_path_past_a_path_bound_is_never_projected() {
         let value = json!({
@@ -1527,9 +1514,8 @@ mod tests {
         assert_eq!(seen, [json!([{ "safe-member": "$schema" }]), Value::Null]);
     }
 
-    /// A marker whose Logical input path Phase 1 leaves
-    /// unprojected still takes the span the sidecar maps at its position,
-    /// which Phase 1 keeps (plan 025 decision #299).
+    /// A marker whose Logical input path Phase 1 leaves unprojected still takes
+    /// the span the sidecar maps at its position, which Phase 1 keeps.
     #[test]
     fn a_span_is_mapped_at_a_position_whose_path_is_not_projected() {
         let text =
@@ -1564,10 +1550,9 @@ mod tests {
         assert_eq!(deepest[0]["span"], span_view(deep));
     }
 
-    /// Under a path bound either entry leaves the same
-    /// Logical input paths: the root's and the long key's within it are
-    /// projected, the long string's past it only measured, and each measures
-    /// as the other entry's does (plan 025 decision #299).
+    /// Under a path bound either entry leaves the same Logical input paths: the
+    /// root's and the long key's within it are projected, the long string's
+    /// past it only measured, and each measures as the other entry's does.
     #[test]
     fn either_entry_projects_the_same_logical_input_paths_under_a_path_bound() {
         let value: Value = serde_json::from_str(BOUNDED).unwrap();

@@ -7,35 +7,33 @@
 //! Input Set at its boundary before the resolver starts. A boundary admits a
 //! component as its normalized value or refuses it with exactly one reason its
 //! row of 015's boundary table lists: the first of the boundary's checks that
-//! fails decides. Each component is admitted on its own, and a
-//! refused one never becomes a resolver outcome, Finding, or Evidence. The
-//! capability boundary runs first, because every boundary that reads raw input
-//! takes its bounds from the admitted capability. A Safe Origin
-//! Kind candidate is admitted at its own boundary beside its component's
-//! value, and reads no bound; a candidate that is no text is refused
-//! there too. A selector is admitted from its binding's closed
-//! report, not from a live host value. The Common
-//! Invocation Input Set is admitted in one step that yields the admitted set
-//! or every failure in the rank of its slots. A file entry's source
-//! identity and revision are admitted against its bytes, and its
-//! locator candidate is admitted or treated as absence, never as a failure,
-//! as a Programmatic Entry's or Call-Site Source's `safe-label` or
-//! `safe-uri` candidate is. A Programmatic Entry Snapshot is admitted as its
-//! canonical tree or refused by the first failing check of its bounds, its
-//! closed model, its remaining value rules, and its digest,
-//! and the Programmatic Entry identity and revision are admitted
-//! like a file's pair, against the digest of the admitted Snapshot.
-//! An optional call-site sidecar is admitted with its span candidates as
-//! submitted, or refused in the order of its row's reasons, its own
-//! Call-Site Source pair checked against the sidecar's source bytes. A file
-//! or programmatic Entry Admission Input Set is admitted in a step of its own
-//! that works like the common one; the steps share the
-//! parts in `step`. The reference to the Resolver Construction Identity is
-//! admitted at a boundary of its own, against the identity of the resolver the
-//! invocation runs on. The Resolver Invocation Input Set is
-//! admitted as these three stages, each evaluated and kept as its own typed
-//! result, the entry step reading the capability the common step admitted
-//! even when another common component is refused (plan 025 decision #304).
+//! fails decides. Each component is admitted on its own, and a refused one
+//! never becomes a resolver outcome, Finding, or Evidence. The capability
+//! boundary runs first, because every boundary that reads raw input takes its
+//! bounds from the admitted capability. A Safe Origin Kind candidate is
+//! admitted at its own boundary beside its component's value, and reads no
+//! bound; a candidate that is no text is refused there too. A selector is
+//! admitted from its binding's closed report, not from a live host value. The
+//! Common Invocation Input Set is admitted in one step that yields the admitted
+//! set or every failure in the rank of its slots. A file entry's source
+//! identity and revision are admitted against its bytes, and its locator
+//! candidate is admitted or treated as absence, never as a failure, as a
+//! Programmatic Entry's or Call-Site Source's `safe-label` or `safe-uri`
+//! candidate is. A Programmatic Entry Snapshot is admitted as its canonical
+//! tree or refused by the first failing check of its bounds, its closed model,
+//! its remaining value rules, and its digest, and the Programmatic Entry
+//! identity and revision are admitted like a file's pair, against the digest of
+//! the admitted Snapshot. An optional call-site sidecar is admitted with its
+//! span candidates as submitted, or refused in the order of its row's reasons,
+//! its own Call-Site Source pair checked against the sidecar's source bytes. A
+//! file or programmatic Entry Admission Input Set is admitted in a step of its
+//! own that works like the common one; the steps share the parts in `step`. The
+//! reference to the Resolver Construction Identity is admitted at a boundary of
+//! its own, against the identity of the resolver the invocation runs on. The
+//! Resolver Invocation Input Set is admitted as these three stages, each
+//! evaluated and kept as its own typed result, the entry step reading the
+//! capability the common step admitted even when another common component is
+//! refused.
 
 pub(crate) mod call_site;
 pub(crate) mod capability;

@@ -24,25 +24,23 @@
 //! `profiles` object holding one, which structural admission reports.
 //!
 //! Each Finding Occurrence of Phase 3 is observed where its check looked: the
-//! declarations' count at the `profiles` object and a Profile ID's bytes at
-//! its key, through Materialized Value Evidence in the configuration entry
-//! Phase 1 read, each beside the capability's bound; the
-//! selector's checks at the selector, under the Safe Origin Kind the entry
-//! fixes for it, beside the declarations as one location once
-//! structural admission admitted them (plan 025 interpretation #215),
-//! and the bound's beside the capability's bound too. A selector
-//! Finding leaves no declaration selected, and so no Resource Limit Policy,
-//! so the capability's bound Phase 3 runs under is the selector's final
-//! projection authority (interpretation #217). Each check's result
-//! is decided before the check runs, so that only a failure is observed.
+//! declarations' count at the `profiles` object and a Profile ID's bytes at its
+//! key, through Materialized Value Evidence in the configuration entry Phase 1
+//! read, each beside the capability's bound; the selector's checks at the
+//! selector, under the Safe Origin Kind the entry fixes for it, beside the
+//! declarations as one location once structural admission admitted them, and
+//! the bound's beside the capability's bound too. A selector Finding leaves no
+//! declaration selected, and so no Resource Limit Policy, so the capability's
+//! bound Phase 3 runs under is the selector's final projection authority. Each
+//! check's result is decided before the check runs, so that only a failure is
+//! observed.
 //!
-//! The selection is the declaration the selector names, or the only one,
-//! once its Profile ID stays within the bound and structural admission
-//! admitted its boundary, its value an object under its key, and its
-//! `resourceLimits` reference fragment (plan 025 interpretation #218).
-//! The core's provisional selection then selects it; otherwise its
-//! causes hold back each later check that reads the declaration or the Policy
-//! its reference selects. A failure elsewhere in the declaration
+//! The selection is the declaration the selector names, or the only one, once
+//! its Profile ID stays within the bound and structural admission admitted its
+//! boundary, its value an object under its key, and its `resourceLimits`
+//! reference fragment. The core's provisional selection then selects it;
+//! otherwise its causes hold back each later check that reads the declaration
+//! or the Policy its reference selects. A failure elsewhere in the declaration
 //! holds back only what reads that field.
 
 use std::collections::BTreeMap;
@@ -414,7 +412,7 @@ impl Observer<'_, '_> {
     }
 
     /// The key of `id` in the root's `profiles` object, at the key's token,
-    /// redacted once past the capability's bound (plan 025 interpretation #216).
+    /// redacted once past the capability's bound.
     fn key(&self, id: &ProfileId) -> Result<Observation, ProfileSelectionInvariant> {
         let (document, profiles) = self
             .profiles
@@ -431,13 +429,12 @@ impl Observer<'_, '_> {
         )
     }
 
-    /// The selector, `input`, under the Safe Origin Kind the entry fixes for
-    /// it and the capability's bound `limit`, its final projection
-    /// authority (plan 025 interpretation #217); beside the declarations when
-    /// they are `available`. A selector Finding names no
-    /// declaration, since a supplied selector naming a declared Profile ID
-    /// within the bound passes every check, so its projection is never a safe
-    /// Profile ID.
+    /// The selector, `input`, under the Safe Origin Kind the entry fixes for it
+    /// and the capability's bound `limit`, its final projection authority;
+    /// beside the declarations when they are `available`. A selector Finding
+    /// names no declaration, since a supplied selector naming a declared
+    /// Profile ID within the bound passes every check, so its projection is
+    /// never a safe Profile ID.
     fn selector(
         &self,
         input: &SelectorInput,
@@ -991,10 +988,9 @@ mod tests {
         );
     }
 
-    /// A structural failure inside the selected declaration holds the
-    /// selection back only at the declaration's boundary or its
-    /// `resourceLimits` reference, and one elsewhere in it or outside it does
-    /// not (plan 025 interpretation #218).
+    /// A structural failure inside the selected declaration holds the selection
+    /// back only at the declaration's boundary or its `resourceLimits`
+    /// reference, and one elsewhere in it or outside it does not.
     #[test]
     fn only_a_declarations_boundary_and_reference_hold_the_selection_back() {
         let limits = bounds(2, 64);
@@ -1167,8 +1163,7 @@ mod tests {
     }
 
     /// A declared Profile ID past the bound is observed at its key, which the
-    /// same bound leaves unsafe and so redacted, beside the capability's
-    /// bound (plan 025 interpretation #216).
+    /// same bound leaves unsafe and so redacted, beside the capability's bound.
     #[test]
     fn a_profile_id_past_the_bound_is_observed_at_its_redacted_key() {
         let config = declared(&["catalog"]);
@@ -1189,8 +1184,8 @@ mod tests {
 
     /// Each selector check is observed at the selector a file entry's
     /// `profile-selector-cli` slot supplies, projected under the capability's
-    /// bound, beside the declarations, and the bound's beside the
-    /// capability's bound too (plan 025 interpretations #215, #217).
+    /// bound, beside the declarations, and the bound's beside the capability's
+    /// bound too.
     #[test]
     fn each_selector_check_observes_the_selector_beside_the_declarations() {
         let pair = declared(&["app", "web"]);
@@ -1292,8 +1287,8 @@ mod tests {
         }
     }
 
-    /// The declarations are related only once structural admission admitted
-    /// the `profiles` object (plan 025 interpretation #215).
+    /// The declarations are related only once structural admission admitted the
+    /// `profiles` object.
     #[test]
     fn the_declarations_are_related_only_once_admitted() {
         let mut config = minimal_config();

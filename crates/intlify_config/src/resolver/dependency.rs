@@ -13,28 +13,24 @@
 //! materialized and entry dependencies name the closed input slots 015 lists,
 //! [`MaterializedSlot`] and [`EntrySlot`].
 //!
-//! A semantic dependency's `inputs` are fixed per group: the slots the group's
-//! values are taken from and the slots 015's dependency paragraphs name as its
-//! semantic inputs, never a slot that only decides whether the group is
-//! established, which a materialized dependency records (plan 025 decisions #241 and #242).
+//! A semantic dependency's `inputs` are fixed per group: the slots the group's values are
+//! taken from and the slots 015's dependency paragraphs name as its semantic inputs, never
+//! a slot that only decides whether the group is established, which a materialized
+//! dependency records.
 //!
-//! The materialized and entry dependencies' owners wait on nothing, so each is
-//! evaluated whenever its phase runs. `structural-admission` runs only on a
-//! materialized value, and the Resolver Invocation Input Set exists only after
-//! every required component succeeds, so every common and materialized slot is
-//! established then and its owner names all eight; an entry's `entry-source`,
-//! `profile-selector`, and `origins` are established whenever
-//! `entry-admission` runs, and so is a programmatic entry's `call-site-source`
-//! once a sidecar was admitted beside it (plan 025 interpretation #246).
-//! A file entry's dependencies name its source's
-//! identity as Evidence projects it, the Source-content revision its bytes
-//! derive, and its locator when present; a programmatic entry's name the
-//! Programmatic Entry's identity, the verified Snapshot digest, and its
-//! locator, and the call-site source's identity, Call-Site Source revision,
-//! and locator. Both name the selector under the final projection authority
-//! and the Safe Origin Kind each common and entry input's slot fixes.
-//! An owner's records take its slots' vocabulary
-//! order (plan 025 interpretation #244).
+//! The materialized and entry dependencies' owners wait on nothing, so each is evaluated
+//! whenever its phase runs. `structural-admission` runs only on a materialized value, and
+//! the Resolver Invocation Input Set exists only after every required component succeeds,
+//! so every common and materialized slot is established then and its owner names all eight;
+//! an entry's `entry-source`, `profile-selector`, and `origins` are established whenever
+//! `entry-admission` runs, and so is a programmatic entry's `call-site-source` once a
+//! sidecar was admitted beside it. A file entry's dependencies name its source's identity
+//! as Evidence projects it, the Source-content revision its bytes derive, and its locator
+//! when present; a programmatic entry's name the Programmatic Entry's identity, the
+//! verified Snapshot digest, and its locator, and the call-site source's identity,
+//! Call-Site Source revision, and locator. Both name the selector under the final
+//! projection authority and the Safe Origin Kind each common and entry input's slot fixes.
+//! An owner's records take its slots' vocabulary order.
 
 use std::sync::Arc;
 
@@ -354,7 +350,7 @@ impl EntryInputs {
     }
 
     /// The components that tokens replace: an unmarked source identity of
-    /// either source and a redacted selector (plan 025 interpretation #245).
+    /// either source and a redacted selector.
     pub(crate) fn redacted(&self) -> impl Iterator<Item = &Redacted> {
         std::iter::once(&self.source)
             .chain(&self.call_site)
@@ -362,9 +358,8 @@ impl EntryInputs {
             .chain(self.selector.redacted())
     }
 
-    /// The metadata work units of the records' projections: one for each
-    /// source identity and each locator present, and one for the selector
-    /// (plan 025 interpretation #245).
+    /// The metadata work units of the records' projections: one for each source
+    /// identity and each locator present, and one for the selector.
     pub(crate) fn work(&self) -> u64 {
         std::iter::once(&self.source)
             .chain(&self.call_site)
@@ -373,9 +368,9 @@ impl EntryInputs {
             + 1
     }
 
-    /// The entry dependency records, three or, beside a sidecar, four, in
-    /// their slots' order, `None` when `tokens` was not assigned one of their
-    /// components (plan 025 interpretation #244).
+    /// The entry dependency records, three or, beside a sidecar, four, in their
+    /// slots' order, `None` when `tokens` was not assigned one of their
+    /// components.
     pub(crate) fn retained(
         &self,
         specification: Specification<'_>,
@@ -848,9 +843,8 @@ mod tests {
         );
     }
 
-    /// Each group's semantic dependency names the slots 015 derives it from,
-    /// in the vocabulary's order, and never a slot that only gates it (plan
-    /// 025 decisions #241 and #242).
+    /// Each group's semantic dependency names the slots 015 derives it from, in
+    /// the vocabulary's order, and never a slot that only gates it.
     #[test]
     fn each_group_names_its_fixed_inputs() {
         let views = SemanticGroup::ALL.map(SemanticGroup::view);
@@ -1164,8 +1158,7 @@ mod tests {
     /// An unmarked call-site identity is redacted as the Programmatic Entry's
     /// is, each its own component under `configuration-programmatic`, and an
     /// undeclared selector under `profile-selector-programmatic`, so the
-    /// records wait on their tokens, and the token inputs count all three
-    /// (plan 025 interpretation #245).
+    /// records wait on their tokens, and the token inputs count all three.
     #[test]
     fn an_unmarked_call_site_identity_waits_on_its_own_token() {
         let snapshot = AdmittedSnapshot::of(from_json(&json!({})));

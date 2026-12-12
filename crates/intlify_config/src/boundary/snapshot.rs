@@ -233,14 +233,13 @@ fn within_bounds(
             .all(|(bound, count)| count <= bound.limit(limits).get())
 }
 
-/// The counts of the whole tree and of the tree without `terminal` and the
-/// edge that holds it, in the units of [`SnapshotCounts`]. One pass counts
-/// both without recursion, so a report of any depth is compared with the
-/// bounds rather than followed down the stack (plan 025 decision #298).
-/// `S(root)` is as long as every node's frame header and own payload
-/// together, an object's key frames included. A terminal root is counted in
-/// both: every bound is at least one and its frame is checked whole, so
-/// leaving it out would change nothing.
+/// The counts of the whole tree and of the tree without `terminal` and the edge
+/// that holds it, in the units of [`SnapshotCounts`]. One pass counts both
+/// without recursion, so a report of any depth is compared with the bounds
+/// rather than followed down the stack. `S(root)` is as long as every node's
+/// frame header and own payload together, an object's key frames included. A
+/// terminal root is counted in both: every bound is at least one and its frame
+/// is checked whole, so leaving it out would change nothing.
 fn counts(
     root: &SubmittedNode,
     terminal: Option<&SubmittedNode>,
@@ -372,9 +371,9 @@ enum Open<'a> {
 /// canonical: a repeated key, a number that is not portable, a string or key
 /// that is not a sequence of Unicode scalar values, a bootstrap marker other
 /// than `terminal`, or a terminal one whose witness is not its bound's limit
-/// plus one. Every marker is in the closed model by now.
-/// Built without recursion: a container opens on a stack, and each finished
-/// node goes into the container on top (plan 025 decision #298).
+/// plus one. Every marker is in the closed model by now. Built without
+/// recursion: a container opens on a stack, and each finished node goes into
+/// the container on top.
 fn canonical(
     root: &SubmittedNode,
     terminal: Option<&SubmittedNode>,
@@ -464,10 +463,9 @@ impl SubmittedNode {
     }
 }
 
-/// Two submitted trees are equal as submitted: the same variant node for
-/// node, members in the same order under the same key bytes, and a number by
-/// its bits, so negative zero is not zero. Compared without recursion (plan
-/// 025 decision #298).
+/// Two submitted trees are equal as submitted: the same variant node for node,
+/// members in the same order under the same key bytes, and a number by its
+/// bits, so negative zero is not zero. Compared without recursion.
 #[cfg(any(test, feature = "benchmark"))]
 impl PartialEq for SubmittedNode {
     fn eq(&self, other: &Self) -> bool {
@@ -498,7 +496,7 @@ impl PartialEq for SubmittedNode {
 }
 
 /// A report's tree is released without recursion, so dropping a deep one,
-/// refused or not, cannot exhaust the stack (plan 025 decision #298).
+/// refused or not, cannot exhaust the stack.
 impl Drop for SubmittedNode {
     fn drop(&mut self) {
         let mut pending = Vec::new();
@@ -1100,7 +1098,7 @@ mod tests {
     }
 
     /// An empty array or object is admitted as itself, at the root and as a
-    /// member or element (plan 025 decision #298).
+    /// member or element.
     #[test]
     fn empty_containers_are_admitted_as_themselves() {
         for tree in [
@@ -1114,8 +1112,8 @@ mod tests {
 
     /// A report nested far deeper than its depth bound is refused rather than
     /// followed down the stack, and one within roomy bounds is admitted with
-    /// the digest of `S` written level by level here. Both are released
-    /// without recursion (plan 025 decision #298).
+    /// the digest of `S` written level by level here. Both are released without
+    /// recursion.
     #[test]
     fn a_deep_report_is_refused_or_admitted_without_recursion() {
         use crate::construction::profile::SNAPSHOT_DOMAIN;
@@ -1187,7 +1185,7 @@ mod tests {
 
     /// Two reports are equal exactly as submitted: member order, a number's
     /// sign, and a marker's fields tell them apart, and deep trees compare
-    /// without recursion (plan 025 decision #298).
+    /// without recursion.
     #[test]
     fn reports_are_equal_as_submitted() {
         let report = |root| formal(root, DIGEST);

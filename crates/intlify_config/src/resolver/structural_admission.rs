@@ -38,19 +38,18 @@
 //! identifier syntax is redacted while the names its entry's schema defines
 //! are kept.
 //!
-//! Later phases read the analysis these checks admit. Profile selection
-//! counts the declarations once the checks admitted the `profiles` object
+//! Later phases read the analysis these checks admit. Profile selection counts
+//! the declarations once the checks admitted the `profiles` object
 //! ([`profiles`]), checks a declared Profile ID once they admitted its key
 //! ([`profile_key`]), compares the selector with the declarations once the
-//! object holds one ([`nonempty_profiles`]), and selects a declaration once
-//! the checks admitted its boundary and its `resourceLimits` reference
-//! ([`selectable`]), the only one when its key is admitted
-//! ([`profile_keys`]), whatever else of it or of the root they rejected
-//! (plan 025 interpretation #218). Profile projection
-//! needs a complete `IntlifyConfig`, the whole root ([`whole`]).
-//! The semantic phases read the selected declaration from what each
-//! candidate left at its value ([`ValueAdmissions`]), since a unit keyed by a
-//! path with `*` cannot tell its elements apart.
+//! object holds one ([`nonempty_profiles`]), and selects a declaration once the
+//! checks admitted its boundary and its `resourceLimits` reference
+//! ([`selectable`]), the only one when its key is admitted ([`profile_keys`]),
+//! whatever else of it or of the root they rejected. Profile projection needs a
+//! complete `IntlifyConfig`, the whole root ([`whole`]). The semantic phases
+//! read the selected declaration from what each candidate left at its value
+//! ([`ValueAdmissions`]), since a unit keyed by a path with `*` cannot tell its
+//! elements apart.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -214,14 +213,13 @@ impl Field {
 }
 
 /// Whether structural admission admitted what selecting the declaration `id`
-/// needs besides its key: the rest of its boundary, its value an
-/// object under the key (plan 025 interpretation #218), and its
-/// `resourceLimits` reference fragment, with the `policies` object present
-/// and typed to hold it. The key, which alone names the declaration's
-/// Profile ID, holds the selection back through that ID's check.
-/// Otherwise the causes: each such unit's blocking results, and the causes
-/// of each not evaluated. A missing required member, an undeclared member,
-/// or a failure elsewhere in the declaration suppresses only what reads it.
+/// needs besides its key: the rest of its boundary, its value an object under
+/// the key, and its `resourceLimits` reference fragment, with the `policies`
+/// object present and typed to hold it. The key, which alone names the
+/// declaration's Profile ID, holds the selection back through that ID's check.
+/// Otherwise the causes: each such unit's blocking results, and the causes of
+/// each not evaluated. A missing required member, an undeclared member, or a
+/// failure elsewhere in the declaration suppresses only what reads it.
 pub(crate) fn selectable(evaluation: &Evaluation, id: &str) -> Admitted<()> {
     evaluation.admitted_within(|unit| match &unit.subject {
         Subject::Structural(subject @ StructuralSubject::ProfileField(_, field))
@@ -1942,7 +1940,7 @@ mod tests {
     /// fragment are admitted: a failure elsewhere in it, a missing required
     /// member, or an undeclared member leaves it selectable, while the whole
     /// root waits on every structural Finding; a unit not evaluated holds it
-    /// back with its causes (plan 025 interpretation #218).
+    /// back with its causes.
     #[test]
     fn a_declaration_is_selectable_once_its_boundary_and_resource_limits_are_admitted() {
         let mut value = minimal_config();

@@ -111,12 +111,12 @@ impl ProgrammaticRecipe {
     }
 }
 
-/// A replay's recipes (plan 025 decisions #34 and #316): the set of the
-/// example, whose replay has the profile; the Blocked recipe's, semantically
-/// blocked after materialization, whose replay has the Shared projection
-/// alone; and the example's under a capability whose `maxTokenInputs` the
-/// Entry scope's token inputs exceed and the Shared scope's are within,
-/// which withholds the invocation's profile but not the replay's.
+/// A replay's recipes: the set of the example, whose replay has the profile;
+/// the Blocked recipe's, semantically blocked after materialization, whose
+/// replay has the Shared projection alone; and the example's under a capability
+/// whose `maxTokenInputs` the Entry scope's token inputs exceed and the Shared
+/// scope's are within, which withholds the invocation's profile but not the
+/// replay's.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
 )]
@@ -264,8 +264,7 @@ pub(in crate::benchmark) fn admitted(
 /// What each repetition of a case invoking a resolver in `state` runs before
 /// its start mark, on `constructed`: for a resolver reused after a blocked
 /// outcome, the submission of the same entry's Blocked recipe, the semantic
-/// blocked one, on that resolver (plan 025 decision #316). `None` when that
-/// fixture does not encode.
+/// blocked one, on that resolver. `None` when that fixture does not encode.
 pub(in crate::benchmark) fn before(
     state: ResolverState,
     entry: EntryKind,

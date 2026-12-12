@@ -342,8 +342,8 @@ impl<Policy: DeserializeOwned, Target> StructuralAnalysis<Policy, Target> {
         let subject = member.value();
         // A declaration boundary is its value as an object under its admitted
         // key, evaluated against the declaration's schema. A missing required
-        // member, an undeclared member, or a failure below suppresses only
-        // what reads it (plan 025 interpretation #218).
+        // member, an undeclared member, or a failure below suppresses only what
+        // reads it.
         let boundary_evaluated = evaluation.fragments.iter().any(|fragment| {
             fragment.subject == subject
                 && fragment.schema == self.binding.declaration_schema

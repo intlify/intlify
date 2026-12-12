@@ -398,10 +398,10 @@ fn replay_input(
 }
 
 /// A Snapshot's admission: the formal Snapshot as submitted, its supplied
-/// digest, then its tree node by node in submission preorder, an object's
-/// keys before its values and a number by its bits, so member order and
-/// negative zero are bound as submitted; then each bound it is admitted
-/// under. Read without recursion (plan 025 decision #298).
+/// digest, then its tree node by node in submission preorder, an object's keys
+/// before its values and a number by its bits, so member order and negative
+/// zero are bound as submitted; then each bound it is admitted under. Read
+/// without recursion.
 fn snapshot_input(
     frame: &mut Frame,
     report: &SnapshotReport,
@@ -419,8 +419,7 @@ fn snapshot_input(
 }
 
 /// A submitted tree node by node in submission preorder, an object's keys
-/// before its values and a number by its bits, read without recursion (plan
-/// 025 decision #298).
+/// before its values and a number by its bits, read without recursion.
 fn submitted_tree(frame: &mut Frame, root: &SubmittedNode) -> Result<(), ContextFailure> {
     let count = |len: usize| u64::try_from(len).map_err(|_| ContextFailure::Encoding);
     let mut pending = vec![root];
@@ -988,11 +987,10 @@ mod tests {
         assert_eq!(observe(&candidate), context);
     }
 
-    /// plan 025 decision #316: a programmatic entry's
-    /// invocation binds its Snapshot as submitted and its revision, and so
-    /// does the Blocked recipe's it resolves first: either changed is
-    /// refused, a file in its place is another operation's input, and the
-    /// file case's recipe is refused.
+    /// A programmatic entry's invocation binds its Snapshot as submitted and
+    /// its revision, and so does the Blocked recipe's it resolves first: either
+    /// changed is refused, a file in its place is another operation's input,
+    /// and the file case's recipe is refused.
     #[test]
     fn a_programmatic_context_binds_the_snapshot_as_submitted() {
         use crate::benchmark::cases::ProgrammaticRecipe;
