@@ -706,19 +706,33 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
     items
 }
 
-/// Whether an edit changed the declaration `new` that carries `id`: it
-/// replaced the ID's kept declaration with bytes `new` lies on, rather than
-/// only moving it.
+/// Whether an edit changed the declaration `new` that carries `id`: one
+/// edit to it changed bytes of the ID's kept declaration, rather than only
+/// moving it or writing beside its ends.
 fn edited(
     base: &AdmittedRegistry,
     edits: &[SourceEdit],
     id: &MessageIntentId,
     new: &Occurrence,
 ) -> bool {
-    base.snapshot()
-        .entries()
-        .iter()
-        .any(|entry| entry.intent_id() == id && replaced(edits, entry.declaration(), new))
+    base.snapshot().entries().iter().any(|entry| {
+        let old = entry.declaration();
+        entry.intent_id() == id
+            && edits.iter().any(|edit| {
+                edit.before() == Some(old.source())
+                    && edit.after() == Some(new.source())
+                    && changes(edit, old.range())
+            })
+    })
+}
+
+/// Whether one replacement of `edit` changes bytes of `range`: it replaces
+/// some of them, or inserts strictly inside it.
+fn changes(edit: &SourceEdit, range: ByteRange) -> bool {
+    edit.replacements().iter().any(|replacement| {
+        let replaced = replacement.range();
+        replaced.start() < range.end() && range.start() < replaced.end()
+    })
 }
 
 /// Whether one derived edit replaced the kept declaration `old` with bytes
@@ -884,9 +898,12 @@ pub(crate) fn identity_limits() -> IdentityLimits {
 fn gap_reason(gap: BasisGap) -> &'static str {
     match gap {
         BasisGap::EditAtBoundary => {
-            "the edit touches an end of the declaration, so whether it is the same one is not shown"
+            "the edit meets or crosses an end of the declaration, so whether it is the same one is not shown"
         }
         BasisGap::DeclarationReplaced => "the edit replaces the whole declaration",
+        BasisGap::Moved => {
+            "the update removes one declaration and adds another that means the same, so the message may have moved"
+        }
         BasisGap::MappedElsewhere => "the declaration moved to another place or role",
         BasisGap::Ambiguous => "more than one declaration could be this one",
         BasisGap::NewUnproven => "the edit does not show that the declaration is new",
@@ -1043,7 +1060,7 @@ mod tests {
         assert!(text.contains(
             "src/app.ts:3:7  'Hi'\n    the edit does not show that the declaration is new"
         ));
-        assert!(text.contains("0123\n    the edit touches an end of the declaration"));
+        assert!(text.contains("0123\n    the edit meets or crosses an end of the declaration"));
     }
 
     #[test]
@@ -1056,7 +1073,7 @@ mod tests {
             item.to_string(),
             concat!(
                 "src/app.ts:3:7  intent('Hi {$name}', { name })\n",
-                "    the edit touches an end of the declaration, so whether it is the same one is not shown\n",
+                "    the edit meets or crosses an end of the declaration, so whether it is the same one is not shown\n",
                 "    the edit replaced 0a1b here: intent('Hi')"
             )
         );
@@ -1353,44 +1370,99 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_at_an_end_stops_with_the_id_it_replaced_as_a_candidate() {
+    fn an_edit_across_an_end_stops_with_the_id_it_replaced_as_a_candidate() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
+        // A parameter goes in after the wording: the edit rewrites the
+        // closing quote, so it crosses the literal's end.
+        edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
         let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
-            candidates_at(&items, 6, 22),
+            candidates_at(&items, 7, 32),
+            [candidate(&ids["'Welcome'"], "'Welcome'")]
+        );
+    }
+
+    #[test]
+    fn a_literal_wrapped_in_intent_stops_with_the_id_it_replaced_as_a_candidate() {
+        let (dir, config, ids) = project();
+        // Inside `intent()` the literal is no longer the element's text by
+        // itself, so at the same place it means something else.
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        assert_eq!(
+            candidates_at(&items, 6, 29),
             [candidate(&ids["'Save'"], "'Save'")]
+        );
+    }
+
+    #[test]
+    fn a_semicolon_after_a_literal_keeps_its_id_and_counts_it_kept() {
+        let (dir, config, _) = project();
+        // The literal's bytes stay as they were, and it means the same.
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edit updates");
+        };
+        assert_eq!(changes.kept, 3);
+        assert_eq!(changes.continued, []);
+    }
+
+    #[test]
+    fn a_space_before_a_literal_keeps_its_id_and_counts_it_kept() {
+        let (dir, config, _) = project();
+        edit(dir.path(), "intent('Welcome')", "intent( 'Welcome')");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edit updates");
+        };
+        assert_eq!(changes.kept, 3);
+        assert_eq!(changes.continued, []);
+    }
+
+    #[test]
+    fn a_change_of_quotes_keeps_the_id_and_counts_it_continued() {
+        let (dir, config, ids) = project();
+        // The edit replaces the whole literal with one that means the same.
+        edit(dir.path(), "intent('Welcome')", "intent(\"Welcome\")");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edit updates");
+        };
+        assert_eq!(changes.kept, 2);
+        assert_eq!(
+            changes.continued,
+            [(ids["'Welcome'"].clone(), place(7, 32, "\"Welcome\""))]
         );
     }
 
     #[test]
     fn confirming_the_candidate_keeps_its_id_and_updates() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
         let save = &ids["'Save'"];
-        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:22", save)])
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:29", save)])
         else {
             panic!("the confirmation updates");
         };
         assert!(changes
             .continued
-            .contains(&(save.clone(), place(6, 22, "'Save'"))));
+            .contains(&(save.clone(), place(6, 29, "'Save'"))));
         assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
     }
 
     #[test]
     fn a_confirmed_declaration_is_continued_and_the_others_in_its_unit_kept() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
         let save = &ids["'Save'"];
-        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:22", save)])
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:29", save)])
         else {
             panic!("the confirmation updates");
         };
         assert_eq!(changes.kept, 2);
-        assert_eq!(changes.continued, [(save.clone(), place(6, 22, "'Save'"))]);
+        assert_eq!(changes.continued, [(save.clone(), place(6, 29, "'Save'"))]);
     }
 
     #[test]
@@ -1465,8 +1537,8 @@ mod tests {
         let (dir, config, ids) = project();
         edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
         let welcome = &ids["'Welcome'"];
-        // Without the choice, this edit would retire the ID and allocate a
-        // new one; the confirmation keeps it.
+        // Without the choice, this edit stops the update; the confirmation
+        // keeps the ID.
         let Ok(UpdateReport::Updated(changes)) =
             confirm(&config, &[keep("src/app.ts:7:32", welcome)])
         else {
@@ -1482,26 +1554,26 @@ mod tests {
     #[test]
     fn a_given_reason_is_kept_as_it_is() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
-        let mut choice = keep("src/app.ts:6:22", &ids["'Save'"]);
-        choice.reason = Some("Only a semicolon was added".to_owned());
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
+        let mut choice = keep("src/app.ts:6:29", &ids["'Save'"]);
+        choice.reason = Some("Only wrapped in intent()".to_owned());
         confirm(&config, &[choice]).unwrap();
-        assert!(kept_update(dir.path()).contains("\"Only a semicolon was added\""));
+        assert!(kept_update(dir.path()).contains("\"Only wrapped in intent()\""));
     }
 
     #[test]
     fn a_confirmation_leaving_another_identity_stopped_writes_nothing() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
-        edit(dir.path(), "'Draft'\n", "'Draft';\n");
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
+        edit(dir.path(), "'Draft'\n", "intent('Draft')\n");
         let before = kept_files(dir.path());
         let Err(IdentityFailure::Unresolved(items)) =
-            confirm(&config, &[keep("src/app.ts:6:22", &ids["'Save'"])])
+            confirm(&config, &[keep("src/app.ts:6:29", &ids["'Save'"])])
         else {
             panic!("the confirmation stops");
         };
         assert_eq!(
-            candidates_at(&items, 9, 23),
+            candidates_at(&items, 9, 30),
             [candidate(&ids["'Draft'"], "'Draft'")]
         );
         assert_eq!(kept_files(dir.path()), before);
@@ -1528,7 +1600,7 @@ mod tests {
         for unit in ["src/app.ts", "src/other.ts"] {
             let path = dir.path().join(unit);
             let text = std::fs::read_to_string(&path).unwrap();
-            std::fs::write(path, text.replacen("'Save'\n", "'Save';\n", 1)).unwrap();
+            std::fs::write(path, text.replacen("'Save'\n", "intent('Save')\n", 1)).unwrap();
         }
         let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
             panic!("the update stops");
@@ -1556,49 +1628,93 @@ mod tests {
     }
 
     #[test]
-    fn an_id_the_plan_retires_is_not_a_candidate() {
+    fn an_id_the_plan_continues_is_not_a_candidate() {
         let (dir, config, ids) = project();
-        // On adjacent lines the two edits make one replacement, over which
-        // the second declaration is replaced: its ID is retired, not stopped.
-        edit(dir.path(), "'Save'\n", "'Save';\n");
-        edit(dir.path(), "'Welcome')", "'Welcome' )");
+        // Save gains a semicolon, a line goes in below it, and the greeting
+        // is rewritten: one replacement meets Save's end and replaces the
+        // greeting. Save continues, so its ID is no candidate for the new
+        // greeting, though the replacement falls on both.
+        edit(dir.path(), "'Save'\n", "'Save';\n  // The greeting.\n");
+        edit(dir.path(), "intent('Welcome')", "intent(\"Hello\")");
         let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
             panic!("the update stops");
         };
         assert_eq!(
-            candidates_at(&items, 6, 22),
-            [candidate(&ids["'Save'"], "'Save'")]
+            candidates_at(&items, 8, 32),
+            [candidate(&ids["'Welcome'"], "'Welcome'")]
         );
+    }
+
+    #[test]
+    fn a_line_moved_in_its_unit_stops_the_update() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  save.textContent = 'Save'\n",
+        );
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let moved = gap_reason(BasisGap::Moved).to_owned();
+        assert!(items.iter().any(|item| matches!(
+            item,
+            Unestablished::Declaration(place, reason, _)
+                if (place.line, place.column) == (9, 22) && *reason == moved
+        )));
+        assert!(items.contains(&Unestablished::Entry(ids["'Save'"].clone(), moved)));
+    }
+
+    #[test]
+    fn a_line_moved_to_another_unit_stops_the_update() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        std::fs::write(
+            dir.path().join("src/more.ts"),
+            "export function more(): void {\n  const save = document.querySelector('#save')!\n  save.textContent = 'Save'\n}\n",
+        )
+        .unwrap();
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("the update stops");
+        };
+        let moved = gap_reason(BasisGap::Moved).to_owned();
+        assert!(items.iter().any(|item| matches!(
+            item,
+            Unestablished::Declaration(place, reason, _)
+                if place.path == "src/more.ts" && *reason == moved
+        )));
+        assert!(items.contains(&Unestablished::Entry(ids["'Save'"].clone(), moved)));
     }
 
     #[test]
     fn several_choices_are_confirmed_and_published_together() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
-        edit(dir.path(), "'Draft'\n", "'Draft';\n");
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
+        edit(dir.path(), "'Draft'\n", "intent('Draft')\n");
         let (save, draft) = (&ids["'Save'"], &ids["'Draft'"]);
         let Ok(UpdateReport::Updated(changes)) = confirm(
             &config,
             &[
-                keep("src/app.ts:6:22", save),
-                keep("src/app.ts:9:23", draft),
+                keep("src/app.ts:6:29", save),
+                keep("src/app.ts:9:30", draft),
             ],
         ) else {
             panic!("the confirmation updates");
         };
         assert!(changes
             .continued
-            .contains(&(save.clone(), place(6, 22, "'Save'"))));
+            .contains(&(save.clone(), place(6, 29, "'Save'"))));
         assert!(changes
             .continued
-            .contains(&(draft.clone(), place(9, 23, "'Draft'"))));
+            .contains(&(draft.clone(), place(9, 30, "'Draft'"))));
     }
 
     #[test]
     fn an_empty_reason_is_no_reason() {
         let (dir, config, ids) = project();
-        edit(dir.path(), "'Save'\n", "'Save';\n");
-        let mut choice = keep("src/app.ts:6:22", &ids["'Save'"]);
+        edit(dir.path(), "'Save'\n", "intent('Save')\n");
+        let mut choice = keep("src/app.ts:6:29", &ids["'Save'"]);
         choice.reason = Some(String::new());
         confirm(&config, &[choice]).unwrap();
         assert!(kept_update(dir.path()).contains("\"Continued by hand: 'Save' → 'Save'\""));

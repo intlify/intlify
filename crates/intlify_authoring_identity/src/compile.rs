@@ -149,6 +149,9 @@ where
         current,
         evidence: &gathered,
         claims: &claims,
+        prior: evidence
+            .previous
+            .map(|previous| previous.inventory.inventory()),
     };
     workspace.classes.resize(current.declarations().len(), None);
     stop()?;
@@ -207,7 +210,9 @@ fn associate<'a>(
             Account::Carried(edit, index) => Some((entry, edit, index)),
             // An entry with no continuation names no current declaration,
             // and whether it is gone is an update's question.
-            Account::Gone(_) | Account::Unseen | Account::Unshown(_) => None,
+            Account::Gone(_) | Account::Replaced(..) | Account::Unseen | Account::Unshown(_) => {
+                None
+            }
         })
         .collect();
     let mut continued = associations.compete(proposed, workspace);

@@ -390,7 +390,13 @@ mod tests {
         let new = "a = 'Save'\nb = 'Load'\n";
         let edit = derive(old, new);
         assert_eq!(pairs(&edit), [(11, 22, "")]);
-        assert_eq!(fate(&edit, range_of(old, "'Open'")), RangeFate::Replaced);
+        assert_eq!(
+            fate(&edit, range_of(old, "'Open'")),
+            RangeFate::Replaced {
+                replaced: ByteRange::new(11, 22).unwrap(),
+                text: ByteRange::new(11, 11).unwrap(),
+            }
+        );
         assert!(matches!(
             fate(&edit, range_of(old, "'Load'")),
             RangeFate::Moved(_)
@@ -405,34 +411,41 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_at_a_literal_end_touches_it() {
-        for (old, new) in [
-            // A parameter object right after an inline literal.
-            ("x = intent('Hi')\n", "x = intent('Hi {$name}', { name })\n"),
-            // A semicolon right after a literal.
-            ("x = 'Hi'\n", "x = 'Hi';\n"),
-        ] {
-            let edit = derive(old, new);
-            assert_eq!(
-                fate(&edit, range_of(old, "'Hi'")),
-                RangeFate::Touched,
-                "{new}"
-            );
-        }
+    fn an_edit_that_changes_a_literal_s_end_touches_it() {
+        // A parameter object right after an inline literal rewrites its
+        // closing quote.
+        let (old, new) = ("x = intent('Hi')\n", "x = intent('Hi {$name}', { name })\n");
+        assert_eq!(
+            fate(&derive(old, new), range_of(old, "'Hi'")),
+            RangeFate::Touched
+        );
+    }
+
+    #[test]
+    fn an_insertion_right_after_a_literal_only_meets_it() {
+        // A semicolon right after a literal leaves its bytes as they were.
+        let (old, new) = ("x = 'Hi'\n", "x = 'Hi';\n");
+        assert_eq!(
+            fate(&derive(old, new), range_of(old, "'Hi'")),
+            RangeFate::Bordered(range_of(new, "'Hi'"))
+        );
     }
 
     #[test]
     fn an_edit_whose_differing_bytes_span_a_literal_replaces_it() {
-        for (old, new, literal) in [
+        for (old, new, literal, text) in [
             // Another quote style: the bytes that differ are both quotes.
-            ("x = 'Hi'\n", "x = \"Hi\"\n", "\"Hi\""),
+            ("x = 'Hi'\n", "x = \"Hi\"\n", "\"Hi\"", "\"Hi\""),
             // A literal wrapped in a call.
-            ("x = 'Hi'\n", "x = intent('Hi')\n", "'Hi'"),
+            ("x = 'Hi'\n", "x = intent('Hi')\n", "'Hi'", "intent('Hi')"),
         ] {
             let edit = derive(old, new);
             assert_eq!(
                 fate(&edit, range_of(old, "'Hi'")),
-                RangeFate::Replaced,
+                RangeFate::Replaced {
+                    replaced: range_of(old, "'Hi'"),
+                    text: range_of(new, text),
+                },
                 "{new}"
             );
             assert!(inserted(&edit, range_of(new, literal)), "{new}");

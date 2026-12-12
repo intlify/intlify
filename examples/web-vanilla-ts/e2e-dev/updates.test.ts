@@ -241,8 +241,9 @@ describe('after an edit that needs an explicit decision', () => {
   beforeAll(async () => {
     earlier = reloads
     before = activeIds()
-    // A semicolon right after the literal touches the declaration's end.
-    writeFileSync(app, edited.replace("'Save now'\n", "'Save now';\n"))
+    // Wrapped in intent(), the literal is no longer the element's text by
+    // itself, so at the same place it means something else.
+    writeFileSync(app, edited.replace("'Save now'\n", "intent('Save now')\n"))
     await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
     // The reloaded page builds its entry, which imports no intrinsic, first.
     entry = await failureOf('/src/main.ts')
@@ -251,7 +252,7 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('the dev server names the ID the edit replaced and the command that keeps it', () => {
     expect(warnings.join('\n')).toMatch(
-      /the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:23:22 --from [0-9a-f]{32}\n/
+      /the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:23:29 --from [0-9a-f]{32}\n/
     )
   })
 
@@ -271,12 +272,12 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('the entry of the page fails to build on the declaration the registry does not cover', () => {
     expect(entry.id).toBe(app)
-    expect(entry.loc).toEqual({ file: app, line: 23, column: 21 })
+    expect(entry.loc).toEqual({ file: app, line: 23, column: 28 })
   })
 
   test('the failure shows the declaration in a code frame', () => {
     const lines = (entry.frame ?? '').split('\n')
-    const line = lines.findIndex(text => text.includes("save.textContent = 'Save now';"))
+    const line = lines.findIndex(text => text.includes("save.textContent = intent('Save now')"))
     expect(line).toBeGreaterThan(-1)
     // The caret under the line points at the literal.
     expect(lines[line + 1]?.indexOf('^')).toBe(lines[line]?.indexOf("'Save now'"))
@@ -284,6 +285,6 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('a locale module fails to build on the declaration too', () => {
     expect(locale.id).toBe(app)
-    expect(locale.loc).toEqual({ file: app, line: 23, column: 21 })
+    expect(locale.loc).toEqual({ file: app, line: 23, column: 28 })
   })
 })

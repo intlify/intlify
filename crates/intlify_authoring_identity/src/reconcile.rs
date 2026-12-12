@@ -113,13 +113,19 @@ where
 
     let evidence = Evidence::gather(&[], inputs.evidence.edits, inputs.evidence.sources, current);
     let claims = evidence.claims(base);
+    let falls = evidence.falls(base);
     let planner = Planner {
         associations: Associations {
             base,
             current,
             evidence: &evidence,
             claims: &claims,
+            prior: inputs
+                .evidence
+                .previous
+                .map(|previous| previous.inventory.inventory()),
         },
+        falls: &falls,
         inventory: inventory.reference(),
         membership: inputs.evidence.membership,
         automatic: automatic(base, current, &inputs.evidence),
@@ -132,7 +138,13 @@ where
     stop()?;
     let (continued, absent) = planner.carried(gone, workspace);
     stop()?;
-    planner.remaining(workspace);
+    let settled: BTreeSet<&MessageIntentId> = moved
+        .iter()
+        .copied()
+        .chain(continued.iter().map(|(entry, _, _)| entry.intent_id()))
+        .collect();
+    planner.remaining(&settled, workspace);
+    let absent = planner.moves(absent, workspace);
     for decision in &explicit {
         if !matches!(decision, IdentityDecision::Allocate(_)) {
             workspace
@@ -357,13 +369,18 @@ fn plan(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{OwnerIdentity, OwnerKind, SourceSnapshot, Token};
+    use intlify_authoring::{
+        ByteRange, Completeness, OwnerIdentity, OwnerKind, SourceSnapshot, Token,
+    };
 
     use super::*;
     use crate::continuity::{ContinuityFailure, EditSetFailure, PreviousUpdate, RetainedSources};
-    use crate::registry::fixtures::{artifact, id, limits, sources, Chain};
+    use crate::registry::fixtures::{
+        artifact, declaration, id, inventory_of, limits, sources, Base, Chain, Unit,
+    };
     use crate::registry::{
-        ContinuationBasis, ExplicitBasis, LineageKind, TransitionFailure, UpdateFailure,
+        ContinuationBasis, ExplicitBasis, LineageKind, Replacement, TransitionFailure,
+        UpdateFailure,
     };
 
     /// The inputs one case varies.
@@ -983,6 +1000,73 @@ mod tests {
             forward.eligibility().len(),
             3,
             "the two choices and cancel's retirement"
+        );
+    }
+
+    #[test]
+    fn text_beside_an_old_declaration_continued_by_choice_takes_a_new_id() {
+        // One replacement takes 'Home' and puts 'Start' and 'Home' back, so
+        // it falls on both. 'Home' is continued by choice onto the second,
+        // so 'Start' cannot be what it became, and takes the candidate.
+        let (home, start) = ("a".repeat(32), "b".repeat(32));
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[&home]);
+        let second = Unit::new("app.js", "2", "intent('Start')\nintent('Home')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = SourceEdit::new(
+            Some(first.snapshot()),
+            Some(second.snapshot()),
+            vec![Replacement::new(
+                ByteRange::new(7, 13).unwrap(),
+                "'Start')\nintent('Home'",
+            )],
+        );
+        let chosen = ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::continuation(
+                id(&home),
+                declaration(&base.inventory, &first, 0),
+                declaration(&current, &second, 1),
+                ContinuationBasis::Explicit(ExplicitBasis::new("Chosen by hand.").unwrap()),
+            ),
+        )
+        .unwrap();
+        let sources = RetainedSources::new(
+            [&first, &second]
+                .iter()
+                .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
+        )
+        .unwrap();
+        let membership = [Token::new("app.js").unwrap()];
+        let candidate = id(&start);
+        let inputs = ReconcileInputs {
+            evidence: ContinuityInputs {
+                sources: &sources,
+                edits: std::slice::from_ref(&edit),
+                membership: &membership,
+                previous: Some(base.previous()),
+            },
+            explicit: std::slice::from_ref(&chosen),
+            links: &[],
+            candidates: std::slice::from_ref(&candidate),
+        };
+        let plan = planned(reconcile(
+            &base.registry,
+            &current,
+            &inputs,
+            &limits(),
+            &mut IdentityWorkspace::new(),
+        ));
+        assert_eq!(
+            plan.classification().declarations(),
+            [
+                (declaration(&current, &second, 0), DeclarationClass::New),
+                (
+                    declaration(&current, &second, 1),
+                    DeclarationClass::Explicit(id(&home))
+                ),
+            ]
         );
     }
 }

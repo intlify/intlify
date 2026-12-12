@@ -256,24 +256,26 @@ fn main() -> ExitCode {
     let second = Source::new(
         "checkout",
         "2",
-        format!("{HEADER_LINE}{PAY_LINE}{PAY_LATER_LINE}"),
+        format!("{HEADER_LINE}{PAY_LATER_LINE}{PAY_LINE}"),
     );
     let third = Source::new(
         "checkout",
         "3",
-        format!("{HEADER_LINE}{PAY_LINE}{PAY_LATER_LINE}{CANCEL_LINE}"),
+        format!("{HEADER_LINE}{PAY_LATER_LINE}{PAY_LINE}{CANCEL_LINE}"),
     );
 
-    // The header goes in above the first line, and the cancel line becomes a
-    // second pay line. Positions are in the first revision's bytes.
+    // The header and a second pay line go in above the first line, and the
+    // cancel line goes. Neither replacement meets a declaration the other
+    // holds, so pay only moves, cancel is gone and the copy is new. Positions
+    // are in the first revision's bytes.
     let header_and_copy = SourceEdit::new(
         Some(first.snapshot()),
         Some(second.snapshot()),
         vec![
-            Replacement::new(range(0, 0), HEADER_LINE),
+            Replacement::new(range(0, 0), &format!("{HEADER_LINE}{PAY_LATER_LINE}")),
             Replacement::new(
                 range(PAY_LINE.len(), PAY_LINE.len() + CANCEL_LINE.len()),
-                PAY_LATER_LINE,
+                "",
             ),
         ],
     );
@@ -346,10 +348,10 @@ fn main() -> ExitCode {
     )
     .expect("sealable");
 
-    // Update 2: pay moves below the header, cancel is gone, and its line now
-    // holds a copy of pay. Home's unit did not change, so it needs no decision.
-    let pay_2 = declaration(&second_inventory, &second, 0);
-    let pay_later_2 = declaration(&second_inventory, &second, 1);
+    // Update 2: pay moves below the header and a copy of it, and cancel is
+    // gone. Home's unit did not change, so it needs no decision.
+    let pay_later_2 = declaration(&second_inventory, &second, 0);
+    let pay_2 = declaration(&second_inventory, &second, 1);
     let edit = RegistryUpdateArtifact::seal(
         IntentRegistryUpdate::new(
             owner(),
@@ -395,8 +397,8 @@ fn main() -> ExitCode {
 
     // Update 3: cancel comes back, and the author chooses to restore its old
     // ID rather than give it a new one. That choice is explicit.
-    let pay_3 = declaration(&third_inventory, &third, 0);
-    let pay_later_3 = declaration(&third_inventory, &third, 1);
+    let pay_later_3 = declaration(&third_inventory, &third, 0);
+    let pay_3 = declaration(&third_inventory, &third, 1);
     let cancel_3 = declaration(&third_inventory, &third, 2);
     let restore = RegistryUpdateArtifact::seal(
         IntentRegistryUpdate::new(

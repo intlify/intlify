@@ -57,6 +57,13 @@ pub mod detail {
         Detail::literal("identity-edit-at-boundary")
     }
 
+    /// The same update removes a declaration and adds one that means the
+    /// same, so the message may have moved.
+    #[must_use]
+    pub fn message_moved() -> Detail {
+        Detail::literal("identity-message-moved")
+    }
+
     /// The host's membership is not the inventory's units.
     #[must_use]
     pub fn membership_mismatch() -> Detail {
@@ -112,6 +119,7 @@ pub(super) fn gap_detail(gap: BasisGap) -> Detail {
         BasisGap::NewUnproven => detail::new_unproven(),
         BasisGap::Ambiguous => detail::continuity_ambiguous(),
         BasisGap::EditAtBoundary => detail::edit_at_boundary(),
+        BasisGap::Moved => detail::message_moved(),
         BasisGap::MembershipMismatch => detail::membership_mismatch(),
         BasisGap::BasisChanged => detail::basis_changed(),
         BasisGap::BasisUnknown => detail::basis_unknown(),

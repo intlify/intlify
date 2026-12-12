@@ -10,12 +10,12 @@
     {
       "unit": "checkout",
       "revision": "2",
-      "text": "// checkout actions\nconst pay = intent('Pay now')\nconst payLater = intent('Pay now')\n"
+      "text": "// checkout actions\nconst payLater = intent('Pay now')\nconst pay = intent('Pay now')\n"
     },
     {
       "unit": "checkout",
       "revision": "3",
-      "text": "// checkout actions\nconst pay = intent('Pay now')\nconst payLater = intent('Pay now')\nconst cancel = intent('Cancel')\n"
+      "text": "// checkout actions\nconst payLater = intent('Pay now')\nconst pay = intent('Pay now')\nconst cancel = intent('Cancel')\n"
     },
     {
       "unit": "nav",
@@ -782,7 +782,7 @@
                   "revision": "0"
                 },
                 "byteLength": "85",
-                "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
               },
               "outcome": "checked"
             },
@@ -819,11 +819,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               },
@@ -857,8 +857,8 @@
                     "end": "7"
                   },
                   "source": {
-                    "start": "40",
-                    "end": "47"
+                    "start": "45",
+                    "end": "52"
                   }
                 }
               ]
@@ -877,7 +877,7 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
                   "start": "74",
@@ -995,11 +995,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "32",
-                  "end": "49"
+                  "start": "37",
+                  "end": "54"
                 },
                 "role": "reference"
               },
@@ -1017,11 +1017,11 @@
                       "revision": "0"
                     },
                     "byteLength": "85",
-                    "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                    "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                   },
                   "range": {
-                    "start": "39",
-                    "end": "48"
+                    "start": "44",
+                    "end": "53"
                   },
                   "role": "intent-literal"
                 }
@@ -1042,7 +1042,7 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
                   "start": "67",
@@ -1064,7 +1064,7 @@
                       "revision": "0"
                     },
                     "byteLength": "85",
-                    "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                    "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                   },
                   "range": {
                     "start": "74",
@@ -1125,7 +1125,7 @@
           ],
           "exclusions": []
         },
-        "integrityDigest": "sha256:bb184b397ab7cb40fcb1e4921fc77e7dcfd0361a0f42aa71ebf5c12ad11f6edf"
+        "integrityDigest": "sha256:8e497aa3f19b7627f756c5a8a3e44061bbca9f2fd0714e89e323d8f639aad0e2"
       }
     },
     {
@@ -1159,7 +1159,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:bb184b397ab7cb40fcb1e4921fc77e7dcfd0361a0f42aa71ebf5c12ad11f6edf"
+            "integrityDigest": "sha256:8e497aa3f19b7627f756c5a8a3e44061bbca9f2fd0714e89e323d8f639aad0e2"
           },
           "decisions": [
             {
@@ -1205,11 +1205,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "74",
+                  "end": "83"
                 },
                 "role": "intent-literal"
               },
@@ -1247,7 +1247,7 @@
                         "revision": "0"
                       },
                       "byteLength": "85",
-                      "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                      "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                     },
                     "replacements": [
                       {
@@ -1255,14 +1255,14 @@
                           "start": "0",
                           "end": "0"
                         },
-                        "text": "// checkout actions\n"
+                        "text": "// checkout actions\nconst payLater = intent('Pay now')\n"
                       },
                       {
                         "range": {
                           "start": "30",
                           "end": "62"
                         },
-                        "text": "const payLater = intent('Pay now')\n"
+                        "text": ""
                       }
                     ]
                   }
@@ -1325,11 +1325,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "74",
-                  "end": "83"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               },
@@ -1362,7 +1362,7 @@
             }
           ]
         },
-        "integrityDigest": "sha256:0c4006da09356ef347e6a943dc3aa2e528b35d2465611f1c916ebba90abc276c"
+        "integrityDigest": "sha256:6fcc411f7db5f3dff2617a57a46b782591f7d7f7ed262d6601d57cc6ea79c8b2"
       }
     },
     {
@@ -1398,7 +1398,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:0c4006da09356ef347e6a943dc3aa2e528b35d2465611f1c916ebba90abc276c"
+            "integrityDigest": "sha256:6fcc411f7db5f3dff2617a57a46b782591f7d7f7ed262d6601d57cc6ea79c8b2"
           },
           "entries": [
             {
@@ -1423,11 +1423,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "74",
+                  "end": "83"
                 },
                 "role": "intent-literal"
               }
@@ -1516,18 +1516,18 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "74",
-                  "end": "83"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               }
             }
           ]
         },
-        "integrityDigest": "sha256:6b70e42f06d1f81120745e6c63898c96e461db2c36e9b46521e41825696aa22c"
+        "integrityDigest": "sha256:f2db2913ffa20634794ca67df7c2df3fde5d7e7a9bdb20bc290db656aebb058d"
       }
     },
     {
@@ -1587,7 +1587,7 @@
                   "revision": "0"
                 },
                 "byteLength": "117",
-                "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
               },
               "outcome": "checked"
             },
@@ -1624,11 +1624,11 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               },
@@ -1662,8 +1662,8 @@
                     "end": "7"
                   },
                   "source": {
-                    "start": "40",
-                    "end": "47"
+                    "start": "45",
+                    "end": "52"
                   }
                 }
               ]
@@ -1682,7 +1682,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "74",
@@ -1740,7 +1740,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "107",
@@ -1858,11 +1858,11 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "32",
-                  "end": "49"
+                  "start": "37",
+                  "end": "54"
                 },
                 "role": "reference"
               },
@@ -1880,11 +1880,11 @@
                       "revision": "0"
                     },
                     "byteLength": "117",
-                    "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                    "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                   },
                   "range": {
-                    "start": "39",
-                    "end": "48"
+                    "start": "44",
+                    "end": "53"
                   },
                   "role": "intent-literal"
                 }
@@ -1905,7 +1905,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "67",
@@ -1927,7 +1927,7 @@
                       "revision": "0"
                     },
                     "byteLength": "117",
-                    "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                    "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                   },
                   "range": {
                     "start": "74",
@@ -1952,7 +1952,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "100",
@@ -1974,7 +1974,7 @@
                       "revision": "0"
                     },
                     "byteLength": "117",
-                    "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                    "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                   },
                   "range": {
                     "start": "107",
@@ -2035,7 +2035,7 @@
           ],
           "exclusions": []
         },
-        "integrityDigest": "sha256:702dea4d8a6025069dee99440f9f5cb7940bf9675aea997215571f6e9b655e75"
+        "integrityDigest": "sha256:ade1e9c60df40058dffb7174ecb34c7409a4e3201378880a50fffe321b024862"
       }
     },
     {
@@ -2060,7 +2060,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:6b70e42f06d1f81120745e6c63898c96e461db2c36e9b46521e41825696aa22c"
+            "integrityDigest": "sha256:f2db2913ffa20634794ca67df7c2df3fde5d7e7a9bdb20bc290db656aebb058d"
           },
           "inventory": {
             "kind": "authoring-inventory",
@@ -2069,7 +2069,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:702dea4d8a6025069dee99440f9f5cb7940bf9675aea997215571f6e9b655e75"
+            "integrityDigest": "sha256:ade1e9c60df40058dffb7174ecb34c7409a4e3201378880a50fffe321b024862"
           },
           "decisions": [
             {
@@ -2094,11 +2094,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "74",
+                  "end": "83"
                 },
                 "role": "intent-literal"
               },
@@ -2115,11 +2115,11 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "74",
+                  "end": "83"
                 },
                 "role": "intent-literal"
               },
@@ -2143,7 +2143,7 @@
                         "revision": "0"
                       },
                       "byteLength": "85",
-                      "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                      "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                     },
                     "after": {
                       "owner": {
@@ -2157,7 +2157,7 @@
                         "revision": "0"
                       },
                       "byteLength": "117",
-                      "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                      "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                     },
                     "replacements": [
                       {
@@ -2215,7 +2215,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "107",
@@ -2250,11 +2250,11 @@
                     "revision": "0"
                   },
                   "byteLength": "85",
-                  "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                  "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                 },
                 "range": {
-                  "start": "74",
-                  "end": "83"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               },
@@ -2271,11 +2271,11 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "74",
-                  "end": "83"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               },
@@ -2299,7 +2299,7 @@
                         "revision": "0"
                       },
                       "byteLength": "85",
-                      "utf8Digest": "sha256:06c280e9aba994d210d007c81d485a4728dfeec9fdf6581987870d281f18b2fd"
+                      "utf8Digest": "sha256:2606dd9782eab206eb1d3082a482651cc1410874f4cb78aca7e30d99a8ed70ff"
                     },
                     "after": {
                       "owner": {
@@ -2313,7 +2313,7 @@
                         "revision": "0"
                       },
                       "byteLength": "117",
-                      "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                      "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                     },
                     "replacements": [
                       {
@@ -2331,7 +2331,7 @@
           ],
           "lineageLinks": []
         },
-        "integrityDigest": "sha256:f4113b4047e567b6256c83268c971b8ef6aac518c0900d9622f86848f3656e1e"
+        "integrityDigest": "sha256:e3a2bcf2ef02aeac9193fcbbaa76edcafc967c6b72f682e659527d122c7eaf07"
       }
     },
     {
@@ -2358,7 +2358,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:6b70e42f06d1f81120745e6c63898c96e461db2c36e9b46521e41825696aa22c"
+            "integrityDigest": "sha256:f2db2913ffa20634794ca67df7c2df3fde5d7e7a9bdb20bc290db656aebb058d"
           },
           "update": {
             "kind": "intent-registry-update",
@@ -2367,7 +2367,7 @@
               "identity": "intlify-design-016",
               "revision": "0"
             },
-            "integrityDigest": "sha256:f4113b4047e567b6256c83268c971b8ef6aac518c0900d9622f86848f3656e1e"
+            "integrityDigest": "sha256:e3a2bcf2ef02aeac9193fcbbaa76edcafc967c6b72f682e659527d122c7eaf07"
           },
           "entries": [
             {
@@ -2392,11 +2392,11 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "39",
-                  "end": "48"
+                  "start": "74",
+                  "end": "83"
                 },
                 "role": "intent-literal"
               }
@@ -2454,7 +2454,7 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
                   "start": "107",
@@ -2485,18 +2485,18 @@
                     "revision": "0"
                   },
                   "byteLength": "117",
-                  "utf8Digest": "sha256:2624224001140064da9c9de38a179bf110728e3d31ec89dfa0bb20371324ead1"
+                  "utf8Digest": "sha256:22eae85ead4d6f8caf8fa71e38b35ee4612c9e7f6e33a4ec32bd4d1badd390c3"
                 },
                 "range": {
-                  "start": "74",
-                  "end": "83"
+                  "start": "44",
+                  "end": "53"
                 },
                 "role": "intent-literal"
               }
             }
           ]
         },
-        "integrityDigest": "sha256:37aebe07bfbb999cb5122d010e0d953030347025f37372b9023b8532fd6ecef1"
+        "integrityDigest": "sha256:50617a4d35118fa08869632bf802f8b25fdf1f7a9ba2a7b68eb537d344dceb5c"
       }
     }
   ]

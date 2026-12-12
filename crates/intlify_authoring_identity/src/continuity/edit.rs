@@ -10,10 +10,14 @@
 //!
 //! A replacement entirely before a range shifts it by the change in length.
 //! One entirely after leaves it alone. One strictly inside moves only its
-//! end. One that touches or crosses either end makes the range's fate
-//! unreadable: replacing a literal's quotes and inserting a new message right
-//! beside one look the same from the edit alone, so neither is taken as a
-//! continuation. Those cases need an explicit decision.
+//! end. One that only meets an end leaves the range's bytes as they were,
+//! but its text could belong to the range or to its neighbour. One that
+//! crosses an end, or meets one while another changes the inside, makes the
+//! range's fate unreadable, and one that covers the whole range replaces it.
+//! The edit alone never shows which current declaration a met or replaced
+//! range became: replacing a literal's quotes and inserting a new message
+//! right beside one look the same. Whether such a range continues is the
+//! place rule's question, which also compares the declarations' meaning.
 
 use intlify_authoring::{ByteRange, VersionedIdentity};
 
@@ -47,10 +51,20 @@ pub(crate) fn carried_by(edit: &SourceEdit) -> ContinuationBasis {
 pub enum RangeFate {
     /// The range survives intact, at this range of the after bytes.
     Moved(ByteRange),
-    /// A replacement touches or crosses one of the range's ends.
+    /// Replacements meet the range only at its ends. Its bytes survive at
+    /// this range of the after bytes, but the edit does not show whether
+    /// text put at an end belongs to it.
+    Bordered(ByteRange),
+    /// A replacement crosses one of the range's ends, or one meets an end
+    /// while another changes the range inside.
     Touched,
     /// One replacement replaces the whole range.
-    Replaced,
+    Replaced {
+        /// The before range that replacement replaces.
+        replaced: ByteRange,
+        /// Its text, as a range of the after bytes.
+        text: ByteRange,
+    },
 }
 
 /// Carry one range of the before bytes across an edit.
@@ -59,35 +73,80 @@ pub fn fate(edit: &SourceEdit, range: ByteRange) -> RangeFate {
     let (start, end) = (range.start(), range.end());
     let mut shift: i128 = 0;
     let mut inner: i128 = 0;
+    let (mut inside, mut bordered) = (false, false);
     for replacement in edit.replacements() {
         let (from, to) = (replacement.range().start(), replacement.range().end());
-        let delta = replacement.text().len() as i128 - i128::from(to - from);
-        if from == to {
-            // An insertion at either end touches it: its text could belong to
-            // the range or to its neighbour.
-            match from {
-                at if at < start => shift += delta,
-                at if at > end => {}
-                at if start < at && at < end => inner += delta,
-                _ => return RangeFate::Touched,
-            }
-        } else if to < start {
+        let length = replacement.text().len() as i128;
+        let delta = length - i128::from(to - from);
+        if to < start || (from == to && from == start) || (from < to && to == start) {
+            // Before the range. An insertion at its start, or a replacement
+            // ending there, meets the range: its text could belong to the
+            // range or to its neighbour.
+            bordered |= to == start;
             shift += delta;
-        } else if from > end {
+        } else if from >= end {
+            // After it, meeting it when it starts at its end.
+            bordered |= from == end;
         } else if start < from && to < end {
+            inside = true;
             inner += delta;
         } else if from <= start && end <= to {
-            return RangeFate::Replaced;
+            // Replacements before this one keep its text at or after zero.
+            let text_start = u64::try_from(i128::from(from) + shift).unwrap_or(0);
+            let text_end = text_start + replacement.text().len() as u64;
+            return ByteRange::new(text_start, text_end).map_or(RangeFate::Touched, |text| {
+                RangeFate::Replaced {
+                    replaced: replacement.range(),
+                    text,
+                }
+            });
         } else {
             return RangeFate::Touched;
         }
+    }
+    if bordered && inside {
+        return RangeFate::Touched;
     }
     // Replacements before the range keep its start at or after zero, and the
     // ones inside keep its end at or after its start, so both conversions hold
     // for any edit that validated.
     let moved_start = u64::try_from(i128::from(start) + shift).unwrap_or(0);
     let moved_end = u64::try_from(i128::from(end) + shift + inner).unwrap_or(0);
-    ByteRange::new(moved_start, moved_end).map_or(RangeFate::Touched, RangeFate::Moved)
+    ByteRange::new(moved_start, moved_end).map_or(RangeFate::Touched, |moved| {
+        if bordered {
+            RangeFate::Bordered(moved)
+        } else {
+            RangeFate::Moved(moved)
+        }
+    })
+}
+
+/// The text, as a range of the after bytes, of each replacement that meets
+/// one range of the before bytes: one that shares a byte with it or touches
+/// one of its ends.
+#[must_use]
+pub fn texts_meeting(edit: &SourceEdit, range: ByteRange) -> Vec<ByteRange> {
+    let mut offset: i128 = 0;
+    let mut texts = Vec::new();
+    for replacement in edit.replacements() {
+        let (from, to) = (replacement.range().start(), replacement.range().end());
+        let length = replacement.text().len() as i128;
+        if meets(replacement.range(), range) {
+            // Replacements before this one keep its text at or after zero.
+            let text_start = u64::try_from(i128::from(from) + offset).unwrap_or(0);
+            if let Ok(text) = ByteRange::new(text_start, text_start + length as u64) {
+                texts.push(text);
+            }
+        }
+        offset += length - i128::from(to - from);
+    }
+    texts
+}
+
+/// Whether two ranges share a byte or touch at an end.
+#[must_use]
+pub const fn meets(left: ByteRange, right: ByteRange) -> bool {
+    left.start() <= right.end() && right.start() <= left.end()
 }
 
 /// Return whether a range of the after bytes lies entirely inside text the
@@ -205,7 +264,7 @@ mod tests {
     fn a_range_is_carried_only_by_replacements_clear_of_its_ends() {
         // The declaration is [10, 20).
         let declaration = range(10, 20);
-        let cases: [FateCase; 14] = [
+        let cases: [FateCase; 17] = [
             ("nothing changed", &[], RangeFate::Moved(range(10, 20))),
             (
                 "an insertion before it",
@@ -240,21 +299,31 @@ mod tests {
             (
                 "an insertion at its start",
                 &[(10, 10, "a")],
-                RangeFate::Touched,
+                RangeFate::Bordered(range(11, 21)),
             ),
             (
                 "an insertion at its end",
                 &[(20, 20, "a")],
-                RangeFate::Touched,
+                RangeFate::Bordered(range(10, 20)),
             ),
             (
                 "a replacement ending at its start",
                 &[(5, 10, "a")],
-                RangeFate::Touched,
+                RangeFate::Bordered(range(6, 16)),
             ),
             (
                 "a replacement starting at its end",
                 &[(20, 25, "a")],
+                RangeFate::Bordered(range(10, 20)),
+            ),
+            (
+                "insertions at both ends",
+                &[(10, 10, "("), (20, 20, ")")],
+                RangeFate::Bordered(range(11, 21)),
+            ),
+            (
+                "an insertion at its end and one inside it",
+                &[(15, 15, "b"), (20, 20, "a")],
                 RangeFate::Touched,
             ),
             (
@@ -263,19 +332,57 @@ mod tests {
                 RangeFate::Touched,
             ),
             (
-                "a replacement of exactly it",
-                &[(10, 20, "b")],
-                RangeFate::Replaced,
+                "a replacement from its start to its inside",
+                &[(10, 15, "a")],
+                RangeFate::Touched,
             ),
             (
-                "a replacement around it",
-                &[(5, 25, "")],
-                RangeFate::Replaced,
+                "a replacement of exactly it",
+                &[(10, 20, "b")],
+                RangeFate::Replaced {
+                    replaced: range(10, 20),
+                    text: range(10, 11),
+                },
+            ),
+            (
+                "a replacement around it, after an insertion before it",
+                &[(0, 0, "xy"), (5, 25, "")],
+                RangeFate::Replaced {
+                    replaced: range(5, 25),
+                    text: range(7, 7),
+                },
             ),
         ];
         for (label, replacements, expected) in cases {
             assert_eq!(fate(&edit(replacements), declaration), expected, "{label}");
         }
+    }
+
+    #[test]
+    fn the_texts_meeting_a_range_are_located_in_after_coordinates() {
+        // The range is [10, 20). "ab" goes in at 0, 9..10 becomes "c", 14..15
+        // becomes "", and 30..31 becomes "d": the second and third meet it.
+        let edit = edit(&[(0, 0, "ab"), (9, 10, "c"), (14, 15, ""), (30, 31, "d")]);
+        assert_eq!(
+            texts_meeting(&edit, range(10, 20)),
+            [range(11, 12), range(16, 16)]
+        );
+        // A replacement that only touches an end meets it too.
+        assert_eq!(
+            texts_meeting(&self::edit(&[(20, 20, ";")]), range(10, 20)),
+            [range(20, 21)]
+        );
+        assert!(texts_meeting(&self::edit(&[(21, 22, "x")]), range(10, 20)).is_empty());
+    }
+
+    #[test]
+    fn ranges_meet_when_they_share_a_byte_or_touch() {
+        assert!(meets(range(10, 20), range(15, 25)));
+        assert!(meets(range(10, 20), range(20, 25)));
+        assert!(meets(range(10, 20), range(5, 10)));
+        assert!(meets(range(10, 10), range(10, 20)));
+        assert!(!meets(range(10, 20), range(21, 25)));
+        assert!(!meets(range(10, 20), range(0, 9)));
     }
 
     #[test]

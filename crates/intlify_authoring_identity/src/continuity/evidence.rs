@@ -11,7 +11,8 @@
 
 use intlify_authoring::{AuthoringInventory, MessageIntentId, Occurrence, SourceSnapshot};
 
-use super::edit::{fate, replay, RangeFate, ReplayGap};
+use super::edit::{fate, replay, texts_meeting, RangeFate, ReplayGap};
+use super::place::meeting;
 use super::sources::RetainedSources;
 use crate::registry::{
     declares, AdmittedRegistry, ContinuationBasis, EntryState, IdentityDecision, SourceEdit,
@@ -83,7 +84,7 @@ impl<'e> Evidence<'e> {
 
     /// Which active base entries each account carries onto a current
     /// declaration: their own declaration when it is still there, and where
-    /// each edit from their snapshot puts it.
+    /// each edit from their snapshot puts it, intact or only met at its ends.
     pub(crate) fn claims(&self, base: &AdmittedRegistry) -> Claims {
         let current = self.current;
         let mut claims = Vec::new();
@@ -96,8 +97,11 @@ impl<'e> Evidence<'e> {
                 claims.push((declaration.clone(), entry.intent_id().clone()));
             }
             for (edit, replayed) in self.from(declaration.source()) {
-                let (Ok(()), Some(after), RangeFate::Moved(range)) =
-                    (replayed, edit.after(), fate(edit, declaration.range()))
+                let (Ok(()), Some(after)) = (replayed, edit.after()) else {
+                    continue;
+                };
+                let (RangeFate::Moved(range) | RangeFate::Bordered(range)) =
+                    fate(edit, declaration.range())
                 else {
                     continue;
                 };
@@ -109,6 +113,58 @@ impl<'e> Evidence<'e> {
             }
         }
         Claims(claims)
+    }
+
+    /// Which active base entries each current declaration meets a
+    /// replacement of: an edit from the entry's snapshot replaced bytes that
+    /// meet the entry's declaration, with text that meets the current one.
+    /// An entry whose exact declaration is still declared became nothing
+    /// else, so it falls on nothing.
+    pub(crate) fn falls(&self, base: &AdmittedRegistry) -> Falls {
+        let mut falls = Vec::new();
+        for entry in base.snapshot().entries() {
+            let declaration = entry.declaration();
+            if entry.state() != EntryState::Active || declares(self.current, declaration) {
+                continue;
+            }
+            for (edit, replayed) in self.from(declaration.source()) {
+                let (Ok(()), Some(after)) = (replayed, edit.after()) else {
+                    continue;
+                };
+                for text in texts_meeting(edit, declaration.range()) {
+                    for index in meeting(self.current, after, text) {
+                        let target = self.current.declarations()[index].occurrence();
+                        if !falls
+                            .iter()
+                            .any(|(known, id): &(Occurrence, MessageIntentId)| {
+                                known == target && id == entry.intent_id()
+                            })
+                        {
+                            falls.push((target.clone(), entry.intent_id().clone()));
+                        }
+                    }
+                }
+            }
+        }
+        Falls(falls)
+    }
+}
+
+/// Current declarations, and the base entries a replacement that meets
+/// each one's text also meets the declaration of.
+pub(crate) struct Falls(Vec<(Occurrence, MessageIntentId)>);
+
+impl Falls {
+    /// The entries a replacement meeting one current declaration also
+    /// meets.
+    pub(crate) fn on<'f>(
+        &'f self,
+        declaration: &'f Occurrence,
+    ) -> impl Iterator<Item = &'f MessageIntentId> {
+        self.0
+            .iter()
+            .filter(move |(target, _)| target == declaration)
+            .map(|(_, id)| id)
     }
 }
 
@@ -218,7 +274,7 @@ mod tests {
         let entries = chain.registry(1).snapshot().entries();
         let (pay, home, cancel) = (&entries[0], &entries[1], &entries[2]);
         let current = chain.inventory(2).inventory().declarations();
-        let (pay_2, copy_2) = (current[0].occurrence(), current[1].occurrence());
+        let (copy_2, pay_2) = (current[0].occurrence(), current[1].occurrence());
         // The edit carries pay to its new place, home stayed where it was,
         // and the copy's text is inserted, so nothing claims it.
         assert_eq!(claims.on(pay_2).collect::<Vec<_>>(), [pay.intent_id()]);
@@ -227,7 +283,7 @@ mod tests {
             [home.intent_id()]
         );
         assert_eq!(claims.on(copy_2).count(), 0);
-        // Cancel's line was replaced, so it is carried nowhere.
+        // Cancel's line was removed, so it is carried nowhere.
         assert!(current.iter().all(|facts| claims
             .on(facts.occurrence())
             .all(|id| id != cancel.intent_id())));
