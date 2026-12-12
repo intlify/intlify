@@ -22,12 +22,14 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use intlify_dev_support::{settle, Comparison, Mode};
+
 const ROOT: &str = "conformance";
 
 fn main() -> ExitCode {
-    let write = match std::env::args().nth(1).as_deref() {
-        None | Some("--check") => false,
-        Some("--write") => true,
+    let mode = match std::env::args().nth(1).as_deref() {
+        None | Some("--check") => Mode::Check,
+        Some("--write") => Mode::Write,
         Some(_) => {
             eprintln!("usage: generate_construction_artifacts [--check | --write]");
             return ExitCode::FAILURE;
@@ -53,7 +55,7 @@ fn main() -> ExitCode {
         }
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ROOT);
-    let mut stale = false;
+    let mut failed = false;
     // The vectors construct from the written artifacts under the digests
     // compiled in, so after a value changes they wait for the new pins.
     match intlify_config::construction_support::vectors() {
@@ -62,31 +64,16 @@ fn main() -> ExitCode {
             eprintln!(
                 "the construction vectors could not be written: {reason}; pin the printed digests and rerun with --write"
             );
-            stale = true;
+            failed = true;
         }
     }
     for artifact in &artifacts {
         let path = root.join(artifact.path);
-        if write {
-            if let Some(parent) = path.parent() {
-                if let Err(error) = std::fs::create_dir_all(parent) {
-                    eprintln!("could not create {}: {error}", parent.display());
-                    return ExitCode::FAILURE;
-                }
-            }
-            if let Err(error) = std::fs::write(&path, &artifact.bytes) {
-                eprintln!("could not write {}: {error}", path.display());
-                return ExitCode::FAILURE;
-            }
-            println!("wrote {}", path.display());
-        } else if std::fs::read(&path).ok().as_deref() == Some(artifact.bytes.as_slice()) {
-            println!("{} is fresh", path.display());
-        } else {
-            eprintln!("{} is stale; rerun with --write", path.display());
-            stale = true;
+        if !settle(mode, &path, &artifact.bytes, Comparison::Bytes).is_settled() {
+            failed = true;
         }
     }
-    if write {
+    if mode == Mode::Write {
         println!("pinned digest: {}", pinned.digest);
         println!("pinned canonical digest: {}", pinned.canonical_digest);
         println!(
@@ -138,7 +125,7 @@ fn main() -> ExitCode {
             registry_pins.registry_package
         );
     }
-    if stale {
+    if failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

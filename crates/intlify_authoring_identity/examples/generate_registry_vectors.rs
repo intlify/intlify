@@ -21,6 +21,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use intlify_dev_support::{pretty_json, settle, Comparison, Mode};
+
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     resolve_declarations, AnalysisWorkspace, AuthoringArtifact, AuthoringContext, AuthoringLimits,
@@ -241,7 +243,11 @@ fn entry(id: &str, note: &str, artifact: &impl serde::Serialize) -> Value {
 }
 
 fn main() -> ExitCode {
-    let write = matches!(std::env::args().nth(1).as_deref(), Some("--write"));
+    let mode = if matches!(std::env::args().nth(1).as_deref(), Some("--write")) {
+        Mode::Write
+    } else {
+        Mode::Check
+    };
     let context = TestContext::builder(
         owner(),
         SurfaceVocabulary::new(["checkout", "nav"]).expect("a vocabulary"),
@@ -510,39 +516,12 @@ fn main() -> ExitCode {
         "sources": sources,
         "artifacts": artifacts,
     });
-    let mut rendered = serde_json::to_string_pretty(&document).expect("serializable document");
-    rendered.push('\n');
-
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ARTIFACT);
-    let committed = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    if !write {
-        if committed.as_ref() == Some(&document) {
-            println!("{} is fresh", path.display());
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("{} is stale; rerun with --write", path.display());
-        return ExitCode::FAILURE;
-    }
-    if committed.as_ref() == Some(&document) {
-        println!("{} is already fresh", path.display());
-        return ExitCode::SUCCESS;
-    }
-    if let Some(parent) = path.parent() {
-        if let Err(error) = std::fs::create_dir_all(parent) {
-            eprintln!("could not create {}: {error}", parent.display());
-            return ExitCode::FAILURE;
-        }
-    }
-    match std::fs::write(&path, rendered) {
-        Ok(()) => {
-            println!("wrote {}", path.display());
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("could not write {}: {error}", path.display());
-            ExitCode::FAILURE
-        }
-    }
+    settle(
+        mode,
+        &path,
+        pretty_json(&document).as_bytes(),
+        Comparison::Json,
+    )
+    .into()
 }

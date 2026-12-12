@@ -50,6 +50,9 @@ roxmltree = { version = "0.21", optional = true }
 zerovec = { version = "0.11", default-features = false, features = ["alloc"], optional = true }
 
 [dev-dependencies]
+# The generators under `examples/` write or check their committed artifacts
+# through it.
+intlify_dev_support = { path = "../intlify_dev_support" }
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
 jsonschema = { workspace = true }
 

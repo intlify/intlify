@@ -61,6 +61,9 @@ blake3 = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The generators under `examples/` write or check their committed artifacts
+# through it.
+intlify_dev_support = { path = "../intlify_dev_support" }
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
 jsonschema = { workspace = true }
 tempfile = { workspace = true }

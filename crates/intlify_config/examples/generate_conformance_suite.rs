@@ -30,13 +30,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use intlify_dev_support::{settle, Comparison, Mode};
+
 const ROOT: &str = "conformance";
 
 fn main() -> ExitCode {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let write = match args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>()[..] {
-        [] | [Some("--check")] => false,
-        [Some("--write")] => true,
+    let mode = match args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>()[..] {
+        [] | [Some("--check")] => Mode::Check,
+        [Some("--write")] => Mode::Write,
         _ => {
             eprintln!("usage: generate_conformance_suite [--check | --write]");
             return ExitCode::FAILURE;
@@ -73,26 +75,11 @@ fn main() -> ExitCode {
             }
         }
     }
-    let mut stale = false;
+    let mut failed = false;
     for artifact in &artifacts {
         let path = root.join(&artifact.path);
-        if write {
-            if let Some(parent) = path.parent() {
-                if let Err(error) = std::fs::create_dir_all(parent) {
-                    eprintln!("could not create {}: {error}", parent.display());
-                    return ExitCode::FAILURE;
-                }
-            }
-            if let Err(error) = std::fs::write(&path, &artifact.bytes) {
-                eprintln!("could not write {}: {error}", path.display());
-                return ExitCode::FAILURE;
-            }
-            println!("wrote {}", path.display());
-        } else if std::fs::read(&path).ok().as_deref() == Some(artifact.bytes.as_slice()) {
-            println!("{} is fresh", path.display());
-        } else {
-            eprintln!("{} is stale; rerun with --write", path.display());
-            stale = true;
+        if !settle(mode, &path, &artifact.bytes, Comparison::Bytes).is_settled() {
+            failed = true;
         }
     }
     let written = artifacts
@@ -104,9 +91,9 @@ fn main() -> ExitCode {
             .iter()
             .filter(|path| !written.contains(relative(path, &root).as_str()))
         {
-            if !write {
+            if mode == Mode::Check {
                 eprintln!("{} is not written; rerun with --write", path.display());
-                stale = true;
+                failed = true;
             } else if let Err(error) = remove(path, top) {
                 eprintln!("could not remove {}: {error}", path.display());
                 return ExitCode::FAILURE;
@@ -115,11 +102,11 @@ fn main() -> ExitCode {
             }
         }
     }
-    if write {
+    if mode == Mode::Write {
         println!("pinned Suite Index Schema digest: {schema_digest}");
         println!("pinned Case Schema digest: {case_schema_digest}");
     }
-    if stale {
+    if failed {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS

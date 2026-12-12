@@ -11,10 +11,12 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
+use intlify_dev_support::{settle, Comparison, Mode};
+
 const USAGE: &str =
     "usage: generate_measurement_schema <plan|case|evidence|evaluation|report|traceability> [--check|--write]";
 
-fn run() -> Result<(), Box<dyn Error>> {
+fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     let schema = intlify_config::schema::format_schema;
     let (directory, name, output) = match args.first().and_then(|arg| arg.to_str()) {
@@ -53,25 +55,21 @@ fn run() -> Result<(), Box<dyn Error>> {
     let artifact = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(directory)
         .join(name);
-    match &args[1..] {
-        [] => io::stdout().lock().write_all(output.as_bytes())?,
-        [flag] if flag == "--check" => {
-            if std::fs::read(artifact)? != output.as_bytes() {
-                return Err(format!("{name} is stale; regenerate it with --write").into());
-            }
+    let mode = match &args[1..] {
+        [] => {
+            io::stdout().lock().write_all(output.as_bytes())?;
+            return Ok(ExitCode::SUCCESS);
         }
-        [flag] if flag == "--write" => std::fs::write(artifact, output.as_bytes())?,
+        [flag] if flag == "--check" => Mode::Check,
+        [flag] if flag == "--write" => Mode::Write,
         _ => return Err(USAGE.into()),
-    }
-    Ok(())
+    };
+    Ok(settle(mode, &artifact, output.as_bytes(), Comparison::Bytes).into())
 }
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    run().unwrap_or_else(|error| {
+        eprintln!("error: {error}");
+        ExitCode::FAILURE
+    })
 }

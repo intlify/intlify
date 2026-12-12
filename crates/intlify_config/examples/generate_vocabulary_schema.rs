@@ -9,33 +9,29 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-fn run() -> Result<(), Box<dyn Error>> {
+use intlify_dev_support::{settle, Comparison, Mode};
+
+fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let schema = intlify_config::schema::intent_surface_class_vocabulary_schema()?;
-    let output = intlify_config::schema::format_schema(schema.clone())?;
+    let output = intlify_config::schema::format_schema(schema)?;
     let artifact = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("schema/intent-surface-class-vocabulary-v0.schema.json");
-    match args.as_slice() {
-        [] => io::stdout().lock().write_all(output.as_bytes())?,
-        [flag] if flag == "--check" => {
-            // Compare decoded values: the repository formatter owns the layout.
-            let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(&artifact)?)?;
-            if stored != schema {
-                return Err("vocabulary schema is stale; regenerate it with --write".into());
-            }
+    let mode = match args.as_slice() {
+        [] => {
+            io::stdout().lock().write_all(output.as_bytes())?;
+            return Ok(ExitCode::SUCCESS);
         }
-        [flag] if flag == "--write" => std::fs::write(artifact, output.as_bytes())?,
+        [flag] if flag == "--check" => Mode::Check,
+        [flag] if flag == "--write" => Mode::Write,
         _ => return Err("usage: generate_vocabulary_schema [--check | --write]".into()),
-    }
-    Ok(())
+    };
+    Ok(settle(mode, &artifact, output.as_bytes(), Comparison::Json).into())
 }
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    run().unwrap_or_else(|error| {
+        eprintln!("error: {error}");
+        ExitCode::FAILURE
+    })
 }

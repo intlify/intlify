@@ -14,6 +14,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use intlify_dev_support::{settle_all, Comparison, Mode};
+
 use intlify_locale_icu4x::generate::{payload_blob, widen};
 use intlify_locale_icu4x::{
     FileDigest, LocaleCanonicalizationDataArtifact, LocaleCanonicalizationDataset,
@@ -178,9 +180,9 @@ fn files() -> Result<Vec<(&'static str, Vec<u8>)>, String> {
 }
 
 fn main() -> ExitCode {
-    let write = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [flag] if flag == "--write" => true,
-        [flag] if flag == "--check" => false,
+    let mode = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [flag] if flag == "--write" => Mode::Write,
+        [flag] if flag == "--check" => Mode::Check,
         _ => {
             eprintln!("usage: generate_artifact_fixtures (--check | --write)");
             return ExitCode::FAILURE;
@@ -194,33 +196,9 @@ fn main() -> ExitCode {
         }
     };
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(DIRECTORY);
-    if write {
-        if let Err(error) = std::fs::create_dir_all(&directory) {
-            eprintln!("could not create {}: {error}", directory.display());
-            return ExitCode::FAILURE;
-        }
-    }
-    let mut failed = false;
-    for (name, bytes) in files {
-        let path = directory.join(name);
-        if write {
-            if let Err(error) = std::fs::write(&path, bytes) {
-                eprintln!("could not write {}: {error}", path.display());
-                failed = true;
-            }
-        } else if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-            // The files are exact bytes: their digests are in the manifests.
-            eprintln!("{} is stale; rerun with --write", path.display());
-            failed = true;
-        }
-    }
-    if failed {
-        return ExitCode::FAILURE;
-    }
-    println!(
-        "{} {}",
-        directory.display(),
-        if write { "written" } else { "is fresh" }
-    );
-    ExitCode::SUCCESS
+    // The files are exact bytes: their digests are in the manifests.
+    let files = files
+        .into_iter()
+        .map(|(name, bytes)| (directory.join(name), bytes));
+    settle_all(mode, files, Comparison::Bytes)
 }
