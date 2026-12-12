@@ -8,8 +8,7 @@
  * reads the notation, checks that the notation is canonical, frames and
  * digests every tree from design 015, and counts it under each bound. A
  * notation that is not canonical, a member named twice in one object of the
- * JSON text, or a node after the bootstrap-limit-exceeded marker is refused
- * (plan 025 decision #297).
+ * JSON text, or a node after the bootstrap-limit-exceeded marker is refused.
  */
 
 import { createHash } from 'node:crypto'

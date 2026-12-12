@@ -2,7 +2,7 @@
 
 # Phase 3 fixtures
 
-Design 016's Phase 3 adds persistent identity on top of the inventories Phases 1 and 2 produce. Plan 021 implements its pure core: the registry and artifact representations and their admission, transitions and replay, continuity, reconciliation, read-only compilation, design 018's authority evaluation, and design 029's registry operations against an in-memory host. This file describes the data files that pin the representation, and maps each fixture family of the phase to where it is actually checked, so a reader can go from a requirement to the test that pins it without searching, and can see what is deliberately left to a later plan.
+Design 016's Phase 3 adds persistent identity on top of the inventories Phases 1 and 2 produce. This crate implements its pure core: the registry and artifact representations and their admission, transitions and replay, continuity, reconciliation, read-only compilation, design 018's authority evaluation, and design 029's registry operations against an in-memory host. This file describes the data files that pin the representation, and maps each fixture family of the phase to where it is actually checked, so a reader can go from a requirement to the test that pins it without searching, and can see what is deliberately left to a later plan.
 
 The pure core spans two crates. Persistent identity is in this one. Authority and the in-memory host are in `intlify_local_host`; their tests are marked _(local host)_. The ID primitives and the artifact envelope Phase 3 shares with the earlier phases are in `intlify_authoring`, marked _(authoring)_, and the owner run every measuring owner shares is in `intlify_measurement`, marked _(measurement)_. The earlier phases keep their own matrices, for [Phase 1](../../../intlify_authoring/fixtures/phase1/README.md) and [Phase 2](../../../intlify_authoring_js/fixtures/phase2/README.md).
 
@@ -51,7 +51,7 @@ The Intent ID and registry identity values are fixed fixture values. They stand 
 
 ### The compiled module
 
-`compile-vectors.json` follows [design 028's representative module](../../../intlify_authoring_js/fixtures/phase2/representative-application.js) through the first half of plan 021's acceptance examples. The JS Producer reads it as unit `app`, with three declarations (the greeting `mf2` tag, the `'Save'` text and the `'Welcome'` literal) and four use sites, two of which use the greeting.
+`compile-vectors.json` follows [design 028's representative module](../../../intlify_authoring_js/fixtures/phase2/representative-application.js) through the first half of the phase's acceptance examples. The JS Producer reads it as unit `app`, with three declarations (the greeting `mf2` tag, the `'Save'` text and the `'Welcome'` literal) and four use sites, two of which use the greeting.
 
 | Step | What the vectors hold |
 | --- | --- |
@@ -90,7 +90,7 @@ A vector is regenerated only when the representation or the inventories it is bu
 
 ## Completion conditions
 
-016 completes Phase 3 when the adopted 017 minimum identity and registry representations and their admission checks are implemented, independent history fixtures pass, and production publication adopts the applicable 018 authorization slice and 029 host exact-base and atomicity checks. Plan 021 delivers the pure core of that. Production publication needs checked 015 inputs and a 029 host adapter, and comes with a later plan for local persistence.
+016 completes Phase 3 when the adopted 017 minimum identity and registry representations and their admission checks are implemented, independent history fixtures pass, and production publication adopts the applicable 018 authorization slice and 029 host exact-base and atomicity checks. This crate delivers the pure core of that. Production publication needs checked 015 inputs and a 029 host adapter, and comes with a later plan for local persistence.
 
 | Condition | Checked by |
 | --- | --- |
@@ -103,7 +103,7 @@ A vector is regenerated only when the representation or the inventories it is bu
 
 ## The matrix
 
-The first eleven families are the ones Phase 3 takes from 016's Conformance and Fixtures table, in its order. The last four are what plan 021 adopts from designs 017, 018, 029 and 026: ID domains, local authority, the in-memory host, and measurement.
+The first eleven families are the ones Phase 3 takes from 016's Conformance and Fixtures table, in its order. The last four come from designs 017, 018, 029 and 026: ID domains, local authority, the in-memory host, and measurement.
 
 ### Identity equivalence
 
@@ -303,4 +303,4 @@ These are named so that their absence is a decision rather than an oversight.
 - **Target handles and the consumer handoff** — Phases 4 and 5, through designs 017, 019, 020, 024 and 028.
 - **Conditional selection** — design 016 accepts it, but it is not implemented, as in Phase 2.
 - **Allocation as a measured operation** — drawing an ID is the host's, and is measured with the host that persists. The measurement reports candidate comparisons as unavailable rather than counting them.
-- **Two questions to the 017 and 019 owners** — an update does not record the membership it was planned against, so a reader replaying it cannot check that an inventory claiming to be complete covered every unit (plan 021, interpretation #11); and an inventory's basis does not include the binding configuration, so a configuration change is seen only where it changes the basis, which stops automatic newness and absence (interpretation #12).
+- **Two questions to the 017 and 019 owners** — an update does not record the membership it was planned against, so a reader replaying it cannot check that an inventory claiming to be complete covered every unit; and an inventory's basis does not include the binding configuration, so a configuration change is seen only where it changes the basis, which stops automatic newness and absence.

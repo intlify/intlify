@@ -44,8 +44,8 @@ const ARTIFACT: &str = "fixtures/phase3/registry-vectors.json";
 
 const SCOPE: &str = "storefront-web";
 
-/// The verifier profile the edits claim. It names the edit-replay rules of
-/// plan interpretation #3, which the continuity phase implements.
+/// The verifier profile the edits claim. It names the edit-replay rules the
+/// continuity phase implements.
 const EDIT_PROFILE: (&str, &str) = ("intlify-continuity-edit-replay", "0");
 
 const REGISTRY: &str = "f55ca0b3224c28776d729daf805177d7";
