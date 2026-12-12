@@ -11,18 +11,19 @@
 //! format change.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use ox_mf2_parser::snapshot::{
     decode_snapshot, parse_result_to_snapshot, SnapshotOptions, SnapshotView,
 };
 use ox_mf2_parser::{parse_source, ParseOptions, SourceFileInput, SourceStore, SyntaxKind};
 
+mod support;
+
+use support::fixtures_dir;
+
 fn fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures")
-        .join("snapshot")
-        .join("valid")
+    fixtures_dir().join("snapshot").join("valid")
 }
 
 fn discover() -> Vec<PathBuf> {

@@ -9,20 +9,11 @@
 //! regression in the parser shape shows up here independently of snapshot
 //! fixture coverage.
 
-use ox_mf2_parser::{
-    parse_source, CstChild, CstNodeView, CstView, DiagnosticCode, ParseOptions, SourceFileInput,
-    SourceStore, SyntaxKind,
-};
+use ox_mf2_parser::{CstChild, CstNodeView, CstView, DiagnosticCode, SyntaxKind};
 
-fn parse(source: &str) -> (SourceStore, ox_mf2_parser::ParseResult) {
-    let mut sources = SourceStore::new();
-    let id = sources.add(SourceFileInput {
-        source,
-        ..Default::default()
-    });
-    let result = parse_source(&sources, id, ParseOptions::default()).expect("parse succeeds");
-    (sources, result)
-}
+mod support;
+
+use support::parse;
 
 fn collect_kinds(root: CstNodeView<'_>) -> Vec<SyntaxKind> {
     fn visit(node: CstNodeView<'_>, out: &mut Vec<SyntaxKind>) {

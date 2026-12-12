@@ -16,19 +16,13 @@
 //! - Matcher body → `SemanticMessageKind::Select`.
 
 use ox_mf2_parser::{
-    build_semantic_model, parse_source, MessageMode, ParseOptions, ParseResult,
-    SemanticInvariantErrorKind, SemanticMessageKind, SemanticModel, SourceFileInput, SourceStore,
+    build_semantic_model, MessageMode, SemanticInvariantErrorKind, SemanticMessageKind,
+    SemanticModel,
 };
 
-fn parse(source: &str) -> (SourceStore, ParseResult) {
-    let mut sources = SourceStore::new();
-    let id = sources.add(SourceFileInput {
-        source,
-        ..Default::default()
-    });
-    let result = parse_source(&sources, id, ParseOptions::default()).expect("parse succeeds");
-    (sources, result)
-}
+mod support;
+
+use support::parse;
 
 fn build(source: &str) -> SemanticModel {
     let (sources, result) = parse(source);

@@ -17,21 +17,16 @@ use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod support;
+
+use support::{fixtures_dir, mf2_files};
+
 fn fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures")
-        .join("semantic")
+    fixtures_dir().join("semantic")
 }
 
 fn discover_fixtures() -> Vec<PathBuf> {
-    let mut fixtures = fs::read_dir(fixture_root())
-        .expect("semantic fixture directory exists")
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "mf2"))
-        .collect::<Vec<_>>();
-    fixtures.sort();
-    fixtures
+    mf2_files(&fixture_root()).expect("semantic fixture directory exists")
 }
 
 fn render(source: &str, path: &Path) -> String {
