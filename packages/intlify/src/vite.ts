@@ -12,6 +12,12 @@
  * the identity registry: a declaration the registry does not cover fails the
  * build, and `intlify identity update` settles it.
  *
+ * Each unit and module is built from a build of the whole project, so one
+ * fails for a declaration in another. The dev server shows such a failure on
+ * the first declaration it names, with a code frame there. A build names the
+ * place only in the failure's message, since it shows every failure on the
+ * module that failed.
+ *
  * The generated modules depend on every source unit, the configuration and
  * the kept files under `.intlify`, none of which they import, and so does
  * each lowered unit, whose handles number the messages of the whole project.
@@ -35,7 +41,7 @@ import { relative, resolve, sep } from 'node:path'
 
 import { nativeBinding } from './native.ts'
 
-import type { NativeBinding } from './native.ts'
+import type { FailurePlace, NativeBinding } from './native.ts'
 import type { Plugin } from 'vite'
 
 /**
@@ -95,6 +101,14 @@ export default function intlify(
       }
     }
   }
+  // On the dev server, a failed build is shown where it is about.
+  const built = <T>(build: () => T): T => {
+    try {
+      return build()
+    } catch (error) {
+      throw development ? placed(config, error) : error
+    }
+  }
   let devServer: DevServer | undefined
   let pendingReload: ReturnType<typeof setTimeout> | undefined
   const reloadSoon = (server: DevServer): void => {
@@ -130,15 +144,17 @@ export default function intlify(
     },
     load(id) {
       if (id === RESOLVED + CATALOG) {
-        return native().catalogModule(config, profile, development)
+        return built(() => native().catalogModule(config, profile, development))
       }
       if (id.startsWith(RESOLVED + LOCALE)) {
         const locale = id.slice(RESOLVED.length + LOCALE.length)
-        const code = native().localeModule(config, profile, locale, development)
-        if (development) {
-          report(devServer, native().untranslated(config, profile))
-        }
-        return code
+        return built(() => {
+          const code = native().localeModule(config, profile, locale, development)
+          if (development) {
+            report(devServer, native().untranslated(config, profile))
+          }
+          return code
+        })
       }
       return undefined
     },
@@ -147,7 +163,7 @@ export default function intlify(
       if (path === undefined) {
         return undefined
       }
-      const lowered = native().transformUnit(config, profile, path, code, development)
+      const lowered = built(() => native().transformUnit(config, profile, path, code, development))
       return lowered === null ? undefined : { code: lowered, map: null }
     },
     hotUpdate({ file, server }) {
@@ -184,6 +200,30 @@ export default function intlify(
       return []
     }
   }
+}
+
+/**
+ * Point a failed build at the first declaration it names, as the dev server
+ * shows a failure: on the module of its `id`, with a code frame at its `loc`.
+ *
+ * @param config - The configuration file's path; its directory is the project root.
+ * @param error - What the binding threw.
+ * @returns The error, given the `id` and `loc` of its `place` when it has one.
+ */
+function placed(config: string, error: unknown): unknown {
+  if (!(error instanceof Error)) {
+    return error
+  }
+  const { place } = error as { place?: FailurePlace }
+  if (place === undefined) {
+    return error
+  }
+  const file = resolve(config, '..', place.path)
+  // A location counts its lines from 1 and its columns from 0.
+  return Object.assign(error, {
+    id: file,
+    loc: { file, line: place.line, column: place.column - 1 }
+  })
 }
 
 /**

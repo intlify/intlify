@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/tes
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
 
-import type { NativeBinding } from '../src/native.ts'
+import type { FailurePlace, NativeBinding } from '../src/native.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
@@ -60,6 +60,35 @@ function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serv
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
   return { native, hook, update, server, invalidated, logged, sent }
 }
+
+/**
+ * A failure the binding throws, with the place of the declaration it names.
+ *
+ * @param place - The place, when the failure names a declaration.
+ * @returns The error.
+ */
+function failure(place?: FailurePlace): Error {
+  const error = new Error('the identity registry does not cover 1 declaration(s)')
+  return place === undefined ? error : Object.assign(error, { place })
+}
+
+/**
+ * What `run` throws.
+ *
+ * @param run - What to run.
+ * @returns The thrown value, with the properties a build tool reads.
+ */
+function thrown(run: () => unknown): Error & { id?: string; loc?: unknown } {
+  try {
+    run()
+  } catch (error) {
+    return error as Error
+  }
+  throw new Error('nothing was thrown')
+}
+
+const declared = { path: 'src/app.ts', line: 23, column: 22 }
+const app = resolve(root, 'src/app.ts')
 
 describe('intlify/vite', () => {
   beforeEach(() => {
@@ -242,6 +271,71 @@ describe('intlify/vite', () => {
     ])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('the dev server shows a unit that failed to build on the declaration the failure names', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server shows a locale module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.localeModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locale/ja'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server shows a catalog module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.catalogModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locales'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server leaves a failure that names no declaration as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    const unplaced = failure()
+    native.transformUnit.mockImplementation(() => {
+      throw unplaced
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(unplaced)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('the dev server leaves a thrown value other than an error as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    // Only an error of the binding is placed, whatever a value carries.
+    const value = { place: declared }
+    native.transformUnit.mockImplementation(() => {
+      throw value
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(value)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('a build leaves a failure as it is', () => {
+    const { native, hook } = plugin()
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
   })
 })
 

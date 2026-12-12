@@ -8,6 +8,19 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
+ * Where the first declaration a failed build names is. A call that prepares
+ * the build throws an `Error` with it as `place` when the failure names one.
+ */
+export interface FailurePlace {
+  /** The unit's path below the project root, with `/` separators. */
+  readonly path: string
+  /** The line, from 1. */
+  readonly line: number
+  /** The column in characters, from 1. */
+  readonly column: number
+}
+
+/**
  * The functions of the experimental N-API binding.
  */
 export interface NativeBinding {

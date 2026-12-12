@@ -898,15 +898,16 @@ impl<'a> Places<'a> {
     }
 
     pub(crate) fn of(&self, occurrence: &Occurrence) -> Place {
-        self.at(occurrence.source(), occurrence.range())
+        self.at(occurrence.source(), Some(occurrence.range()))
     }
 
     /// The place of `range` in the unit `source` names, when that unit is
-    /// captured as it is; otherwise only the unit's name.
-    pub(crate) fn at(&self, source: &SourceSnapshot, range: ByteRange) -> Place {
+    /// captured as it is; otherwise, or without a range, only the unit's
+    /// name, at line 0.
+    pub(crate) fn at(&self, source: &SourceSnapshot, range: Option<ByteRange>) -> Place {
         let unit = source.unit().as_str();
-        match self.units.get(unit) {
-            Some(captured) if source == &captured.snapshot => {
+        match (self.units.get(unit), range) {
+            (Some(captured), Some(range)) if source == &captured.snapshot => {
                 place_in(&captured.path, &captured.bytes, range)
             }
             _ => Place {

@@ -22,6 +22,9 @@ const edited = source.replace("'Save'", "'Save now'")
 
 type Registry = { body: { entries: { intentId: { value: string }; state: string }[] } }
 
+/** What a module that failed to build carries for the dev server to show it. */
+type Failure = { id?: string; loc?: unknown; frame?: string }
+
 function activeIds(): string[] {
   const registry = JSON.parse(
     readFileSync(join(kept, 'registry/artifacts/registry.json'), 'utf8')
@@ -48,6 +51,19 @@ const seen: string[] = []
 async function served(locale: string): Promise<string> {
   const result = await server.transformRequest(`virtual:intlify/locale/${locale}`)
   return result?.code ?? ''
+}
+
+/**
+ * What the dev server fails with when it builds the module at `url`.
+ *
+ * @param url - The module's URL.
+ * @returns The failure, or nothing when the module builds.
+ */
+async function failureOf(url: string): Promise<Failure> {
+  return server.transformRequest(url).then(
+    () => ({}),
+    (error: unknown) => error as Failure
+  )
 }
 
 /**
@@ -209,6 +225,8 @@ describe('after a source unit is created', () => {
 describe('after an edit that needs an explicit decision', () => {
   let earlier = 0
   let before: string[] = []
+  let entry: Failure = {}
+  let locale: Failure = {}
 
   beforeAll(async () => {
     earlier = reloads
@@ -216,6 +234,9 @@ describe('after an edit that needs an explicit decision', () => {
     // A semicolon right after the literal touches the declaration's end.
     writeFileSync(app, edited.replace("'Save now'\n", "'Save now';\n"))
     await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+    // The reloaded page builds its entry, which imports no intrinsic, first.
+    entry = await failureOf('/src/main.ts')
+    locale = await failureOf('virtual:intlify/locale/ja')
   })
 
   test('the dev server names the ID the edit replaced and the command that keeps it', () => {
@@ -236,5 +257,23 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('the registry stays as it was', () => {
     expect(activeIds()).toEqual(before)
+  })
+
+  test('the entry of the page fails to build on the declaration the registry does not cover', () => {
+    expect(entry.id).toBe(app)
+    expect(entry.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the failure shows the declaration in a code frame', () => {
+    const lines = (entry.frame ?? '').split('\n')
+    const line = lines.findIndex(text => text.includes("save.textContent = 'Save now';"))
+    expect(line).toBeGreaterThan(-1)
+    // The caret under the line points at the literal.
+    expect(lines[line + 1]?.indexOf('^')).toBe(lines[line]?.indexOf("'Save now'"))
+  })
+
+  test('a locale module fails to build on the declaration too', () => {
+    expect(locale.id).toBe(app)
+    expect(locale.loc).toEqual({ file: app, line: 23, column: 21 })
   })
 })

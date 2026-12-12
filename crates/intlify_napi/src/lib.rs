@@ -10,15 +10,33 @@
 //! supplies that differs from the unit's file is refused as stale. Nothing
 //! is cached between calls. Only `devUpdate` writes, and only the registry,
 //! as an update in an explicitly enabled development session.
+//!
+//! The build is prepared for the whole project, so a call about one unit
+//! fails for a declaration in another. Such a failure carries the place of
+//! the first declaration it names as `place`, for the build tool to show it
+//! there.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use intlify_workflow::build::{prepare_for, transform_unit as transform, Build, Mode};
+use intlify_workflow::build::{
+    prepare_for, transform_unit as transform, Build, BuildFailure, Mode,
+};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
-use napi::{Error, Result};
+use napi::{Env, Error, JsValue, Result};
 use napi_derive::napi;
+
+/// Where the first declaration a failed build names is.
+#[napi(object)]
+pub struct FailurePlace {
+    /// The unit's path below the project root, with `/` separators.
+    pub path: String,
+    /// The line, from 1.
+    pub line: u32,
+    /// The column in characters, from 1.
+    pub column: u32,
+}
 
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
     read_config(Path::new(config), profile).map_err(|failure| reason(&failure))
@@ -32,17 +50,43 @@ fn mode_of(development: Option<bool>) -> Mode {
     }
 }
 
-fn prepared(config: &str, profile: Option<&str>, development: Option<bool>) -> Result<Build> {
+fn prepared(
+    env: &Env,
+    config: &str,
+    profile: Option<&str>,
+    development: Option<bool>,
+) -> Result<Build> {
     prepare_for(
         &config_of(config, profile)?,
         &BTreeMap::new(),
         mode_of(development),
     )
-    .map_err(|failure| reason(&failure))
+    .map_err(|failure| failed(env, &failure))
 }
 
 fn reason(failure: &impl ToString) -> Error {
     Error::from_reason(failure.to_string())
+}
+
+/// The error of a failed build, with the place of the first declaration it
+/// names as `place`, when it names one.
+fn failed(env: &Env, failure: &BuildFailure) -> Error {
+    let Some(place) = failure.place() else {
+        return reason(failure);
+    };
+    let placed = || -> Result<Error> {
+        let mut error = env.create_error(reason(failure))?;
+        error.set(
+            "place",
+            FailurePlace {
+                path: place.path.clone(),
+                line: u32::try_from(place.line).unwrap_or(u32::MAX),
+                column: u32::try_from(place.column).unwrap_or(u32::MAX),
+            },
+        )?;
+        Ok(Error::from(error.to_unknown()))
+    };
+    placed().unwrap_or_else(|_| reason(failure))
 }
 
 /// Lower one source unit of the project for the Web target.
@@ -53,6 +97,7 @@ fn reason(failure: &impl ToString) -> Error {
 /// is no unit.
 #[napi]
 pub fn transform_unit(
+    env: Env,
     config: String,
     profile: Option<String>,
     path: String,
@@ -65,19 +110,20 @@ pub fn transform_unit(
         &code,
         mode_of(development),
     )
-    .map_err(|failure| reason(&failure))
+    .map_err(|failure| failed(&env, &failure))
 }
 
 /// The generated module that formats the project's messages in `locale`.
 /// In development, an untranslated message formats its source text.
 #[napi]
 pub fn locale_module(
+    env: Env,
     config: String,
     profile: Option<String>,
     locale: String,
     development: Option<bool>,
 ) -> Result<String> {
-    let build = prepared(&config, profile.as_deref(), development)?;
+    let build = prepared(&env, &config, profile.as_deref(), development)?;
     build
         .locale_module(&locale)
         .map(str::to_owned)
@@ -87,18 +133,19 @@ pub fn locale_module(
 /// The module that lists each requested locale's module.
 #[napi]
 pub fn catalog_module(
+    env: Env,
     config: String,
     profile: Option<String>,
     development: Option<bool>,
 ) -> Result<String> {
-    Ok(prepared(&config, profile.as_deref(), development)?.catalog_module())
+    Ok(prepared(&env, &config, profile.as_deref(), development)?.catalog_module())
 }
 
 /// The messages a development build shows as source text, one line each,
 /// named by the place and text of their declaration.
 #[napi]
-pub fn untranslated(config: String, profile: Option<String>) -> Result<Vec<String>> {
-    let build = prepared(&config, profile.as_deref(), Some(true))?;
+pub fn untranslated(env: Env, config: String, profile: Option<String>) -> Result<Vec<String>> {
+    let build = prepared(&env, &config, profile.as_deref(), Some(true))?;
     Ok(build
         .untranslated()
         .iter()
