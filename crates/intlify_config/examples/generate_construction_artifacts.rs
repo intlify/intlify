@@ -22,7 +22,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use intlify_dev_support::{settle, Comparison, Mode};
+use intlify_dev_support::{settle, Comparison, Mode, Outcome};
 
 const ROOT: &str = "conformance";
 
@@ -64,8 +64,11 @@ fn main() -> ExitCode {
     }
     for artifact in &artifacts {
         let path = root.join(artifact.path);
-        if !settle(mode, &path, &artifact.bytes, Comparison::Bytes).is_settled() {
-            failed = true;
+        match settle(mode, &path, &artifact.bytes, Comparison::Bytes) {
+            // Stop at a failed write, before the pins below describe
+            // artifacts that were not written.
+            Outcome::Failed => return ExitCode::FAILURE,
+            outcome => failed |= !outcome.is_settled(),
         }
     }
     if mode == Mode::Write {

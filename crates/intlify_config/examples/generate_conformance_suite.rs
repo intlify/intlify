@@ -30,7 +30,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use intlify_dev_support::{settle, Comparison, Mode};
+use intlify_dev_support::{settle, Comparison, Mode, Outcome};
 
 const ROOT: &str = "conformance";
 
@@ -72,8 +72,11 @@ fn main() -> ExitCode {
     let mut failed = false;
     for artifact in &artifacts {
         let path = root.join(&artifact.path);
-        if !settle(mode, &path, &artifact.bytes, Comparison::Bytes).is_settled() {
-            failed = true;
+        match settle(mode, &path, &artifact.bytes, Comparison::Bytes) {
+            // A failed write leaves the suite half written: stop before the
+            // removal below takes away files an unwritten index still names.
+            Outcome::Failed => return ExitCode::FAILURE,
+            outcome => failed |= !outcome.is_settled(),
         }
     }
     let written = artifacts
