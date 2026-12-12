@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The local Store of the first increment: one file of selected translations
+//! The experimental local Store: one file of selected translations
 //! per locale, kept beside the identity registry and reviewed as source.
 //!
 //! A record names exactly what it translates: the Intent ID, the Intent

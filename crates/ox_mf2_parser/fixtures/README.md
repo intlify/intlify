@@ -1,4 +1,4 @@
-# Phase 1 parser fixtures
+# Parser fixtures
 
 Each fixture is two files alongside one another:
 

@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Requirement planning and linking for the first increment.
+//! Requirement planning and linking for the experimental Web build.
 //!
 //! A build needs one definition for each message and each requested locale:
 //! the requirement is the message's Intent ID, its revision, and the locale.

@@ -1,12 +1,14 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Message-linker configuration.
+//! The `messages` command family: `intlify messages emit` and its pipeline.
 //!
-//! This module owns the raw `messages` section validation, cross-section scope
-//! references, and immutable construction of linker policy and producer inputs.
-//! It performs no filesystem discovery, source parsing, artifact loading, or
-//! linking.
+//! The `messages` configuration section is validated in `config` and
+//! `delivery`. `emit` reads definitions from resource catalogs (`inventory`
+//! over `physical`) and references from JavaScript and TypeScript sources
+//! (`reference`), links them (`orchestration`), exports the selected messages
+//! as ESM artifacts, and registers them under their output roots
+//! (`registration`).
 
 mod artifact_error;
 #[cfg(feature = "benchmark")]

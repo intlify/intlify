@@ -2,7 +2,7 @@
 
 Node.js 22+ N-API runtime package for ox-mf2.
 
-This package exposes the Phase 2 snapshot-backed API. `parseMessage()` and `parseBatch()` return result objects backed by a Binary AST snapshot accessor; they do not materialize a nested JSON AST on the hot path.
+This package exposes a snapshot-backed API. `parseMessage()` and `parseBatch()` return result objects backed by a Binary AST snapshot accessor; they do not materialize a nested JSON AST on the hot path.
 
 ```ts
 import { parseMessage } from '@intlify/ox-mf2-napi'
@@ -20,4 +20,4 @@ Editor integrations can convert between parser UTF-8 byte offsets and JavaScript
 
 Native binary load failures do not throw during module import. The first API call throws `OxMf2InitializationError` if no native artifact is available.
 
-Phase 2 does not provide an `@intlify/ox-mf2` wrapper package, automatic WASM fallback, formatter API, linter API, or semantic snapshot exposure.
+This package does not provide an `@intlify/ox-mf2` wrapper package, automatic WASM fallback, formatter API, linter API, or semantic snapshot exposure.

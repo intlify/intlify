@@ -1,7 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The `identity` commands, from command-line arguments to output text.
+//! The experimental `identity`, `sync` and `import` commands, from
+//! command-line arguments to output text.
 //!
 //! `intlify identity init` creates an empty registry where none is kept,
 //! `intlify identity update` updates it from the current sources, and
@@ -53,8 +54,9 @@ impl CommandOutput {
     }
 }
 
-/// Run the command `args` names, from `cwd`, when it is an `identity`
-/// command. Any other command is not this module's, and gives `None`.
+/// Run the command `args` names, from `cwd`, when it is one of the
+/// experimental commands. Any other command is not this module's, and gives
+/// `None`.
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     let (first, rest) = args.split_first()?;
     let (parsed, help) = match first.as_str() {

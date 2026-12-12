@@ -218,7 +218,7 @@ function resolvePackageJson(exists) {
     return require.resolve(`${NATIVE_PACKAGE_NAME}/package.json`)
   } catch {
     // Source-tree wrapper runs before the native package is installed from npm;
-    // PR4 build tasks copy host binaries into this sibling package directory.
+    // the build tasks copy host binaries into this sibling package directory.
     const sourceTreePath = join(workspacePackagesRoot, NATIVE_PACKAGE_DIRECTORY, 'package.json')
     if (exists(sourceTreePath)) {
       return sourceTreePath

@@ -1,4 +1,4 @@
-# Phase 1 conformance report
+# Conformance report
 
 This file tracks which spec snapshot the fixtures were generated against.
 
