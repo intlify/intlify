@@ -913,7 +913,8 @@ mod tests {
         fs::write(&path, &edited).unwrap();
         assert!(matches!(
             crate::identity::update_in_development(&config),
-            Ok(crate::identity::UpdateReport::Updated(changes)) if changes.continued.len() == 3
+            Ok(crate::identity::UpdateReport::Updated(changes))
+                if (changes.kept, changes.continued.len()) == (2, 1)
         ));
         fs::write(
             &path,

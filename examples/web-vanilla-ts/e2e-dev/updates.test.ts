@@ -38,6 +38,7 @@ function activeIds(): string[] {
 let server: ViteDevServer
 let socket: WebSocket
 const warnings: string[] = []
+const infos: string[] = []
 let reloads = 0
 /** What the dev server's watcher and the page's socket saw, to say where a wait stopped. */
 const seen: string[] = []
@@ -100,6 +101,9 @@ beforeAll(async () => {
   const logger = createLogger('warn')
   logger.warn = message => {
     warnings.push(message)
+  }
+  logger.info = message => {
+    infos.push(message)
   }
   server = await createServer({
     root,
@@ -174,6 +178,12 @@ describe('after an edit to a source unit', () => {
 
   test('the active Intent IDs stay the same', () => {
     expect(activeIds()).toEqual(before)
+  })
+
+  test('the dev server reports the edited message alone as continued', () => {
+    expect(infos).toContain(
+      '[intlify] identity registry updated: 1 continued, 0 allocated, 0 retired'
+    )
   })
 
   test('en shows the edited text', () => {
