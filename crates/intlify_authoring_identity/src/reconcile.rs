@@ -145,6 +145,7 @@ where
         .collect();
     planner.remaining(&settled, workspace);
     let absent = planner.moves(absent, workspace);
+    stop()?;
     for decision in &explicit {
         if !matches!(decision, IdentityDecision::Allocate(_)) {
             workspace
@@ -887,8 +888,8 @@ mod tests {
             run_with(&chain, (1, 2), &case, &limits(), &mut workspace, &counting),
             Ok(Reconciliation::Planned(_))
         ));
-        assert_eq!(calls.get(), 5);
-        for stop_at in 0..5 {
+        assert_eq!(calls.get(), 6);
+        for stop_at in 0..6 {
             calls.set(0);
             let probe = || {
                 calls.set(calls.get() + 1);

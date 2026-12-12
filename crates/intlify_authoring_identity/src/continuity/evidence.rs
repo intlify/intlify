@@ -9,6 +9,8 @@
 //! are gathered here once, so the rules that check a plan and the rules that
 //! make one cannot read the evidence differently.
 
+use std::collections::BTreeSet;
+
 use intlify_authoring::{AuthoringInventory, MessageIntentId, Occurrence, SourceSnapshot};
 
 use super::edit::{fate, replay, texts_meeting, RangeFate, ReplayGap};
@@ -121,7 +123,7 @@ impl<'e> Evidence<'e> {
     /// An entry whose exact declaration is still declared became nothing
     /// else, so it falls on nothing.
     pub(crate) fn falls(&self, base: &AdmittedRegistry) -> Falls {
-        let mut falls = Vec::new();
+        let mut falls = vec![BTreeSet::new(); self.current.declarations().len()];
         for entry in base.snapshot().entries() {
             let declaration = entry.declaration();
             if entry.state() != EntryState::Active || declares(self.current, declaration) {
@@ -133,15 +135,7 @@ impl<'e> Evidence<'e> {
                 };
                 for text in texts_meeting(edit, declaration.range()) {
                     for index in meeting(self.current, after, text) {
-                        let target = self.current.declarations()[index].occurrence();
-                        if !falls
-                            .iter()
-                            .any(|(known, id): &(Occurrence, MessageIntentId)| {
-                                known == target && id == entry.intent_id()
-                            })
-                        {
-                            falls.push((target.clone(), entry.intent_id().clone()));
-                        }
+                        falls[index].insert(entry.intent_id().clone());
                     }
                 }
             }
@@ -150,21 +144,15 @@ impl<'e> Evidence<'e> {
     }
 }
 
-/// Current declarations, and the base entries a replacement that meets
-/// each one's text also meets the declaration of.
-pub(crate) struct Falls(Vec<(Occurrence, MessageIntentId)>);
+/// For each current declaration, by its position in the inventory, the base
+/// entries a replacement that meets its text also meets the declaration of.
+pub(crate) struct Falls(Vec<BTreeSet<MessageIntentId>>);
 
 impl Falls {
-    /// The entries a replacement meeting one current declaration also
-    /// meets.
-    pub(crate) fn on<'f>(
-        &'f self,
-        declaration: &'f Occurrence,
-    ) -> impl Iterator<Item = &'f MessageIntentId> {
-        self.0
-            .iter()
-            .filter(move |(target, _)| target == declaration)
-            .map(|(_, id)| id)
+    /// The entries a replacement meeting the current declaration at
+    /// `index` also meets.
+    pub(crate) fn on(&self, index: usize) -> impl Iterator<Item = &MessageIntentId> {
+        self.0.get(index).into_iter().flatten()
     }
 }
 
