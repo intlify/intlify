@@ -10,11 +10,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use intlify_contract::{
-    ArtifactNamespace, CatalogScopeId, DeliveryUnitId, EntryReference, MessageSelector,
-    PortablePathSegment, ReferenceArtifactIdentity, ReferenceArtifactSegment,
-    ReferenceRecordIdentity, SourceDocumentIdentity, SourceOrigin,
-};
+use intlify_contract::{EntryReference, ReferenceRecordIdentity, SourceOrigin};
 use intlify_export::{
     ExportError, ExportErrorEvidence, ExportMessageValidationFailure, ExportPreparationError,
     ExportPreparationInvariant, GenerationLocation, GenerationStage, InternalInvariantViolation,
@@ -35,6 +31,10 @@ use crate::output::{
     serialize_json_envelope, serialize_json_envelope_with_analysis, CliRunResult, Reporter,
 };
 
+use super::super::evidence::{
+    delivery_unit_value, reference_artifact_value, resolved_scope_value, scope_value,
+    selector_value, source_value,
+};
 use super::COMMAND;
 
 #[derive(Debug, Serialize)]
@@ -1113,20 +1113,6 @@ fn resolution_failure_value(failure: &ResolutionFailure) -> Value {
     }
 }
 
-fn selector_value(selector: &MessageSelector) -> Value {
-    match selector {
-        MessageSelector::Exact(key) => json!({ "kind": "exact", "key": key.as_str() }),
-        MessageSelector::Prefix(prefix) => {
-            json!({ "kind": "prefix", "prefix": prefix.as_str() })
-        }
-        MessageSelector::Pattern(pattern) => {
-            json!({ "kind": "pattern", "pattern": pattern.as_str() })
-        }
-        MessageSelector::AllInScope => json!({ "kind": "all-in-scope" }),
-        MessageSelector::UnboundedDynamic => json!({ "kind": "unbounded-dynamic" }),
-    }
-}
-
 fn reference_record_value(identity: &ReferenceRecordIdentity) -> Value {
     json!({
         "artifact": reference_artifact_value(identity.artifact()),
@@ -1134,24 +1120,10 @@ fn reference_record_value(identity: &ReferenceRecordIdentity) -> Value {
     })
 }
 
-fn reference_artifact_value(identity: &ReferenceArtifactIdentity) -> Value {
-    json!({
-        "namespace": namespace_value(identity.namespace()),
-        "segments": identity.segments().iter().map(ReferenceArtifactSegment::as_str).collect::<Vec<_>>(),
-    })
-}
-
 fn definition_value(definition: &DefinitionLocation) -> Value {
     json!({
         "source": source_value(definition.source()),
         "entry": entry_value(definition.entry()),
-    })
-}
-
-fn source_value(source: &SourceDocumentIdentity) -> Value {
-    json!({
-        "namespace": namespace_value(source.namespace()),
-        "path": source.path().segments().iter().map(PortablePathSegment::as_str).collect::<Vec<_>>(),
     })
 }
 
@@ -1170,31 +1142,6 @@ fn origin_value(origin: &SourceOrigin) -> Value {
             "end": origin.span().end(),
         }
     })
-}
-
-fn resolved_scope_value(scope: &ResolvedCatalogScopeId) -> Value {
-    scope_value(scope.as_catalog_scope())
-}
-
-fn scope_value(scope: &CatalogScopeId) -> Value {
-    json!({
-        "namespace": namespace_value(scope.namespace()),
-        "name": scope.name().as_str(),
-    })
-}
-
-fn namespace_value(namespace: ArtifactNamespace) -> Value {
-    json!({ "kind": namespace.as_str() })
-}
-
-fn delivery_unit_value(delivery_unit: &DeliveryUnitId) -> Value {
-    Value::Array(
-        delivery_unit
-            .segments()
-            .iter()
-            .map(|segment| Value::String(segment.as_str().to_owned()))
-            .collect(),
-    )
 }
 
 fn locales_value(locales: &[intlify_contract::Locale]) -> Value {
