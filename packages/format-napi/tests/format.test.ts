@@ -51,6 +51,16 @@ test.runIf(hasNativeBinding)('parser diagnostics return a failed formatter resul
   expect(failure.diagnostics[0]?.location?.line).toBe(1)
 })
 
+test.runIf(hasNativeBinding)(
+  'a diagnostic is located by its line from 1 and its byte column from 0, as the parser packages locate it',
+  () => {
+    // The placeholder opens at the start of the second line.
+    const failure = expectFormatFailure(formatMessage('Hello\n{$name'))
+
+    expect(failure.diagnostics[0]?.location).toEqual({ line: 2, column: 0 })
+  }
+)
+
 test.runIf(hasNativeBinding)('corrupt snapshot bytes return invalid_snapshot', () => {
   const result = formatSnapshot(new Uint8Array([0, 1, 2]), 'Hello')
   const failure = expectFormatFailure(result)

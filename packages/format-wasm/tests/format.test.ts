@@ -1,3 +1,4 @@
+import { init as initParser, parseMessage } from '@intlify/ox-mf2-wasm'
 import { beforeAll, expect, test } from 'vite-plus/test'
 import { checkFormat, checkSnapshot, formatMessage, formatSnapshot, init } from '../src/index.ts'
 import { ensureWasmArtifacts, wasmArtifactTimeoutMs } from './ensure-wasm-artifact.ts'
@@ -52,6 +53,19 @@ test('parser diagnostics return a failed formatter result', () => {
   expect(failure.diagnostics[0]?.sourceId).toBe(0)
   expect(failure.diagnostics[0]?.span.start).toBeGreaterThanOrEqual(0)
   expect(failure.diagnostics[0]?.location?.line).toBe(1)
+})
+
+test('a diagnostic is located as the parser package locates it', async () => {
+  await initParser()
+  // The placeholder opens at the start of the second line.
+  const source = 'Hello\n{$name'
+  const parsed = parseMessage(source, { includeDiagnostics: true, includeSourceText: true })
+  const failure = expectFormatFailure(formatMessage(source))
+
+  expect(failure.diagnostics.map(diagnostic => diagnostic.location)).toEqual(
+    parsed.diagnostics.map(diagnostic => diagnostic.location)
+  )
+  expect(failure.diagnostics[0]?.location).toEqual({ line: 2, column: 0 })
 })
 
 test('corrupt snapshot bytes return invalid_snapshot', () => {

@@ -12,4 +12,4 @@ Root @ 0..13
               TOKEN NameToken @ 9..13 "name"
           Missing @ 13..13
 --diagnostics--
-UnclosedExpression @ 7..13 (line 1, col 8): unclosed placeholder expression
+UnclosedExpression @ 7..13 (line 1, col 7): unclosed placeholder expression

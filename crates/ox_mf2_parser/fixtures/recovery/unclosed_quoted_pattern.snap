@@ -7,4 +7,4 @@ Root @ 0..14
           Text @ 2..14
             TOKEN TextToken @ 2..14 "unterminated"
 --diagnostics--
-UnclosedQuotedPattern @ 0..14 (line 1, col 1): unclosed quoted pattern
+UnclosedQuotedPattern @ 0..14 (line 1, col 0): unclosed quoted pattern

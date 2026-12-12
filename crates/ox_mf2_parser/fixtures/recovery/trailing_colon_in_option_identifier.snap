@@ -18,4 +18,4 @@ Root @ 0..16
                 TOKEN NameToken @ 10..15 "value"
           TOKEN RightBraceToken @ 15..16 "}"
 --diagnostics--
-MissingIdentifierName @ 8..9 (line 1, col 9): missing identifier name after ':'
+MissingIdentifierName @ 8..9 (line 1, col 8): missing identifier name after ':'

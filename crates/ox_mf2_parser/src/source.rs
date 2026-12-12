@@ -85,10 +85,12 @@ impl SourceFile {
     }
 }
 
-/// Resolved 1-based line/column pair derived from [`SourceStore`].
+/// Resolved line/column pair derived from [`SourceStore`].
 ///
-/// Columns are 1-based UTF-8 byte offsets from the line start. UTF-16 / grapheme
-/// boundaries are handled by editors and bindings, not by the Rust core.
+/// Lines count from 1. Columns are 0-based UTF-8 byte offsets from the line
+/// start, as every binding reports them. UTF-16 / grapheme boundaries and
+/// display columns are handled by editors, bindings and reporters, not by the
+/// Rust core.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SourceLocation {
     pub line: u32,
@@ -221,7 +223,8 @@ impl SourceStore {
         slice
     }
 
-    /// Resolve a 1-based line/column for the start of `span` inside `source`.
+    /// Resolve the line, from 1, and the byte column, from 0, of the start of
+    /// `span` inside `source`.
     /// Triggers lazy line-index initialisation on the first call per file.
     pub fn location(&self, source: SourceId, span: Span) -> SourceLocation {
         let Some(file) = self.get(source) else {
@@ -229,10 +232,9 @@ impl SourceStore {
         };
         let line0 = file.line_index_for_offset(span.start);
         let line_start = file.line_starts().get(line0 as usize).copied().unwrap_or(0);
-        let column0 = span.start.saturating_sub(line_start);
         SourceLocation {
             line: line0 + 1,
-            column: column0 + 1,
+            column: span.start.saturating_sub(line_start),
         }
     }
 }
@@ -304,26 +306,26 @@ mod tests {
         // line 1 "ab" (offsets 0..2)
         assert_eq!(
             store.location(id, Span::at(0)),
-            SourceLocation { line: 1, column: 1 }
+            SourceLocation { line: 1, column: 0 }
         );
         assert_eq!(
             store.location(id, Span::at(1)),
-            SourceLocation { line: 1, column: 2 }
+            SourceLocation { line: 1, column: 1 }
         );
         // line 2 "cd" starts at offset 3
         assert_eq!(
             store.location(id, Span::at(3)),
-            SourceLocation { line: 2, column: 1 }
+            SourceLocation { line: 2, column: 0 }
         );
         // line 3 "ef" starts after CRLF at offset 7
         assert_eq!(
             store.location(id, Span::at(7)),
-            SourceLocation { line: 3, column: 1 }
+            SourceLocation { line: 3, column: 0 }
         );
         // line 4 "gh" starts after CR at offset 10
         assert_eq!(
             store.location(id, Span::at(10)),
-            SourceLocation { line: 4, column: 1 }
+            SourceLocation { line: 4, column: 0 }
         );
     }
 

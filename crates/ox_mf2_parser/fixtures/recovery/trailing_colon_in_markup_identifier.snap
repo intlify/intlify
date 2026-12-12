@@ -11,4 +11,4 @@ Root @ 0..6
             Missing @ 5..5
           TOKEN RightBraceToken @ 5..6 "}"
 --diagnostics--
-MissingIdentifierName @ 4..5 (line 1, col 5): missing identifier name after ':'
+MissingIdentifierName @ 4..5 (line 1, col 4): missing identifier name after ':'

@@ -161,21 +161,15 @@ impl HostLineIndex {
         Self { starts }
     }
 
+    /// The line, from 1, and the byte column, from 0, of `offset`, as the
+    /// parser locates its own diagnostics.
     pub(crate) fn diagnostic_location(&self, offset: u32) -> SourceLocation {
-        let (line, column) = self.zero_based_location(offset);
-        SourceLocation {
-            line,
-            column: column + 1,
-        }
-    }
-
-    fn zero_based_location(&self, offset: u32) -> (u32, u32) {
         let line_index = self.starts.partition_point(|start| *start <= offset) - 1;
         let line_start = self.starts[line_index];
-        (
-            u32::try_from(line_index + 1).expect("accepted host line count fits u32"),
-            offset - line_start,
-        )
+        SourceLocation {
+            line: u32::try_from(line_index + 1).expect("accepted host line count fits u32"),
+            column: offset - line_start,
+        }
     }
 }
 

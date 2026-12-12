@@ -21,4 +21,4 @@ Root @ 0..14
               TOKEN PipeToken @ 12..13 "|"
           TOKEN RightBraceToken @ 13..14 "}"
 --diagnostics--
-MissingIdentifierName @ 8..9 (line 1, col 9): missing identifier name after ':'
+MissingIdentifierName @ 8..9 (line 1, col 8): missing identifier name after ':'
