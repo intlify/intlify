@@ -14,11 +14,11 @@ An invocation runs in three steps.
 
 `admit_units` checks everything the caller supplied before anything is parsed: the context's kind and profile pin, each unit's owner and grammar, its bytes against its snapshot, and the declared scope. Every refusal there is operational, because no edit to source could fix it. The one exception is a unit whose bytes are exactly what its snapshot names but are not UTF-8: that is the author's to fix, so the unit is admitted and reported as failed.
 
-`analyze_unit` then reads one admitted unit, parsing it exactly once under the grammar its snapshot names. A unit is accepted only when the parser reports nothing, the semantic checks carrying the language's early errors report nothing, and a script contains no module syntax. Anything else rejects the whole tree, and the unit fails with one diagnostic at the earliest range the parser named. Units are analyzed independently, so a caller can run them in any order or on several workers.
+`analyze_unit` then reads one admitted unit, parsing it exactly once under the grammar its snapshot names. A unit is accepted only when the parser reports nothing, the semantic checks carrying the language's early errors report nothing, and a script contains no module syntax. Anything else rejects the whole tree, and the unit fails with one diagnostic at the earliest range the parser named. Units are analyzed independently, so a caller can run them in any order or on several workers. `analyze_unit_with_cancellation` reads one under a cancellation probe the caller owns.
 
 An accepted unit is read for the explicit forms the profile registers and, when the profile admits the standard `document`, for UI text, and what is found is handed to `intlify_authoring`. The result says whether the unit is checked, blocked or failed. Its facts are reachable through `checked()` only when every occurrence resolved; `inspection_facts()` returns what was independently established whatever the outcome, for inspection and not as complete input.
 
-`assemble_inventory` finally merges the analyses into one inventory, sealed as an `authoring-inventory` artifact that `intlify_authoring` admits. See [Assembling an inventory](#assembling-an-inventory).
+`assemble_inventory` finally merges the analyses into one inventory, sealed as an `authoring-inventory` artifact that `intlify_authoring` admits. See [Assembling an inventory](#assembling-an-inventory). A caller with nothing to do between the steps can run all three with `analyze_scope`.
 
 ## Grammars
 
@@ -205,7 +205,7 @@ The fixture matrix in [`fixtures/phase2/README.md`](fixtures/phase2/README.md) m
 
 ## What later phases build on
 
-Phase 3 assigns persistent identity, starting from what this crate hands on:
+Phase 3 assigned persistent identity, starting from what this crate hands on:
 
 - `assemble_inventory`, whose `checked_inventory()` is `Some(CheckedInventory::Complete(_))` only for a complete scope in which every unit is checked. That artifact's `reference()` is the `AuthoringArtifactReference` a registry update cites, and `intlify_authoring` admits its bytes again.
 - Declaration occurrences. Every use of a shared `mf2` declaration names the occurrence it uses, equal text at two declarations is two occurrences, and a reference records where it is written, not whether it runs. No identifier is assigned here.
@@ -214,4 +214,4 @@ Phase 3 assigns persistent identity, starting from what this crate hands on:
 
 Rewriting `el.textContent = 'Pay now'` as `intent('Pay now')` changes both the role and the revision, because an explicit form takes no usage from its sink. Phase 3's continuity rules carry no identity across it: an edit that lands on a declaration of another role lands elsewhere, so continuing one identity there is an explicit choice.
 
-The registry, its codecs, allocation and reconciliation are listed in [`intlify_authoring`](../intlify_authoring/README.md#what-phase-3-adds), with the two questions still open with designs 017 and 019. Beyond Phase 3 come conditional selection, module references, production profile inputs, the lowering consumer that has to keep the host's evaluation order, and the profile extensions above, each with its own fixtures.
+The registry, its codecs, allocation and reconciliation are listed in [`intlify_authoring`](../intlify_authoring/README.md#what-phase-3-added), with the two questions still open with designs 017 and 019. Beyond Phase 3 come conditional selection, module references, production profile inputs, the lowering consumer that has to keep the host's evaluation order, and the profile extensions above, each with its own fixtures.
