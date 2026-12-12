@@ -1,13 +1,11 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
+use intlify_contract::fixtures;
 use intlify_contract::{
-    ArtifactNamespace, ArtifactVersion, CatalogKey, CatalogKeyDomain, CatalogScopeId,
-    CatalogScopeName, EntryReference, EntryStructuralPath, FingerprintAlgorithm, FingerprintDigest,
-    InputFingerprint, LinkLimits, Locale, MessageDefinition, MessageDefinitionArtifact,
-    MessagePayload, MessageReference, MessageReferenceArtifact, MessageSelector,
-    PortablePathSegment, PortableRelativePath, ProducerId, ProducerIdentity, ProducerRevision,
-    ReferenceArtifactIdentity, ReferenceArtifactSegment, SourceDocumentIdentity,
+    ArtifactNamespace, CatalogKey, CatalogKeyDomain, CatalogScopeId, CatalogScopeName, LinkLimits,
+    Locale, MessageDefinition, MessageDefinitionArtifact, MessageReferenceArtifact,
+    ProducerIdentity,
 };
 #[cfg(feature = "benchmark")]
 use intlify_export::benchmark::benchmark_prepare_export;
@@ -41,72 +39,39 @@ fn key(value: &str) -> CatalogKey {
 }
 
 fn producer() -> ProducerIdentity {
-    ProducerIdentity::new(
-        ProducerId::try_new("dev.intlify/export-test").unwrap(),
-        ProducerRevision::try_new("test").unwrap(),
-    )
+    fixtures::producer("dev.intlify/export-test", "test")
 }
 
 fn definition(key_value: &str, message: &str, occurrence: u32) -> MessageDefinition {
-    MessageDefinition::try_new(
+    fixtures::definition(
         scope(),
         DOMAIN,
         key(key_value),
-        locale("en"),
-        MessagePayload::try_new(message).unwrap(),
-        EntryReference::new(EntryStructuralPath::try_new(key_value).unwrap(), occurrence),
+        "en",
+        message,
+        key_value,
+        occurrence,
     )
-    .unwrap()
 }
 
 fn definition_artifact(
     source: &str,
     definitions: Vec<MessageDefinition>,
 ) -> MessageDefinitionArtifact {
-    let path =
-        PortableRelativePath::try_new(vec![PortablePathSegment::try_new(source).unwrap()]).unwrap();
-    MessageDefinitionArtifact::try_new(
-        ArtifactVersion::DRAFT_V0_1,
-        producer(),
-        SourceDocumentIdentity::new(ArtifactNamespace::Project, path),
-        Vec::new(),
-        InputFingerprint::new(
-            FingerprintAlgorithm::Blake3_256,
-            FingerprintDigest::new([0; 32]),
-        ),
-        definitions,
-        &LinkLimits::default(),
-    )
-    .unwrap()
+    fixtures::definition_artifact(producer(), &[source], definitions)
 }
 
 fn reference_artifact(keys: &[&str]) -> MessageReferenceArtifact {
     let references = keys
         .iter()
-        .map(|value| {
-            MessageReference::try_new(
-                scope(),
-                DOMAIN,
-                MessageSelector::Exact(key(value)),
-                None,
-                None,
-            )
-            .unwrap()
-        })
+        .map(|value| fixtures::exact_reference(scope(), DOMAIN, key(value)))
         .collect();
-    MessageReferenceArtifact::try_new(
-        ArtifactVersion::DRAFT_V0_1,
+    fixtures::reference_artifact(
         producer(),
-        ReferenceArtifactIdentity::try_new(
-            ArtifactNamespace::Project,
-            vec![ReferenceArtifactSegment::try_new("app").unwrap()],
-        )
-        .unwrap(),
+        &["app"],
         intlify_contract::DeliveryUnitId::main(),
         references,
-        &LinkLimits::default(),
     )
-    .unwrap()
 }
 
 // Keep the complete artifact fixtures alive for the borrowed request and link call.

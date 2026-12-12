@@ -10,6 +10,12 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Builders for this contract's artifacts, for the tests of this crate and of
+# the crates that link or export them. Only development dependencies turn it
+# on.
+test-support = []
+
 [dev-dependencies]
 jsonschema = { workspace = true }
 serde_json = { workspace = true }

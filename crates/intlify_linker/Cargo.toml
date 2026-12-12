@@ -17,3 +17,7 @@ workspace = true
 
 [dependencies]
 intlify_contract = { path = "../intlify_contract" }
+
+[dev-dependencies]
+# The tests build their contract artifacts with the contract's fixtures.
+intlify_contract = { path = "../intlify_contract", features = ["test-support"] }

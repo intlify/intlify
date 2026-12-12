@@ -504,14 +504,12 @@ fn validate_resolved_domains(
 
 #[cfg(test)]
 mod tests {
+    use intlify_contract::fixtures;
     use intlify_contract::{
-        ArtifactNamespace, ArtifactVersion, CatalogKey, CatalogKeyDomain, CatalogScopeId,
-        CatalogScopeName, DeliveryUnitId, FingerprintAlgorithm, FingerprintDigest,
-        InputFingerprint, LinkLimitCounter, LinkLimitObservation, LinkLimitSubject, LinkLimits,
+        ArtifactNamespace, CatalogKey, CatalogKeyDomain, CatalogScopeId, CatalogScopeName,
+        DeliveryUnitId, LinkLimitCounter, LinkLimitObservation, LinkLimitSubject, LinkLimits,
         Locale, MessageDefinition, MessageDefinitionArtifact, MessagePayload, MessageReference,
-        MessageReferenceArtifact, MessageSelector, PortablePathSegment, PortableRelativePath,
-        ProducerId, ProducerIdentity, ProducerRevision, ReasonText, ReferenceArtifactIdentity,
-        ReferenceArtifactSegment, SourceDocumentIdentity,
+        MessageReferenceArtifact, MessageSelector, ProducerIdentity, ReasonText,
     };
 
     use super::LinkRequest;
@@ -529,10 +527,7 @@ mod tests {
     }
 
     fn producer() -> ProducerIdentity {
-        ProducerIdentity::new(
-            ProducerId::try_new("dev.example/linker-test").unwrap(),
-            ProducerRevision::try_new("test").unwrap(),
-        )
+        fixtures::producer("dev.example/linker-test", "test")
     }
 
     fn reference_artifact(
@@ -540,41 +535,14 @@ mod tests {
         delivery_unit: DeliveryUnitId,
         references: Vec<MessageReference>,
     ) -> MessageReferenceArtifact {
-        MessageReferenceArtifact::try_new(
-            ArtifactVersion::DRAFT_V0_1,
-            producer(),
-            ReferenceArtifactIdentity::try_new(
-                ArtifactNamespace::Project,
-                vec![ReferenceArtifactSegment::try_new(identity).unwrap()],
-            )
-            .unwrap(),
-            delivery_unit,
-            references,
-            &LinkLimits::default(),
-        )
-        .unwrap()
+        fixtures::reference_artifact(producer(), &[identity], delivery_unit, references)
     }
 
     fn definition_artifact(
         source: &str,
         definitions: Vec<MessageDefinition>,
     ) -> MessageDefinitionArtifact {
-        let path =
-            PortableRelativePath::try_new(vec![PortablePathSegment::try_new(source).unwrap()])
-                .unwrap();
-        MessageDefinitionArtifact::try_new(
-            ArtifactVersion::DRAFT_V0_1,
-            producer(),
-            SourceDocumentIdentity::new(ArtifactNamespace::Project, path),
-            Vec::new(),
-            InputFingerprint::new(
-                FingerprintAlgorithm::Blake3_256,
-                FingerprintDigest::new([0; 32]),
-            ),
-            definitions,
-            &LinkLimits::default(),
-        )
-        .unwrap()
+        fixtures::definition_artifact(producer(), &[source], definitions)
     }
 
     fn policy(roots: Vec<crate::ConfiguredRoot>) -> LinkPolicy {

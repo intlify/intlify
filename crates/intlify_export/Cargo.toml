@@ -19,3 +19,7 @@ blake3 = { workspace = true }
 intlify_contract = { path = "../intlify_contract" }
 intlify_linker = { path = "../intlify_linker", features = ["export-preparation"] }
 ox_mf2_parser = { path = "../ox_mf2_parser" }
+
+[dev-dependencies]
+# The tests build their contract artifacts with the contract's fixtures.
+intlify_contract = { path = "../intlify_contract", features = ["test-support"] }

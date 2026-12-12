@@ -531,8 +531,7 @@ mod tests {
         ArtifactContractError, ArtifactNamespace, ArtifactVersion, CatalogKey, CatalogKeyDomain,
         CatalogScopeId, CatalogScopeName, EntryReference, EntryStructuralPath, LinkLimitCounter,
         LinkLimitObservation, LinkLimits, Locale, MessagePayload, PortablePathSegment,
-        PortableRelativePath, ProducerId, ProducerIdentity, ProducerRevision,
-        SourceDocumentIdentity,
+        PortableRelativePath, ProducerIdentity, SourceDocumentIdentity,
     };
 
     fn path(value: &str) -> PortableRelativePath {
@@ -540,10 +539,7 @@ mod tests {
     }
 
     fn producer() -> ProducerIdentity {
-        ProducerIdentity::new(
-            ProducerId::try_new("dev.intlify/test").unwrap(),
-            ProducerRevision::try_new("1").unwrap(),
-        )
+        crate::fixtures::producer("dev.intlify/test", "1")
     }
 
     fn fingerprint() -> InputFingerprint {
