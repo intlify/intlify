@@ -568,8 +568,8 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
             &save_place,
             "--from",
             &save,
-            "--reason",
-            "Wrapped",
+            // The reason is named again as one word.
+            "--reason=Wrapped",
             "--continue",
             &greeting_place,
             "--from",

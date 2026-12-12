@@ -270,14 +270,10 @@ fn execute(
             )),
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
-        Operation::Update => updated(identity::update(&config), options),
-        Operation::Confirm => {
-            // Nothing of a stopped confirmation is kept, so the command it
-            // suggests names these choices again.
-            let mut options = options.to_vec();
-            options.extend(choices.iter().flat_map(choice_options));
-            updated(identity::confirm(&config, choices), &options)
-        }
+        Operation::Update => updated(identity::update(&config), options, &[]),
+        // Nothing of a stopped confirmation is kept, so the commands it
+        // suggests name these choices again, but for any it refused.
+        Operation::Confirm => updated(identity::confirm(&config, choices), options, choices),
         Operation::Sync => match sync::sync(&config) {
             Ok(0) => CommandOutput::success(
                 "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
@@ -296,32 +292,13 @@ fn execute(
     }
 }
 
-/// The options that name `choice` again, its reason included.
-fn choice_options(choice: &Choice) -> Vec<String> {
-    let mut options = match &choice.kind {
-        ChoiceKind::Continue(from) => vec![
-            "--continue".to_owned(),
-            choice.place.clone(),
-            "--from".to_owned(),
-            from.clone(),
-        ],
-        ChoiceKind::Allocate => vec!["--allocate".to_owned(), choice.place.clone()],
-        ChoiceKind::Restore(from) => vec![
-            "--restore".to_owned(),
-            choice.place.clone(),
-            "--from".to_owned(),
-            from.clone(),
-        ],
-    };
-    if let Some(reason) = &choice.reason {
-        options.extend(["--reason".to_owned(), reason.clone()]);
-    }
-    options
-}
-
-/// What an update or a confirmation printed. A command the report of a
-/// stopped one suggests is given `options` first.
-fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) -> CommandOutput {
+/// What an update or a confirmation of `choices` printed. A command the
+/// report of a stopped one suggests is given `options` first.
+fn updated(
+    result: Result<UpdateReport, IdentityFailure>,
+    options: &[String],
+    choices: &[Choice],
+) -> CommandOutput {
     match result {
         Ok(UpdateReport::Unchanged) => {
             CommandOutput::success("The identity registry is up to date.\n".to_owned())
@@ -358,7 +335,7 @@ fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) ->
             }
             CommandOutput::success(out)
         }
-        Err(failure) => CommandOutput::failure(1, &failure.report(options)),
+        Err(failure) => CommandOutput::failure(1, &failure.report_with(options, choices)),
     }
 }
 
@@ -590,11 +567,12 @@ mod tests {
     #[test]
     fn each_choice_is_named_again_as_it_was_given() {
         let named = |kind, reason: Option<&str>| {
-            choice_options(&Choice {
+            Choice {
                 place: "src/a.ts:1:2".to_owned(),
                 kind,
                 reason: reason.map(str::to_owned),
-            })
+            }
+            .options()
         };
         assert_eq!(
             named(ChoiceKind::Continue("0a1b".to_owned()), Some("moved")),
@@ -603,8 +581,7 @@ mod tests {
                 "src/a.ts:1:2",
                 "--from",
                 "0a1b",
-                "--reason",
-                "moved"
+                "--reason=moved"
             ]
         );
         assert_eq!(
@@ -615,6 +592,30 @@ mod tests {
             named(ChoiceKind::Restore("0a1b".to_owned()), None),
             ["--restore", "src/a.ts:1:2", "--from", "0a1b"]
         );
+    }
+
+    #[test]
+    fn a_choice_named_again_reads_back_as_the_same_choice() {
+        // A reason that reads like an option stays one reason.
+        for reason in ["--help", "Wrapped in intent()", "-h"] {
+            let choice = Choice {
+                place: "src/a.ts:1:2".to_owned(),
+                kind: ChoiceKind::Allocate,
+                reason: Some(reason.to_owned()),
+            };
+            let mut line = vec!["confirm".to_owned()];
+            line.extend(choice.options());
+            assert_eq!(
+                parse_identity(&line),
+                Ok(Parsed::Run {
+                    operation: Operation::Confirm,
+                    config: PathBuf::from(DEFAULT_CONFIG),
+                    profile: None,
+                    choices: vec![choice],
+                }),
+                "{reason}"
+            );
+        }
     }
 
     #[test]
