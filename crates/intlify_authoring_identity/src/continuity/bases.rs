@@ -10,7 +10,10 @@
 //! shown to be gone. Each claim is either proven from the evidence, left to an
 //! explicit choice, or not shown. Not shown is never turned into a guess:
 //! wording, a path, a position, the order declarations were found in and
-//! similarity are not evidence of anything here.
+//! similarity are not evidence of anything on their own. Two declarations'
+//! meaning counts only where an edit puts them at the same place, to
+//! continue one into the other, and where it withholds newness and absence
+//! from a message that may have moved.
 //!
 //! Newness and absence are proven when an update is planned, from evidence
 //! the host supplies: the source edits, the bytes they run over, the host's
@@ -19,12 +22,18 @@
 //! not prove them again. A `verified-edit` carries its edits, so it can be
 //! checked whenever its bytes are retained.
 
-use intlify_authoring::{AdmittedInventory, MessageIntentId, Occurrence, Token};
+use std::collections::BTreeSet;
 
-use super::edit::{fate, inserted, is_edit_replay_profile, RangeFate, ReplayGap};
-use super::evidence::{Claims, Evidence};
+use intlify_authoring::{
+    AdmittedInventory, AuthoringInventory, MessageIntentId, Occurrence, Token,
+};
+
+use super::edit::{fate, inserted, is_edit_replay_profile, texts_meeting, RangeFate, ReplayGap};
+use super::evidence::{Claims, Evidence, Falls};
 use super::inputs::{automatic, check_previous, check_supplied, ContinuityInputs, EditSetFailure};
+use super::place::{meeting, replaced_target, same_meaning};
 use crate::limits::{IdentityLimitKind, IdentityLimits};
+use crate::reconcile::position;
 use crate::registry::{
     apply, AdmittedRegistry, AdmittedUpdate, AllocationBasis, ContinuationBasis, IdentityDecision,
     TransitionFailure, UpdateFailure,
@@ -58,8 +67,13 @@ pub enum BasisGap {
     /// Another base declaration is carried to the same current declaration,
     /// or two edits start from the same snapshot.
     Ambiguous,
-    /// Neither an empty base nor inserted text shows the declaration is new.
+    /// Neither an empty base nor inserted text shows the declaration is new,
+    /// or an old declaration the same replacement met is left without a
+    /// continuation.
     NewUnproven,
+    /// The same update removes a declaration and adds one that means the
+    /// same, so the message may have moved: neither is shown new or gone.
+    Moved,
     /// Neither a removed unit nor a replacing edit shows the declaration is
     /// gone.
     AbsenceUnproven,
@@ -156,33 +170,66 @@ pub fn verify_bases(
 
     let evidence = Evidence::gather(plan.decisions(), inputs.edits, inputs.sources, current);
     let claims = evidence.claims(base);
+    let falls = evidence.falls(base);
     let automatic = automatic(base, current, inputs);
+    let mut scene = Scene {
+        base,
+        current,
+        prior: inputs
+            .previous
+            .map(|previous| previous.inventory.inventory()),
+        decisions: plan.decisions(),
+        evidence: &evidence,
+        claims: &claims,
+        falls: &falls,
+        continuing: BTreeSet::new(),
+    };
+
+    // Continuations first: one the evidence does not show leaves its old
+    // declaration undecided, so text a replacement put beside it is not
+    // shown new either.
+    let continued: Vec<Option<BasisVerdict>> = plan
+        .decisions()
+        .iter()
+        .map(|decision| match decision {
+            IdentityDecision::Continue(continuation) => Some(match continuation.basis() {
+                ContinuationBasis::UnchangedSnapshot(_) => BasisVerdict::Proven,
+                ContinuationBasis::Explicit(_) => BasisVerdict::Explicit,
+                ContinuationBasis::VerifiedEdit(edit) => scene.continued(
+                    decision.intent_id(),
+                    continuation.from(),
+                    continuation.to(),
+                    edit,
+                ),
+            }),
+            _ => None,
+        })
+        .collect();
+    scene.continuing = plan
+        .decisions()
+        .iter()
+        .zip(&continued)
+        .filter(|(_, verdict)| {
+            matches!(verdict, Some(BasisVerdict::Proven | BasisVerdict::Explicit))
+        })
+        .map(|(decision, _)| decision.intent_id())
+        .collect();
 
     let mut verdicts: Vec<(MessageIntentId, BasisVerdict)> = plan
         .decisions()
         .iter()
-        .map(|decision| {
+        .zip(continued)
+        .map(|(decision, continued)| {
             let verdict = match decision {
-                IdentityDecision::Continue(continuation) => match continuation.basis() {
-                    ContinuationBasis::UnchangedSnapshot(_) => BasisVerdict::Proven,
-                    ContinuationBasis::Explicit(_) => BasisVerdict::Explicit,
-                    ContinuationBasis::VerifiedEdit(edit) => continued(
-                        decision.intent_id(),
-                        continuation.from(),
-                        continuation.to(),
-                        edit,
-                        &evidence,
-                        &claims,
-                    ),
-                },
+                IdentityDecision::Continue(_) => {
+                    continued.expect("a continuation's verdict is found first")
+                }
                 IdentityDecision::Allocate(allocation) => match allocation.basis() {
                     AllocationBasis::Explicit(_) => BasisVerdict::Explicit,
-                    AllocationBasis::ConfirmedNew(_) => {
-                        new(base, allocation.to(), automatic, &evidence, &claims)
-                    }
+                    AllocationBasis::ConfirmedNew(_) => scene.newness(allocation.to(), automatic),
                 },
                 IdentityDecision::Retire(retirement) => {
-                    absent(retirement.from(), automatic, inputs.membership, &evidence)
+                    scene.absent(retirement.from(), automatic, inputs.membership)
                 }
                 IdentityDecision::Restore(_) => BasisVerdict::Explicit,
             };
@@ -213,137 +260,237 @@ pub fn verify_bases(
     })
 }
 
-/// Check a `verified-edit` continuation from one declaration to another.
-fn continued(
-    id: &MessageIntentId,
-    from: &Occurrence,
-    to: &Occurrence,
-    basis: &crate::registry::VerifiedEdit,
-    evidence: &Evidence<'_>,
-    claims: &Claims,
-) -> BasisVerdict {
-    let gap = |gap| BasisVerdict::Unproven(gap);
-    if !is_edit_replay_profile(basis.profile()) {
-        return gap(BasisGap::UnsupportedProfile);
+/// What every basis of one update is checked against.
+struct Scene<'s> {
+    base: &'s AdmittedRegistry,
+    current: &'s AuthoringInventory,
+    /// The inventory the base was planned from; absent for a genesis.
+    prior: Option<&'s AuthoringInventory>,
+    decisions: &'s [IdentityDecision],
+    evidence: &'s Evidence<'s>,
+    claims: &'s Claims,
+    falls: &'s Falls,
+    /// The IDs whose continuation the evidence shows or a choice makes.
+    continuing: BTreeSet<&'s MessageIntentId>,
+}
+
+impl Scene<'_> {
+    /// Check a `verified-edit` continuation from one declaration to another.
+    fn continued(
+        &self,
+        id: &MessageIntentId,
+        from: &Occurrence,
+        to: &Occurrence,
+        basis: &crate::registry::VerifiedEdit,
+    ) -> BasisVerdict {
+        let gap = |gap| BasisVerdict::Unproven(gap);
+        if !is_edit_replay_profile(basis.profile()) {
+            return gap(BasisGap::UnsupportedProfile);
+        }
+        let Some(edit) = basis
+            .changes()
+            .iter()
+            .find(|edit| edit.before() == Some(from.source()))
+        else {
+            return gap(BasisGap::EditMissing);
+        };
+        if edit.after() != Some(to.source()) {
+            return gap(BasisGap::EditDisagrees);
+        }
+        // The change list has to agree with this decision's pair of
+        // declarations: one edit, from its snapshot to its snapshot.
+        if basis.changes().len() != 1 {
+            return gap(BasisGap::ExtraEdits);
+        }
+        // A second account of the base snapshot, another edit from it or the
+        // snapshot still being current, makes this a copy or a conflict.
+        if self.evidence.accounts(from.source()) > 1 {
+            return gap(BasisGap::Ambiguous);
+        }
+        if let Some((_, Err(replayed))) = self.evidence.from(from.source()).first() {
+            return gap(match replayed {
+                ReplayGap::SourceUnavailable => BasisGap::SourceUnavailable,
+                ReplayGap::Mismatch => BasisGap::ReplayMismatch,
+            });
+        }
+        let rivals = || self.claims.on(to).any(|claimant| claimant != id);
+        let same = || same_meaning(self.prior, from, self.current, to);
+        match fate(edit, from.range()) {
+            RangeFate::Touched => gap(BasisGap::EditAtBoundary),
+            // The place rule: the replacement replaced only this declaration,
+            // its text holds exactly the current one, and both mean the same.
+            RangeFate::Replaced { replaced, text } => {
+                let corresponds =
+                    replaced_target(self.base, self.current, from, to.source(), replaced, text)
+                        .is_some_and(|index| self.current.declarations()[index].occurrence() == to);
+                if !(corresponds && same()) {
+                    gap(BasisGap::DeclarationReplaced)
+                } else if rivals() {
+                    gap(BasisGap::Ambiguous)
+                } else {
+                    BasisVerdict::Proven
+                }
+            }
+            RangeFate::Bordered(range) if range != to.range() || from.role() != to.role() => {
+                gap(BasisGap::EditAtBoundary)
+            }
+            RangeFate::Bordered(_) if !same() => gap(BasisGap::EditAtBoundary),
+            RangeFate::Moved(range) if range != to.range() || from.role() != to.role() => {
+                gap(BasisGap::MappedElsewhere)
+            }
+            RangeFate::Moved(_) | RangeFate::Bordered(_) if rivals() => gap(BasisGap::Ambiguous),
+            RangeFate::Moved(_) | RangeFate::Bordered(_) => BasisVerdict::Proven,
+        }
     }
-    let Some(edit) = basis
-        .changes()
-        .iter()
-        .find(|edit| edit.before() == Some(from.source()))
-    else {
-        return gap(BasisGap::EditMissing);
-    };
-    if edit.after() != Some(to.source()) {
-        return gap(BasisGap::EditDisagrees);
-    }
-    // The change list has to agree with this decision's pair of
-    // declarations: one edit, from its snapshot to its snapshot.
-    if basis.changes().len() != 1 {
-        return gap(BasisGap::ExtraEdits);
-    }
-    // A second account of the base snapshot, another edit from it or the
-    // snapshot still being current, makes this a copy or a conflict.
-    if evidence.accounts(from.source()) > 1 {
-        return gap(BasisGap::Ambiguous);
-    }
-    if let Some((_, Err(replayed))) = evidence.from(from.source()).first() {
-        return gap(match replayed {
-            ReplayGap::SourceUnavailable => BasisGap::SourceUnavailable,
-            ReplayGap::Mismatch => BasisGap::ReplayMismatch,
+
+    /// Check a `confirmed-new` allocation.
+    fn newness(&self, to: &Occurrence, automatic: Result<(), BasisGap>) -> BasisVerdict {
+        if let Err(gap) = automatic {
+            return BasisVerdict::Unproven(gap);
+        }
+        // A base with no history has nothing the declaration could continue.
+        if self.base.snapshot().entries().is_empty() {
+            return BasisVerdict::Proven;
+        }
+        // An old declaration still here, or carried here, makes this a
+        // continuation, not a new message, however the update labels it.
+        if self.claims.on(to).next().is_some() {
+            return BasisVerdict::Unproven(BasisGap::NewUnproven);
+        }
+        // So may an old declaration a replacement here met, while no shown
+        // or chosen continuation settles it. A replacement meets only active
+        // entries' declarations, so a restore never settles one.
+        let met = position(self.current, to)
+            .is_some_and(|index| self.falls.on(index).any(|id| !self.continuing.contains(id)));
+        if met {
+            return BasisVerdict::Unproven(BasisGap::NewUnproven);
+        }
+        // And one the update retires, when it means the same.
+        let moved = self.decisions.iter().any(|decision| match decision {
+            IdentityDecision::Retire(retirement) => {
+                same_meaning(self.prior, retirement.from(), self.current, to)
+            }
+            _ => false,
         });
-    }
-    match fate(edit, from.range()) {
-        RangeFate::Touched => gap(BasisGap::EditAtBoundary),
-        RangeFate::Replaced => gap(BasisGap::DeclarationReplaced),
-        RangeFate::Moved(range) if range != to.range() || from.role() != to.role() => {
-            gap(BasisGap::MappedElsewhere)
+        if moved {
+            return BasisVerdict::Unproven(BasisGap::Moved);
         }
-        RangeFate::Moved(_) if claims.on(to).any(|claimant| claimant != id) => {
-            gap(BasisGap::Ambiguous)
+        let shown = self.evidence.edits().iter().any(|(edit, replayed)| {
+            replayed.is_ok() && edit.after() == Some(to.source()) && inserted(edit, to.range())
+        });
+        if shown {
+            BasisVerdict::Proven
+        } else {
+            BasisVerdict::Unproven(BasisGap::NewUnproven)
         }
-        RangeFate::Moved(_) => BasisVerdict::Proven,
     }
-}
 
-/// Check a `confirmed-new` allocation.
-fn new(
-    base: &AdmittedRegistry,
-    to: &Occurrence,
-    automatic: Result<(), BasisGap>,
-    evidence: &Evidence<'_>,
-    claims: &Claims,
-) -> BasisVerdict {
-    if let Err(gap) = automatic {
-        return BasisVerdict::Unproven(gap);
+    /// Check a `complete-absence` retirement.
+    fn absent(
+        &self,
+        from: &Occurrence,
+        automatic: Result<(), BasisGap>,
+        membership: &[Token],
+    ) -> BasisVerdict {
+        let shown = self.gone(from, automatic, membership);
+        // One the update allocates as new, when it means the same, may be
+        // where it moved.
+        let moved = self.decisions.iter().any(|decision| match decision {
+            IdentityDecision::Allocate(allocation) => {
+                matches!(allocation.basis(), AllocationBasis::ConfirmedNew(_))
+                    && same_meaning(self.prior, from, self.current, allocation.to())
+            }
+            _ => false,
+        });
+        if shown == BasisVerdict::Proven && moved {
+            return BasisVerdict::Unproven(BasisGap::Moved);
+        }
+        shown
     }
-    // A base with no history has nothing the declaration could continue.
-    if base.snapshot().entries().is_empty() {
-        return BasisVerdict::Proven;
-    }
-    // An old declaration still here, or carried here, makes this a
-    // continuation, not a new message, however the update labels it.
-    if claims.on(to).next().is_some() {
-        return BasisVerdict::Unproven(BasisGap::NewUnproven);
-    }
-    let shown = evidence.edits().iter().any(|(edit, replayed)| {
-        replayed.is_ok() && edit.after() == Some(to.source()) && inserted(edit, to.range())
-    });
-    if shown {
-        BasisVerdict::Proven
-    } else {
-        BasisVerdict::Unproven(BasisGap::NewUnproven)
-    }
-}
 
-/// Check a `complete-absence` retirement.
-fn absent(
-    from: &Occurrence,
-    automatic: Result<(), BasisGap>,
-    membership: &[Token],
-    evidence: &Evidence<'_>,
-) -> BasisVerdict {
-    if let Err(gap) = automatic {
-        return BasisVerdict::Unproven(gap);
-    }
-    // A snapshot the inventory still holds still holds the declaration.
-    if evidence.holds(from.source()) {
-        return BasisVerdict::Unproven(BasisGap::AbsenceUnproven);
-    }
-    let unit = from.source().unit();
-    let member = membership.contains(unit);
-    let accounts = evidence.from(from.source());
-    match accounts.as_slice() {
-        // No account of where it went: gone only if its whole unit is.
-        [] if member => BasisVerdict::Unproven(BasisGap::AbsenceUnproven),
-        [] => BasisVerdict::Proven,
-        [(_, Err(replayed))] => BasisVerdict::Unproven(match replayed {
-            ReplayGap::SourceUnavailable => BasisGap::SourceUnavailable,
-            ReplayGap::Mismatch => BasisGap::ReplayMismatch,
-        }),
-        // A removal says the unit is gone, which the host's membership has
-        // to agree with.
-        [(edit, Ok(()))] if edit.after().is_none() && member => {
-            BasisVerdict::Unproven(BasisGap::AbsenceUnproven)
+    /// Whether the evidence shows a declaration gone.
+    fn gone(
+        &self,
+        from: &Occurrence,
+        automatic: Result<(), BasisGap>,
+        membership: &[Token],
+    ) -> BasisVerdict {
+        if let Err(gap) = automatic {
+            return BasisVerdict::Unproven(gap);
         }
-        // An edit that ends at a snapshot the inventory does not hold says
-        // nothing about where the declaration is now.
-        [(edit, Ok(()))] if edit.after().is_some_and(|after| !evidence.holds(after)) => {
-            BasisVerdict::Unproven(BasisGap::EditDisagrees)
+        let evidence = self.evidence;
+        // A snapshot the inventory still holds still holds the declaration.
+        if evidence.holds(from.source()) {
+            return BasisVerdict::Unproven(BasisGap::AbsenceUnproven);
         }
-        [(edit, Ok(()))] => match fate(edit, from.range()) {
-            RangeFate::Replaced => BasisVerdict::Proven,
-            RangeFate::Moved(_) | RangeFate::Touched => {
+        let unit = from.source().unit();
+        let member = membership.contains(unit);
+        let accounts = evidence.from(from.source());
+        match accounts.as_slice() {
+            // No account of where it went: gone only if its whole unit is.
+            [] if member => BasisVerdict::Unproven(BasisGap::AbsenceUnproven),
+            [] => BasisVerdict::Proven,
+            [(_, Err(replayed))] => BasisVerdict::Unproven(match replayed {
+                ReplayGap::SourceUnavailable => BasisGap::SourceUnavailable,
+                ReplayGap::Mismatch => BasisGap::ReplayMismatch,
+            }),
+            // A removal says the unit is gone, which the host's membership has
+            // to agree with.
+            [(edit, Ok(()))] if edit.after().is_none() && member => {
                 BasisVerdict::Unproven(BasisGap::AbsenceUnproven)
             }
-        },
-        _ => BasisVerdict::Unproven(BasisGap::Ambiguous),
+            // An edit that ends at a snapshot the inventory does not hold says
+            // nothing about where the declaration is now.
+            [(edit, Ok(()))] if edit.after().is_some_and(|after| !evidence.holds(after)) => {
+                BasisVerdict::Unproven(BasisGap::EditDisagrees)
+            }
+            [(edit, Ok(()))] => {
+                let fate = fate(edit, from.range());
+                // Carried intact, it is wherever the edit carried it.
+                if matches!(fate, RangeFate::Moved(_)) {
+                    return BasisVerdict::Unproven(BasisGap::AbsenceUnproven);
+                }
+                // Text a replacement meeting it holds or meets may hold what
+                // it became, unless the update gives every declaration there
+                // its identity otherwise.
+                let covered = edit.after().is_none_or(|after| {
+                    texts_meeting(edit, from.range())
+                        .into_iter()
+                        .flat_map(|text| meeting(self.current, after, text))
+                        .all(|index| self.covered(self.current.declarations()[index].occurrence()))
+                });
+                match fate {
+                    _ if covered => BasisVerdict::Proven,
+                    RangeFate::Replaced { .. } => {
+                        BasisVerdict::Unproven(BasisGap::DeclarationReplaced)
+                    }
+                    _ => BasisVerdict::Unproven(BasisGap::AbsenceUnproven),
+                }
+            }
+            _ => BasisVerdict::Unproven(BasisGap::Ambiguous),
+        }
+    }
+
+    /// Whether the update gives a current declaration its identity other
+    /// than as a new message: by a continuation, a restore, or an explicit
+    /// allocation.
+    fn covered(&self, declaration: &Occurrence) -> bool {
+        self.decisions.iter().any(|decision| {
+            decision.to() == Some(declaration)
+                && !matches!(
+                    decision,
+                    IdentityDecision::Allocate(allocation)
+                        if matches!(allocation.basis(), AllocationBasis::ConfirmedNew(_))
+                )
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use intlify_authoring::{
-        AuthoringArtifact, AuthoringInventory, Completeness, IntegrityDigest, SourceSnapshot, Token,
+        AuthoringArtifact, AuthoringInventory, Completeness, IntegrityDigest, OccurrenceRole,
+        SourceSnapshot, Token,
     };
     use intlify_shared_json::encoding::{hash, Domain};
     use serde_json::{json, Value};
@@ -352,8 +499,8 @@ mod tests {
     use super::super::sources::RetainedSources;
     use super::*;
     use crate::registry::fixtures::{
-        admitted_inventory, artifact, declaration, id, inventory_of, limits, owner, sealed,
-        sources, Base, Chain, Unit,
+        admitted_inventory, artifact, declaration, id, inventory_of, inventory_with_role, limits,
+        owner, sealed, sources, Base, Chain, Unit,
     };
     use crate::registry::{
         admit_update, ExplicitBasis, IntentRegistryUpdate, RegistryUpdateArtifact, Replacement,
@@ -705,7 +852,7 @@ mod tests {
         assert_eq!(cancel(&all, &[checkout_edit()]), PROVEN);
 
         let mut off = serde_json::to_value(checkout_edit()).unwrap();
-        off["replacements"][0]["text"] = json!("// checkout actions \n");
+        off["replacements"][0]["text"] = json!(format!("// checkout actions \n{PAY_LATER_LINE}"));
         let off: SourceEdit = serde_json::from_value(off).unwrap();
         assert_eq!(
             cancel(&all, &[off]),
@@ -743,22 +890,23 @@ mod tests {
             "two accounts of one snapshot"
         );
 
-        // The same bytes, rewritten across cancel's end: the edit touches
-        // cancel and does not say whether it went.
+        // The same bytes, with cancel's line removed in two pieces split
+        // inside its literal: each piece crosses an end of cancel, and
+        // neither leaves text that holds a declaration, so cancel went.
         let edit = checkout_edit();
         let across = SourceEdit::new(
             edit.before().cloned(),
             edit.after().cloned(),
             vec![
-                Replacement::new(at(0, 0), HEADER_LINE),
-                Replacement::new(at(30, 56), &PAY_LATER_LINE[..26]),
-                Replacement::new(at(56, 62), &PAY_LATER_LINE[26..]),
+                Replacement::new(at(0, 0), &format!("{HEADER_LINE}{PAY_LATER_LINE}")),
+                Replacement::new(at(30, 56), ""),
+                Replacement::new(at(56, 62), ""),
             ],
         );
         assert_eq!(
             cancel(&all, &[across]),
-            gap(BasisGap::AbsenceUnproven),
-            "an edit across its end"
+            PROVEN,
+            "an edit across its ends that leaves nothing"
         );
     }
 
@@ -1221,9 +1369,9 @@ mod tests {
 
     #[test]
     fn a_declaration_its_edit_replaces_does_not_continue() {
-        // Update-2's edit replaces cancel's whole line with the copy's. Read
-        // as cancel continuing onto the copy, it carries nothing: cancel was
-        // replaced, not moved.
+        // Update-2's edit removes cancel's whole line. Read as cancel
+        // continuing onto the copy, it carries nothing: cancel was replaced
+        // by nothing, not moved.
         let chain = Chain::load();
         let base = chain.registry(1);
         let entries = base.snapshot().entries();
@@ -1236,13 +1384,13 @@ mod tests {
                 IdentityDecision::continuation(
                     pay.intent_id().clone(),
                     pay.declaration().clone(),
-                    current[0].occurrence().clone(),
+                    current[1].occurrence().clone(),
                     edit_replay(vec![checkout_edit()]),
                 ),
                 IdentityDecision::continuation(
                     cancel.intent_id().clone(),
                     cancel.declaration().clone(),
-                    current[1].occurrence().clone(),
+                    current[0].occurrence().clone(),
                     edit_replay(vec![checkout_edit()]),
                 ),
             ],
@@ -1255,26 +1403,25 @@ mod tests {
 
     #[test]
     fn a_declaration_an_edit_carries_elsewhere_is_neither_gone_nor_new_where_it_lands() {
-        // Revision 1 to revision 3 in one edit: a header goes in, and the
-        // copy's line goes in before cancel. Cancel moved; it did not go.
+        // Revision 1 to revision 3 in one edit: a header and the copy's line
+        // go in above pay. Cancel moved; it did not go.
         let chain = Chain::load();
         let owned = sources();
         let first = snapshot_of(&owned, "checkout", "1");
         let third = snapshot_of(&owned, "checkout", "3");
-        let pay_line = "const pay = intent('Pay now')\n".len() as u64;
         let edit = SourceEdit::new(
             Some(first),
             Some(third),
-            vec![
-                Replacement::new(at(0, 0), HEADER_LINE),
-                Replacement::new(at(pay_line, pay_line), PAY_LATER_LINE),
-            ],
+            vec![Replacement::new(
+                at(0, 0),
+                &format!("{HEADER_LINE}{PAY_LATER_LINE}"),
+            )],
         );
         let base = chain.registry(1);
         let entries = base.snapshot().entries();
         let (pay, cancel) = (&entries[0], &entries[2]);
         let current = chain.inventory(3).inventory().declarations();
-        let (pay_3, copy_3, cancel_3) = (
+        let (copy_3, pay_3, cancel_3) = (
             current[0].occurrence().clone(),
             current[1].occurrence().clone(),
             current[2].occurrence().clone(),
@@ -1414,12 +1561,12 @@ mod tests {
                 IdentityDecision::continuation(
                     cancel.intent_id().clone(),
                     cancel.declaration().clone(),
-                    current[1].occurrence().clone(),
+                    current[0].occurrence().clone(),
                     edit_replay(vec![checkout_edit()]),
                 ),
                 IdentityDecision::allocation(
                     stranger(),
-                    current[0].occurrence().clone(),
+                    current[1].occurrence().clone(),
                     AllocationBasis::confirmed_new(),
                 ),
             ],
@@ -1441,12 +1588,14 @@ mod tests {
         // restore brings it back, so a new ID there is new.
         let chain = Chain::load();
         let owned = sources();
+        let above = (HEADER_LINE.len() + PAY_LATER_LINE.len()) as u64;
+        let end = above + "const pay = intent('Pay now')\n".len() as u64;
         let back = SourceEdit::new(
             Some(snapshot_of(&owned, "checkout", "2")),
             Some(snapshot_of(&owned, "checkout", "1")),
             vec![
-                Replacement::new(at(0, HEADER_LINE.len() as u64), ""),
-                Replacement::new(at(50, 85), CANCEL_LINE),
+                Replacement::new(at(0, above), ""),
+                Replacement::new(at(end, end), CANCEL_LINE),
             ],
         );
         let base = chain.registry(2);
@@ -1550,11 +1699,11 @@ mod tests {
         // literal. The edit carries pay onto its range, not onto it.
         let chain = Chain::load();
         let mut changed = artifact("inventory-2");
-        changed["body"]["declarations"][0]["occurrence"]["role"] = json!("ui-literal");
+        changed["body"]["declarations"][1]["occurrence"]["role"] = json!("ui-literal");
         let calls = changed["body"]["references"].as_array_mut().unwrap();
         for reference in calls {
             for target in reference["declarations"].as_array_mut().unwrap() {
-                if target["range"] == json!({"start": "39", "end": "48"}) {
+                if target["range"] == json!({"start": "74", "end": "83"}) {
                     target["role"] = json!("ui-literal");
                 }
             }
@@ -1572,10 +1721,10 @@ mod tests {
     #[test]
     fn another_old_declaration_carried_onto_the_same_place_makes_a_continuation_ambiguous() {
         // An edit from the navigation unit to checkout revision 2 that
-        // replays exactly: the text before home's literal becomes the header
-        // and pay's opening, home's content becomes 'Pay now' inside the
-        // literal, and the copy's line follows. It carries home onto pay's
-        // new place, where pay's own edit also lands.
+        // replays exactly: the text before home's literal becomes the header,
+        // the copy's line and pay's opening, and home's content becomes 'Pay
+        // now' inside the literal. It carries home onto pay's new place,
+        // where pay's own edit also lands.
         let chain = Chain::load();
         let owned = sources();
         let nav = snapshot_of(&owned, "nav", "1");
@@ -1584,14 +1733,97 @@ mod tests {
             Some(nav),
             Some(second),
             vec![
-                Replacement::new(at(0, 19), "// checkout actions\nconst pay = intent"),
+                Replacement::new(
+                    at(0, 19),
+                    &format!("{HEADER_LINE}{PAY_LATER_LINE}const pay = intent"),
+                ),
                 Replacement::new(at(21, 25), "Pay now"),
-                Replacement::new(at(27, 28), &format!("\n{PAY_LATER_LINE}")),
             ],
         );
         assert_eq!(
             checked(&chain, 1, chain.update(2), chain.inventory(2), &[onto_pay])[0],
             gap(BasisGap::Ambiguous)
+        );
+    }
+
+    #[test]
+    fn another_old_declaration_carried_onto_a_place_the_place_rule_continues_makes_it_ambiguous() {
+        // As above, but pay's own edit also replaces its literal whole with
+        // the same bytes, so the place rule continues it: home's claim on the
+        // same place still makes it ambiguous.
+        let chain = Chain::load();
+        let owned = sources();
+        let nav = snapshot_of(&owned, "nav", "1");
+        let second = snapshot_of(&owned, "checkout", "2");
+        let onto_pay = SourceEdit::new(
+            Some(nav),
+            Some(second),
+            vec![
+                Replacement::new(
+                    at(0, 19),
+                    &format!("{HEADER_LINE}{PAY_LATER_LINE}const pay = intent"),
+                ),
+                Replacement::new(at(21, 25), "Pay now"),
+            ],
+        );
+        let mut body = artifact("update-2")["body"].clone();
+        body["decisions"][0]["basis"]["changes"][0]["replacements"]
+            .as_array_mut()
+            .unwrap()
+            .insert(
+                1,
+                json!({"range": {"start": "19", "end": "28"}, "text": "'Pay now'"}),
+            );
+        let replaced = update(body);
+        assert_eq!(
+            checked(&chain, 1, &replaced, chain.inventory(2), &[])[0],
+            PROVEN,
+            "without the rival"
+        );
+        assert_eq!(
+            checked(&chain, 1, &replaced, chain.inventory(2), &[onto_pay])[0],
+            gap(BasisGap::Ambiguous)
+        );
+    }
+
+    #[test]
+    fn a_declaration_an_edit_crosses_is_gone_once_the_text_there_has_its_identity() {
+        // The closing quote is rewritten with a letter before it, so the
+        // edit crosses 'Home''s end, and its text holds 'Homes'.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Homes')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(12, 14, "s')")]);
+        let decisions = |basis| {
+            vec![
+                IdentityDecision::retirement(id(ID_A), declaration(&base.inventory, &first, 0)),
+                IdentityDecision::allocation(id(ID_B), declaration(&current, &second, 0), basis),
+            ]
+        };
+        let units = [&first, &second];
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(AllocationBasis::confirmed_new()),
+                Some(base.previous())
+            ),
+            [gap(BasisGap::AbsenceUnproven), gap(BasisGap::NewUnproven)]
+        );
+        let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(chosen),
+                Some(base.previous())
+            ),
+            [PROVEN, BasisVerdict::Explicit]
         );
     }
 
@@ -1746,6 +1978,433 @@ mod tests {
                 &[written(&owned, &nav)]
             ),
             Err(ContinuityFailure::EditSet(EditSetFailure::UnitNotNew))
+        );
+    }
+
+    const ID_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const ID_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const ID_C: &str = "cccccccccccccccccccccccccccccccc";
+
+    /// The edit from `before` to `after`, made of `replacements`.
+    fn edit_of(before: &Unit, after: &Unit, replacements: &[(u64, u64, &str)]) -> SourceEdit {
+        SourceEdit::new(
+            Some(before.snapshot()),
+            Some(after.snapshot()),
+            replacements
+                .iter()
+                .map(|(start, end, text)| Replacement::new(at(*start, *end), text))
+                .collect(),
+        )
+    }
+
+    /// Check `decisions` for `current` against `base`, with `edit` the only
+    /// change, every unit retained, and `members` the scope's units.
+    fn through(
+        base: &Base,
+        retained: &[&Unit],
+        current: &AdmittedInventory,
+        edit: &SourceEdit,
+        decisions: Vec<IdentityDecision>,
+        previous: Option<PreviousUpdate<'_>>,
+    ) -> Vec<BasisVerdict> {
+        let plan = sealed(
+            IntentRegistryUpdate::new(
+                owner(),
+                base.registry.reference(),
+                current.reference(),
+                decisions,
+                vec![],
+            )
+            .unwrap(),
+        );
+        let sources = RetainedSources::new(
+            retained
+                .iter()
+                .map(|unit| (unit.snapshot(), unit.text.as_bytes())),
+        )
+        .unwrap();
+        let mut members: Vec<Token> = retained
+            .iter()
+            .map(|unit| unit.snapshot().unit().clone())
+            .collect();
+        members.sort();
+        members.dedup();
+        let inputs = ContinuityInputs {
+            sources: &sources,
+            edits: std::slice::from_ref(edit),
+            membership: &members,
+            previous,
+        };
+        verify_bases(&base.registry, &plan, current, &inputs, &limits())
+            .unwrap()
+            .verdicts()
+            .iter()
+            .map(|(_, verdict)| *verdict)
+            .collect()
+    }
+
+    /// A continuation from the `nth` declaration of `before` in the base onto
+    /// the `to`th of `after`, through `edit`.
+    fn carried(
+        base: &Base,
+        (before, nth): (&Unit, usize),
+        current: &AdmittedInventory,
+        (after, to): (&Unit, usize),
+        edit: &SourceEdit,
+    ) -> IdentityDecision {
+        IdentityDecision::continuation(
+            id(ID_A),
+            declaration(&base.inventory, before, nth),
+            declaration(current, after, to),
+            edit_replay(vec![edit.clone()]),
+        )
+    }
+
+    #[test]
+    fn the_place_rule_continues_a_replaced_declaration_that_means_the_same() {
+        // The literal is replaced whole by one that means the same, the way
+        // a change of its quotes is. Another unit's declaration at the same
+        // offsets is not at this place.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let nav = Unit::new("nav.js", "1", "intent('Next')\n");
+        let base = Base::of(&[&first, &nav], &[ID_A, ID_B]);
+        let second = Unit::new("app.js", "2", "intent('Home')\n");
+        let current = inventory_of(&[&second, &nav], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(7, 13, "'Home'")]);
+        let continued = carried(&base, (&first, 0), &current, (&second, 0), &edit);
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &nav, &second],
+                &current,
+                &edit,
+                vec![continued],
+                Some(base.previous())
+            ),
+            [PROVEN]
+        );
+    }
+
+    #[test]
+    fn a_continuation_onto_another_declaration_than_the_one_at_the_place_is_not_shown() {
+        // 'Home' is replaced at its place by one that means the same, and a
+        // second 'Home' goes in below it: the place ties the old one to the
+        // first, not to the second. With that continuation not shown, the
+        // first may still be what the old one became, so it is not shown new
+        // either.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Home')\nintent('Home')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(
+            &first,
+            &second,
+            &[(7, 13, "'Home'"), (15, 15, "intent('Home')\n")],
+        );
+        let decisions = vec![
+            carried(&base, (&first, 0), &current, (&second, 1), &edit),
+            IdentityDecision::allocation(
+                id(ID_B),
+                declaration(&current, &second, 0),
+                AllocationBasis::confirmed_new(),
+            ),
+        ];
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &second],
+                &current,
+                &edit,
+                decisions,
+                Some(base.previous())
+            ),
+            [
+                gap(BasisGap::DeclarationReplaced),
+                gap(BasisGap::NewUnproven)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replaced_declaration_that_means_something_else_does_not_continue() {
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Start')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(7, 13, "'Start'")]);
+        let continued = carried(&base, (&first, 0), &current, (&second, 0), &edit);
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &second],
+                &current,
+                &edit,
+                vec![continued],
+                Some(base.previous())
+            ),
+            [gap(BasisGap::DeclarationReplaced)]
+        );
+    }
+
+    #[test]
+    fn a_replacement_over_another_declaration_continues_neither() {
+        // One replacement takes Save and Home, and its text holds Save
+        // again: it is no longer one declaration at one place.
+        let first = Unit::new("app.js", "1", "intent('Save')intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A, ID_B]);
+        let second = Unit::new("app.js", "2", "intent('Save')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(7, 27, "'Save'")]);
+        let decisions = vec![
+            carried(&base, (&first, 0), &current, (&second, 0), &edit),
+            IdentityDecision::retirement(id(ID_B), declaration(&base.inventory, &first, 1)),
+        ];
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &second],
+                &current,
+                &edit,
+                decisions,
+                Some(base.previous())
+            ),
+            [
+                gap(BasisGap::DeclarationReplaced),
+                gap(BasisGap::UnresolvedPlan)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_only_met_at_its_end_continues_when_it_means_the_same() {
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Home' )\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(13, 13, " ")]);
+        let continued = || carried(&base, (&first, 0), &current, (&second, 0), &edit);
+        let units = [&first, &second];
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                vec![continued()],
+                Some(base.previous())
+            ),
+            [PROVEN]
+        );
+        // Without the inventory the base was planned from, nothing is known
+        // to mean the same.
+        assert_eq!(
+            through(&base, &units, &current, &edit, vec![continued()], None),
+            [gap(BasisGap::EditAtBoundary)]
+        );
+    }
+
+    #[test]
+    fn a_declaration_met_at_its_end_does_not_continue_elsewhere_or_in_another_role() {
+        // Text goes in right after 'Home': it holds a second 'Home'.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Home')intent('Home')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(13, 13, ")intent('Home'")]);
+        let decisions = vec![
+            carried(&base, (&first, 0), &current, (&second, 1), &edit),
+            IdentityDecision::allocation(
+                id(ID_B),
+                declaration(&current, &second, 0),
+                AllocationBasis::confirmed_new(),
+            ),
+        ];
+        // The first 'Home' is where the old one's bytes went.
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &second],
+                &current,
+                &edit,
+                decisions,
+                Some(base.previous())
+            ),
+            [gap(BasisGap::EditAtBoundary), gap(BasisGap::NewUnproven)]
+        );
+
+        let spaced = Unit::new("app.js", "2", "intent('Home' )\n");
+        let other = inventory_with_role(
+            &[&spaced],
+            Completeness::Complete,
+            OccurrenceRole::UiLiteral,
+        );
+        let edit = edit_of(&first, &spaced, &[(13, 13, " ")]);
+        let continued = carried(&base, (&first, 0), &other, (&spaced, 0), &edit);
+        assert_eq!(
+            through(
+                &base,
+                &[&first, &spaced],
+                &other,
+                &edit,
+                vec![continued],
+                Some(base.previous())
+            ),
+            [gap(BasisGap::EditAtBoundary)]
+        );
+    }
+
+    #[test]
+    fn text_inserted_beside_a_continued_declaration_is_new_and_beside_a_retired_one_is_not() {
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A]);
+        let second = Unit::new("app.js", "2", "intent('Home'), intent('Next')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(13, 13, "), intent('Next'")]);
+        let units = [&first, &second];
+        let next = |value| {
+            IdentityDecision::allocation(
+                id(value),
+                declaration(&current, &second, 1),
+                AllocationBasis::confirmed_new(),
+            )
+        };
+        let continued = vec![
+            carried(&base, (&first, 0), &current, (&second, 0), &edit),
+            next(ID_B),
+        ];
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                continued,
+                Some(base.previous())
+            ),
+            [PROVEN, PROVEN]
+        );
+        // Retired, 'Home' may have become either of them.
+        let retired = vec![
+            IdentityDecision::retirement(id(ID_A), declaration(&base.inventory, &first, 0)),
+            IdentityDecision::allocation(
+                id(ID_B),
+                declaration(&current, &second, 0),
+                AllocationBasis::confirmed_new(),
+            ),
+            next(ID_C),
+        ];
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                retired,
+                Some(base.previous())
+            ),
+            [
+                gap(BasisGap::AbsenceUnproven),
+                gap(BasisGap::NewUnproven),
+                gap(BasisGap::NewUnproven)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_moved_in_its_unit_is_shown_neither_gone_nor_new() {
+        // 'Save' goes from above 'Home' to below it.
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A, ID_B]);
+        let second = Unit::new("app.js", "2", "intent('Home')\nintent('Save')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(
+            &first,
+            &second,
+            &[(0, 15, ""), (30, 30, "intent('Save')\n")],
+        );
+        let units = [&first, &second];
+        let decisions = |basis| {
+            vec![
+                IdentityDecision::retirement(id(ID_A), declaration(&base.inventory, &first, 0)),
+                IdentityDecision::continuation(
+                    id(ID_B),
+                    declaration(&base.inventory, &first, 1),
+                    declaration(&current, &second, 0),
+                    edit_replay(vec![edit.clone()]),
+                ),
+                IdentityDecision::allocation(id(ID_C), declaration(&current, &second, 1), basis),
+            ]
+        };
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(AllocationBasis::confirmed_new()),
+                Some(base.previous())
+            ),
+            [gap(BasisGap::Moved), PROVEN, gap(BasisGap::Moved)]
+        );
+        // An explicit allocation says it is a new message.
+        let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(chosen),
+                Some(base.previous())
+            ),
+            [PROVEN, PROVEN, BasisVerdict::Explicit]
+        );
+    }
+
+    #[test]
+    fn a_declaration_another_entry_continues_is_not_what_a_replaced_one_became() {
+        // The replacement starts at Save's end and takes Home: Save keeps
+        // its bytes and its ID, so Home could only have become Start.
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[ID_A, ID_B]);
+        let second = Unit::new("app.js", "2", "intent('Save')\n\nintent('Start')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = edit_of(&first, &second, &[(13, 28, ")\n\nintent('Start'")]);
+        let units = [&first, &second];
+        let decisions = |basis| {
+            vec![
+                carried(&base, (&first, 0), &current, (&second, 0), &edit),
+                IdentityDecision::retirement(id(ID_B), declaration(&base.inventory, &first, 1)),
+                IdentityDecision::allocation(id(ID_C), declaration(&current, &second, 1), basis),
+            ]
+        };
+        let chosen = AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap());
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(chosen),
+                Some(base.previous())
+            ),
+            [PROVEN, PROVEN, BasisVerdict::Explicit]
+        );
+        // Start labelled new is what Home may have become.
+        assert_eq!(
+            through(
+                &base,
+                &units,
+                &current,
+                &edit,
+                decisions(AllocationBasis::confirmed_new()),
+                Some(base.previous())
+            ),
+            [
+                PROVEN,
+                gap(BasisGap::DeclarationReplaced),
+                gap(BasisGap::NewUnproven)
+            ]
         );
     }
 }

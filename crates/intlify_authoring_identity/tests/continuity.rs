@@ -17,9 +17,9 @@ use intlify_authoring::{
 };
 use intlify_authoring_identity::{
     verify_bases, AdmittedRegistry, AdmittedUpdate, AllocationBasis, BasisGap, BasisVerdict,
-    ContinuationBasis, ContinuityFailure, ContinuityInputs, EditSetFailure, IdentityDecision,
-    IntentRegistryUpdate, LineageKind, LineageLink, PreviousUpdate, Replacement, RetainedSources,
-    SourceEdit, EDIT_REPLAY_PROFILE, EDIT_REPLAY_REVISION,
+    ContinuationBasis, ContinuityFailure, ContinuityInputs, EditSetFailure, ExplicitBasis,
+    IdentityDecision, IntentRegistryUpdate, LineageKind, LineageLink, PreviousUpdate, Replacement,
+    RetainedSources, SourceEdit, EDIT_REPLAY_PROFILE, EDIT_REPLAY_REVISION,
 };
 use support::{
     applied, declaration, genesis, id, inventory_of, inventory_with_role, limits, owner,
@@ -310,7 +310,7 @@ fn a_copy_beside_its_original_is_new_and_the_original_continues() {
 }
 
 #[test]
-fn a_wording_edit_continues_and_an_edit_at_the_boundary_does_not() {
+fn a_wording_edit_and_one_only_beside_the_literal_continue_and_one_across_its_end_does_not() {
     let first = Unit::new("app.js", "1", "intent('Save')\n");
     let base = Base::of(&[&first], &[A]);
     let check = |second: &Unit, replacement: Replacement| {
@@ -342,13 +342,24 @@ fn a_wording_edit_continues_and_an_edit_at_the_boundary_does_not() {
         ),
         [BasisVerdict::Proven]
     );
-    // A line break goes in right before the opening quote: the edit touches
-    // the declaration's start, and no rule reads where it went.
+    // A line break goes in right before the opening quote: the edit only
+    // meets the declaration's start, and the literal, unchanged where the
+    // edit carries it, means the same, so the place rule keeps its ID.
     let broken = Unit::new("app.js", "2", "intent(\n'Save')\n");
     assert_eq!(
         check(
             &broken,
             Replacement::new(ByteRange::new(7, 7).unwrap(), "\n")
+        ),
+        [BasisVerdict::Proven]
+    );
+    // The closing quote is rewritten with a letter before it: the edit
+    // crosses the declaration's end, and no rule reads where it went.
+    let across = Unit::new("app.js", "2", "intent('Saves')\n");
+    assert_eq!(
+        check(
+            &across,
+            Replacement::new(ByteRange::new(12, 14).unwrap(), "s')")
         ),
         [gap(BasisGap::EditAtBoundary)]
     );
@@ -468,15 +479,43 @@ fn an_entry_that_is_not_seen_any_more_is_not_absent_without_evidence() {
         base.verdicts(&plan, &current, &units, &[], &membership),
         [gap(BasisGap::AbsenceUnproven), gap(BasisGap::NewUnproven)]
     );
-    // The edit that replaced the literal shows both.
+    // The edit that replaced the literal puts 'Start' where 'Home' was: a
+    // rewritten message or a new one. It shows neither.
     let replaced = SourceEdit::new(
         Some(nav.snapshot()),
         Some(changed.snapshot()),
         vec![Replacement::new(ByteRange::new(7, 13).unwrap(), "'Start'")],
     );
     assert_eq!(
-        base.verdicts(&plan, &current, &units, &[replaced], &membership),
-        [BasisVerdict::Proven, BasisVerdict::Proven]
+        base.verdicts(
+            &plan,
+            &current,
+            &units,
+            std::slice::from_ref(&replaced),
+            &membership
+        ),
+        [
+            gap(BasisGap::DeclarationReplaced),
+            gap(BasisGap::NewUnproven)
+        ]
+    );
+    // Once 'Start' is allocated by an explicit choice, nothing is left that
+    // 'Home' could have become, and it is gone.
+    let chosen = base.plan(
+        &current,
+        vec![
+            IdentityDecision::retirement(id(B), declaration(&base.inventory, &nav, 0)),
+            IdentityDecision::allocation(
+                id(C),
+                declaration(&current, &changed, 0),
+                AllocationBasis::Explicit(ExplicitBasis::new("A new message.").unwrap()),
+            ),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        base.verdicts(&chosen, &current, &units, &[replaced], &membership),
+        [BasisVerdict::Proven, BasisVerdict::Explicit]
     );
 }
 

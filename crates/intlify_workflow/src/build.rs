@@ -918,7 +918,7 @@ mod tests {
         ));
         fs::write(
             &path,
-            edited.replace("'Save changes'\n", "'Save changes';\n"),
+            edited.replace("'Save changes'\n", "intent('Save changes')\n"),
         )
         .unwrap();
         assert!(matches!(

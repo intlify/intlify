@@ -8,10 +8,13 @@
 //! inventory come first. An active entry that still holds its exact
 //! declaration keeps it. An entry whose declaration is gone continues only
 //! where exactly one account carries it onto exactly one current
-//! declaration that nothing else claims, and is gone only where the evidence
-//! shows that. A declaration left over is new only where the evidence shows
-//! that. Everything else is reported with the reason it is not shown; the
-//! planner never picks an identity to fill a gap.
+//! declaration that nothing else claims, intact or by the place rule, and is
+//! gone only where the evidence shows that. A declaration left over is new
+//! only where the evidence shows that and no old declaration a replacement
+//! here met is left without a continuation. One update that removes a
+//! declaration and adds one that means the same shows neither. Everything
+//! else is reported with the reason it is not shown; the planner never picks
+//! an identity to fill a gap.
 //!
 //! Step 4, what the base keeps without any choice, is a part of its own:
 //! read-only compilation resolves declarations by that step alone.
@@ -19,14 +22,17 @@
 use std::collections::BTreeSet;
 
 use intlify_authoring::{
-    AuthoringArtifactReference, AuthoringInventory, Completeness, MessageIntentId, Occurrence,
-    Token,
+    AuthoringArtifactReference, AuthoringInventory, Completeness, IntentProjection,
+    MessageIntentId, Occurrence, SourceSnapshot, Token,
 };
 
 use super::diagnostic::{conflict, update_required};
 use super::explicit::ExplicitDecision;
 use super::outcome::{Conflict, DeclarationClass, EntryClass};
-use crate::continuity::{fate, inserted, BasisGap, Claims, Evidence, RangeFate, ReplayGap};
+use crate::continuity::{
+    fate, inserted, meeting, projection_of, replaced_target, same_meaning, texts_meeting, BasisGap,
+    Claims, Evidence, Falls, RangeFate, ReplayGap,
+};
 use crate::registry::{
     check_base_state, AdmittedRegistry, EntryState, IdentityDecision, RegistryEntry, SourceEdit,
     TransitionFailure,
@@ -58,6 +64,9 @@ pub(crate) struct Associations<'a> {
     pub(crate) current: &'a AuthoringInventory,
     pub(crate) evidence: &'a Evidence<'a>,
     pub(crate) claims: &'a Claims,
+    /// The inventory the base was planned from, which holds what each
+    /// active entry's declaration meant; absent for a genesis.
+    pub(crate) prior: Option<&'a AuthoringInventory>,
 }
 
 impl<'a> Associations<'a> {
@@ -109,8 +118,10 @@ impl<'a> Associations<'a> {
                 ReplayGap::Mismatch => BasisGap::ReplayMismatch,
             }),
             ([(edit, Ok(()))], false) => match (edit.after(), fate(edit, declaration.range())) {
-                (None, _) | (Some(_), RangeFate::Replaced) => Account::Gone(Some(*edit)),
-                (Some(_), RangeFate::Touched) => Account::Unshown(BasisGap::EditAtBoundary),
+                (None, _) => Account::Gone(Some(*edit)),
+                (Some(after), RangeFate::Touched) => {
+                    self.held(edit, after, declaration, BasisGap::EditAtBoundary)
+                }
                 (Some(after), RangeFate::Moved(range)) => {
                     Occurrence::new(after.clone(), range, declaration.role())
                         .ok()
@@ -119,10 +130,66 @@ impl<'a> Associations<'a> {
                             Account::Carried(edit, index)
                         })
                 }
+                // Text at an end could be the declaration's, so only the one
+                // on its unchanged bytes that means the same continues it.
+                (Some(after), RangeFate::Bordered(range)) => {
+                    match Occurrence::new(after.clone(), range, declaration.role())
+                        .ok()
+                        .and_then(|target| position(self.current, &target))
+                        .filter(|index| self.means_the_same(declaration, *index))
+                    {
+                        Some(index) => Account::Carried(edit, index),
+                        None => self.held(edit, after, declaration, BasisGap::EditAtBoundary),
+                    }
+                }
+                (Some(after), RangeFate::Replaced { replaced, text }) => match replaced_target(
+                    self.base,
+                    self.current,
+                    declaration,
+                    after,
+                    replaced,
+                    text,
+                ) {
+                    Some(index) if self.means_the_same(declaration, index) => {
+                        Account::Carried(edit, index)
+                    }
+                    _ => self.held(edit, after, declaration, BasisGap::DeclarationReplaced),
+                },
             },
             // Two accounts of one snapshot: a copy or a conflict.
             _ => Account::Unshown(BasisGap::Ambiguous),
         }
+    }
+
+    /// The account of a declaration the edit's replacements meet but do not
+    /// carry: the current declarations their text holds or meets, any of
+    /// which it may have become, reported with `gap` while one is open. With
+    /// none, it is gone.
+    fn held(
+        &self,
+        edit: &'a SourceEdit,
+        after: &SourceSnapshot,
+        declaration: &Occurrence,
+        gap: BasisGap,
+    ) -> Account<'a> {
+        let mut held: Vec<usize> = texts_meeting(edit, declaration.range())
+            .into_iter()
+            .flat_map(|text| meeting(self.current, after, text))
+            .collect();
+        held.sort_unstable();
+        held.dedup();
+        if held.is_empty() {
+            Account::Gone(Some(edit))
+        } else {
+            Account::Replaced(edit, held, gap)
+        }
+    }
+
+    /// Return whether an old declaration and the current declaration at a
+    /// position mean the same.
+    fn means_the_same(&self, declaration: &Occurrence, index: usize) -> bool {
+        let to = self.current.declarations()[index].occurrence();
+        same_meaning(self.prior, declaration, self.current, to)
     }
 
     /// Return whether the inventory covers a unit.
@@ -186,6 +253,9 @@ impl<'a> Associations<'a> {
 /// steps add to them.
 pub(super) struct Planner<'p> {
     pub(super) associations: Associations<'p>,
+    /// The old declarations each current declaration meets a replacement
+    /// of.
+    pub(super) falls: &'p Falls,
     pub(super) inventory: AuthoringArtifactReference,
     pub(super) membership: &'p [Token],
     /// Whether newness and absence may be shown without a choice.
@@ -325,6 +395,7 @@ impl<'p> Planner<'p> {
         workspace: &mut IdentityWorkspace,
     ) -> (Vec<Carried<'p>>, Vec<&'p RegistryEntry>) {
         let mut proposed = Vec::new();
+        let mut replaced = Vec::new();
         let mut absent = Vec::new();
         for entry in gone {
             let class = match self.associations.account(entry) {
@@ -332,13 +403,39 @@ impl<'p> Planner<'p> {
                     proposed.push((entry, edit, index));
                     continue;
                 }
+                Account::Replaced(edit, held, gap) => {
+                    replaced.push((entry, edit, held, gap));
+                    continue;
+                }
                 Account::Unseen => EntryClass::Kept,
                 Account::Gone(edit) => self.absence(entry, edit),
                 Account::Unshown(gap) => EntryClass::Unresolved(gap),
             };
-            settle(entry, class, &mut absent, workspace);
+            settle(entry, class, vec![], &mut absent, workspace);
         }
         let continued = self.associations.compete(proposed, workspace);
+        // A declaration the text holds may be what the entry became, unless
+        // another entry's continuation or an explicit decision gives it its
+        // identity. With none left, the entry is nowhere else.
+        let current = self.associations.current;
+        for (entry, edit, held, gap) in replaced {
+            let open: Vec<Occurrence> = held
+                .iter()
+                .filter(|index| {
+                    !matches!(
+                        workspace.classes[**index],
+                        Some(DeclarationClass::Continued(_) | DeclarationClass::Explicit(_))
+                    )
+                })
+                .map(|index| current.declarations()[*index].occurrence().clone())
+                .collect();
+            let class = if open.is_empty() {
+                self.absence(entry, Some(edit))
+            } else {
+                EntryClass::Unresolved(gap)
+            };
+            settle(entry, class, open, &mut absent, workspace);
+        }
         (continued, absent)
     }
 
@@ -364,7 +461,15 @@ impl<'p> Planner<'p> {
 
     /// Step 5: whether each declaration nothing else gave an identity is
     /// shown to be new.
-    pub(super) fn remaining(&self, workspace: &mut IdentityWorkspace) {
+    ///
+    /// `settled` holds the entries continued or moved by a decision: an old
+    /// declaration a replacement here met is a contender for this one only
+    /// while nothing settled it.
+    pub(super) fn remaining(
+        &self,
+        settled: &BTreeSet<&MessageIntentId>,
+        workspace: &mut IdentityWorkspace,
+    ) {
         let Associations {
             base,
             current,
@@ -381,18 +486,26 @@ impl<'p> Planner<'p> {
                 .on(declaration)
                 .filter_map(|id| snapshot.entry(id))
                 .collect();
+            let contenders: Vec<&RegistryEntry> = self
+                .falls
+                .on(index)
+                .filter(|id| !settled.contains(id))
+                .filter(|id| claimants.iter().all(|claimant| claimant.intent_id() != *id))
+                .filter_map(|id| snapshot.entry(id))
+                .collect();
             let class = if let Err(gap) = self.automatic {
                 DeclarationClass::Unresolved(gap)
             } else if snapshot.entries().is_empty() {
                 // A base with no history has nothing to continue.
                 DeclarationClass::New
-            } else if claimants.is_empty() && self.inserted(declaration) {
+            } else if claimants.is_empty() && contenders.is_empty() && self.inserted(declaration) {
                 DeclarationClass::New
             } else {
                 DeclarationClass::Unresolved(BasisGap::NewUnproven)
             };
             let related: Vec<Occurrence> = claimants
                 .iter()
+                .chain(&contenders)
                 .map(|claimant| claimant.declaration().clone())
                 .collect();
             if let DeclarationClass::Unresolved(gap) = class {
@@ -402,6 +515,93 @@ impl<'p> Planner<'p> {
             }
             workspace.classes[index] = Some(class);
         }
+    }
+
+    /// Steps 5 and 7 together: one update that removes a declaration and
+    /// adds one that means the same shows neither new nor gone, as the
+    /// message may have moved. The declarations it adds are those no decision
+    /// gives an identity: new ones, and ones replacement evidence already
+    /// keeps from being shown new, which keep that reason too. Each gone
+    /// entry and added declaration of such a pair is reported naming the
+    /// other side of its group.
+    ///
+    /// Returns the entries that stay gone.
+    pub(super) fn moves(
+        &self,
+        absent: Vec<&'p RegistryEntry>,
+        workspace: &mut IdentityWorkspace,
+    ) -> Vec<&'p RegistryEntry> {
+        let current = self.associations.current;
+        let Some(prior) = self.associations.prior else {
+            return absent;
+        };
+        // One group per meaning, built once, so no pair is looked for twice.
+        let mut groups: Vec<(&IntentProjection, Vec<&'p RegistryEntry>, Vec<usize>)> = Vec::new();
+        let mut gone = Vec::with_capacity(absent.len());
+        for entry in absent {
+            let Some(projection) = projection_of(prior, entry.declaration()) else {
+                gone.push(entry);
+                continue;
+            };
+            match groups.iter_mut().find(|(known, ..)| *known == projection) {
+                Some((_, entries, _)) => entries.push(entry),
+                None => groups.push((projection, vec![entry], Vec::new())),
+            }
+        }
+        for (index, facts) in current.declarations().iter().enumerate() {
+            let open = matches!(
+                workspace.classes[index],
+                Some(DeclarationClass::New | DeclarationClass::Unresolved(BasisGap::NewUnproven))
+            );
+            if !open {
+                continue;
+            }
+            if let Some((_, _, added)) = groups
+                .iter_mut()
+                .find(|(known, ..)| *known == facts.projection())
+            {
+                added.push(index);
+            }
+        }
+        for (_, entries, added) in groups {
+            if added.is_empty() {
+                gone.extend(entries);
+                continue;
+            }
+            let removed: Vec<Occurrence> = entries
+                .iter()
+                .map(|entry| entry.declaration().clone())
+                .collect();
+            let arrived: Vec<Occurrence> = added
+                .iter()
+                .map(|index| current.declarations()[*index].occurrence().clone())
+                .collect();
+            for entry in &entries {
+                if let Some((_, class)) = workspace
+                    .entries
+                    .iter_mut()
+                    .find(|(id, _)| id == entry.intent_id())
+                {
+                    *class = EntryClass::Unresolved(BasisGap::Moved);
+                }
+                workspace.diagnostics.push(update_required(
+                    entry.declaration().clone(),
+                    BasisGap::Moved,
+                    arrived.clone(),
+                ));
+            }
+            for (index, declaration) in added.iter().zip(arrived) {
+                if workspace.classes[*index] == Some(DeclarationClass::New) {
+                    workspace.classes[*index] = Some(DeclarationClass::Unresolved(BasisGap::Moved));
+                }
+                workspace.diagnostics.push(update_required(
+                    declaration,
+                    BasisGap::Moved,
+                    removed.clone(),
+                ));
+            }
+        }
+        gone
     }
 
     /// Return whether an edit that ends at the declaration's own snapshot
@@ -419,10 +619,12 @@ impl<'p> Planner<'p> {
     }
 }
 
-/// Record one gone entry's class, and report it when it is not shown.
+/// Record one gone entry's class, and report it when it is not shown, with
+/// the current declarations it may have become.
 fn settle<'p>(
     entry: &'p RegistryEntry,
     class: EntryClass,
+    related: Vec<Occurrence>,
     absent: &mut Vec<&'p RegistryEntry>,
     workspace: &mut IdentityWorkspace,
 ) {
@@ -431,7 +633,7 @@ fn settle<'p>(
         EntryClass::Unresolved(gap) => {
             workspace
                 .diagnostics
-                .push(update_required(entry.declaration().clone(), *gap, vec![]));
+                .push(update_required(entry.declaration().clone(), *gap, related));
         }
         _ => {}
     }
@@ -442,9 +644,14 @@ fn settle<'p>(
 pub(crate) enum Account<'a> {
     /// One edit carries it onto the declaration at this position.
     Carried(&'a SourceEdit, usize),
-    /// It may be gone: its unit left with no edit, or one edit removed or
-    /// replaced it.
+    /// It may be gone: its unit left with no edit, or one edit removed it,
+    /// or replaced it with text that holds no declaration.
     Gone(Option<&'a SourceEdit>),
+    /// One edit's replacements met it, carried it nowhere, and put text that
+    /// holds or meets the current declarations at these positions: it may
+    /// have become any of them that takes no identity otherwise. The gap says
+    /// how the replacements met it.
+    Replaced(&'a SourceEdit, Vec<usize>, BasisGap),
     /// A partial inventory leaves its unit out, so nothing shows where it
     /// went.
     Unseen,
@@ -461,9 +668,12 @@ mod tests {
     use super::*;
     use crate::continuity::{automatic, ContinuityInputs, PreviousUpdate, RetainedSources};
     use crate::registry::fixtures::{
-        declaration, genesis, id, inventory_of, inventory_with_role, sources, Base, Chain, Unit,
+        applied, declaration, genesis, id, inventory_of, inventory_with_role, owner, sealed,
+        sources, Base, Chain, Unit,
     };
-    use crate::registry::{AllocationBasis, ContinuationBasis, ExplicitBasis, Replacement};
+    use crate::registry::{
+        AllocationBasis, ContinuationBasis, ExplicitBasis, IntentRegistryUpdate, Replacement,
+    };
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -505,13 +715,18 @@ mod tests {
         };
         let evidence = Evidence::gather(&[], scene.edits, scene.sources, current);
         let claims = evidence.claims(scene.base);
+        let falls = evidence.falls(scene.base);
         let planner = Planner {
             associations: Associations {
                 base: scene.base,
                 current,
                 evidence: &evidence,
                 claims: &claims,
+                prior: scene
+                    .previous
+                    .map(|previous| previous.inventory.inventory()),
             },
+            falls: &falls,
             inventory: scene.current.reference(),
             membership: &membership,
             automatic: automatic(scene.base, current, &inputs),
@@ -520,8 +735,14 @@ mod tests {
         workspace.classes.resize(current.declarations().len(), None);
         let (_, moved) = planner.explicit(scene.explicit, &mut workspace);
         let gone = planner.associations.retained(&moved, &mut workspace);
-        planner.carried(gone, &mut workspace);
-        planner.remaining(&mut workspace);
+        let (continued, absent) = planner.carried(gone, &mut workspace);
+        let settled: BTreeSet<&MessageIntentId> = moved
+            .iter()
+            .copied()
+            .chain(continued.iter().map(|(entry, _, _)| entry.intent_id()))
+            .collect();
+        planner.remaining(&settled, &mut workspace);
+        planner.moves(absent, &mut workspace);
         workspace.diagnostics.sort_by(Diagnostic::reporting_cmp);
         workspace
             .entries
@@ -663,7 +884,26 @@ mod tests {
             })
             .entries
         };
-        // A line break right before the opening quote touches the literal.
+        // The closing quote is rewritten with a letter before it: the edit
+        // crosses the literal's end, and 'Saves' may be what it became.
+        let crossed = Unit::new("app.js", "2", "intent('Saves')\n");
+        let across = SourceEdit::new(
+            Some(first.snapshot()),
+            Some(crossed.snapshot()),
+            vec![Replacement::new(at(12, 14), "s')")],
+        );
+        assert_eq!(
+            check(&crossed, across.clone(), &retained(&[&first, &crossed])),
+            [(id(A), unshown(BasisGap::EditAtBoundary))]
+        );
+        // Without the after bytes the edit cannot be replayed.
+        assert_eq!(
+            check(&crossed, across, &retained(&[&first])),
+            [(id(A), unshown(BasisGap::SourceUnavailable))]
+        );
+        // A line break goes in right before the opening quote, and the unit
+        // declares nothing there any more: the literal is gone as a
+        // declaration, though its bytes stay.
         let broken = Unit::new("app.js", "2", "intent(\n'Save')\n");
         let touching = SourceEdit::new(
             Some(first.snapshot()),
@@ -671,13 +911,8 @@ mod tests {
             vec![Replacement::new(at(7, 7), "\n")],
         );
         assert_eq!(
-            check(&broken, touching.clone(), &retained(&[&first, &broken])),
-            [(id(A), unshown(BasisGap::EditAtBoundary))]
-        );
-        // Without the after bytes the edit cannot be replayed.
-        assert_eq!(
-            check(&broken, touching, &retained(&[&first])),
-            [(id(A), unshown(BasisGap::SourceUnavailable))]
+            check(&broken, touching, &retained(&[&first, &broken])),
+            [(id(A), EntryClass::Absent)]
         );
         // An edit whose replacement does not give the after bytes.
         let worded = Unit::new("app.js", "2", "intent('Saved')\n");
@@ -831,28 +1066,611 @@ mod tests {
         );
     }
 
+    /// Run steps 3 to 7 over one app.js edit from `first` to `second`.
+    fn edited(
+        base: &Base,
+        first: &Unit,
+        second: &Unit,
+        replacements: &[(u64, u64, &str)],
+        explicit: &[ExplicitDecision],
+    ) -> Found {
+        let current = inventory_of(&[second], Completeness::Complete);
+        let edit = SourceEdit::new(
+            Some(first.snapshot()),
+            Some(second.snapshot()),
+            replacements
+                .iter()
+                .map(|(start, end, text)| Replacement::new(at(*start, *end), text))
+                .collect(),
+        );
+        found(&Scene {
+            base: &base.registry,
+            previous: Some(base.previous()),
+            current: &current,
+            sources: &retained(&[first, second]),
+            edits: &[edit],
+            membership: &["app.js"],
+            explicit,
+        })
+    }
+
     #[test]
-    fn a_replacing_edit_shows_a_declaration_gone_and_its_replacement_new() {
+    fn a_replacement_at_one_place_that_changes_the_meaning_shows_neither_gone_nor_new() {
+        // 'Home' is replaced by 'Start' at the same place: a rewritten
+        // message or a new one, which only an explicit decision settles.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Start')\n");
+        let found = edited(&base, &first, &second, &[(7, 13, "'Start'")], &[]);
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Unresolved(BasisGap::NewUnproven)]
+        );
+        assert_eq!(
+            found.entries,
+            [(id(A), unshown(BasisGap::DeclarationReplaced))]
+        );
+        // Each names the other.
+        assert_eq!(
+            found.details,
+            [
+                ("identity-continuity-missing", 1),
+                ("identity-new-unproven", 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_explicit_decision_for_what_a_replacement_holds_shows_the_replaced_one_gone() {
         let first = Unit::new("app.js", "1", "intent('Home')\n");
         let base = Base::of(&[&first], &[A]);
         let second = Unit::new("app.js", "2", "intent('Start')\n");
         let current = inventory_of(&[&second], Completeness::Complete);
-        let replaced = SourceEdit::new(
+        let allocated = ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::allocation(
+                id(B),
+                declaration(&current, &second, 0),
+                AllocationBasis::Explicit(reason()),
+            ),
+        )
+        .unwrap();
+        let found = edited(&base, &first, &second, &[(7, 13, "'Start'")], &[allocated]);
+        assert_eq!(found.classes, [DeclarationClass::Explicit(id(B))]);
+        assert_eq!(found.entries, [(id(A), EntryClass::Absent)]);
+        assert!(found.details.is_empty());
+    }
+
+    #[test]
+    fn a_replacement_at_one_place_that_keeps_the_meaning_continues() {
+        // The literal is replaced whole by one that means the same, the way
+        // a change of its quotes is.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home')\n");
+        let found = edited(&base, &first, &second, &[(7, 13, "'Home'")], &[]);
+        assert_eq!(found.classes, [DeclarationClass::Continued(id(A))]);
+        assert!(found.details.is_empty());
+    }
+
+    #[test]
+    fn a_literal_the_replacement_only_meets_is_not_at_its_place() {
+        // The call around 'Home' is replaced by the text before a literal
+        // that was no declaration: the new 'Home' only meets the
+        // replacement's text, so it is not at the old one's place.
+        let first = Unit::new("app.js", "1", "intent('Home'),'Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home')\n");
+        let found = edited(&base, &first, &second, &[(0, 15, "intent(")], &[]);
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Unresolved(BasisGap::NewUnproven)]
+        );
+        assert_eq!(
+            found.entries,
+            [(id(A), unshown(BasisGap::DeclarationReplaced))]
+        );
+    }
+
+    #[test]
+    fn without_the_prior_inventory_a_declaration_met_at_an_end_does_not_continue() {
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home' )\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let edit = SourceEdit::new(
             Some(first.snapshot()),
             Some(second.snapshot()),
-            vec![Replacement::new(at(7, 13), "'Start'")],
+            vec![Replacement::new(at(13, 13), " ")],
         );
+        let found = found(&Scene {
+            base: &base.registry,
+            previous: None,
+            current: &current,
+            sources: &retained(&[&first, &second]),
+            edits: &[edit],
+            membership: &["app.js"],
+            explicit: &[],
+        });
+        assert_eq!(found.entries, [(id(A), unshown(BasisGap::EditAtBoundary))]);
+        // The old declaration is named once, though it both claims the place
+        // and is met by the replacement, and the declaration it may have
+        // become is named back.
+        assert_eq!(
+            found.details,
+            [
+                ("identity-edit-at-boundary", 1),
+                ("identity-basis-unknown", 1)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_old_declaration_continued_by_choice_does_not_hold_back_text_beside_it() {
+        // One replacement takes 'Home' and puts 'Start' and 'Home' back, so
+        // it falls on both. Once 'Home' is continued by choice onto the
+        // second, 'Start' cannot be what it became, and is new.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Start')\nintent('Home')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let chosen = ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::continuation(
+                id(A),
+                declaration(&base.inventory, &first, 0),
+                declaration(&current, &second, 1),
+                ContinuationBasis::Explicit(reason()),
+            ),
+        )
+        .unwrap();
+        let found = edited(
+            &base,
+            &first,
+            &second,
+            &[(7, 13, "'Start')\nintent('Home'")],
+            &[chosen],
+        );
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::New, DeclarationClass::Explicit(id(A))]
+        );
+        assert!(found.details.is_empty());
+    }
+
+    #[test]
+    fn a_replacement_holding_two_declarations_corresponds_to_neither() {
+        // One replacement puts two messages where 'Home' was. Both mean
+        // something else, so neither is shown new, and 'Home' is not gone.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home')intent('Next')\n");
+        let found = edited(
+            &base,
+            &first,
+            &second,
+            &[(7, 13, "'Home')intent('Next'")],
+            &[],
+        );
+        assert_eq!(
+            found.classes,
+            [
+                DeclarationClass::Unresolved(BasisGap::NewUnproven),
+                DeclarationClass::Unresolved(BasisGap::NewUnproven),
+            ]
+        );
+        assert_eq!(
+            found.entries,
+            [(id(A), unshown(BasisGap::DeclarationReplaced))]
+        );
+    }
+
+    #[test]
+    fn a_replacement_over_two_declarations_holding_two_continues_neither() {
+        // Both literals are taken by one replacement that puts the same two
+        // back: neither corresponds to one place, though each means the same
+        // as one of them.
+        let first = Unit::new("app.js", "1", "intent('Save')intent('Home')\n");
+        let base = Base::of(&[&first], &[A, B]);
+        let second = Unit::new("app.js", "2", "intent('Save')intent('Home')\n");
+        let found = edited(
+            &base,
+            &first,
+            &second,
+            &[(7, 27, "'Save')intent('Home'")],
+            &[],
+        );
+        assert_eq!(
+            found.classes,
+            [
+                DeclarationClass::Unresolved(BasisGap::NewUnproven),
+                DeclarationClass::Unresolved(BasisGap::NewUnproven),
+            ]
+        );
+        assert_eq!(
+            found.entries,
+            [
+                (id(A), unshown(BasisGap::DeclarationReplaced)),
+                (id(B), unshown(BasisGap::DeclarationReplaced)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declaration_another_entry_continues_is_not_what_a_replaced_one_became() {
+        // The replacement starts at Save's end and takes Home: Save keeps
+        // its bytes and its ID, so Home could only have become Start.
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[A, B]);
+        let second = Unit::new("app.js", "2", "intent('Save')\n\nintent('Start')\n");
+        let replacement = [(13, 28, ")\n\nintent('Start'")];
+        let open = edited(&base, &first, &second, &replacement, &[]);
+        assert_eq!(
+            open.classes,
+            [
+                DeclarationClass::Continued(id(A)),
+                DeclarationClass::Unresolved(BasisGap::NewUnproven),
+            ]
+        );
+        assert!(open
+            .entries
+            .contains(&(id(B), unshown(BasisGap::DeclarationReplaced))));
+        // Only Start is named as what Home may have become.
+        assert_eq!(
+            open.details,
+            [
+                ("identity-continuity-missing", 1),
+                ("identity-new-unproven", 1)
+            ]
+        );
+
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let allocated = ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::allocation(
+                id(C),
+                declaration(&current, &second, 1),
+                AllocationBasis::Explicit(reason()),
+            ),
+        )
+        .unwrap();
+        let settled = edited(&base, &first, &second, &replacement, &[allocated]);
+        assert_eq!(
+            settled.classes,
+            [
+                DeclarationClass::Continued(id(A)),
+                DeclarationClass::Explicit(id(C)),
+            ]
+        );
+        assert!(settled.entries.contains(&(id(B), EntryClass::Absent)));
+        assert!(settled.details.is_empty());
+    }
+
+    #[test]
+    fn a_declaration_only_met_at_an_end_continues_when_it_means_the_same() {
+        // A space goes in right after the literal: its bytes are unchanged
+        // where the edit carries them.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home' )\n");
+        let found = edited(&base, &first, &second, &[(13, 13, " ")], &[]);
+        assert_eq!(found.classes, [DeclarationClass::Continued(id(A))]);
+    }
+
+    #[test]
+    fn text_inserted_beside_a_continued_declaration_is_new() {
+        // A second message goes in right after 'Home'. 'Home' continues by
+        // the place rule, so the insertion that met it holds nothing it
+        // could have become.
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Home'), intent('Next')\n");
+        let found = edited(&base, &first, &second, &[(13, 13, "), intent('Next'")], &[]);
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Continued(id(A)), DeclarationClass::New]
+        );
+    }
+
+    #[test]
+    fn a_retired_entry_holds_back_nothing_beside_the_declaration_it_last_had() {
+        // Save is removed and retired, then its text comes back at the very
+        // bytes of revision 1 and takes a new ID: the retired entry's last
+        // declaration and the new one's are the same occurrence. Text written
+        // right after it, which keeps its ID, is new: a retired message is
+        // not what anything became.
+        let first = Unit::new("app.js", "1", "intent('Save')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "\n");
+        let removed = inventory_of(&[&second], Completeness::Complete);
+        let retire = sealed(
+            IntentRegistryUpdate::new(
+                owner(),
+                base.registry.reference(),
+                removed.reference(),
+                vec![IdentityDecision::retirement(
+                    id(A),
+                    declaration(&base.inventory, &first, 0),
+                )],
+                vec![],
+            )
+            .unwrap(),
+        );
+        let without = applied(&base.registry, &retire, &removed);
+        let back = Unit::new("app.js", "1", "intent('Save')\n");
+        let returned = inventory_of(&[&back], Completeness::Complete);
+        let allocate = sealed(
+            IntentRegistryUpdate::new(
+                owner(),
+                without.reference(),
+                returned.reference(),
+                vec![IdentityDecision::allocation(
+                    id(B),
+                    declaration(&returned, &back, 0),
+                    AllocationBasis::confirmed_new(),
+                )],
+                vec![],
+            )
+            .unwrap(),
+        );
+        let again = applied(&without, &allocate, &returned);
+        let fourth = Unit::new("app.js", "4", "intent('Save'), intent('Next')\n");
+        let current = inventory_of(&[&fourth], Completeness::Complete);
+        let edit = SourceEdit::new(
+            Some(back.snapshot()),
+            Some(fourth.snapshot()),
+            vec![Replacement::new(at(13, 13), "), intent('Next'")],
+        );
+        let found = found(&Scene {
+            base: &again,
+            previous: Some(PreviousUpdate {
+                update: &allocate,
+                inventory: &returned,
+            }),
+            current: &current,
+            sources: &retained(&[&back, &fourth]),
+            edits: &[edit],
+            membership: &["app.js"],
+            explicit: &[],
+        });
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Continued(id(B)), DeclarationClass::New]
+        );
+    }
+
+    #[test]
+    fn a_declaration_an_edit_crosses_is_gone_once_the_text_there_has_its_identity() {
+        let first = Unit::new("app.js", "1", "intent('Home')\n");
+        let base = Base::of(&[&first], &[A]);
+        let second = Unit::new("app.js", "2", "intent('Homes')\n");
+        let current = inventory_of(&[&second], Completeness::Complete);
+        let allocated = ExplicitDecision::new(
+            base.registry.reference(),
+            current.reference(),
+            IdentityDecision::allocation(
+                id(B),
+                declaration(&current, &second, 0),
+                AllocationBasis::Explicit(reason()),
+            ),
+        )
+        .unwrap();
+        let found = edited(&base, &first, &second, &[(12, 14, "s')")], &[allocated]);
+        assert_eq!(found.classes, [DeclarationClass::Explicit(id(B))]);
+        assert_eq!(found.entries, [(id(A), EntryClass::Absent)]);
+    }
+
+    #[test]
+    fn a_removed_message_may_have_moved_where_a_replacement_also_held_back_newness() {
+        // a.js leaves with 'Home', and b.js's 'Start' is replaced by 'Home'
+        // at its place: the new 'Home' may be 'Start' rewritten or a.js's
+        // 'Home' moved, and both are named.
+        let a = Unit::new("a.js", "1", "intent('Home')\n");
+        let b = Unit::new("b.js", "1", "intent('Start')\n");
+        let base = Base::of(&[&a, &b], &[A, B]);
+        let changed = Unit::new("b.js", "2", "intent('Home')\n");
+        let current = inventory_of(&[&changed], Completeness::Complete);
         let found = found(&Scene {
             base: &base.registry,
             previous: Some(base.previous()),
             current: &current,
-            sources: &retained(&[&first, &second]),
-            edits: &[replaced],
-            membership: &["app.js"],
+            sources: &retained(&[&a, &b, &changed]),
+            edits: &[
+                SourceEdit::new(
+                    Some(a.snapshot()),
+                    None,
+                    vec![Replacement::new(at(0, 15), "")],
+                ),
+                SourceEdit::new(
+                    Some(b.snapshot()),
+                    Some(changed.snapshot()),
+                    vec![Replacement::new(at(7, 14), "'Home'")],
+                ),
+            ],
+            membership: &["b.js"],
             explicit: &[],
         });
-        assert_eq!(found.classes, [DeclarationClass::New]);
-        assert_eq!(found.entries, [(id(A), EntryClass::Absent)]);
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Unresolved(BasisGap::NewUnproven)]
+        );
+        assert_eq!(
+            found.entries,
+            [
+                (id(A), unshown(BasisGap::Moved)),
+                (id(B), unshown(BasisGap::DeclarationReplaced)),
+            ]
+        );
+        let mut details = found.details;
+        details.sort_unstable();
+        assert_eq!(
+            details,
+            [
+                ("identity-continuity-missing", 1),
+                ("identity-message-moved", 1),
+                ("identity-message-moved", 1),
+                ("identity-new-unproven", 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn messages_that_mean_the_same_move_as_one_group_and_others_stay_apart() {
+        // Two 'Home's and a 'Next' leave a.js, and one 'Home' arrives in b.js:
+        // either 'Home' may be it, and 'Next' is simply gone.
+        let a = Unit::new(
+            "a.js",
+            "1",
+            "intent('Home')\nintent('Home')\nintent('Next')\n",
+        );
+        let base = Base::of(&[&a], &[A, B, C]);
+        let emptied = Unit::new("a.js", "2", "");
+        let b = Unit::new("b.js", "1", "intent('Home')\n");
+        let current = inventory_of(&[&emptied, &b], Completeness::Complete);
+        let found = found(&Scene {
+            base: &base.registry,
+            previous: Some(base.previous()),
+            current: &current,
+            sources: &retained(&[&a, &emptied, &b]),
+            edits: &[
+                SourceEdit::new(
+                    Some(a.snapshot()),
+                    Some(emptied.snapshot()),
+                    vec![Replacement::new(at(0, 45), "")],
+                ),
+                SourceEdit::new(
+                    None,
+                    Some(b.snapshot()),
+                    vec![Replacement::new(at(0, 0), &b.text)],
+                ),
+            ],
+            membership: &["a.js", "b.js"],
+            explicit: &[],
+        });
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::Unresolved(BasisGap::Moved)]
+        );
+        assert_eq!(
+            found.entries,
+            [
+                (id(A), unshown(BasisGap::Moved)),
+                (id(B), unshown(BasisGap::Moved)),
+                (id(C), EntryClass::Absent),
+            ]
+        );
+        let mut details = found.details;
+        details.sort_unstable();
+        assert_eq!(
+            details,
+            [
+                ("identity-message-moved", 1),
+                ("identity-message-moved", 1),
+                ("identity-message-moved", 2),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_moved_in_its_unit_is_neither_gone_nor_new() {
+        // 'Save' moves below 'Home': its line goes, and the same message
+        // comes back elsewhere in the same update.
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[A, B]);
+        let second = Unit::new("app.js", "2", "intent('Home')\nintent('Save')\n");
+        let found = edited(
+            &base,
+            &first,
+            &second,
+            &[(0, 15, ""), (30, 30, "intent('Save')\n")],
+            &[],
+        );
+        assert_eq!(
+            found.classes,
+            [
+                DeclarationClass::Continued(id(B)),
+                DeclarationClass::Unresolved(BasisGap::Moved),
+            ]
+        );
+        assert_eq!(
+            found.entries,
+            [
+                (id(A), unshown(BasisGap::Moved)),
+                (
+                    id(B),
+                    EntryClass::Continued(declaration(
+                        &inventory_of(&[&second], Completeness::Complete),
+                        &second,
+                        0
+                    ))
+                ),
+            ]
+        );
+        assert_eq!(
+            found.details,
+            [("identity-message-moved", 1), ("identity-message-moved", 1)]
+        );
+    }
+
+    #[test]
+    fn a_message_moved_to_another_unit_is_neither_gone_nor_new() {
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[A, B]);
+        let second = Unit::new("app.js", "2", "intent('Save')\n");
+        let nav = Unit::new("nav.js", "1", "intent('Home')\n");
+        let current = inventory_of(&[&second, &nav], Completeness::Complete);
+        let found = found(&Scene {
+            base: &base.registry,
+            previous: Some(base.previous()),
+            current: &current,
+            sources: &retained(&[&first, &second, &nav]),
+            edits: &[
+                SourceEdit::new(
+                    Some(first.snapshot()),
+                    Some(second.snapshot()),
+                    vec![Replacement::new(at(15, 30), "")],
+                ),
+                SourceEdit::new(
+                    None,
+                    Some(nav.snapshot()),
+                    vec![Replacement::new(at(0, 0), &nav.text)],
+                ),
+            ],
+            membership: &["app.js", "nav.js"],
+            explicit: &[],
+        });
+        assert_eq!(
+            found.classes,
+            [
+                DeclarationClass::Continued(id(A)),
+                DeclarationClass::Unresolved(BasisGap::Moved),
+            ]
+        );
+        assert_eq!(found.entries[1], (id(B), unshown(BasisGap::Moved)));
+    }
+
+    #[test]
+    fn a_message_removed_while_another_is_added_is_gone_and_the_other_new() {
+        // 'Home' goes and 'Next' comes in elsewhere: they mean different
+        // things, so nothing may have moved.
+        let first = Unit::new("app.js", "1", "intent('Save')\nintent('Home')\n");
+        let base = Base::of(&[&first], &[A, B]);
+        let second = Unit::new("app.js", "2", "intent('Next')\nintent('Save')\n");
+        let found = edited(
+            &base,
+            &first,
+            &second,
+            &[(0, 0, "intent('Next')\n"), (15, 30, "")],
+            &[],
+        );
+        assert_eq!(
+            found.classes,
+            [DeclarationClass::New, DeclarationClass::Continued(id(A))]
+        );
+        assert_eq!(found.entries[1], (id(B), EntryClass::Absent));
     }
 
     #[test]

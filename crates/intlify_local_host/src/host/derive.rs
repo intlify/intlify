@@ -8,8 +8,10 @@
 //! exact snapshots of one unit, and the identity crate's verifier alone
 //! decides what the edit carries across. So the edit is the plain difference
 //! of the two buffers and nothing more. It is a shortest edit script over
-//! lines, in which each changed run of lines is narrowed to the bytes that
-//! differ. Runs are never widened, merged, or moved, since a wider
+//! lines. A changed run with as many lines on each side is narrowed line by
+//! line, pairing its lines in order, so two changes on adjacent lines stay
+//! two replacements; any other changed run is narrowed as a whole to the
+//! bytes that differ. Runs are never widened, merged, or moved, since a wider
 //! replacement could make the verifier conclude that an unchanged declaration
 //! is gone and a new one appeared.
 
@@ -73,17 +75,48 @@ fn replacements(
     let new_offsets = offsets(&new_lines);
     let mut replacements = Vec::new();
     for run in changed_runs(&script) {
-        let old_text = &old[old_offsets[run.old.start]..old_offsets[run.old.end]];
-        let new_text = &new[new_offsets[run.new.start]..new_offsets[run.new.end]];
-        let (prefix, suffix) = common_ends(old_text, new_text);
-        let start = old_offsets[run.old.start] + prefix;
-        let end = old_offsets[run.old.end] - suffix;
-        let text = &new_text[prefix..new_text.len() - suffix];
-        let range = ByteRange::new(start as u64, end as u64)
-            .expect("a narrowed run starts at or before its end");
-        replacements.push(Replacement::new(range, text));
+        if run.old.len() == run.new.len() {
+            for (old_line, new_line) in run.old.zip(run.new) {
+                replacements.extend(narrowed(
+                    old,
+                    new,
+                    old_offsets[old_line]..old_offsets[old_line + 1],
+                    new_offsets[new_line]..new_offsets[new_line + 1],
+                ));
+            }
+        } else {
+            replacements.extend(narrowed(
+                old,
+                new,
+                old_offsets[run.old.start]..old_offsets[run.old.end],
+                new_offsets[run.new.start]..new_offsets[run.new.end],
+            ));
+        }
     }
     Ok(replacements)
+}
+
+/// The replacement turning the bytes `before` of `old` into the bytes
+/// `after` of `new`, narrowed to the bytes that differ; none when they are
+/// equal.
+fn narrowed(
+    old: &str,
+    new: &str,
+    before: std::ops::Range<usize>,
+    after: std::ops::Range<usize>,
+) -> Option<Replacement> {
+    let old_text = &old[before.clone()];
+    let new_text = &new[after];
+    if old_text == new_text {
+        return None;
+    }
+    let (prefix, suffix) = common_ends(old_text, new_text);
+    let start = before.start + prefix;
+    let end = before.end - suffix;
+    let text = &new_text[prefix..new_text.len() - suffix];
+    let range = ByteRange::new(start as u64, end as u64)
+        .expect("a narrowed run starts at or before its end");
+    Some(Replacement::new(range, text))
 }
 
 /// Split text into lines, each keeping its terminator.
@@ -390,11 +423,78 @@ mod tests {
         let new = "a = 'Save'\nb = 'Load'\n";
         let edit = derive(old, new);
         assert_eq!(pairs(&edit), [(11, 22, "")]);
-        assert_eq!(fate(&edit, range_of(old, "'Open'")), RangeFate::Replaced);
+        assert_eq!(
+            fate(&edit, range_of(old, "'Open'")),
+            RangeFate::Replaced {
+                replaced: ByteRange::new(11, 22).unwrap(),
+                text: ByteRange::new(11, 11).unwrap(),
+            }
+        );
         assert!(matches!(
             fate(&edit, range_of(old, "'Load'")),
             RangeFate::Moved(_)
         ));
+    }
+
+    #[test]
+    fn changes_inside_literals_on_adjacent_lines_stay_two_insertions() {
+        let old = "a = 'Save'\nb = 'Load'\n";
+        let new = "a = 'Save now'\nb = 'Load all'\n";
+        let edit = derive(old, new);
+        assert_eq!(pairs(&edit), [(9, 9, " now"), (20, 20, " all")]);
+        for literal in ["'Save'", "'Load'"] {
+            assert!(
+                matches!(fate(&edit, range_of(old, literal)), RangeFate::Moved(_)),
+                "{literal}"
+            );
+        }
+    }
+
+    #[test]
+    fn changes_of_quotes_on_adjacent_lines_replace_each_literal_alone() {
+        let old = "a = 'Save'\nb = 'Load'\n";
+        let new = "a = \"Save\"\nb = \"Load\"\n";
+        let edit = derive(old, new);
+        assert_eq!(pairs(&edit), [(4, 10, "\"Save\""), (15, 21, "\"Load\"")]);
+        for (literal, now) in [("'Save'", "\"Save\""), ("'Load'", "\"Load\"")] {
+            assert_eq!(
+                fate(&edit, range_of(old, literal)),
+                RangeFate::Replaced {
+                    replaced: range_of(old, literal),
+                    text: range_of(new, now),
+                },
+                "{literal}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_with_more_lines_on_one_side_is_narrowed_as_a_whole() {
+        // Two lines become three: the lines do not pair, so the run is one
+        // replacement from the first byte that differs to the last.
+        let old = "a = 'Save'\nb = 'Load'\n";
+        let new = "a = 'Save';\n// load\nb = \"Load\"\n";
+        assert_eq!(
+            pairs(&derive(old, new)),
+            [(10, 21, ";\n// load\nb = \"Load\"")]
+        );
+    }
+
+    #[test]
+    fn an_unchanged_line_paired_in_a_run_needs_no_replacement() {
+        assert_eq!(
+            narrowed("a\nb\n", "a\nc\n", 0..2, 0..2),
+            None,
+            "equal lines"
+        );
+        assert_eq!(
+            narrowed("a\nb\n", "a\nc\n", 2..4, 2..4).map(|replacement| (
+                replacement.range().start(),
+                replacement.range().end(),
+                replacement.text().to_owned()
+            )),
+            Some((2, 3, "c".to_owned()))
+        );
     }
 
     #[test]
@@ -405,34 +505,41 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_at_a_literal_end_touches_it() {
-        for (old, new) in [
-            // A parameter object right after an inline literal.
-            ("x = intent('Hi')\n", "x = intent('Hi {$name}', { name })\n"),
-            // A semicolon right after a literal.
-            ("x = 'Hi'\n", "x = 'Hi';\n"),
-        ] {
-            let edit = derive(old, new);
-            assert_eq!(
-                fate(&edit, range_of(old, "'Hi'")),
-                RangeFate::Touched,
-                "{new}"
-            );
-        }
+    fn an_edit_that_changes_a_literal_s_end_touches_it() {
+        // A parameter object right after an inline literal rewrites its
+        // closing quote.
+        let (old, new) = ("x = intent('Hi')\n", "x = intent('Hi {$name}', { name })\n");
+        assert_eq!(
+            fate(&derive(old, new), range_of(old, "'Hi'")),
+            RangeFate::Touched
+        );
+    }
+
+    #[test]
+    fn an_insertion_right_after_a_literal_only_meets_it() {
+        // A semicolon right after a literal leaves its bytes as they were.
+        let (old, new) = ("x = 'Hi'\n", "x = 'Hi';\n");
+        assert_eq!(
+            fate(&derive(old, new), range_of(old, "'Hi'")),
+            RangeFate::Bordered(range_of(new, "'Hi'"))
+        );
     }
 
     #[test]
     fn an_edit_whose_differing_bytes_span_a_literal_replaces_it() {
-        for (old, new, literal) in [
+        for (old, new, literal, text) in [
             // Another quote style: the bytes that differ are both quotes.
-            ("x = 'Hi'\n", "x = \"Hi\"\n", "\"Hi\""),
+            ("x = 'Hi'\n", "x = \"Hi\"\n", "\"Hi\"", "\"Hi\""),
             // A literal wrapped in a call.
-            ("x = 'Hi'\n", "x = intent('Hi')\n", "'Hi'"),
+            ("x = 'Hi'\n", "x = intent('Hi')\n", "'Hi'", "intent('Hi')"),
         ] {
             let edit = derive(old, new);
             assert_eq!(
                 fate(&edit, range_of(old, "'Hi'")),
-                RangeFate::Replaced,
+                RangeFate::Replaced {
+                    replaced: range_of(old, "'Hi'"),
+                    text: range_of(new, text),
+                },
                 "{new}"
             );
             assert!(inserted(&edit, range_of(new, literal)), "{new}");

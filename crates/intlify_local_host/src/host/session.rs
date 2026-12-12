@@ -14,6 +14,7 @@
 //! authority, and once anything it relies on changes, its writes are refused
 //! and a new session has to be opened, confirmations included.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use intlify_authoring::{AdmittedInventory, AuthoringArtifactReference, MessageIntentId, Token};
@@ -227,6 +228,39 @@ impl<R: Randomness> Session<'_, R> {
             .map_err(HostFailure::Denied)
     }
 
+    /// Draw `count` fresh Intent IDs for explicit allocations the caller is
+    /// about to confirm.
+    ///
+    /// Drawing needs the caller's `resolve-identity` grant, as confirming
+    /// does. Each ID is checked against every ID the current registry holds,
+    /// active or retired, and against the others drawn with it. Nothing is
+    /// kept: an ID no confirmation uses is never seen again.
+    pub fn draw_intent_ids(&self, count: usize) -> Result<Vec<MessageIntentId>, HostFailure> {
+        let current = self.current()?;
+        self.invocation()
+            .require(Action::ResolveIdentity)
+            .map_err(HostFailure::Denied)?;
+        if count as u64 > self.host.limits().identity.candidates {
+            return Err(HostFailure::Reconcile(ReconcileFailure::Limit(
+                IdentityLimitKind::Candidates,
+            )));
+        }
+        let snapshot = current.registry.snapshot();
+        let ids = self
+            .host
+            .draw(|randomness| random::intent_ids(snapshot.owner(), count, randomness))?;
+        let mut drawn = BTreeSet::new();
+        if let Some(taken) = ids
+            .iter()
+            .find(|id| snapshot.entry(id).is_some() || !drawn.insert(*id))
+        {
+            return Err(HostFailure::Reconcile(ReconcileFailure::Candidates(
+                CandidateFailure::Collision((*taken).clone()),
+            )));
+        }
+        Ok(ids)
+    }
+
     /// Publish a prepared update: under the host's guard, check that its
     /// base is still current and the authority unchanged, authorize it, and
     /// make its result current.
@@ -405,6 +439,137 @@ mod tests {
         assert_eq!(
             again,
             Err(HostFailure::Randomness(super::random::RandomnessFailure))
+        );
+    }
+
+    #[test]
+    fn drawing_for_explicit_allocations_draws_exactly_the_ids_asked_for_and_keeps_none() {
+        let chain = Chain::load();
+        let host = enrolled(committed_randomness(), ALL);
+        advance(&host, &chain, 1);
+        let session = host.open(&alice(), acquisition(&chain, 2)).unwrap();
+        assert_eq!(session.draw_intent_ids(0), Ok(vec![]));
+        // The next committed value is the one update 2 allocates.
+        assert_eq!(session.draw_intent_ids(1), Ok(vec![id_of(2, 2)]));
+        assert_eq!(
+            session.draw_intent_ids(1),
+            Err(HostFailure::Randomness(super::random::RandomnessFailure))
+        );
+        // Nothing was published or kept.
+        assert_eq!(host.records().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_id_drawn_for_an_allocation_is_never_one_the_registry_or_the_draw_holds() {
+        let chain = Chain::load();
+        let fresh = bytes(&"f".repeat(32));
+        let host = enrolled(
+            Scripted::new([
+                bytes(REGISTRY),
+                bytes_of(&id_of(1, 0)),
+                bytes_of(&id_of(1, 2)),
+                bytes_of(&id_of(1, 1)),
+                bytes_of(&id_of(2, 2)),
+                // Pay's ID, active; cancel's, retired by update 2; and one
+                // value twice.
+                bytes_of(&id_of(1, 0)),
+                bytes_of(&id_of(1, 2)),
+                fresh,
+                fresh,
+            ]),
+            ALL,
+        );
+        advance(&host, &chain, 2);
+        let session = host.open(&alice(), acquisition(&chain, 2)).unwrap();
+        let collision = |id| {
+            Err(HostFailure::Reconcile(ReconcileFailure::Candidates(
+                CandidateFailure::Collision(id),
+            )))
+        };
+        assert_eq!(session.draw_intent_ids(1), collision(id_of(1, 0)));
+        assert_eq!(session.draw_intent_ids(1), collision(id_of(1, 2)));
+        let twice = intlify_authoring::MessageIntentId::retained(
+            id_of(1, 0).owner().clone(),
+            &"f".repeat(32),
+        )
+        .unwrap();
+        assert_eq!(session.draw_intent_ids(2), collision(twice));
+    }
+
+    #[test]
+    fn drawing_for_an_allocation_needs_the_resolve_identity_grant_and_a_bound() {
+        let chain = Chain::load();
+        let others: Vec<Action> = ALL
+            .iter()
+            .copied()
+            .filter(|action| *action != Action::ResolveIdentity)
+            .collect();
+        let host = enrolled(committed_randomness(), ALL);
+        advance(&host, &chain, 1);
+        host.set_grants(vec![(alice(), others)]).unwrap();
+        let session = host.open(&alice(), acquisition(&chain, 2)).unwrap();
+        assert_eq!(
+            session.draw_intent_ids(1),
+            Err(HostFailure::Denied(AuthorizationFailure::Denied(
+                Action::ResolveIdentity
+            )))
+        );
+        host.set_grants(vec![(alice(), ALL.to_vec())]).unwrap();
+        let session = host.open(&alice(), acquisition(&chain, 2)).unwrap();
+        let bound = host_limits().identity.candidates as usize;
+        assert_eq!(
+            session.draw_intent_ids(bound + 1),
+            Err(HostFailure::Reconcile(ReconcileFailure::Limit(
+                IdentityLimitKind::Candidates
+            )))
+        );
+        // Neither refusal drew anything.
+        assert_eq!(session.draw_intent_ids(1), Ok(vec![id_of(2, 2)]));
+    }
+
+    #[test]
+    fn as_many_ids_as_the_bound_allows_are_drawn() {
+        let chain = Chain::load();
+        let mut limits = host_limits();
+        // Update 1 draws three, so three is the smallest bound it passes.
+        limits.identity = IdentityLimits {
+            candidates: 3,
+            ..limits.identity
+        };
+        let more = ["d", "e", "f"].map(|digit| bytes(&digit.repeat(32)));
+        let host = host_with(
+            Scripted::new(
+                [
+                    bytes(REGISTRY),
+                    bytes_of(&id_of(1, 0)),
+                    bytes_of(&id_of(1, 2)),
+                    bytes_of(&id_of(1, 1)),
+                ]
+                .into_iter()
+                .chain(more),
+            ),
+            limits,
+        );
+        host.enroll().unwrap();
+        host.set_grants(vec![(alice(), ALL.to_vec())]).unwrap();
+        advance(&host, &chain, 1);
+        let session = host.open(&alice(), acquisition(&chain, 2)).unwrap();
+        assert_eq!(
+            session.draw_intent_ids(4),
+            Err(HostFailure::Reconcile(ReconcileFailure::Limit(
+                IdentityLimitKind::Candidates
+            )))
+        );
+        assert_eq!(session.draw_intent_ids(3).map(|ids| ids.len()), Ok(3));
+    }
+
+    #[test]
+    fn nothing_is_drawn_for_an_allocation_before_a_registry_exists() {
+        let host = enrolled(committed_randomness(), ALL);
+        let session = host.open(&alice(), Acquisition::default()).unwrap();
+        assert_eq!(
+            session.draw_intent_ids(1),
+            Err(HostFailure::Blocked(Blocked::Uninitialized))
         );
     }
 

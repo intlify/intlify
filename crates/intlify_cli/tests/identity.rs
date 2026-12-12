@@ -237,20 +237,92 @@ fn the_same_text_in_another_place_is_another_intent() {
 }
 
 #[test]
-fn an_edit_at_a_literal_end_stops_the_update_and_writes_nothing() {
+fn an_edit_across_a_literal_end_stops_the_update_and_writes_nothing() {
     let dir = project();
-    edit(dir.path(), "'Save'\n", "'Save';\n");
+    // A parameter goes in after the wording: the edit rewrites the closing
+    // quote, so it crosses the literal's end.
+    edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
     let before = kept(dir.path());
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
     assert!(result.stdout.is_empty());
     assert!(result.stderr.contains("so nothing was updated"));
-    let (line, column) = place(dir.path(), "'Save'");
+    let (line, column) = place(dir.path(), "'Welcome {$name}'");
     assert!(result
         .stderr
-        .contains(&format!("src/app.ts:{line}:{column}  'Save'")));
-    assert!(result.stderr.contains("touches an end of the declaration"));
+        .contains(&format!("src/app.ts:{line}:{column}  'Welcome {{$name}}'")));
+    assert!(result
+        .stderr
+        .contains("meets or crosses an end of the declaration"));
     assert_eq!(kept(dir.path()), before);
+}
+
+#[test]
+fn a_semicolon_or_a_change_of_quotes_keeps_every_id() {
+    let dir = project();
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    for (from, to) in [
+        ("'Save'\n", "'Save';\n"),
+        ("intent('Welcome')", "intent(\"Welcome\")"),
+    ] {
+        edit(dir.path(), from, to);
+        let result = identity(dir.path(), "update");
+        assert_eq!(result.exit_code, 0, "{to}: {}", result.stderr);
+        assert_eq!(
+            ids(&artifact(dir.path(), "registry.json"), "active"),
+            active
+        );
+    }
+}
+
+#[test]
+fn a_semicolon_and_a_change_of_quotes_on_adjacent_lines_keep_every_id() {
+    let dir = project();
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    edit(dir.path(), "intent('Welcome')", "intent(\"Welcome\")");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
+#[test]
+fn a_literal_wrapped_in_intent_stops_the_update() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(result
+        .stderr
+        .contains(&format!("\n    the edit replaced {id} here: 'Save'\n")));
+}
+
+#[test]
+fn a_line_moved_to_another_unit_stops_the_update() {
+    let dir = project();
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    edit(dir.path(), "  save.textContent = 'Save'\n", "");
+    fs::write(
+        dir.path().join("src/more.ts"),
+        "export function more(): void {\n  const save = document.querySelector('#save')!\n  save.textContent = 'Save'\n}\n",
+    )
+    .unwrap();
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 1);
+    assert!(
+        result.stderr.contains("src/more.ts:3:22  'Save'"),
+        "{}",
+        result.stderr
+    );
+    assert!(result.stderr.contains("the message may have moved"));
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
 }
 
 /// The command a stopped update suggests, as arguments after `intlify`.
@@ -272,7 +344,7 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
         .as_str()
         .unwrap()
         .to_owned();
-    edit(dir.path(), "'Save'\n", "'Save';\n");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
     let (line, column) = place(dir.path(), "'Save'");
@@ -295,7 +367,7 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
 #[test]
 fn a_stopped_update_suggests_the_profile_it_was_given() {
     let dir = project();
-    edit(dir.path(), "'Save'\n", "'Save';\n");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = intlify_cli::run(["identity", "update", "--profile", "web-app"], dir.path());
     assert_eq!(result.exit_code, 1);
     assert_eq!(
@@ -312,7 +384,7 @@ fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
         .as_str()
         .unwrap()
         .to_owned();
-    edit(dir.path(), "'Save'\n", "'Save';\n");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let stopped = identity(dir.path(), "update");
     let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
@@ -341,13 +413,125 @@ fn id_of(dir: &Path, text: &str) -> String {
         .to_owned()
 }
 
+/// The command a stopped update suggests after `header`, as arguments after
+/// `intlify`.
+fn suggested_after(stderr: &str, header: &str) -> Vec<String> {
+    let mut lines = stderr.lines().skip_while(|line| *line != header);
+    lines.next().expect("the header");
+    lines
+        .next()
+        .and_then(|line| line.strip_prefix("  intlify "))
+        .expect("a suggested command")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    let (line, column) = place(dir.path(), "'Save'");
+    let moved = "  save.textContent = 'Save'\n";
+    edit(dir.path(), moved, "");
+    edit(
+        dir.path(),
+        "  brand.textContent = noIntent('Intlify', 'Product name')\n",
+        &format!("  brand.textContent = noIntent('Intlify', 'Product name')\n{moved}"),
+    );
+    let stopped = identity(dir.path(), "update");
+    assert_eq!(stopped.exit_code, 1);
+    assert!(
+        stopped.stderr.contains(&format!(
+            "\n    the update removed {id} from src/app.ts:{line}:{column}: 'Save'\n"
+        )),
+        "{}",
+        stopped.stderr
+    );
+    let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    let (line, column) = place(dir.path(), "'Save'");
+    assert!(result.stdout.contains(&format!(
+        "continued  {id}  src/app.ts:{line}:{column}  'Save'"
+    )));
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
+#[test]
+fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let before = ids(&artifact(dir.path(), "registry.json"), "active");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
+    let stopped = identity(dir.path(), "update");
+    assert_eq!(stopped.exit_code, 1);
+    let (line, column) = place(dir.path(), "'Save'");
+    let command = suggested_after(
+        &stopped.stderr,
+        "To give each declaration a new ID instead, run:",
+    );
+    assert_eq!(
+        command,
+        [
+            "identity".to_owned(),
+            "confirm".to_owned(),
+            "--allocate".to_owned(),
+            format!("src/app.ts:{line}:{column}"),
+        ]
+    );
+    let result = intlify_cli::run(command, dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("allocated  1"), "{}", result.stdout);
+    assert!(result.stdout.contains(&format!("retired    {id}")));
+    let after = ids(&artifact(dir.path(), "registry.json"), "active");
+    assert!(!after.contains(&id));
+    assert_eq!(after.len(), before.len());
+}
+
+#[test]
+fn a_restore_gives_a_retired_id_back() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    let line = "  save.textContent = 'Save'\n";
+    edit(dir.path(), line, "");
+    let removed = identity(dir.path(), "update");
+    assert_eq!(removed.exit_code, 0, "{}", removed.stderr);
+    assert!(removed.stdout.contains(&format!("retired    {id}")));
+    edit(
+        dir.path(),
+        "  heading.textContent",
+        &format!("{line}  heading.textContent"),
+    );
+    let (at, column) = place(dir.path(), "'Save'");
+    let place = format!("src/app.ts:{at}:{column}");
+    let result = intlify_cli::run(
+        ["identity", "confirm", "--restore", &place, "--from", &id],
+        dir.path(),
+    );
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("restored   1"), "{}", result.stdout);
+    assert!(result
+        .stdout
+        .contains(&format!("restored   {id}  {place}  'Save'")));
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
 /// Two edits far apart that each stop: the IDs and places of Save and of
-/// the greeting.
+/// the greeting. Save is wrapped in `intent()`, and the greeting's last
+/// character is rewritten together with a semicolon after it, across its end.
 fn two_stopped_edits(dir: &Path) -> [(String, String); 2] {
     let save = id_of(dir, "'Save'");
     let greeting = id_of(dir, "mf2`Hello {$name}!`");
-    edit(dir, "'Save'\n", "'Save';\n");
-    edit(dir, "mf2`Hello {$name}!`\n", "mf2`Hello {$name}!`;\n");
+    edit(dir, "'Save'\n", "intent('Save')\n");
+    edit(dir, "mf2`Hello {$name}!`\n", "mf2`Hello {$name}.`;\n");
     let at = |text: &str| {
         let (line, column) = place(dir, text);
         format!("src/app.ts:{line}:{column}")
@@ -369,7 +553,7 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
             "--from",
             &save,
             "--reason",
-            "Punctuated",
+            "Wrapped",
         ],
         dir.path(),
     );
@@ -384,8 +568,8 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
             &save_place,
             "--from",
             &save,
-            "--reason",
-            "Punctuated",
+            // The reason is named again as one word.
+            "--reason=Wrapped",
             "--continue",
             &greeting_place,
             "--from",
