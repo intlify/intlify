@@ -1076,40 +1076,6 @@ fn recover_prior_transaction(
         return Ok(RecoveryEffect::Updated);
     }
 
-    if journal.phase() == JournalPhase::NewInstalled
-        && matches!(output, RecoveryRootObservation::Missing)
-        && backup_is_old
-        && !backup_not_required
-        && (staging_is_new || staging_is_missing)
-    {
-        recovery_rename(
-            parent,
-            journal.backup(),
-            &parent.output_basename,
-            OutputState::Indeterminate,
-            hooks,
-        )?;
-        if staging_is_new {
-            remove_recovery_directory(
-                parent,
-                journal.staging(),
-                RegistrationSubject::Staging,
-                RegistrationControl::Staging,
-                OutputState::Restored,
-                hooks,
-            )?;
-        }
-        remove_journal_controls(
-            parent,
-            control_id,
-            &journal,
-            held_journal.identity,
-            OutputState::Restored,
-            hooks,
-        )?;
-        return Ok(RecoveryEffect::Restored);
-    }
-
     Err(recovery_error(
         RecoveryFailureReason::StateAmbiguous,
         RegistrationSubject::Journal,
