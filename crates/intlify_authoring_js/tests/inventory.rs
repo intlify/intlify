@@ -17,7 +17,7 @@ use intlify_authoring::{
     InventoryArtifact, LimitKind, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_unit, assemble_inventory, AdmittedUnit, AssembledInventory,
+    admit_units, analyze_scope, analyze_unit, assemble_inventory, AdmittedUnit, AssembledInventory,
     CheckedInventory, Grammar, JsAnalysisWorkspace, JsAuthoringLimits, ProducerFailure, SourceUnit,
     UnitAnalysis, UnitMember,
 };
@@ -104,10 +104,20 @@ fn assemble(
 /// Admit, read and assemble a complete scope of the given units.
 fn complete(units: &[(&str, &[u8])]) -> AssembledInventory {
     let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
-    let membership = members(&names);
-    let admitted = admitted(units, Completeness::Complete, &membership);
-    let analyses = read_all(&admitted, &limits());
-    assemble(Completeness::Complete, &membership, &analyses).expect("assembled")
+    let supplied: Vec<SourceUnit<'_>> = units
+        .iter()
+        .map(|(unit, bytes)| SourceUnit::new(snapshot(unit, Grammar::JsModule, bytes), bytes))
+        .collect();
+    analyze_scope(
+        &context(),
+        &dom_profile(),
+        SCOPE,
+        Completeness::Complete,
+        &members(&names),
+        &supplied,
+        &limits(),
+    )
+    .expect("the scope is read")
 }
 
 fn bytes(artifact: &InventoryArtifact) -> Vec<u8> {

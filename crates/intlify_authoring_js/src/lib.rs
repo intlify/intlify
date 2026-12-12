@@ -49,6 +49,7 @@ mod parameters;
 mod parse;
 mod profile;
 mod report;
+mod scope;
 mod syntax;
 #[cfg(test)]
 mod test_support;
@@ -65,5 +66,6 @@ pub use profile::{
     DomGlobal, JsAuthoringProfile, AUTHORING_PROFILE_IDENTITY, AUTHORING_PROFILE_REVISION,
     TEXT_CONTENT_USAGE, USAGE_PROFILE_IDENTITY, USAGE_PROFILE_REVISION,
 };
+pub use scope::analyze_scope;
 pub use unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use workspace::JsAnalysisWorkspace;
