@@ -88,6 +88,7 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
             CliRunResult::success(command::fmt_help())
         } else {
             match parsed.command.as_ref() {
+                Some(ParsedCommand::Fmt) => CliRunResult::success(command::fmt_help()),
                 Some(ParsedCommand::Reserved(command)) => {
                     CliRunResult::success(command::reserved_help(command))
                 }
@@ -118,12 +119,6 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
     }
 
     let project_root = config::discover_project_root(cwd);
-    // Retain the resolved explicit path for future command implementations,
-    // while reserved commands stop before config discovery or validation.
-    let _explicit_config_path = parsed
-        .config_path
-        .as_deref()
-        .map(|path| config::resolve_explicit_config_path(cwd, path));
 
     if let Some(error) = parsed.error {
         let command = parsed
@@ -139,6 +134,9 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
     }
 
     match parsed.command {
+        // `fmt` reads its own arguments; an invocation that reaches here names
+        // it after something only its own parser reports.
+        Some(ParsedCommand::Fmt) => fmt::run(raw_args, cwd, stdin),
         // Commands without concrete engines retain placeholders so integrations
         // can depend on their public names without receiving a silent no-op.
         Some(ParsedCommand::Reserved(command)) => {

@@ -209,6 +209,16 @@ fn reserved_command_help_prints_placeholder_help() {
 }
 
 #[test]
+fn fmt_help_after_a_global_option_prints_formatter_help() {
+    // As `intlify --check messages --help` prints the messages help.
+    let result = run(&["--check", "fmt", "--help"]);
+
+    assert_eq!(result.exit_code, 0);
+    assert_eq!(result.stdout, run(&["fmt", "--help"]).stdout);
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
 fn fmt_help_prints_formatter_help() {
     let result = run(&["fmt", "--help", "--config", "missing.json"]);
 
