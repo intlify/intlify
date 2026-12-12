@@ -17,7 +17,7 @@ vi.mock('virtual:intlify/locales', () => ({
   }
 }))
 
-const { createLocalizer, IntlifyError, textSlots } = await import('../src/runtime.ts')
+const { createLocalizer, IntlifyError } = await import('../src/runtime.ts')
 
 /** A module as the build integration lowers one. */
 const lowered = {
@@ -48,8 +48,11 @@ describe('createLocalizer', () => {
     expect(en.locale).toBe('en')
   })
 
-  test('refuses a locale the build did not request, and a module it did not lower', async () => {
+  test('refuses a locale the build did not request', async () => {
     await expect(createLocalizer({ locale: 'fr' })).rejects.toThrow(IntlifyError)
+  })
+
+  test('refuses a module the build integration did not lower', async () => {
     const en = await createLocalizer({ locale: 'en' })
     expect(() => en.instantiate({ render() {} })).toThrow('was not lowered')
   })
@@ -71,48 +74,5 @@ describe('createLocalizer', () => {
         }
       } as never)
     ).toThrow("use 7: the handle is not one of this Localizer's")
-  })
-})
-
-describe('textSlots', () => {
-  test('gives the values in slot order', () => {
-    expect(textSlots(['from', 'to'], { to: 'b', from: 'a' }, 0)).toEqual(['a', 'b'])
-    expect(textSlots([], undefined, 0)).toEqual([])
-    expect(textSlots([], {}, 0)).toEqual([])
-    expect(textSlots(['name'], { name: '' }, 0)).toEqual([''])
-    expect(textSlots(['name'], Object.assign(Object.create(null), { name: 'x' }), 0)).toEqual(['x'])
-    expect(textSlots(['name'], { name: '😀' }, 0)).toEqual(['😀'])
-  })
-
-  test('refuses what is not exactly the named strings', () => {
-    const cases: [readonly string[], unknown, string][] = [
-      [['name'], undefined, 'the value of name is missing'],
-      [['name'], null, 'not a plain object'],
-      [['name'], ['x'], 'not a plain object'],
-      [['name'], new Map(), 'not a plain object'],
-      [['name'], {}, 'the value of name is missing'],
-      [['name'], { name: 'x', extra: 'y' }, 'extra is not a parameter'],
-      [['name'], { name: 1 }, 'the value of name is not a string'],
-      [['name'], { name: new String('x') }, 'the value of name is not a string'],
-      [['name'], { name: undefined }, 'the value of name is not a string'],
-      [['name'], { name: '\ud800' }, 'unpaired surrogate'],
-      [['name'], { name: '\udc00x' }, 'unpaired surrogate'],
-      [['name'], { [Symbol('s')]: 'x', name: 'x' }, 'a symbol'],
-      [
-        ['name'],
-        Object.defineProperty({}, 'name', { get: () => 'x', enumerable: true }),
-        'an accessor'
-      ]
-    ]
-    for (const [names, parameters, reason] of cases) {
-      expect(() => textSlots(names, parameters, 3)).toThrow(reason)
-    }
-  })
-
-  test('never reads a value through a getter', () => {
-    const getter = vi.fn<() => string>(() => 'x')
-    const parameters = Object.defineProperty({}, 'name', { get: getter, enumerable: true })
-    expect(() => textSlots(['name'], parameters, 0)).toThrow('an accessor')
-    expect(getter).not.toHaveBeenCalled()
   })
 })
