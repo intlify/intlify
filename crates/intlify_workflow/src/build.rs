@@ -22,7 +22,6 @@ use intlify_authoring_identity::{
     RetainedSources,
 };
 use intlify_authoring_js::Grammar;
-use intlify_local_host::host::{read_state, StateRead};
 use intlify_planning::{link, link_for_development, LinkFailure, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
@@ -33,11 +32,12 @@ use intlify_target_web::{
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
-use crate::identity::{
-    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, Place, Places,
-    CAPTURE_LIMITS, STATE_LIMITS,
+use crate::identity::IdentityFailure;
+use crate::place::{Place, Places};
+use crate::project::{
+    capture_and_analyze, edits_from_kept, identity_limits, read_kept, restored, state_dir,
 };
-use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
+use crate::sources::CapturedUnit;
 use crate::sync::store_dir;
 
 /// The prefix of the virtual module of one locale.
@@ -208,30 +208,12 @@ pub(crate) fn compile_project(
     config: &ProjectConfig,
     overrides: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Compiled, BuildFailure> {
-    let dir = state_dir(&config.root);
-    let kept = match read_state(&dir, &STATE_LIMITS)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::State(failure)))?
-    {
-        StateRead::Absent => {
-            return Err(BuildFailure::Identity(IdentityFailure::Uninitialized(dir)));
-        }
-        StateRead::Present(kept) => kept,
-    };
+    let kept = read_kept(&state_dir(&config.root)).map_err(BuildFailure::Identity)?;
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     let generation = restored(&context, &kept).map_err(BuildFailure::Identity)?;
-
-    let mut units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::Capture(failure)))?;
-    for unit in &mut units {
-        if let Some(bytes) = overrides.get(&unit.path) {
-            let token = unit_of(&unit.path).expect("a captured unit has a name");
-            unit.snapshot = snapshot_of(&config.owner, &token, unit.grammar, bytes);
-            unit.bytes.clone_from(bytes);
-        }
-    }
-    let analysis = analysis::analyze(config, &context, &units)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
+    let (units, analysis) =
+        capture_and_analyze(config, &context, overrides).map_err(BuildFailure::Identity)?;
     let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
     let retained = RetainedSources::new(retained)
         .map_err(|failure| BuildFailure::Compile(format!("retained sources: {failure:?}")))?;
