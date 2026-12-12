@@ -256,6 +256,12 @@ describe('after an edit that needs an explicit decision', () => {
     )
   })
 
+  test('the dev server also names the command that gives the declaration a new ID instead', () => {
+    expect(warnings.join('\n')).toMatch(
+      /To give each declaration a new ID instead, run:\n {2}intlify identity confirm .*--allocate src\/app\.ts:23:29\n/
+    )
+  })
+
   test('the command reads the configuration and profile of the dev server from any directory', () => {
     // A path a shell would split is quoted.
     const config = join(root, 'intlify.config.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -286,5 +292,31 @@ describe('after an edit that needs an explicit decision', () => {
   test('a locale module fails to build on the declaration too', () => {
     expect(locale.id).toBe(app)
     expect(locale.loc).toEqual({ file: app, line: 23, column: 28 })
+  })
+})
+
+describe('after a message moves in one save', () => {
+  let earlier = 0
+  let before: string[] = []
+
+  beforeAll(async () => {
+    earlier = reloads
+    before = activeIds()
+    // The edited line goes below the brand's in one save: the update removes
+    // a declaration and adds one that means the same.
+    const line = "  save.textContent = 'Save now'\n"
+    const brand = "  brand.textContent = noIntent('Intlify', 'Product name')\n"
+    writeFileSync(app, edited.replace(line, '').replace(brand, brand + line))
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+  })
+
+  test('the dev server names the ID the update removed, where it was, and the command that keeps it', () => {
+    expect(warnings.join('\n')).toMatch(
+      /the update removed [0-9a-f]{32} from src\/app\.ts:23:22: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:27:22 --from [0-9a-f]{32}\n/
+    )
+  })
+
+  test('the registry stays as it was', () => {
+    expect(activeIds()).toEqual(before)
   })
 })
