@@ -101,10 +101,7 @@ impl ProducerId {
             return Err(ValueConstructionError::Grammar(ValueGrammar::Invalid));
         }
 
-        let Some((domain, slug)) = value.split_once('/') else {
-            return Err(ValueConstructionError::Grammar(ValueGrammar::Invalid));
-        };
-        if slug.contains('/') || !valid_reverse_dns(domain) || !valid_slug(slug) {
+        if !is_reverse_dns_identifier(&value) {
             return Err(ValueConstructionError::Grammar(ValueGrammar::Invalid));
         }
 
@@ -484,6 +481,22 @@ fn revalidate_identity_segments<T: LogicalSegment>(
     Ok(())
 }
 
+/// Whether `value` is a `<reverse-dns>/<slug>` identifier: two or more
+/// lowercase DNS labels joined with `.`, a `/`, and a slug of lowercase ASCII
+/// letters and digits in parts joined with `-`.
+///
+/// Byte limits belong to each identifier that uses this grammar.
+#[must_use]
+pub fn is_reverse_dns_identifier(value: &str) -> bool {
+    if !value.is_ascii() {
+        return false;
+    }
+    let Some((domain, slug)) = value.split_once('/') else {
+        return false;
+    };
+    !slug.contains('/') && valid_reverse_dns(domain) && valid_slug(slug)
+}
+
 fn valid_reverse_dns(value: &str) -> bool {
     let mut labels = value.split('.');
     let Some(first) = labels.next() else {
@@ -797,5 +810,39 @@ mod tests {
             scope.fingerprint_payload().as_ref(),
             [0x01, 0, 0, 0, 0, 0, 0, 0, 1, 0x00, 0x02, 0, 0, 0, 0, 0, 0, 0, 3, b'a', b'p', b'p']
         );
+    }
+
+    #[test]
+    fn reverse_dns_identifiers_need_two_labels_and_a_kebab_slug() {
+        for valid in [
+            "com.example/custom-bundle",
+            "dev.intlify/js",
+            "a.b.c/x-1-y",
+            "0.0/0",
+        ] {
+            assert!(super::is_reverse_dns_identifier(valid), "{valid}");
+        }
+        let long_label = format!("{}.example/kind", "a".repeat(64));
+        for invalid in [
+            "example/custom-bundle",
+            "com.example/custom_bundle",
+            "com.example/Custom",
+            "Com.example/custom",
+            "com.example",
+            "com.example/",
+            "com.example/a/b",
+            "com.example/a--b",
+            "com.example/-a",
+            "com..example/a",
+            "com.-example/a",
+            "com.example-/a",
+            "com.ex\u{e4}mple/a",
+            long_label.as_str(),
+            "",
+        ] {
+            assert!(!super::is_reverse_dns_identifier(invalid), "{invalid}");
+        }
+        let longest_label = format!("{}.example/kind", "a".repeat(63));
+        assert!(super::is_reverse_dns_identifier(&longest_label));
     }
 }

@@ -43,9 +43,9 @@ pub use error::{
     ValueConstructionError, ValueGrammar, ValueLimit, ValueLimitKind, ValueRangeError,
 };
 pub use identity::{
-    ArtifactNamespace, ArtifactVersion, CatalogScopeId, CatalogScopeName, DeliveryUnitId,
-    DeliveryUnitSegment, ProducerId, ProducerIdentity, ProducerRevision, ReferenceArtifactIdentity,
-    ReferenceArtifactSegment,
+    is_reverse_dns_identifier, ArtifactNamespace, ArtifactVersion, CatalogScopeId,
+    CatalogScopeName, DeliveryUnitId, DeliveryUnitSegment, ProducerId, ProducerIdentity,
+    ProducerRevision, ReferenceArtifactIdentity, ReferenceArtifactSegment,
 };
 pub use key::{
     CatalogKey, CatalogKeyDomain, CatalogKeyPattern, CatalogKeyPrefix, CatalogKeyToken,

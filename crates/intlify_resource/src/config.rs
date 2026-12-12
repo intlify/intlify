@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use crate::binding::{
     CatalogScopeName, LocaleBindingConfig, LocaleCaptureError, LocaleCapturePattern, ResolvedLocale,
 };
-use crate::glob::ResourceGlob;
+use crate::glob::{is_rooted, ResourceGlob};
 use crate::registry::{
     classify_logical_path, HostFormat, HostFormatClassification, ResolvedCatalogAssignment,
     SUPPORTED_FORMATS,
@@ -841,7 +841,7 @@ fn validate_project_relative_path(path: &str) -> Result<(), ProjectRelativeResou
     if path.is_empty() {
         return Err(ProjectRelativeResourcePathError::Empty);
     }
-    if path.starts_with('/') || path.starts_with("\\\\") || has_windows_drive_prefix(path) {
+    if is_rooted(path) {
         return Err(ProjectRelativeResourcePathError::NotRelative);
     }
     if path
@@ -851,11 +851,6 @@ fn validate_project_relative_path(path: &str) -> Result<(), ProjectRelativeResou
         return Err(ProjectRelativeResourcePathError::InvalidSegment);
     }
     Ok(())
-}
-
-fn has_windows_drive_prefix(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 /// Observable project catalog-policy state.
