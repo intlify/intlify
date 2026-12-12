@@ -11,7 +11,7 @@ use crate::api::{
     parse_batch as run_parse_batch, parse_source as run_parse_source, BatchParseOptions,
     BatchParseResult, ParseInput, ParseOptions, ParseResult, ParseSessionResult,
 };
-use crate::diagnostic::{Diagnostic, DiagnosticCode, MESSAGE_REF_CATALOG};
+use crate::diagnostic::Diagnostic;
 use crate::error::{BatchParseError, ParseError, ParseResource};
 use crate::snapshot::error::SnapshotWriteError;
 use crate::snapshot::format::{
@@ -566,14 +566,6 @@ impl SnapshotWriter {
             (0, 0)
         };
 
-        // `node_remap` / `token_remap` / `trivia_remap` are consumed
-        // entirely inside this call: tokens and trivia are emitted
-        // before nodes, and nodes remap their child edges against the
-        // already-populated maps. Drop them at scope end.
-        let _ = node_remap;
-        let _ = token_remap;
-        let _ = trivia_remap;
-
         self.roots.push(PendingRoot {
             source_local,
             root_node,
@@ -676,8 +668,7 @@ impl SnapshotWriter {
             // ids that are smaller than the current node id (post-order),
             // so `remap` already contains them.
             for edge in cst.edges_for(node) {
-                let snapshot_edge_id = self.next_edge_id()?;
-                let _ = snapshot_edge_id;
+                self.next_edge_id()?;
                 match edge.kind {
                     k if k == EDGE_KIND_NODE => {
                         let snap_id = remap[edge.ref_id as usize];
@@ -693,9 +684,8 @@ impl SnapshotWriter {
                     }
                     _ => {
                         // The parser builder never produces other edge
-                        // kinds; treat as an internal invariant
-                        // violation by remapping the edge as a token
-                        // reference. (Decoder will reject if reached.)
+                        // kinds, so one is an internal invariant
+                        // violation and the write is refused.
                         return Err(SnapshotWriteError::InvalidSourceId);
                     }
                 }
@@ -1017,12 +1007,3 @@ impl SnapshotWriter {
         Ok(id)
     }
 }
-
-#[allow(dead_code)] // Accept the parser catalog sentinel so the writer can
-                    // intern catalog message strings later if needed.
-fn diagnostic_catalog_str(code: DiagnosticCode) -> &'static str {
-    code.static_message()
-}
-
-#[allow(dead_code)]
-const _ASSERT_MESSAGE_REF_CATALOG: u32 = MESSAGE_REF_CATALOG;

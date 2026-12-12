@@ -44,7 +44,6 @@ export type NativeBinding = {
    * @param snapshot - Native snapshot object.
    * @returns Copied snapshot bytes.
    */
-  snapshotToBytes(snapshot: unknown): Uint8Array
 }
 
 /** Snapshot result returned by the native binding boundary. */
