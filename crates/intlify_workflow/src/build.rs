@@ -574,28 +574,12 @@ impl Build {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::CONFIG;
     use std::fs;
 
     use super::*;
     use crate::config::read_config;
     use crate::identity::{init, update};
-
-    const CONFIG: &str = r#"{
-  "schemaVersion": "0",
-  "profiles": {
-    "web-app": {
-      "projectId": "storefront",
-      "selectionScope": "storefront.web",
-      "requestedLocales": ["en"],
-      "defaultRequestedLocale": "en",
-      "defaultSourceLocale": "en",
-      "policies": {},
-      "targetProfiles": {},
-      "deploymentGroups": {}
-    }
-  }
-}
-"#;
 
     const APP: &str = concat!(
         "import { intent, mf2, noIntent } from 'intlify'\n",

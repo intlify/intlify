@@ -1271,6 +1271,7 @@ fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::CONFIG;
     use intlify_authoring_identity::Replacement;
 
     use super::*;
@@ -1684,23 +1685,6 @@ mod tests {
             );
         }
     }
-
-    const CONFIG: &str = r#"{
-  "schemaVersion": "0",
-  "profiles": {
-    "web-app": {
-      "projectId": "storefront",
-      "selectionScope": "storefront.web",
-      "requestedLocales": ["en"],
-      "defaultRequestedLocale": "en",
-      "defaultSourceLocale": "en",
-      "policies": {},
-      "targetProfiles": {},
-      "deploymentGroups": {}
-    }
-  }
-}
-"#;
 
     const APP: &str = concat!(
         "import { intent } from 'intlify'\n",

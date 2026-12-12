@@ -31,3 +31,5 @@ pub mod config;
 pub mod identity;
 pub mod sources;
 pub mod sync;
+#[cfg(test)]
+mod test_support;
