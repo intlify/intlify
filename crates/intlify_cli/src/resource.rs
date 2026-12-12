@@ -120,7 +120,7 @@ pub(crate) fn resource_error(
         code: error.code().as_str(),
         message: format!("Resource input could not be processed: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(details),
+        details: Some(Box::new(details)),
     }
 }
 
@@ -130,11 +130,11 @@ pub(crate) fn offset_map_error(path_label: &str, key: &EntryKey) -> OperationalE
         code: "internal_error",
         message: format!("A resource diagnostic span could not be mapped: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "resource_offset_map_failed",
             "phase": "map",
             "entryKey": entry_key_value(key)
-        })),
+        }))),
     }
 }
 

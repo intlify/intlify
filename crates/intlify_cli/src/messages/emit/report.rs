@@ -582,10 +582,10 @@ pub(super) fn export_error(error: &ExportError, output_root: &str) -> Operationa
             code: "internal_error",
             message: error.to_string(),
             path: Some(output_root.to_owned()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_exporter_invariant_failed",
                 "invariant": exporter_invariant_token(evidence.invariant()),
-            })),
+            }))),
         };
     }
 
@@ -631,7 +631,7 @@ pub(super) fn export_error(error: &ExportError, output_root: &str) -> Operationa
         code: "message_export_failed",
         message: error.to_string(),
         path: Some(output_root.to_owned()),
-        details: Some(json!({ "kind": kind, "evidence": evidence })),
+        details: Some(Box::new(json!({ "kind": kind, "evidence": evidence }))),
     }
 }
 
@@ -641,10 +641,10 @@ pub(super) fn exporter_factory_error(output_root: &str) -> OperationalError {
         code: "internal_error",
         message: "Checked delivery target and exporter policy are inconsistent.".to_owned(),
         path: Some(output_root.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "message_exporter_invariant_failed",
             "invariant": "capability_preflight_contract",
-        })),
+        }))),
     }
 }
 
@@ -668,10 +668,10 @@ pub(super) fn preparation_error(error: &ExportPreparationError) -> OperationalEr
             code: "internal_error",
             message: "Message export preparation violated an invariant.".to_owned(),
             path: None,
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_export_preparation_invariant_failed",
                 "invariant": preparation_invariant_token(*invariant),
-            })),
+            }))),
         },
     }
 }
@@ -687,17 +687,17 @@ fn semantic_error(
             code: "internal_error",
             message: message.to_owned(),
             path: None,
-            details: Some(json!({ "reason": "semantic_api_misuse" })),
+            details: Some(Box::new(json!({ "reason": "semantic_api_misuse" }))),
         },
         SemanticInvariantErrorKind::InvariantViolation => OperationalError {
             kind: "internal",
             code: "internal_error",
             message: message.to_owned(),
             path: None,
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "semantic_invariant_failed",
                 "stage": stage,
-            })),
+            }))),
         },
     }
 }
@@ -1381,7 +1381,7 @@ mod benchmark_tests {
             code: "message_export_generation_failed",
             message: message.to_owned(),
             path: Some("catalog.json".to_owned()),
-            details: Some(json!({ "stage": "artifact-construction" })),
+            details: Some(Box::new(json!({ "stage": "artifact-construction" }))),
         }
     }
 }

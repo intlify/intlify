@@ -605,10 +605,10 @@ fn reference_source_error(failure: &ReferenceSourceFailure) -> OperationalError 
             code: "input_path_unrepresentable",
             message: format!("A reference source path cannot be represented: {path}"),
             path: Some(path.clone()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "portable_path_invalid",
                 "source": "project_inventory",
-            })),
+            }))),
         },
         ReferenceSourceFailure::Producer { failure, .. } => producer_failure_error(failure),
         ReferenceSourceFailure::ExternalArtifact {
@@ -650,10 +650,10 @@ fn producer_failure_error(failure: &JsProducerFailure) -> OperationalError {
         code: "message_artifact_failed",
         message: format!("JavaScript message-reference production failed: {path}"),
         path: Some(path),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "kind": "producer_failed",
             "evidence": Value::Object(evidence),
-        })),
+        }))),
     }
 }
 
@@ -664,7 +664,7 @@ fn artifact_contract_error(error: &ArtifactContractError, path: &str) -> Operati
         code: "message_artifact_failed",
         message: format!("Message reference artifact admission failed: {path}"),
         path: Some(path.to_owned()),
-        details: Some(json!({ "kind": kind, "evidence": evidence })),
+        details: Some(Box::new(json!({ "kind": kind, "evidence": evidence }))),
     }
 }
 
@@ -686,7 +686,9 @@ fn reference_inventory_error(error: &ReferenceInventoryError) -> OperationalErro
             code: "internal_error",
             message: "JavaScript reference production was unexpectedly cancelled.".to_owned(),
             path: None,
-            details: Some(json!({ "reason": "message_producer_invariant_failed" })),
+            details: Some(Box::new(
+                json!({ "reason": "message_producer_invariant_failed" }),
+            )),
         },
         ReferenceInventoryError::Producer(JsProducerError::InternalInvariant)
         | ReferenceInventoryError::InternalInvariant => OperationalError {
@@ -694,7 +696,9 @@ fn reference_inventory_error(error: &ReferenceInventoryError) -> OperationalErro
             code: "internal_error",
             message: "Message reference inventory violated an invariant.".to_owned(),
             path: None,
-            details: Some(json!({ "reason": "message_producer_invariant_failed" })),
+            details: Some(Box::new(
+                json!({ "reason": "message_producer_invariant_failed" }),
+            )),
         },
     }
 }
@@ -706,7 +710,9 @@ fn linker_error(error: &LinkOperationalError) -> OperationalError {
             code: "internal_error",
             message: "Message linker violated an invariant.".to_owned(),
             path: None,
-            details: Some(json!({ "reason": "message_linker_invariant_failed" })),
+            details: Some(Box::new(
+                json!({ "reason": "message_linker_invariant_failed" }),
+            )),
         },
         LinkOperationalError::InvalidRequest(evidence) => link_boundary_error(
             error,
@@ -738,7 +744,7 @@ fn link_boundary_error(
         code: "message_link_failed",
         message: error.to_string(),
         path: None,
-        details: Some(Value::Object(details)),
+        details: Some(Box::new(Value::Object(details))),
     }
 }
 
@@ -748,10 +754,10 @@ fn delivery_required_error() -> OperationalError {
         code: "config_validation_failed",
         message: "The messages emit command requires messages.delivery.targets.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "pointer": "/messages/delivery",
             "reason": "invalid_message_delivery",
-        })),
+        }))),
     }
 }
 
@@ -768,10 +774,10 @@ fn target_selection_error(
         code: "invalid_cli_argument",
         message: "The selected delivery target is invalid or is not configured.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": reason,
             "target": operand.unwrap_or_default(),
-        })),
+        }))),
     }
 }
 

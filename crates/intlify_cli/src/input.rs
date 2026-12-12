@@ -727,7 +727,7 @@ fn catalog_assignment_conflict_error(
         code: "config_validation_failed",
         message: "Resource catalog definitions assign conflicting formats.".to_owned(),
         path: config_path,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "catalog_format_conflict",
             "pointer": format!(
                 "/resources/catalogs/{}",
@@ -738,7 +738,7 @@ fn catalog_assignment_conflict_error(
                 pending.conflict.conflicting_assignment().definition_index()
             ),
             "targetPath": pending.target_path
-        })),
+        }))),
     }
 }
 
@@ -808,7 +808,7 @@ fn input_target_conflict_error(aliases: &[SelectedTarget]) -> OperationalError {
         message: "The same physical input was selected with conflicting classifications."
             .to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "paths": aliases
                 .iter()
                 .map(|alias| alias.candidate.label.as_str())
@@ -817,7 +817,7 @@ fn input_target_conflict_error(aliases: &[SelectedTarget]) -> OperationalError {
                 .iter()
                 .map(|alias| alias.classification.token())
                 .collect::<Vec<_>>()
-        })),
+        }))),
     }
 }
 
@@ -833,7 +833,7 @@ fn metadata_error(path_label: &str, error: &io::Error) -> OperationalError {
         code: "input_read_failed",
         message: format!("Input file metadata could not be inspected: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(Value::Object(details)),
+        details: Some(Box::new(Value::Object(details))),
     }
 }
 
@@ -857,10 +857,10 @@ fn unsupported_input_error(
         code: "unsupported_input_file",
         message: format!("Input file extension is not supported: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "extension": extension_label(path),
             "supportedExtensions": supported_extensions
-        })),
+        }))),
     }
 }
 
@@ -870,11 +870,11 @@ fn invalid_glob_error(input: &str) -> OperationalError {
         code: "invalid_cli_argument",
         message: format!("Input glob is invalid: {input}"),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "input": input,
             "kind": "glob",
             "reason": "invalid_glob"
-        })),
+        }))),
     }
 }
 
@@ -884,7 +884,7 @@ fn unmatched_input_error(input: &str, kind: &'static str) -> OperationalError {
         code: "unmatched_input",
         message: format!("Input did not match any filesystem entries: {input}"),
         path: None,
-        details: Some(json!({ "input": input, "kind": kind })),
+        details: Some(Box::new(json!({ "input": input, "kind": kind }))),
     }
 }
 
@@ -894,11 +894,11 @@ fn unrepresentable_operand_error(operand_index: usize) -> OperationalError {
         code: "input_path_unrepresentable",
         message: "An input operand path is not valid Unicode.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "non_unicode_path",
             "source": "operand",
             "operandIndex": operand_index
-        })),
+        }))),
     }
 }
 
@@ -908,11 +908,11 @@ fn unrepresentable_discovery_error(parent_path: &str) -> OperationalError {
         code: "input_path_unrepresentable",
         message: "A discovered input path is not valid Unicode.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "non_unicode_path",
             "source": "discovery",
             "parentPath": parent_path
-        })),
+        }))),
     }
 }
 
@@ -922,10 +922,10 @@ fn unrepresentable_stdin_error() -> OperationalError {
         code: "input_path_unrepresentable",
         message: "The stdin filepath is not valid Unicode.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "non_unicode_path",
             "source": "stdin-filepath"
-        })),
+        }))),
     }
 }
 
@@ -940,7 +940,7 @@ fn input_read_error(path_label: &str, error: &io::Error) -> OperationalError {
         code: "input_read_failed",
         message: format!("Input file could not be read: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(Value::Object(details)),
+        details: Some(Box::new(Value::Object(details))),
     }
 }
 

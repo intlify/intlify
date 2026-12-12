@@ -122,9 +122,9 @@ pub(in crate::messages) fn reporter_error(
             code: "internal_error",
             message: error.to_string(),
             path: Some(output_root.to_owned()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_output_registration_invariant_failed"
-            })),
+            }))),
         };
     }
 
@@ -133,10 +133,10 @@ pub(in crate::messages) fn reporter_error(
         code: "message_output_registration_failed",
         message: error.to_string(),
         path: Some(output_root.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "kind": registration_kind_token(error.kind()),
             "evidence": registration_evidence_value(error.evidence()),
-        })),
+        }))),
     }
 }
 

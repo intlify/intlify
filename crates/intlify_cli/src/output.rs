@@ -95,7 +95,7 @@ pub(crate) fn render_reserved_command(
             code: "command_not_ready",
             message,
             path: None,
-            details: Some(details),
+            details: Some(Box::new(details)),
         },
         reporter,
         command.name,

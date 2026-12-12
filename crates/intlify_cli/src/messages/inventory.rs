@@ -1328,7 +1328,7 @@ fn configuration_error(
             code: "config_validation_failed",
             message: message.to_owned(),
             path: config_path.and_then(|path| path.to_str().map(str::to_owned)),
-            details: Some(details),
+            details: Some(Box::new(details)),
         },
     }
 }
@@ -1340,9 +1340,9 @@ fn internal_inventory_error(config_path: Option<&Path>) -> DefinitionInventoryEr
             code: "internal_error",
             message: "Message definition inventory state is inconsistent.".to_owned(),
             path: config_path.and_then(|path| path.to_str().map(str::to_owned)),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_artifact_invariant_failed"
-            })),
+            }))),
         },
     }
 }
@@ -1359,10 +1359,10 @@ fn portable_identity_failure(path: &str, scope: CatalogScopeId) -> PendingFailur
                     "A catalog path cannot be represented as a portable identity: {path}"
                 ),
                 path: Some(path.to_owned()),
-                details: Some(json!({
+                details: Some(Box::new(json!({
                     "reason": "portable_path_invalid",
                     "source": "project_inventory"
-                })),
+                }))),
             },
         },
     }
@@ -1378,9 +1378,9 @@ fn projection_invariant_failure(path: &str, scope: CatalogScopeId) -> PendingFai
                 code: "internal_error",
                 message: "A resource catalog entry cannot enter definition projection.".to_owned(),
                 path: Some(path.to_owned()),
-                details: Some(json!({
+                details: Some(Box::new(json!({
                     "reason": "message_artifact_invariant_failed"
-                })),
+                }))),
             },
         },
     }
@@ -1394,9 +1394,9 @@ fn projection_error(path: &str, error: ProjectionError) -> OperationalError {
             code: "internal_error",
             message: "Message definition projection violated an invariant.".to_owned(),
             path: Some(path.to_owned()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_artifact_invariant_failed"
-            })),
+            }))),
         },
     }
 }
@@ -1410,10 +1410,10 @@ fn artifact_production_error(path: &str, error: &ArtifactContractError) -> Opera
                 code: "message_artifact_failed",
                 message: format!("Message definition artifact production failed: {path}"),
                 path: Some(path.to_owned()),
-                details: Some(json!({
+                details: Some(Box::new(json!({
                     "kind": kind,
                     "evidence": evidence,
-                })),
+                }))),
             }
         }
         ArtifactContractError::InvalidArtifact(_)
@@ -1422,9 +1422,9 @@ fn artifact_production_error(path: &str, error: &ArtifactContractError) -> Opera
             code: "internal_error",
             message: "Message definition artifact construction violated an invariant.".to_owned(),
             path: Some(path.to_owned()),
-            details: Some(json!({
+            details: Some(Box::new(json!({
                 "reason": "message_artifact_invariant_failed"
-            })),
+            }))),
         },
     }
 }
@@ -1435,10 +1435,10 @@ fn invalid_utf8_error(path: &str, valid_up_to: usize) -> OperationalError {
         code: "input_read_failed",
         message: format!("Project inventory file is not valid UTF-8: {path}"),
         path: Some(path.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "invalid_utf8",
             "validUpTo": valid_up_to
-        })),
+        }))),
     }
 }
 
