@@ -37,6 +37,7 @@
  * @module
  */
 
+import { readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
 
 import { nativeBinding } from './native.ts'
@@ -219,11 +220,34 @@ function placed(config: string, error: unknown): unknown {
     return error
   }
   const file = resolve(config, '..', place.path)
-  // A location counts its lines from 1 and its columns from 0.
   return Object.assign(error, {
     id: file,
-    loc: { file, line: place.line, column: place.column - 1 }
+    loc: { file, line: place.line, column: columnIn(file, place) }
   })
+}
+
+/**
+ * The column of a place as a location counts it, for Vite to point at it in
+ * the file's code frame: in UTF-16 code units from 0, where a place counts
+ * characters from 1.
+ *
+ * @param file - The file the place is in.
+ * @param place - The place.
+ * @returns The column, counted in the place's line of the file.
+ */
+function columnIn(file: string, place: FailurePlace): number {
+  let source: string
+  try {
+    source = readFileSync(file, 'utf8')
+  } catch {
+    // Vite cannot frame a file it cannot read either.
+    return place.column - 1
+  }
+  const line = source.split('\n')[place.line - 1] ?? ''
+  // Characters are code points, as the place counts them.
+  return Array.from(line)
+    .slice(0, place.column - 1)
+    .join('').length
 }
 
 /**
