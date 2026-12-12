@@ -36,9 +36,7 @@ pub use frontend::{scan_source, scan_source_with_cancellation, JsSourceScan, SOU
 pub use group::{JsPhysicalSourceGroup, JsPhysicalSourceGroupError};
 pub use producer::{
     preflight_source_group_count, produce_reference_artifacts,
-    produce_reference_artifacts_with_cache,
-    produce_reference_artifacts_with_cache_and_cancellation,
-    produce_reference_artifacts_with_cancellation, JsProducerOutcome, SOURCE_BYTES_TOTAL_LIMIT,
+    produce_reference_artifacts_with_cache, JsProducerOutcome, SOURCE_BYTES_TOTAL_LIMIT,
     SOURCE_GROUPS_LIMIT,
 };
 pub use profile::{

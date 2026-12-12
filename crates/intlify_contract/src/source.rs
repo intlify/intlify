@@ -99,7 +99,6 @@ impl EntryStructuralPath {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limit(
         &self,
         limits: &LinkLimits,
@@ -169,7 +168,6 @@ impl MessagePayload {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limit(
         &self,
         limits: &LinkLimits,
@@ -208,7 +206,6 @@ impl ReasonText {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limit(
         &self,
         limits: &LinkLimits,

@@ -111,7 +111,6 @@ impl CatalogKey {
         &self.tokens
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_definition_bytes(
         &self,
         limits: &LinkLimits,
@@ -119,7 +118,6 @@ impl CatalogKey {
         LinkLimitCounter::CatalogKeyBytes.check_artifact_limit(self.canonical.len() as u64, limits)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_selector_bytes(
         &self,
         limits: &LinkLimits,
@@ -128,7 +126,6 @@ impl CatalogKey {
             .check_artifact_limit(self.canonical.len() as u64, limits)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_tokens(
         &self,
         limits: &LinkLimits,
@@ -203,7 +200,6 @@ impl CatalogKeyPrefix {
         &self.tokens
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_bytes(
         &self,
         limits: &LinkLimits,
@@ -212,7 +208,6 @@ impl CatalogKeyPrefix {
             .check_artifact_limit(self.canonical.len() as u64, limits)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_tokens(
         &self,
         limits: &LinkLimits,
@@ -291,7 +286,6 @@ impl CatalogKeyPattern {
         &self.tokens
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_bytes(
         &self,
         limits: &LinkLimits,
@@ -300,7 +294,6 @@ impl CatalogKeyPattern {
             .check_artifact_limit(self.canonical.len() as u64, limits)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_tokens(
         &self,
         limits: &LinkLimits,

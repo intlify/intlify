@@ -17,7 +17,8 @@ pub struct LinkOutcome {
     findings: Box<[LinkFinding]>,
     bundle_plans: Option<Box<[MessageBundlePlan]>>,
     typed_key_models: Box<[TypedKeyModel]>,
-    #[allow(dead_code)] // Retained privately for the future checked export handoff.
+    // Read only by the export preparation handoff.
+    #[cfg_attr(not(feature = "export-preparation"), allow(dead_code))]
     typed_key_model_snapshots: Box<[TypedKeyModelSnapshotRelation]>,
 }
 

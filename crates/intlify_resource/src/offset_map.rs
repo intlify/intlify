@@ -131,7 +131,6 @@ impl MessageOffsetMap {
         self.raw_value_span
     }
 
-    #[allow(dead_code)]
     pub(crate) fn segment_count(&self) -> usize {
         self.segments.len()
     }
@@ -217,7 +216,6 @@ impl fmt::Debug for MessageOffsetMap {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OffsetMapInvariantError {
     RawValueSpanReversed,
@@ -234,7 +232,6 @@ pub(crate) enum OffsetMapInvariantError {
 }
 
 /// Crate-private canonicalizing builder used by host adapters.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct MessageOffsetMapBuilder {
     raw_value_span: Utf8ByteSpan,
@@ -249,7 +246,6 @@ pub(crate) struct OffsetMapSegmentLimit {
     pub(crate) actual: usize,
 }
 
-#[allow(dead_code)]
 impl MessageOffsetMapBuilder {
     pub(crate) const fn new(raw_value_span: Utf8ByteSpan) -> Self {
         Self {
@@ -260,6 +256,7 @@ impl MessageOffsetMapBuilder {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn push_identity(&mut self, message_span: Utf8ByteSpan, raw_span: Utf8ByteSpan) {
         self.try_push_identity(message_span, raw_span, usize::MAX)
             .expect("an unbounded offset-map builder cannot exhaust segments");
@@ -277,6 +274,7 @@ impl MessageOffsetMapBuilder {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn push_unescape(&mut self, message_span: Utf8ByteSpan, raw_span: Utf8ByteSpan) {
         self.try_push_unescape(message_span, raw_span, usize::MAX)
             .expect("an unbounded offset-map builder cannot exhaust segments");
@@ -294,6 +292,7 @@ impl MessageOffsetMapBuilder {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn push_raw_only(&mut self, message_position: u32, raw_span: Utf8ByteSpan) {
         self.try_push_raw_only(message_position, raw_span, usize::MAX)
             .expect("an unbounded offset-map builder cannot exhaust segments");
@@ -362,6 +361,7 @@ impl MessageOffsetMapBuilder {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn segment_count(&self) -> usize {
         self.segments.len()
     }

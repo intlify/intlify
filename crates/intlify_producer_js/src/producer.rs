@@ -111,26 +111,6 @@ pub fn produce_reference_artifacts(
     )
 }
 
-/// Produce checked artifacts without a cache and with caller-owned cancellation.
-pub fn produce_reference_artifacts_with_cancellation<C>(
-    groups: Vec<JsPhysicalSourceGroup>,
-    recognizers: &JsRecognizerSet,
-    limits: &LinkLimits,
-    cancelled: &C,
-) -> Result<JsProducerOutcome, JsProducerError>
-where
-    C: Fn() -> bool + ?Sized,
-{
-    produce_impl::<DisabledCache, _, _>(
-        groups,
-        recognizers,
-        limits,
-        None,
-        cancelled,
-        &mut NoopProducerObserver,
-    )
-}
-
 /// Produce checked artifacts with an optional-performance cache.
 pub fn produce_reference_artifacts_with_cache<S>(
     groups: Vec<JsPhysicalSourceGroup>,
@@ -147,28 +127,6 @@ where
         limits,
         Some(cache),
         &|| false,
-        &mut NoopProducerObserver,
-    )
-}
-
-/// Produce checked artifacts with cache reuse and caller-owned cancellation.
-pub fn produce_reference_artifacts_with_cache_and_cancellation<S, C>(
-    groups: Vec<JsPhysicalSourceGroup>,
-    recognizers: &JsRecognizerSet,
-    limits: &LinkLimits,
-    cache: &S,
-    cancelled: &C,
-) -> Result<JsProducerOutcome, JsProducerError>
-where
-    S: JsProducerCache + ?Sized,
-    C: Fn() -> bool + ?Sized,
-{
-    produce_impl(
-        groups,
-        recognizers,
-        limits,
-        Some(cache),
-        cancelled,
         &mut NoopProducerObserver,
     )
 }

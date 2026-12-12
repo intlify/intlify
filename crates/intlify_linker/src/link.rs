@@ -2629,26 +2629,10 @@ fn account_finding_bytes(
                 add_definition_location_bytes(budget, definition)?;
             }
         }
-        LinkFindingRecord::UnresolvedMessage(finding) => {
-            let evidence = finding.evidence();
-            add_reference_analysis_bytes(
-                budget,
-                finding.subject().reference(),
-                evidence.delivery_unit(),
-                evidence.resolved_scope(),
-                Some(evidence.selector()),
-                evidence.reason(),
-                evidence.origin(),
-            )?;
-            for failure in evidence.failures() {
-                if let ResolutionFailure::Message(failure) = failure {
-                    budget.add(failure.key().as_str().len())?;
-                }
-                budget.add(failure.requested_locale().as_str().len())?;
-                for locale in failure.probed_locales() {
-                    budget.add(locale.as_str().len())?;
-                }
-            }
+        // Unresolved findings are charged while they are built and pushed
+        // directly, so none is ever retained through here.
+        LinkFindingRecord::UnresolvedMessage(_) => {
+            return Err(LinkOperationalError::InternalInvariant);
         }
         LinkFindingRecord::MissingTranslation(finding) => {
             let subject = finding.subject();

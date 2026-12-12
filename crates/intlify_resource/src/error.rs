@@ -269,7 +269,6 @@ pub struct ResourceErrorSite {
 }
 
 impl ResourceErrorSite {
-    #[allow(dead_code)]
     pub(crate) const fn new(span: Utf8ByteSpan, entry_key: Option<EntryKey>) -> Self {
         Self { span, entry_key }
     }
@@ -323,7 +322,6 @@ impl ResourceError {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn parse_failed(
         format: &'static str,
         outer_format: Option<&'static str>,
@@ -341,7 +339,6 @@ impl ResourceError {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn entry_unsupported(
         format: &'static str,
         outer_format: Option<&'static str>,
@@ -361,7 +358,7 @@ impl ResourceError {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn document_unsupported(
         format: &'static str,
         outer_format: Option<&'static str>,

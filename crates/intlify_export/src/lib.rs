@@ -19,7 +19,6 @@ mod limits;
 mod observation;
 mod preparation;
 mod typed_output;
-#[allow(dead_code)]
 mod writer;
 
 #[cfg(feature = "benchmark")]
