@@ -59,9 +59,15 @@ fn valid_digest(value: &str) -> bool {
 /// Render 32 bytes as exactly 64 lowercase hexadecimal digits.
 #[must_use]
 pub fn hex(bytes: [u8; 32]) -> String {
+    hex_bytes(&bytes)
+}
+
+/// Render bytes as lowercase hexadecimal digits, two for each byte.
+#[must_use]
+pub fn hex_bytes(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(64);
-    for byte in bytes {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
         text.push(char::from(DIGITS[usize::from(byte >> 4)]));
         text.push(char::from(DIGITS[usize::from(byte & 15)]));
     }
@@ -349,5 +355,12 @@ mod tests {
     fn malformed_spellings_do_not_enter_decoder_error_text() {
         let error = serde_json::from_str::<Token>("\"SECRET-not-a-token\"").unwrap_err();
         assert!(!error.to_string().contains("SECRET-not-a-token"));
+    }
+
+    #[test]
+    fn hex_bytes_writes_two_lowercase_digits_for_each_byte() {
+        assert_eq!(super::hex_bytes(&[]), "");
+        assert_eq!(super::hex_bytes(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+        assert_eq!(super::hex([0xab; 32]), "ab".repeat(32));
     }
 }

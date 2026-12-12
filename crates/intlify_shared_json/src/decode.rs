@@ -123,6 +123,37 @@ pub fn typed<T: DeserializeOwned>(value: Value) -> Result<T, DecodeFailure> {
     serde_json::from_value(value).map_err(|_| DecodeFailure::Shape)
 }
 
+/// The deepest nesting of objects and arrays in `bytes`, counted outside
+/// strings without decoding anything, so a depth limit holds before any value
+/// is built.
+#[must_use]
+pub fn depth(bytes: &[u8]) -> u64 {
+    let (mut depth, mut deepest) = (0_u64, 0_u64);
+    let (mut quoted, mut escaped) = (false, false);
+    for &byte in bytes {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => quoted = true,
+            b'{' | b'[' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +231,16 @@ mod tests {
         // it declare the constraint in their own schema rather than assuming the
         // shared reader forbids it.
         assert!(typed::<Closed>(value(br#"["one"]"#, true).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn depth_counts_nesting_outside_strings_only() {
+        assert_eq!(super::depth(b"1"), 0);
+        assert_eq!(super::depth(b"[{}]"), 2);
+        assert_eq!(super::depth(br#"{"a":[[1],{"b":{}}]}"#), 4);
+        // Brackets inside strings, escaped quotes included, are text.
+        assert_eq!(super::depth(br#"["[[{", "\"]]"]"#), 1);
+        // A stray closer never makes the depth negative.
+        assert_eq!(super::depth(b"]][["), 2);
     }
 }

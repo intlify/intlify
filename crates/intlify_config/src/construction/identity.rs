@@ -169,19 +169,7 @@ mod tests {
         construct(root(), input).unwrap()
     }
 
-    fn hex(bytes: &[u8]) -> String {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        bytes
-            .iter()
-            .flat_map(|&byte| {
-                [
-                    DIGITS[usize::from(byte >> 4)],
-                    DIGITS[usize::from(byte & 0x0f)],
-                ]
-            })
-            .map(char::from)
-            .collect()
-    }
+    use intlify_shared_json::token::hex_bytes as hex;
 
     #[test]
     fn the_committed_input_has_the_identity_the_vectors_pin() {
