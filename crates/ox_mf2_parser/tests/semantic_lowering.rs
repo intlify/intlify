@@ -141,3 +141,59 @@ fn every_record_links_back_to_node_id() {
         assert_ne!(r.semantic_ref.node.raw(), u32::MAX);
     }
 }
+
+/// The external parameters of `source`, as names and input annotations.
+fn external(source: &str) -> Vec<(String, Option<String>)> {
+    build(source)
+        .external_parameters()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter.name().to_owned(),
+                parameter.input_annotation().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+fn named(name: &str, annotation: Option<&str>) -> (String, Option<String>) {
+    (name.to_owned(), annotation.map(str::to_owned))
+}
+
+#[test]
+fn a_reference_to_no_declaration_is_an_external_parameter() {
+    assert_eq!(external("Hello, {$name}!"), [named("name", None)]);
+    assert_eq!(external("Hello!"), []);
+}
+
+#[test]
+fn an_input_declaration_is_an_external_parameter_with_its_annotation() {
+    assert_eq!(
+        external(".input {$count :number}\n{{You have {$count} items}}"),
+        [named("count", Some("number"))]
+    );
+    assert_eq!(
+        external(".input {$count}\n{{{$count}}}"),
+        [named("count", None)]
+    );
+}
+
+#[test]
+fn a_local_declaration_is_not_an_external_parameter_but_what_it_reads_is() {
+    assert_eq!(
+        external(".local $total = {$amount :number}\n{{{$total} for {$name}}}"),
+        [named("amount", None), named("name", None)]
+    );
+}
+
+#[test]
+fn inputs_come_first_and_each_name_comes_once() {
+    assert_eq!(
+        external(".local $a = {$z}\n.input {$b :string}\n{{{$a} {$z} {$b} {$c} {$c}}}"),
+        [
+            named("b", Some("string")),
+            named("z", None),
+            named("c", None)
+        ]
+    );
+}

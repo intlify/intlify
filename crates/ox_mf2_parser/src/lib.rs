@@ -79,8 +79,8 @@ pub use error::{
     OX_MF2_SOURCE_TEXT_ERROR_MAX, OX_MF2_SOURCE_TEXT_ERROR_MIN,
 };
 pub use semantic::{
-    build_semantic_model, AttributeOwnerKind, DeclarationId, DeclarationKind, MatcherId,
-    MessageMode, OptionOwnerKind, ReferenceId, ReferenceKind, SemanticAttribute,
+    build_semantic_model, AttributeOwnerKind, DeclarationId, DeclarationKind, ExternalParameter,
+    MatcherId, MessageMode, OptionOwnerKind, ReferenceId, ReferenceKind, SemanticAttribute,
     SemanticDeclaration, SemanticMatcher, SemanticMessageKind, SemanticModel, SemanticOption,
     SemanticReference, SemanticVariant, SemanticVariantKey, SemanticView, VariantId,
 };

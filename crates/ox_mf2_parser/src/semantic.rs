@@ -12,6 +12,8 @@
 //! separately by [`crate::validate_semantics`], and locale or runtime fallback
 //! behavior remains outside this module.
 
+use std::collections::HashSet;
+
 use crate::source::SourceStore;
 use crate::span::{NodeId, SourceId, Span};
 use crate::syntax_kind::SyntaxKind;
@@ -223,6 +225,28 @@ impl SemanticReference {
     #[must_use]
     pub const fn is_declaration_dependency(&self) -> bool {
         self.is_declaration_dependency
+    }
+}
+
+/// One name a message takes from its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExternalParameter<'m> {
+    name: &'m str,
+    input_annotation: Option<&'m str>,
+}
+
+impl<'m> ExternalParameter<'m> {
+    /// Return the variable name, without its leading `$`.
+    #[must_use]
+    pub const fn name(&self) -> &'m str {
+        self.name
+    }
+
+    /// Return the function annotation of the `.input` declaration that
+    /// declares the name, without its leading colon.
+    #[must_use]
+    pub const fn input_annotation(&self) -> Option<&'m str> {
+        self.input_annotation
     }
 }
 
@@ -640,6 +664,38 @@ impl SemanticModel {
     #[must_use]
     pub fn semantic_references(&self) -> &[SemanticReference] {
         &self.semantic_references
+    }
+
+    /// Return the names this message takes from its caller, each once.
+    ///
+    /// A name is external when an `.input` declaration declares it, or when a
+    /// reference resolves to no declaration at all; a reference to a `.local`
+    /// declaration is not. The names `.input` declarations declare come
+    /// first, in source order, and then the names of unresolved references,
+    /// in source order. A name met again keeps what was found first.
+    #[must_use]
+    pub fn external_parameters(&self) -> Vec<ExternalParameter<'_>> {
+        let declared = self
+            .semantic_declarations
+            .iter()
+            .filter(|declaration| declaration.kind() == DeclarationKind::Input)
+            .map(|declaration| ExternalParameter {
+                name: declaration.name(),
+                input_annotation: declaration.input_annotation(),
+            });
+        let referenced = self
+            .semantic_references
+            .iter()
+            .filter(|reference| reference.resolved_declaration().is_none())
+            .map(|reference| ExternalParameter {
+                name: reference.name(),
+                input_annotation: None,
+            });
+        let mut seen = HashSet::new();
+        declared
+            .chain(referenced)
+            .filter(|parameter| seen.insert(parameter.name))
+            .collect()
     }
 
     /// Return option occurrences in owner/source order.
