@@ -8,8 +8,7 @@
 //! forms cannot acquire divergent message semantics.
 
 use ox_mf2_parser::{
-    build_semantic_model, parse_message, validate_semantics, DeclarationKind, DiagnosticSeverity,
-    SemanticModel,
+    build_semantic_model, parse_message, validate_semantics, DiagnosticSeverity, SemanticModel,
 };
 
 use super::literal::{self, ExtractionSegment, LiteralFailure};
@@ -310,39 +309,27 @@ fn push_parser_diagnostic(
     Ok(())
 }
 
-/// Collect the external parameter names one message requires.
+/// Collect the external parameter names one message requires, within the
+/// bounds, in byte order.
 ///
-/// A name is external when the message declares it with `.input`, or when a
-/// reference resolves to no declaration at all. A reference that resolves to an
-/// MF2-local declaration is not a caller parameter.
+/// The parser says which names are external: those `.input` declares, and
+/// those a reference uses without any declaration. A reference to an MF2-local
+/// declaration is not a caller parameter.
 fn collect_external_parameters(
     model: &SemanticModel,
     limits: &AuthoringLimits,
     workspace: &mut AnalysisWorkspace,
 ) -> Result<(), MessageFailure> {
     workspace.names.clear();
-    let push = |name: &str, workspace: &mut AnalysisWorkspace| -> Result<(), MessageFailure> {
+    for parameter in model.external_parameters() {
+        let name = parameter.name();
         if name.len() as u64 > limits.parameter_name_bytes {
             return Err(MessageFailure::Limit(LimitKind::ParameterNameBytes));
         }
-        if workspace.names.iter().all(|existing| existing != name) {
-            if workspace.names.len() as u64 >= limits.parameter_names {
-                return Err(MessageFailure::Limit(LimitKind::ParameterNames));
-            }
-            workspace.names.push(name.to_owned());
+        if workspace.names.len() as u64 >= limits.parameter_names {
+            return Err(MessageFailure::Limit(LimitKind::ParameterNames));
         }
-        Ok(())
-    };
-
-    for declaration in model.semantic_declarations() {
-        if declaration.kind() == DeclarationKind::Input {
-            push(declaration.name(), workspace)?;
-        }
-    }
-    for reference in model.semantic_references() {
-        if reference.resolved_declaration().is_none() {
-            push(reference.name(), workspace)?;
-        }
+        workspace.names.push(name.to_owned());
     }
     workspace
         .names
