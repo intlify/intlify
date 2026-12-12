@@ -4,6 +4,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { assertEqual } from './lib/assert-equal.mjs'
+import { firstNonEmpty, readPositiveIntegerEnv } from './lib/inputs.mjs'
+
 const semverPattern =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|[a-z-][0-9a-z-]*)(?:\.(?:0|[1-9]\d*|[a-z-][0-9a-z-]*))*)?(?:\+[0-9a-z-]+(?:\.[0-9a-z-]+)*)?$/i
 const tag = firstNonEmpty(process.argv[2], process.env.TAG, process.env.GITHUB_REF_NAME)
@@ -232,29 +235,4 @@ function assertStdoutEquals(result, expectedVersion, label) {
   if (result.stderr) {
     console.warn(`${label} stderr:\n${result.stderr.trimEnd()}`)
   }
-}
-
-function assertEqual(actual, expected, label) {
-  if (actual !== expected) {
-    throw new Error(
-      `${label} mismatch: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
-    )
-  }
-}
-
-function readPositiveIntegerEnv(name, fallback) {
-  const rawValue = process.env[name]
-  if (rawValue == null || rawValue === '') {
-    return fallback
-  }
-
-  const value = Number(rawValue)
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`${name} must be a positive integer`)
-  }
-  return value
-}
-
-function firstNonEmpty(...values) {
-  return values.find(value => value != null && value !== '')
 }

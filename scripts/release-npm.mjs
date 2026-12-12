@@ -3,12 +3,15 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+
+import { isDirectRun } from './lib/is-direct-run.mjs'
+import { run } from './lib/run.mjs'
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url))
 
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const { dryRun, explicitTag, npmDir, packageNames } = parseCliArgs(process.argv.slice(2))
   await publishPackages({
     dryRun,
@@ -206,17 +209,6 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'))
 }
 
-function run(commandName, commandArgs, options) {
-  const result = spawnSync(commandName, commandArgs, {
-    ...options,
-    stdio: 'inherit',
-    shell: process.platform === 'win32'
-  })
-  if (result.status !== 0) {
-    throw new Error(`${commandName} ${commandArgs.join(' ')} failed`)
-  }
-}
-
 function semverPrerelease(version) {
   if (!/^\d+\.\d+\.\d+(?:-[a-z0-9-]+(?:\.[a-z0-9-]+)*)?(?:\+[a-z0-9.-]+)?$/i.test(version)) {
     throw new Error(`invalid package version: ${version}`)
@@ -233,8 +225,4 @@ function semverPrerelease(version) {
 
 function isSafeDistTag(value) {
   return /^[a-z][\w.-]*$/i.test(value) && !/^v?\d/i.test(value)
-}
-
-function isDirectRun() {
-  return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href
 }
