@@ -29,12 +29,12 @@ use intlify_authoring::{
 
 use crate::detail;
 use crate::dom;
-use crate::explicit::{self, Recognized, Source};
+use crate::explicit::{self, Declared, Recognized, Source, Used};
 use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::metadata::{self, Annotation};
 use crate::parse::{self, Reading};
-use crate::profile::{JsAuthoringProfile, TEXT_CONTENT_USAGE};
+use crate::profile::JsAuthoringProfile;
 use crate::report::Reporter;
 use crate::unit::{check_usage_profile, AdmittedUnit};
 use crate::workspace::JsAnalysisWorkspace;
@@ -433,8 +433,42 @@ where
     {
         return Ok((UnitFacts::default(), false));
     }
-    let inputs: Vec<DeclarationInput<'_>> = recognized
-        .declarations
+    let inputs = declaration_inputs(&recognized.declarations);
+    let result = resolve_declarations_with_cancellation(
+        context,
+        &inputs,
+        &limits.authoring,
+        shared,
+        cancelled,
+    )?;
+    for diagnostic in result.diagnostics() {
+        reporter.push(diagnostic.clone())?;
+    }
+
+    // The established facts, found by declaration. Facts come back in
+    // canonical order, which is what makes the search valid.
+    let established = result.inspection_facts();
+    let declarations = &recognized.declarations;
+    let facts_of = |index: usize| -> Option<&DeclarationFacts> {
+        let occurrence = &declarations[index].occurrence;
+        established
+            .binary_search_by(|facts| facts.occurrence().canonical_cmp(occurrence))
+            .ok()
+            .map(|found| &established[found])
+            .filter(|facts| facts.occurrence() == occurrence)
+    };
+    let references = settle_uses(recognized.uses, facts_of, reporter, cancelled)?;
+
+    Ok((
+        unit_facts(established, references, recognized.exclusions),
+        result.outcome() == Outcome::Blocked,
+    ))
+}
+
+/// The input the shared crate resolves for each declaration whose annotation
+/// was not reported.
+fn declaration_inputs(declarations: &[Declared]) -> Vec<DeclarationInput<'_>> {
+    declarations
         .iter()
         // A declaration whose annotation was reported is not established:
         // what the author wrote about it is not known.
@@ -442,14 +476,11 @@ where
         .map(|declared| {
             // Both `intent()` sources and `mf2` tags hold MF2, not displayed
             // text, so they reach the same parser as the same kind of input.
-            // A literal at a proven sink is displayed text, and its braces
-            // stay characters; only it takes a usage from where it is.
+            // Displayed text keeps its braces as characters and takes the
+            // usage of the sink that displays it.
             let (message, usage) = match declared.source {
                 Source::Authored => (MessageInput::Mf2(&declared.text), None),
-                Source::Displayed => (
-                    MessageInput::Literal(&declared.text),
-                    Some(TEXT_CONTENT_USAGE),
-                ),
+                Source::Displayed { usage } => (MessageInput::Literal(&declared.text), Some(usage)),
             };
             let metadata = match &declared.annotation {
                 Annotation::Valid(values) => DeclarationMetadata {
@@ -468,32 +499,23 @@ where
                 parameters: declared.parameters.as_deref(),
             }
         })
-        .collect();
-    let result = resolve_declarations_with_cancellation(
-        context,
-        &inputs,
-        &limits.authoring,
-        shared,
-        cancelled,
-    )?;
-    for diagnostic in result.diagnostics() {
-        reporter.push(diagnostic.clone())?;
-    }
+        .collect()
+}
 
-    // The established facts, found by declaration. Facts come back in
-    // canonical order, which is what makes the search valid.
-    let established = result.inspection_facts();
-    let facts_of = |index: usize| -> Option<&DeclarationFacts> {
-        let occurrence = &recognized.declarations[index].occurrence;
-        established
-            .binary_search_by(|facts| facts.occurrence().canonical_cmp(occurrence))
-            .ok()
-            .map(|found| &established[found])
-            .filter(|facts| facts.occurrence() == occurrence)
-    };
-
+/// The reference facts of the uses whose declaration was established, in
+/// canonical order. A use of a shared declaration is kept only when its own
+/// parameters match the declaration's.
+fn settle_uses<'f, C>(
+    uses: Vec<Used>,
+    facts_of: impl Fn(usize) -> Option<&'f DeclarationFacts>,
+    reporter: &mut Reporter,
+    cancelled: &C,
+) -> Result<Vec<ReferenceFacts>, ProducerFailure>
+where
+    C: Fn() -> bool + ?Sized,
+{
     let mut references = Vec::new();
-    for used in recognized.uses {
+    for used in uses {
         if cancelled() {
             return Err(ProducerFailure::Cancelled);
         }
@@ -526,17 +548,21 @@ where
         ));
     }
     references.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
-    let mut exclusions = recognized.exclusions;
-    exclusions.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
+    Ok(references)
+}
 
-    Ok((
-        UnitFacts {
-            declarations: established.to_vec().into_boxed_slice(),
-            references: references.into_boxed_slice(),
-            exclusions: exclusions.into_boxed_slice(),
-        },
-        result.outcome() == Outcome::Blocked,
-    ))
+/// A unit's facts, each list in canonical order.
+fn unit_facts(
+    established: &[DeclarationFacts],
+    references: Vec<ReferenceFacts>,
+    mut exclusions: Vec<Exclusion>,
+) -> UnitFacts {
+    exclusions.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
+    UnitFacts {
+        declarations: established.to_vec().into_boxed_slice(),
+        references: references.into_boxed_slice(),
+        exclusions: exclusions.into_boxed_slice(),
+    }
 }
 
 #[cfg(test)]

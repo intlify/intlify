@@ -40,6 +40,7 @@ use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::metadata::Annotation;
 use crate::parse::Parsed;
+use crate::profile::TEXT_CONTENT_USAGE;
 use crate::report::Reporter;
 
 /// What automatic recognition found in one unit.
@@ -184,7 +185,9 @@ fn classify(
             let occurrence = reporter.occurrence(*span, OccurrenceRole::UiLiteral)?;
             found.declarations.push(Declared {
                 occurrence,
-                source: Source::Displayed,
+                source: Source::Displayed {
+                    usage: TEXT_CONTENT_USAGE,
+                },
                 text: cooked.text,
                 input_map: cooked.input_map,
                 // The assignment supplies no parameter, and a literal
@@ -409,7 +412,12 @@ mod tests {
         let [declared] = &found.declarations[..] else {
             panic!("one declaration");
         };
-        assert_eq!(declared.source, Source::Displayed);
+        assert_eq!(
+            declared.source,
+            Source::Displayed {
+                usage: TEXT_CONTENT_USAGE
+            }
+        );
         assert_eq!(declared.text, "Pay now");
         assert_eq!(declared.occurrence.role(), OccurrenceRole::UiLiteral);
         let range = declared.occurrence.range();

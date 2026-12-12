@@ -71,8 +71,8 @@ pub(crate) enum Source {
     /// MF2, as `intent()` sources and `mf2` tags are.
     Authored,
     /// Displayed text, as a literal assigned to a proven sink is. Its braces
-    /// are characters, and it carries the sink's usage.
-    Displayed,
+    /// are characters, and it carries the usage of the sink that displays it.
+    Displayed { usage: &'static str },
 }
 
 /// One declaration found in the unit, ready for the shared crate.
