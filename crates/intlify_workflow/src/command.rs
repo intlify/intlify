@@ -5,9 +5,11 @@
 //!
 //! `intlify identity init` creates an empty registry where none is kept,
 //! `intlify identity update` updates it from the current sources, and
-//! `intlify identity confirm` keeps each ID a `--continue <place> --from
-//! <ID>` names through its edit, as the developer's explicit choice, and
-//! updates it in the same run. Each reads the configuration file named by
+//! `intlify identity confirm` takes the developer's explicit choices and
+//! updates it in the same run: `--continue <place> --from <ID>` keeps an
+//! active ID through its edit, `--allocate <place>` gives the declaration a
+//! new ID, and `--restore <place> --from <ID>` gives a retired ID back to
+//! it. Each reads the configuration file named by
 //! `--config`, or `intlify.config.json` in the working directory, and the
 //! profile named by `--profile` when the file declares more than one.
 
@@ -15,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
-use crate::identity::{self, Choice, IdentityFailure, UpdateReport, STATE_DIR};
+use crate::identity::{self, Choice, ChoiceKind, IdentityFailure, UpdateReport, STATE_DIR};
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.
@@ -119,10 +121,18 @@ enum Parsed {
     },
 }
 
+/// One choice as the command line names it, before its parts are checked.
+struct Named<'a> {
+    flag: &'a str,
+    place: String,
+    from: Option<String>,
+    reason: Option<String>,
+}
+
 /// Parse the arguments after the command. A top-level command is its own
-/// operation; `identity` takes `init`, `update` or `confirm`, and each
-/// `--continue` of a confirmation is followed by its `--from` and, if any,
-/// its `--reason`.
+/// operation; `identity` takes `init`, `update` or `confirm`. Each
+/// `--continue` or `--restore` of a confirmation is followed by its `--from`,
+/// and each choice, an `--allocate` included, by its `--reason` if any.
 fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> {
     // Help wins over anything else on the line, an error included.
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
@@ -131,7 +141,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
     let mut operation = command;
     let mut config = None;
     let mut profile = None;
-    let mut choices: Vec<Choice> = Vec::new();
+    let mut named: Vec<Named<'_>> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
@@ -159,7 +169,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
                     return Err(format!("{name} is given twice"));
                 }
             }
-            "--continue" | "--from" | "--reason" => {
+            "--continue" | "--allocate" | "--restore" | "--from" | "--reason" => {
                 let value = match inline {
                     Some(value) => value,
                     None => iter
@@ -170,25 +180,32 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
                 if value.is_empty() {
                     return Err(format!("{name} needs a value"));
                 }
-                if name == "--continue" {
-                    choices.push(Choice {
-                        place: value,
-                        from: String::new(),
-                        reason: None,
-                    });
-                    continue;
-                }
-                let choice = choices.last_mut().filter(|choice| {
-                    if name == "--from" {
-                        choice.from.is_empty()
-                    } else {
-                        choice.reason.is_none()
+                match name {
+                    "--from" => {
+                        match named
+                            .last_mut()
+                            .filter(|choice| choice.flag != "--allocate" && choice.from.is_none())
+                        {
+                            Some(choice) => choice.from = Some(value),
+                            None => return Err(
+                                "--from belongs after a --continue <place> or a --restore <place>"
+                                    .to_owned(),
+                            ),
+                        }
                     }
-                });
-                match choice {
-                    None => return Err(format!("{name} belongs after a --continue <place>")),
-                    Some(choice) if name == "--from" => choice.from = value,
-                    Some(choice) => choice.reason = Some(value),
+                    "--reason" => match named.last_mut().filter(|choice| choice.reason.is_none()) {
+                        Some(choice) => choice.reason = Some(value),
+                        None => return Err(
+                            "--reason belongs after a --continue, --allocate or --restore <place>"
+                                .to_owned(),
+                        ),
+                    },
+                    flag => named.push(Named {
+                        flag,
+                        place: value,
+                        from: None,
+                        reason: None,
+                    }),
                 }
             }
             "init" | "update" | "confirm" if operation.is_none() && command.is_none() => {
@@ -202,16 +219,27 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
             other => return Err(format!("unexpected argument `{other}`")),
         }
     }
-    if let Some(choice) = choices.iter().find(|choice| choice.from.is_empty()) {
-        return Err(format!("--continue {} needs a --from <ID>", choice.place));
+    let first = named.first().map(|choice| choice.flag);
+    let mut choices = Vec::with_capacity(named.len());
+    for choice in named {
+        let kind = match (choice.flag, choice.from) {
+            ("--allocate", _) => ChoiceKind::Allocate,
+            (flag, None) => return Err(format!("{flag} {} needs a --from <ID>", choice.place)),
+            ("--continue", Some(from)) => ChoiceKind::Continue(from),
+            (_, Some(from)) => ChoiceKind::Restore(from),
+        };
+        choices.push(Choice {
+            place: choice.place,
+            kind,
+            reason: choice.reason,
+        });
     }
-    match operation {
-        Some(Operation::Confirm) if choices.is_empty() => {
-            Err("confirm needs a --continue <place> --from <ID>".to_owned())
+    match (operation, first) {
+        (Some(Operation::Confirm), None) => {
+            Err("confirm needs a --continue, --allocate or --restore <place>".to_owned())
         }
-        Some(Operation::Confirm) => Ok(()),
-        _ if !choices.is_empty() => Err("--continue is only for `identity confirm`".to_owned()),
-        _ => Ok(()),
+        (Some(Operation::Confirm), Some(_)) | (_, None) => Ok(()),
+        (_, Some(flag)) => Err(format!("{flag} is only for `identity confirm`")),
     }?;
     match operation {
         None => Ok(Parsed::Help),
@@ -270,12 +298,21 @@ fn execute(
 
 /// The options that name `choice` again, its reason included.
 fn choice_options(choice: &Choice) -> Vec<String> {
-    let mut options = vec![
-        "--continue".to_owned(),
-        choice.place.clone(),
-        "--from".to_owned(),
-        choice.from.clone(),
-    ];
+    let mut options = match &choice.kind {
+        ChoiceKind::Continue(from) => vec![
+            "--continue".to_owned(),
+            choice.place.clone(),
+            "--from".to_owned(),
+            from.clone(),
+        ],
+        ChoiceKind::Allocate => vec!["--allocate".to_owned(), choice.place.clone()],
+        ChoiceKind::Restore(from) => vec![
+            "--restore".to_owned(),
+            choice.place.clone(),
+            "--from".to_owned(),
+            from.clone(),
+        ],
+    };
     if let Some(reason) = &choice.reason {
         options.extend(["--reason".to_owned(), reason.clone()]);
     }
@@ -295,12 +332,14 @@ fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) ->
                 ("kept", changes.kept),
                 ("continued", changes.continued.len()),
                 ("allocated", changes.allocated.len()),
+                ("restored", changes.restored.len()),
                 ("retired", changes.retired.len()),
             ] {
                 let _ = writeln!(out, "  {label:<10} {count}");
             }
             if !(changes.continued.is_empty()
                 && changes.allocated.is_empty()
+                && changes.restored.is_empty()
                 && changes.retired.is_empty())
             {
                 out.push('\n');
@@ -310,6 +349,9 @@ fn updated(result: Result<UpdateReport, IdentityFailure>, options: &[String]) ->
             }
             for (id, place) in &changes.allocated {
                 let _ = writeln!(out, "allocated  {id}  {place}");
+            }
+            for (id, place) in &changes.restored {
+                let _ = writeln!(out, "restored   {id}  {place}");
             }
             for id in &changes.retired {
                 let _ = writeln!(out, "retired    {id}");
@@ -329,12 +371,16 @@ fn identity_help() -> String {
         "Commands:\n",
         "  init                        Create an empty identity registry.\n",
         "  update                      Update the registry from the current sources.\n",
-        "  confirm                     Keep IDs through edits, as your choice, and update.\n",
+        "  confirm                     Choose IDs for declarations, as your choice, and update.\n",
         "\n",
         "Options:\n",
-        "      --continue <place>     For confirm: a declaration, as path:line:column.\n",
-        "      --from <ID>            For confirm: the ID it keeps, after its --continue.\n",
-        "      --reason <text>        For confirm: why, kept in the registry, after its --continue.\n",
+        "      --continue <place>     For confirm: keep an ID through the edit to the declaration\n",
+        "                             at path:line:column.\n",
+        "      --allocate <place>     For confirm: give the declaration there a new ID.\n",
+        "      --restore <place>      For confirm: give a retired ID back to the declaration there.\n",
+        "      --from <ID>            For confirm: the ID kept or given back, after its --continue\n",
+        "                             or --restore.\n",
+        "      --reason <text>        For confirm: why, kept in the registry, after its choice.\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
         "  -h, --help                 Show help.\n"
@@ -424,27 +470,40 @@ mod tests {
             ("update --force", "unknown option --force"),
             ("update init", "unexpected argument `init`"),
             ("sync", "unexpected argument `sync`"),
-            ("confirm", "confirm needs a --continue <place> --from <ID>"),
+            (
+                "confirm",
+                "confirm needs a --continue, --allocate or --restore <place>",
+            ),
             (
                 "confirm --from 0a1b",
-                "--from belongs after a --continue <place>",
+                "--from belongs after a --continue <place> or a --restore <place>",
             ),
             (
                 "confirm --reason why",
-                "--reason belongs after a --continue <place>",
+                "--reason belongs after a --continue, --allocate or --restore <place>",
             ),
             (
                 "confirm --continue src/a.ts:1:2",
                 "--continue src/a.ts:1:2 needs a --from <ID>",
             ),
             (
+                "confirm --restore src/a.ts:1:2",
+                "--restore src/a.ts:1:2 needs a --from <ID>",
+            ),
+            (
                 "confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
-                "--from belongs after a --continue <place>",
+                "--from belongs after a --continue <place> or a --restore <place>",
+            ),
+            (
+                "confirm --allocate src/a.ts:1:2 --from 0a1b",
+                "--from belongs after a --continue <place> or a --restore <place>",
             ),
             (
                 "confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
-                "--reason belongs after a --continue <place>",
+                "--reason belongs after a --continue, --allocate or --restore <place>",
             ),
+            ("confirm --allocate", "--allocate needs a value"),
+            ("confirm --restore=", "--restore needs a value"),
             ("confirm --continue", "--continue needs a value"),
             (
                 "confirm --continue= --from 0a1b",
@@ -453,6 +512,10 @@ mod tests {
             (
                 "update --continue src/a.ts:1:2 --from 0a1b",
                 "--continue is only for `identity confirm`",
+            ),
+            (
+                "update --allocate src/a.ts:1:2",
+                "--allocate is only for `identity confirm`",
             ),
             (
                 "--continue src/a.ts:1:2 --from 0a1b",
@@ -474,7 +537,7 @@ mod tests {
     fn a_confirmation_reads_each_choice_with_its_from_and_reason() {
         let choice = |place: &str, from: &str, reason: Option<&str>| Choice {
             place: place.to_owned(),
-            from: from.to_owned(),
+            kind: ChoiceKind::Continue(from.to_owned()),
             reason: reason.map(str::to_owned),
         };
         assert_eq!(
@@ -490,6 +553,67 @@ mod tests {
                     choice("src/b.ts:3:4", "2c3d", None),
                 ],
             })
+        );
+    }
+
+    #[test]
+    fn a_confirmation_reads_allocations_and_restores_with_their_reasons() {
+        assert_eq!(
+            parse_identity(&args(
+                "confirm --allocate src/a.ts:1:2 --reason new --restore=src/b.ts:3:4 --from 0a1b --allocate=src/c.ts:5:6"
+            )),
+            Ok(Parsed::Run {
+                operation: Operation::Confirm,
+                config: PathBuf::from(DEFAULT_CONFIG),
+                profile: None,
+                choices: vec![
+                    Choice {
+                        place: "src/a.ts:1:2".to_owned(),
+                        kind: ChoiceKind::Allocate,
+                        reason: Some("new".to_owned()),
+                    },
+                    Choice {
+                        place: "src/b.ts:3:4".to_owned(),
+                        kind: ChoiceKind::Restore("0a1b".to_owned()),
+                        reason: None,
+                    },
+                    Choice {
+                        place: "src/c.ts:5:6".to_owned(),
+                        kind: ChoiceKind::Allocate,
+                        reason: None,
+                    },
+                ],
+            })
+        );
+    }
+
+    #[test]
+    fn each_choice_is_named_again_as_it_was_given() {
+        let named = |kind, reason: Option<&str>| {
+            choice_options(&Choice {
+                place: "src/a.ts:1:2".to_owned(),
+                kind,
+                reason: reason.map(str::to_owned),
+            })
+        };
+        assert_eq!(
+            named(ChoiceKind::Continue("0a1b".to_owned()), Some("moved")),
+            [
+                "--continue",
+                "src/a.ts:1:2",
+                "--from",
+                "0a1b",
+                "--reason",
+                "moved"
+            ]
+        );
+        assert_eq!(
+            named(ChoiceKind::Allocate, None),
+            ["--allocate", "src/a.ts:1:2"]
+        );
+        assert_eq!(
+            named(ChoiceKind::Restore("0a1b".to_owned()), None),
+            ["--restore", "src/a.ts:1:2", "--from", "0a1b"]
         );
     }
 

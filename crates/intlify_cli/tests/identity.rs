@@ -413,6 +413,117 @@ fn id_of(dir: &Path, text: &str) -> String {
         .to_owned()
 }
 
+/// The command a stopped update suggests after `header`, as arguments after
+/// `intlify`.
+fn suggested_after(stderr: &str, header: &str) -> Vec<String> {
+    let mut lines = stderr.lines().skip_while(|line| *line != header);
+    lines.next().expect("the header");
+    lines
+        .next()
+        .and_then(|line| line.strip_prefix("  intlify "))
+        .expect("a suggested command")
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    let (line, column) = place(dir.path(), "'Save'");
+    let moved = "  save.textContent = 'Save'\n";
+    edit(dir.path(), moved, "");
+    edit(
+        dir.path(),
+        "  brand.textContent = noIntent('Intlify', 'Product name')\n",
+        &format!("  brand.textContent = noIntent('Intlify', 'Product name')\n{moved}"),
+    );
+    let stopped = identity(dir.path(), "update");
+    assert_eq!(stopped.exit_code, 1);
+    assert!(
+        stopped.stderr.contains(&format!(
+            "\n    the update removed {id} from src/app.ts:{line}:{column}: 'Save'\n"
+        )),
+        "{}",
+        stopped.stderr
+    );
+    let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    let (line, column) = place(dir.path(), "'Save'");
+    assert!(result.stdout.contains(&format!(
+        "continued  {id}  src/app.ts:{line}:{column}  'Save'"
+    )));
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
+#[test]
+fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let before = ids(&artifact(dir.path(), "registry.json"), "active");
+    edit(dir.path(), "'Save'\n", "intent('Save')\n");
+    let stopped = identity(dir.path(), "update");
+    assert_eq!(stopped.exit_code, 1);
+    let (line, column) = place(dir.path(), "'Save'");
+    let command = suggested_after(
+        &stopped.stderr,
+        "To give each declaration a new ID instead, run:",
+    );
+    assert_eq!(
+        command,
+        [
+            "identity".to_owned(),
+            "confirm".to_owned(),
+            "--allocate".to_owned(),
+            format!("src/app.ts:{line}:{column}"),
+        ]
+    );
+    let result = intlify_cli::run(command, dir.path());
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("allocated  1"), "{}", result.stdout);
+    assert!(result.stdout.contains(&format!("retired    {id}")));
+    let after = ids(&artifact(dir.path(), "registry.json"), "active");
+    assert!(!after.contains(&id));
+    assert_eq!(after.len(), before.len());
+}
+
+#[test]
+fn a_restore_gives_a_retired_id_back() {
+    let dir = project();
+    let id = id_of(dir.path(), "'Save'");
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    let line = "  save.textContent = 'Save'\n";
+    edit(dir.path(), line, "");
+    let removed = identity(dir.path(), "update");
+    assert_eq!(removed.exit_code, 0, "{}", removed.stderr);
+    assert!(removed.stdout.contains(&format!("retired    {id}")));
+    edit(
+        dir.path(),
+        "  heading.textContent",
+        &format!("{line}  heading.textContent"),
+    );
+    let (at, column) = place(dir.path(), "'Save'");
+    let place = format!("src/app.ts:{at}:{column}");
+    let result = intlify_cli::run(
+        ["identity", "confirm", "--restore", &place, "--from", &id],
+        dir.path(),
+    );
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(result.stdout.contains("restored   1"), "{}", result.stdout);
+    assert!(result
+        .stdout
+        .contains(&format!("restored   {id}  {place}  'Save'")));
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
 /// Two edits far apart that each stop: the IDs and places of Save and of
 /// the greeting. Save is wrapped in `intent()`, and the greeting's last
 /// character is rewritten together with a semicolon after it, across its end.
