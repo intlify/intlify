@@ -49,7 +49,7 @@ use oxc_semantic::{ReferenceId, Scoping, SymbolFlags, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{self, Bindings, Intrinsic, IntrinsicSymbols};
-use crate::cooked::{cook_string, cook_template, settle, Cooked};
+use crate::cooked::{cook_static, cook_template, settle, Cooked};
 use crate::detail;
 use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
@@ -57,7 +57,7 @@ use crate::metadata::Annotation;
 use crate::parameters;
 use crate::parse::Parsed;
 use crate::report::Reporter;
-use crate::syntax::{static_string, transparent};
+use crate::syntax::{static_literal, static_string, transparent};
 
 /// How many nodes the walk enters between two cancellation probes.
 ///
@@ -367,26 +367,14 @@ where
             .reporter
             .occurrence(call.span, OccurrenceRole::Reference)?;
 
+        if let Some(literal) = static_literal(source) {
+            let Some(cooked) = cook_static(self.text, literal, self.limits) else {
+                return Ok(());
+            };
+            let cooked = settle(cooked, literal.span(), self.reporter)?;
+            return self.inline(literal.span(), cooked, occurrence, supplied);
+        }
         match transparent(source) {
-            Expression::StringLiteral(literal) => {
-                let cooked = settle(
-                    cook_string(self.text, literal, self.limits),
-                    literal.span,
-                    self.reporter,
-                )?;
-                self.inline(literal.span, cooked, occurrence, supplied)
-            }
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                let Some(element) = template.quasis.first() else {
-                    return Ok(());
-                };
-                let cooked = settle(
-                    cook_template(self.text, element, self.limits),
-                    template.span,
-                    self.reporter,
-                )?;
-                self.inline(template.span, cooked, occurrence, supplied)
-            }
             Expression::TemplateLiteral(_) => self.report(
                 ReasonFamily::AuthoringSourceDynamic,
                 detail::template_substitution(),
@@ -504,31 +492,17 @@ where
             _ => {}
         }
 
-        let cooked = match transparent(reason) {
-            Expression::StringLiteral(literal) => settle(
-                cook_string(self.text, literal, self.limits),
-                literal.span,
-                self.reporter,
-            )?,
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                let Some(element) = template.quasis.first() else {
-                    return Ok(());
-                };
-                settle(
-                    cook_template(self.text, element, self.limits),
-                    template.span,
-                    self.reporter,
-                )?
-            }
-            _ => {
-                return self.report(
-                    unsupported,
-                    detail::exclusion_reason_dynamic(),
-                    reason.span(),
-                )
-            }
+        let Some(literal) = static_literal(reason) else {
+            return self.report(
+                unsupported,
+                detail::exclusion_reason_dynamic(),
+                reason.span(),
+            );
         };
-        let Some(cooked) = cooked else {
+        let Some(cooked) = cook_static(self.text, literal, self.limits) else {
+            return Ok(());
+        };
+        let Some(cooked) = settle(cooked, literal.span(), self.reporter)? else {
             return Ok(());
         };
         if cooked.text.is_empty() {

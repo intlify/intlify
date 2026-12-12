@@ -41,6 +41,7 @@ use crate::detail;
 use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::report::Reporter;
+use crate::syntax::StaticLiteral;
 
 /// One decoded literal and where each run of its text came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +185,24 @@ pub(crate) fn cook_template(
             }
         }
         Err(failure) => Err(failure),
+    }
+}
+
+/// Decode a static literal and check the result against the parser's.
+///
+/// Returns `None` for a template the parser gave no element; each recognizer
+/// keeps its own answer for that.
+pub(crate) fn cook_static(
+    source: &str,
+    literal: StaticLiteral<'_, '_>,
+    limits: &JsAuthoringLimits,
+) -> Option<Result<Cooked, CookFailure>> {
+    match literal {
+        StaticLiteral::String(literal) => Some(cook_string(source, literal, limits)),
+        StaticLiteral::Template(template) => template
+            .quasis
+            .first()
+            .map(|element| cook_template(source, element, limits)),
     }
 }
 
@@ -531,6 +550,7 @@ mod tests {
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
+    use crate::syntax::static_literal;
     use crate::test_support::{reporter, snapshot, token, UNIT};
 
     /// One literal found in a source, and what cooking it gave.
@@ -784,6 +804,48 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].result, cooked("a", &[(0, 1, 3, 4)]));
         assert_eq!(found[1].result, cooked("b", &[(0, 1, 8, 9)]));
+    }
+
+    /// Decode the expression `text` as the static literal it is.
+    fn cook_expression(text: &str) -> Option<Result<Cooked, CookFailure>> {
+        let allocator = Allocator::default();
+        let expression = Parser::new(&allocator, text, Grammar::JsModule.source_type())
+            .parse_expression()
+            .unwrap_or_else(|errors| panic!("{text:?} is an expression: {errors:?}"));
+        let literal = static_literal(&expression).expect("a static literal");
+        cook_static(text, literal, &generous())
+    }
+
+    #[test]
+    fn a_static_string_is_decoded_as_a_string() {
+        assert_eq!(
+            cook_expression("'Hi\\tthere'"),
+            Some(cooked(
+                "Hi\tthere",
+                &[(0, 2, 1, 3), (2, 3, 3, 5), (3, 8, 5, 10)]
+            ))
+        );
+        assert_eq!(
+            cook_expression(r"('\uD800')"),
+            Some(unsupported(Unsupported::SurrogateEscape, 2, 8))
+        );
+    }
+
+    #[test]
+    fn a_static_template_is_decoded_as_its_element() {
+        // The element starts after the backtick, as a string's content starts
+        // after its quote.
+        assert_eq!(
+            cook_expression("`Hi\\tthere`"),
+            Some(cooked(
+                "Hi\tthere",
+                &[(0, 2, 1, 3), (2, 3, 3, 5), (3, 8, 5, 10)]
+            ))
+        );
+        assert_eq!(
+            cook_expression("`a\r\nb`"),
+            Some(cooked("a\nb", &[(0, 1, 1, 2), (1, 2, 2, 4), (2, 3, 4, 5)]))
+        );
     }
 
     #[test]
