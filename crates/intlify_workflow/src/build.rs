@@ -533,11 +533,6 @@ impl Build {
         self.places.get(intent_id)
     }
 
-    /// Whether `path`, below the project root, is a source unit.
-    pub fn is_unit(&self, path: &str) -> bool {
-        self.units.contains_key(path)
-    }
-
     /// The lowered code of the unit at `path`, when it uses the intrinsics
     /// or imports them; `None` for a unit that does neither, or a path that
     /// is no unit.

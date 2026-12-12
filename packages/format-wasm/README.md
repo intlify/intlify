@@ -23,6 +23,6 @@ The advanced snapshot APIs accept serialized Binary AST snapshot bytes plus the 
 
 ## Limitations
 
-Phase 3B formats direct `.mf2` message text only. Resource/catalog file adapters, line wrapping, formatter ignore directives, range formatting, and `.editorconfig` loading are not implemented.
+This package formats direct `.mf2` message text only; `intlify fmt` formats resource and catalog files. Line wrapping, formatter ignore directives, range formatting, and `.editorconfig` loading are not implemented.
 
 Node.js tooling should prefer `@intlify/format-napi`; this WASM package is intended for browser, worker, playground, and other non-native runtime use cases.

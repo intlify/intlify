@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The Web target of the first increment: what one selected message may
+//! The experimental Web target: what one selected message may
 //! contain, and the ahead-of-time module that formats it.
 //!
 //! A message is supported when its body is one pattern of literal text and

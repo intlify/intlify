@@ -45,9 +45,16 @@ pub(crate) struct BaselineDefinitionSnapshot {
     resolved_scope: ResolvedCatalogScopeId,
     key: CatalogKey,
     locale: Locale,
-    #[allow(dead_code)] // Retained for the future checked export handoff.
+    // Read only by the benchmark checksum and the export preparation handoff.
+    #[cfg_attr(
+        not(any(feature = "benchmark", feature = "export-preparation")),
+        allow(dead_code)
+    )]
     message: MessagePayload,
-    #[allow(dead_code)] // Retained for the future checked export handoff.
+    #[cfg_attr(
+        not(any(feature = "benchmark", feature = "export-preparation")),
+        allow(dead_code)
+    )]
     location: DefinitionLocation,
 }
 

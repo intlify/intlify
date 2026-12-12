@@ -6,25 +6,21 @@
 //! This crate is intentionally thin. It delegates parser, snapshot writer,
 //! decoder, diagnostics, and source text policy to `ox_mf2_parser`.
 
-mod diagnostics;
 mod error;
-mod handles;
 mod input;
 mod options;
 mod snapshot;
-mod source_text;
 
 use napi::bindgen_prelude::Uint8Array;
 use napi_derive::napi;
 use ox_mf2_parser::{
-    decode_snapshot_owned, parse_batch_to_snapshot, parse_message_to_snapshot, ParseInput,
-    SnapshotSourceMetadata,
+    parse_batch_to_snapshot, parse_message_to_snapshot, ParseInput, SnapshotSourceMetadata,
 };
 
 use crate::error::{decode, snapshot_write};
 use crate::input::{JsParseBatchInput, JsParseMessageInput};
 use crate::options::{JsDecodeSnapshotOptions, JsParseBatchOptions, JsParseMessageOptions};
-use crate::snapshot::{JsNativeSnapshotResult, JsSnapshotHandle};
+use crate::snapshot::JsNativeSnapshotResult;
 
 #[napi]
 pub fn parse_message(
@@ -74,9 +70,12 @@ pub fn parse_batch(
             .map_err(snapshot_write)?;
     Ok(JsNativeSnapshotResult {
         bytes: Uint8Array::from(snapshot.bytes),
-        roots: snapshot.roots.into_iter().map(|root| root.raw()).collect(),
+        roots: snapshot
+            .roots
+            .into_iter()
+            .map(ox_mf2_parser::RootId::raw)
+            .collect(),
         execution: Some(match snapshot.execution {
-            ox_mf2_parser::BatchExecution::Sequential => "sequential".to_string(),
             ox_mf2_parser::BatchExecution::Parallel => "parallel".to_string(),
             _ => "sequential".to_string(),
         }),
@@ -89,18 +88,17 @@ pub fn decode_snapshot(
     bytes: Uint8Array,
     _options: Option<JsDecodeSnapshotOptions>,
 ) -> napi::Result<JsNativeSnapshotResult> {
+    // One copy out of the JavaScript buffer: the bytes validated here are
+    // the bytes returned, so a later change to the caller's buffer cannot
+    // reach them.
     let bytes = bytes.to_vec();
-    let view = decode_snapshot_owned(bytes.clone()).map_err(decode)?;
-    let root_count = view.view().root_count();
+    let root_count = ox_mf2_parser::decode_snapshot(&bytes)
+        .map_err(decode)?
+        .root_count();
     Ok(JsNativeSnapshotResult {
         bytes: Uint8Array::from(bytes),
         roots: (0..root_count).collect(),
         execution: None,
         degraded: None,
     })
-}
-
-#[napi]
-pub fn snapshot_to_bytes(snapshot: &JsSnapshotHandle) -> napi::Result<Uint8Array> {
-    Ok(Uint8Array::from(snapshot.bytes().to_vec()))
 }

@@ -868,14 +868,15 @@ struct RawEntrySource {
 }
 
 fn decode_fingerprint_digest(value: &str) -> Option<FingerprintDigest> {
-    if value.len() != 64 {
+    let (pairs, rest) = value.as_bytes().as_chunks::<2>();
+    if pairs.len() != 32 || !rest.is_empty() {
         return None;
     }
     let mut bytes = [0_u8; 32];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+    for (byte, pair) in bytes.iter_mut().zip(pairs) {
         let high = lowercase_hex_nibble(pair[0])?;
         let low = lowercase_hex_nibble(pair[1])?;
-        bytes[index] = (high << 4) | low;
+        *byte = (high << 4) | low;
     }
     Some(FingerprintDigest::new(bytes))
 }

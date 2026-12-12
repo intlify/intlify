@@ -7,7 +7,7 @@
     "check:rust": "vp run check:rust:headers && vp run check:rust:fmt && vp run check:rust:clippy && vp run check:rust:compile",
     "check:rust:headers": "node scripts/check-rust-headers.mjs",
     "check:rust:fmt": "cargo fmt --all -- --check",
-    "check:rust:clippy": "cargo clippy --all-targets --color always",
+    "check:rust:clippy": "cargo clippy --all-targets --color always -- -D warnings",
     "check:rust:compile": "cargo check --all-targets --color always",
     "test:export-esm-syntax": "node --check crates/intlify_export/fixtures/esm/locale-multiple.mjs && node --check crates/intlify_export/fixtures/esm/loader-multiple.mjs",
     "test:export-accessor-types": "vp exec -w -- tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext --allowImportingTsExtensions --ignoreConfig crates/intlify_export/fixtures/esm/accessor-app.compile.ts",

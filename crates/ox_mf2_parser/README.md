@@ -6,9 +6,8 @@ This crate parses Unicode MessageFormat 2 messages into a recovering, lossless c
 
 ## Installation
 
-```toml
-[dependencies]
-ox_mf2_parser = "0.1"
+```sh
+cargo add ox_mf2_parser
 ```
 
 ## Quick Start

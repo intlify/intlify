@@ -120,7 +120,7 @@ pub(crate) fn resource_error(
         code: error.code().as_str(),
         message: format!("Resource input could not be processed: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(details),
+        details: Some(Box::new(details)),
     }
 }
 
@@ -130,11 +130,11 @@ pub(crate) fn offset_map_error(path_label: &str, key: &EntryKey) -> OperationalE
         code: "internal_error",
         message: format!("A resource diagnostic span could not be mapped: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "resource_offset_map_failed",
             "phase": "map",
             "entryKey": entry_key_value(key)
-        })),
+        }))),
     }
 }
 
@@ -201,9 +201,7 @@ fn insert_site(details: &mut Map<String, Value>, source: Option<&str>, site: &Re
     let source = source.expect("resource processing sites require the original host source");
     let offset = site.span().start();
     assert!(
-        usize::try_from(offset)
-            .ok()
-            .is_some_and(|offset| offset <= source.len()),
+        usize::try_from(offset).is_ok_and(|offset| offset <= source.len()),
         "published resource sites stay within the original host source"
     );
     let (line, column) = one_site_location(source, offset);

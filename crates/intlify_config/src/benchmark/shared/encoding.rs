@@ -6,5 +6,5 @@
 //! Framing, the digest function, the registered domains, and the verification
 //! record's single-member self-exclusion belong to `intlify_measurement`.
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) use intlify_measurement::encoding::record_hash;

@@ -11,7 +11,10 @@
 //! wire format. Those responsibilities belong to the artifact or linker layer
 //! that consumes the canonical payload.
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "canonical fingerprint payloads as the message linker design defines them; no caller fingerprints a value yet"
+)]
 pub(crate) trait FingerprintPayload {
     fn write_fingerprint_payload(&self, output: &mut Vec<u8>);
 
@@ -22,7 +25,10 @@ pub(crate) trait FingerprintPayload {
     }
 }
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "canonical fingerprint payloads as the message linker design defines them; no caller fingerprints a value yet"
+)]
 pub(crate) fn write_tagged_field(tag: u8, payload: &[u8], output: &mut Vec<u8>) {
     output.push(tag);
     output.extend_from_slice(
@@ -33,7 +39,10 @@ pub(crate) fn write_tagged_field(tag: u8, payload: &[u8], output: &mut Vec<u8>) 
     output.extend_from_slice(payload);
 }
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "canonical fingerprint payloads as the message linker design defines them; no caller fingerprints a value yet"
+)]
 pub(crate) fn write_sequence<'a>(items: impl IntoIterator<Item = &'a [u8]>, output: &mut Vec<u8>) {
     let items = items.into_iter().collect::<Vec<_>>();
     output.extend_from_slice(

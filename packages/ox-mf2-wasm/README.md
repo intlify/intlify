@@ -21,4 +21,4 @@ Editor integrations can convert between parser UTF-8 byte offsets and JavaScript
 
 WASM initialization is explicit. Calling parser APIs before `await init()` throws `OxMf2InitializationError`.
 
-Phase 2 does not provide an `@intlify/ox-mf2` wrapper package, automatic N-API fallback, formatter API, linter API, or semantic snapshot exposure.
+This package does not provide an `@intlify/ox-mf2` wrapper package, automatic N-API fallback, formatter API, linter API, or semantic snapshot exposure.

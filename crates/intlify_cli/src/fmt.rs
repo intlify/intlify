@@ -1489,12 +1489,12 @@ fn attach_entry_key(
 ) -> OperationalError {
     let mut error = OperationalError::from(error);
     error.path = Some(path_label.to_owned());
-    let mut details = match error.details.take() {
+    let mut details = match error.details.take().map(|details| *details) {
         Some(Value::Object(details)) => details,
         Some(_) | None => serde_json::Map::new(),
     };
     details.insert("entryKey".to_owned(), entry_key_value(entry.key()));
-    error.details = Some(Value::Object(details));
+    error.details = Some(Box::new(Value::Object(details)));
     error
 }
 
@@ -1762,7 +1762,7 @@ fn read_ignore_file(path: &Path, path_label: &str) -> Result<String, Operational
             code: "ignore_file_read_failed",
             message: format!("Ignore path is not a file: {path_label}"),
             path: Some(path_label.to_owned()),
-            details: Some(json!({ "reason": "not_file" })),
+            details: Some(Box::new(json!({ "reason": "not_file" }))),
         });
     }
     fs::read_to_string(path).map_err(|error| ignore_read_error(path_label, &error))
@@ -2203,12 +2203,12 @@ fn invalid_ignore_pattern_error(
         code: "invalid_ignore_pattern",
         message: format!("Ignore pattern is invalid: {pattern}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "pattern": pattern,
             "source": "ignore-path",
             "index": index,
             "reason": reason
-        })),
+        }))),
     }
 }
 
@@ -2218,7 +2218,7 @@ fn ignore_read_error(path_label: &str, error: &io::Error) -> OperationalError {
         code: "ignore_file_read_failed",
         message: format!("Ignore file could not be read: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({ "reason": io_reason(error) })),
+        details: Some(Box::new(json!({ "reason": io_reason(error) }))),
     }
 }
 
@@ -2228,7 +2228,7 @@ fn input_read_error(path_label: &str, error: &io::Error) -> OperationalError {
         code: "input_read_failed",
         message: format!("Input file could not be read: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(io_error_details(error)),
+        details: Some(Box::new(io_error_details(error))),
     }
 }
 
@@ -2238,10 +2238,10 @@ fn input_decode_error(path_label: &str, error: str::Utf8Error) -> OperationalErr
         code: "input_read_failed",
         message: format!("Input file is not valid UTF-8: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "invalid_utf8",
             "validUpTo": error.valid_up_to()
-        })),
+        }))),
     }
 }
 
@@ -2251,7 +2251,7 @@ fn output_write_error(path_label: &str, error: &io::Error) -> OperationalError {
         code: "output_write_failed",
         message: format!("Formatted output could not be written: {path_label}"),
         path: Some(path_label.to_owned()),
-        details: Some(io_error_details(error)),
+        details: Some(Box::new(io_error_details(error))),
     }
 }
 
@@ -2263,10 +2263,10 @@ fn alias_processing_blocked_error(path_label: &str, predecessor_path: &str) -> O
             "Input processing was blocked by a prior alias write failure: {path_label}"
         ),
         path: Some(path_label.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "prior_alias_write_failed",
             "predecessorPath": predecessor_path
-        })),
+        }))),
     }
 }
 

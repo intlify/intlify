@@ -14,7 +14,7 @@ benchmark = [
   "intlify_linker/benchmark",
   "intlify_producer_js/benchmark"
 ]
-# The experimental `identity` commands. They run under explicitly test-owned
+# The experimental `identity`, `sync` and `import` commands. They run under explicitly test-owned
 # authority, so releases, which build the default features, never contain
 # them.
 experimental = ["dep:intlify_workflow"]

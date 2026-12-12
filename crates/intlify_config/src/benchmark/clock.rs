@@ -11,7 +11,7 @@ pub(super) use intlify_measurement::acquisition::{
     Clock, ClockDescription, ClockFailure, MonotonicClock,
 };
 
-#[cfg(test)]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(super) use intlify_measurement::acquisition::Tick;
 
 #[cfg(test)]

@@ -172,7 +172,7 @@ impl ResolvedHostFormat {
         self.format
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn retained_extension(&self) -> &Arc<str> {
         &self.retained_extension
     }
@@ -307,13 +307,11 @@ impl fmt::Debug for HostFormatRegistry {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) struct ClassifiedExtension {
     pub(crate) classification: HostFormatClassification,
     pub(crate) retained_extension: Arc<str>,
 }
 
-#[allow(dead_code)]
 pub(crate) fn classify_logical_path(path: &str) -> ClassifiedExtension {
     let basename = path.rsplit('/').next().unwrap_or_default();
     let extension = basename

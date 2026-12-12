@@ -37,4 +37,4 @@ Those packages contain only the native `.node` binary and generated N-API glue f
 
 ## Limitations
 
-Phase 3B formats direct `.mf2` message text only. Resource/catalog file adapters, line wrapping, formatter ignore directives, range formatting, and `.editorconfig` loading are not implemented.
+This package formats direct `.mf2` message text only; `intlify fmt` formats resource and catalog files. Line wrapping, formatter ignore directives, range formatting, and `.editorconfig` loading are not implemented.

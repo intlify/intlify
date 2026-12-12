@@ -36,7 +36,6 @@ impl Locale {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limit(
         &self,
         limits: &LinkLimits,

@@ -475,7 +475,7 @@ fn directory_read_error(path: Option<&str>, error: &io::Error) -> OperationalErr
         code: "input_read_failed",
         message: "Project inventory directory could not be read.".to_owned(),
         path: path.map(str::to_owned),
-        details: Some(Value::Object(details)),
+        details: Some(Box::new(Value::Object(details))),
     }
 }
 
@@ -487,7 +487,7 @@ fn metadata_error(path: Option<&str>, error: &io::Error) -> OperationalError {
         code: "input_read_failed",
         message: "Project inventory file metadata could not be inspected.".to_owned(),
         path: path.map(str::to_owned),
-        details: Some(Value::Object(details)),
+        details: Some(Box::new(Value::Object(details))),
     }
 }
 
@@ -497,7 +497,7 @@ fn input_read_error(path: &str, error: &io::Error) -> OperationalError {
         code: "input_read_failed",
         message: format!("Project inventory file could not be read: {path}"),
         path: Some(path.to_owned()),
-        details: Some(Value::Object(io_details(error))),
+        details: Some(Box::new(Value::Object(io_details(error)))),
     }
 }
 
@@ -507,9 +507,9 @@ fn source_changed_error(path: &str) -> OperationalError {
         code: "input_read_failed",
         message: format!("Project inventory source changed during acquisition: {path}"),
         path: Some(path.to_owned()),
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "source_changed"
-        })),
+        }))),
     }
 }
 
@@ -519,14 +519,14 @@ fn unrepresentable_discovery_error(project_root: &Path, path: &Path) -> Operatio
         code: "input_path_unrepresentable",
         message: "A discovered project inventory path is not valid Unicode.".to_owned(),
         path: None,
-        details: Some(json!({
+        details: Some(Box::new(json!({
             "reason": "non_unicode_path",
             "source": "discovery",
             "parentPath": project_relative_label(
                 project_root,
                 path.parent().unwrap_or(project_root)
             )
-        })),
+        }))),
     }
 }
 

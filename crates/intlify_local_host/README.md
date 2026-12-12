@@ -4,7 +4,7 @@ The local host for Intlify's persistent Intent identity.
 
 > [!IMPORTANT]
 >
-> This crate is part of the pure core of Phase 3 of design 016. It holds design 018's authority evaluator and design 029's registry operations against an in-memory host. The only authority it establishes is explicitly test-owned, and nothing it publishes is written anywhere. See [Current status](#current-status).
+> This crate is part of the pure core of Phase 3 of design 016. It holds design 018's authority evaluator and design 029's registry operations against an in-memory host. The only authority it establishes is explicitly test-owned. Its host publishes in memory only; separate functions keep that state in one directory between processes and derive the edit evidence an update needs (see [State directory and edit evidence](#state-directory-and-edit-evidence)).
 
 [`intlify_authoring_identity`](../intlify_authoring_identity/README.md) decides whether an identity change holds: whether an update applies to its base, whether its continuations, newness and absence are shown, whether an inventory compiles against a registry. This crate decides who may make the change: which established caller may analyze, read, confirm an explicit choice, initialize or update one application's registry, for which exact inputs, under which authority.
 
@@ -12,7 +12,7 @@ The local host for Intlify's persistent Intent identity.
 
 - It never decides whether an identity change is valid, and never weakens a check that design 016 or 017 makes. Authorization takes a plan that reconciliation made, so an input with a collision, a failed unit, an unproven continuity or an unresolved choice has nothing to authorize.
 - It establishes no authority from data. A principal, a grant, a confirmation and a permit have no serialization and no public constructor; a label, a serialized reason or a copied set of fields is never one of them.
-- It writes nothing durable. The in-memory host makes a permitted change current in its own memory only, and a publication there is not evidence that anything was written to disk or would survive a restart.
+- Its host writes nothing durable. The in-memory host makes a permitted change current in its own memory only, and a publication there is not evidence that anything was written to disk or would survive a restart. The state directory below keeps state between processes, but it is not design 029's publication.
 - It draws no identity from anything but the host's randomness: never a timestamp, a counter or a digest of the source.
 
 ## Local authority
@@ -81,6 +81,18 @@ A manual update accepts proven decisions as they are and needs a confirmation fo
 A write runs under one guard, in design 029's order. The binding has to be usable, the prepared base still current, and the authority state unchanged since the session opened. Then the request is authorized, and its result sealed, read back under the host's limits and made current. A conflict changes nothing. Changing the grants, or starting or ending a development session, refuses every write of a session opened before: a new session has to be opened, and its confirmations given again. An unchanged result holds only while its base is still current.
 
 Fresh values come only from the `Randomness` the host was set up with, `OsRandomness` unless a test supplies its own, and they are drawn only once reconciliation shows how many new declarations need one. A failure to draw is an allocation failure; nothing stands in for the value. Every publication keeps its provenance, a `PublicationRecord`, and says where it lives: `Durability::InMemory`.
+
+## State directory and edit evidence
+
+Behind the `test-authority` feature, the crate also keeps one host's state in a directory, so that a later process can resume the binding, and derives the edit evidence an update needs.
+
+| Function | What it does |
+| --- | --- |
+| `read_state` | Reads what `current.json` names: the current registry, the update that produced it, the inventory that update was planned from, and the bytes of every source that inventory was analyzed from. A directory that does not exist or is empty is absent. It refuses an unreadable pointer, a missing file and a step the pointer does not name, but it does not check the artifacts and the sources against each other |
+| `create_state`, `write_state` | Write each file to a new temporary file beside it and rename it over the old one, writing `current.json` last |
+| `derive_edit` | Derives one edit between the bytes retained for the current registry and the bytes captured now: a shortest edit script over lines, narrowed line by line where both sides of a changed run have as many lines, and as a whole elsewhere. The identity crate's verifier alone decides what the edit carries across |
+
+The artifacts and the sources are checked against each other when the state is admitted: the registry names its update and the update its inventory by digest, and every source has to match its snapshot. A partly written or edited state is refused there, never repaired. Every file is written whole, but the set is not: a write interrupted between two renames leaves a state that the next read or admission refuses, and two writers at once can overwrite each other, since nothing locks the directory. The directory is meant to be kept under version control, which recovers it. Design 029's protected pointer, locks and pending transactions come later.
 
 ## Current status
 

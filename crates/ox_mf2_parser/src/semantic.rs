@@ -845,15 +845,6 @@ fn source_attachment_is_consistent(sources: &SourceStore, result: &crate::ParseR
     result.cst.root_id().is_some() && nodes_are_valid && tokens_are_valid && trivia_are_valid
 }
 
-/// Lower a [`CstView`] into a fresh [`SemanticModel`]. Internal convenience
-/// wrapper around [`lower_into`] used by checked construction.
-#[allow(dead_code)]
-pub fn lower(sources: &SourceStore, source_id: SourceId, tables: &CstTables) -> SemanticModel {
-    let mut model = SemanticModel::default();
-    lower_into(sources, source_id, tables, &mut model);
-    model
-}
-
 /// Lower a [`CstTables`] into a parser-owned [`SemanticModel`]. The model is
 /// cleared first so internal callers may reuse its vector capacities.
 ///
@@ -863,7 +854,7 @@ pub fn lower(sources: &SourceStore, source_id: SourceId, tables: &CstTables) -> 
 /// iterator dispatch, repeated `kind()` lookups, and `find_first_node`
 /// recursion that the view-based traversal incurred. The public `CstView`
 /// surface stays unchanged for external tooling.
-pub fn lower_into(
+pub(crate) fn lower_into(
     sources: &SourceStore,
     source_id: SourceId,
     tables: &CstTables,

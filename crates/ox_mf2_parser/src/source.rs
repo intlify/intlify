@@ -190,8 +190,8 @@ impl SourceStore {
         self.files.get(id.index())
     }
 
-    /// Resolve a byte span in the most recently relevant file. Callers that
-    /// know which source the span belongs to should use [`Self::slice_in`].
+    /// Resolve a byte span in the first file of the store. Callers that know
+    /// which source the span belongs to should use [`Self::slice_in`].
     pub fn slice(&self, span: Span) -> &str {
         let Some(file) = self.files.first() else {
             return "";

@@ -21,7 +21,8 @@
 //!   modules and each locale's generated module.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
 //!   a filled one into the Store.
-//! - [`command`] runs the `identity` commands from command-line arguments.
+//! - [`command`] runs the experimental `identity`, `sync` and `import`
+//!   commands from command-line arguments.
 
 pub mod analysis;
 pub mod build;

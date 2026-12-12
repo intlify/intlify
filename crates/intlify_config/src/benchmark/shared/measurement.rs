@@ -95,15 +95,6 @@ pub(super) fn expected_from_plan(native_identity: &OwnerRecordIdentity) -> Expec
     )
 }
 
-/// Name the owner result a submitted document claims to be.
-pub(super) fn expected_from_owner(owner: &OwnerRecord) -> ExpectedOwner {
-    ExpectedOwner::new(
-        owner.result().record_identity.clone(),
-        result_schema(),
-        benchmark_profile(),
-    )
-}
-
 fn sample_facts(sample: &CapturedSample) -> SampleFacts<Observation> {
     SampleFacts {
         ordinal: sample.ordinal,

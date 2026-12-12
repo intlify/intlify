@@ -86,7 +86,7 @@ pub(crate) struct OperationalError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) details: Option<Value>,
+    pub(crate) details: Option<Box<Value>>,
 }
 
 impl From<CliError> for OperationalError {
@@ -96,7 +96,7 @@ impl From<CliError> for OperationalError {
             code: error.code,
             message: error.message,
             path: None,
-            details: error.details,
+            details: error.details.map(Box::new),
         }
     }
 }
@@ -118,7 +118,7 @@ impl From<intlify_format::OperationalError> for OperationalError {
         let details = if error.details.is_empty() {
             None
         } else {
-            Some(Value::Object(error.details.into_iter().collect()))
+            Some(Box::new(Value::Object(error.details.into_iter().collect())))
         };
 
         Self {

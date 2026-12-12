@@ -169,7 +169,7 @@ pub struct ConfigError {
     pub code: &'static str,
     pub message: String,
     pub path: Option<String>,
-    pub details: Option<Value>,
+    pub details: Option<Box<Value>>,
 }
 
 impl ConfigError {
@@ -184,7 +184,7 @@ impl ConfigError {
             code,
             message,
             path,
-            details,
+            details: details.map(Box::new),
         }
     }
 }

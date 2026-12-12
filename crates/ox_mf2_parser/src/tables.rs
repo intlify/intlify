@@ -157,12 +157,6 @@ impl CstTables {
         self.trivia.shrink_to_fit();
     }
 
-    // The optional `.get(...)` accessors used to back every public view
-    // method; P8 replaced them with `_at` shortcuts (always-in-bounds for
-    // parser-produced ids). Keep them `#[allow(dead_code)]` only if a
-    // future bounded-lookup caller resurfaces them — for now they would
-    // just bit-rot, so drop them.
-
     // ── crate-internal fast accessors ──────────────────────────────────
     //
     // Callers below trust that the parser only ever hands them ids it
@@ -225,10 +219,10 @@ pub(crate) struct CstBuilder {
     pub(crate) frame_starts: Vec<u32>,
 }
 
-/// Snapshot of all builder lengths at a single moment. Originally used by
-/// the parser's speculative checkpoint/rollback path; P2 replaced those
-/// sites with non-destructive trivia lookahead, so the parser only reads
-/// `trivia` from this struct today. The other fields stay so that
+/// Snapshot of all builder lengths at a single moment. The parser reads
+/// only `trivia` from it: its speculative branches use non-destructive
+/// trivia lookahead instead of a checkpoint and rollback. The other fields
+/// stay so that
 /// `rollback_to` remains a single-shot operation if a future recovery path
 /// needs it, and so the struct's stable shape can outlive the current
 /// caller mix.
@@ -267,9 +261,9 @@ impl CstBuilder {
     /// Truncate every table back to the captured lengths. Drops any frame
     /// starts above the captured depth and trims the shared edge stack so
     /// speculative children pushed inside the rolled-back branch disappear.
-    /// Currently exercised only by the table-level unit test — the parser's
-    /// speculative branches were rewritten to use non-destructive lookahead
-    /// in P2. Kept for any future recovery path that needs full rollback.
+    /// Exercised only by the table-level unit test, because the parser's
+    /// speculative branches use non-destructive lookahead. Kept for any
+    /// future recovery path that needs full rollback.
     #[allow(dead_code)]
     pub fn rollback_to(&mut self, lengths: BuilderLengths) {
         self.tables.nodes.truncate(lengths.nodes as usize);

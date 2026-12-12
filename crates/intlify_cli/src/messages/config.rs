@@ -113,14 +113,20 @@ pub struct MessagesConfigViolation {
     reason: MessagesConfigReason,
     pointer: Arc<str>,
     field: Option<Arc<str>>,
-    value: Option<Value>,
+    value: Option<Box<Value>>,
     first_pointer: Option<Arc<str>>,
     limit: Option<u64>,
     observed: Option<u64>,
-    first_target: Option<Arc<str>>,
-    second_target: Option<Arc<str>>,
-    first_out_pointer: Option<Arc<str>>,
-    second_out_pointer: Option<Arc<str>>,
+    conflict: Option<Box<OutputConflict>>,
+}
+
+/// The two delivery targets of an output-root conflict and their `/out` pointers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OutputConflict {
+    first_target: Arc<str>,
+    second_target: Arc<str>,
+    first_out_pointer: Arc<str>,
+    second_out_pointer: Arc<str>,
 }
 
 impl MessagesConfigViolation {
@@ -144,8 +150,8 @@ impl MessagesConfigViolation {
 
     /// Return bounded rejected scalar evidence when applicable.
     #[must_use]
-    pub const fn value(&self) -> Option<&Value> {
-        self.value.as_ref()
+    pub fn value(&self) -> Option<&Value> {
+        self.value.as_deref()
     }
 
     /// Return the earlier equal occurrence pointer for a semantic duplicate.
@@ -169,25 +175,33 @@ impl MessagesConfigViolation {
     /// Return the canonical first target for an output-root conflict.
     #[must_use]
     pub fn first_target(&self) -> Option<&str> {
-        self.first_target.as_deref()
+        self.conflict
+            .as_ref()
+            .map(|conflict| &*conflict.first_target)
     }
 
     /// Return the canonical second target for an output-root conflict.
     #[must_use]
     pub fn second_target(&self) -> Option<&str> {
-        self.second_target.as_deref()
+        self.conflict
+            .as_ref()
+            .map(|conflict| &*conflict.second_target)
     }
 
     /// Return the submitted first target's exact `/out` pointer.
     #[must_use]
     pub fn first_out_pointer(&self) -> Option<&str> {
-        self.first_out_pointer.as_deref()
+        self.conflict
+            .as_ref()
+            .map(|conflict| &*conflict.first_out_pointer)
     }
 
     /// Return the submitted second target's exact `/out` pointer.
     #[must_use]
     pub fn second_out_pointer(&self) -> Option<&str> {
-        self.second_out_pointer.as_deref()
+        self.conflict
+            .as_ref()
+            .map(|conflict| &*conflict.second_out_pointer)
     }
 
     fn invalid(
@@ -200,14 +214,13 @@ impl MessagesConfigViolation {
             reason,
             pointer: pointer.into(),
             field: None,
-            value: rejected.and_then(|value| scalar_evidence(value, evidence_bytes)),
+            value: rejected
+                .and_then(|value| scalar_evidence(value, evidence_bytes))
+                .map(Box::new),
             first_pointer: None,
             limit: None,
             observed: None,
-            first_target: None,
-            second_target: None,
-            first_out_pointer: None,
-            second_out_pointer: None,
+            conflict: None,
         }
     }
 
@@ -242,10 +255,7 @@ impl MessagesConfigViolation {
             first_pointer: None,
             limit: Some(limit),
             observed: Some(observed),
-            first_target: None,
-            second_target: None,
-            first_out_pointer: None,
-            second_out_pointer: None,
+            conflict: None,
         }
     }
 
@@ -263,14 +273,16 @@ impl MessagesConfigViolation {
             first_pointer: None,
             limit: None,
             observed: None,
-            first_target: Some(Arc::from(first_target)),
-            second_target: Some(Arc::from(second_target)),
-            first_out_pointer: Some(Arc::from(format!(
-                "/messages/delivery/targets/{first_target_index}/out"
-            ))),
-            second_out_pointer: Some(Arc::from(format!(
-                "/messages/delivery/targets/{second_target_index}/out"
-            ))),
+            conflict: Some(Box::new(OutputConflict {
+                first_target: Arc::from(first_target),
+                second_target: Arc::from(second_target),
+                first_out_pointer: Arc::from(format!(
+                    "/messages/delivery/targets/{first_target_index}/out"
+                )),
+                second_out_pointer: Arc::from(format!(
+                    "/messages/delivery/targets/{second_target_index}/out"
+                )),
+            })),
         }
     }
 }

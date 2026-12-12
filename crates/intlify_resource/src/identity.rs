@@ -21,7 +21,6 @@ use crate::limits::{check_limit, ResourceLimit};
 pub struct StructuralPathKey(Arc<str>);
 
 impl StructuralPathKey {
-    #[allow(dead_code)]
     pub(crate) fn from_shared(value: Arc<str>) -> Self {
         Self(value)
     }
@@ -32,7 +31,6 @@ impl StructuralPathKey {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn shared(&self) -> &Arc<str> {
         &self.0
     }
@@ -58,7 +56,6 @@ pub enum CatalogKeyDomain {
 pub struct CatalogKey(Arc<str>);
 
 impl CatalogKey {
-    #[allow(dead_code)]
     pub(crate) fn from_shared(value: Arc<str>) -> Self {
         Self(value)
     }
@@ -69,7 +66,7 @@ impl CatalogKey {
         &self.0
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn shared(&self) -> &Arc<str> {
         &self.0
     }
@@ -83,7 +80,6 @@ pub struct EntryKey {
 }
 
 impl EntryKey {
-    #[allow(dead_code)]
     pub(crate) const fn new(structural_path: StructuralPathKey, occurrence: u32) -> Self {
         Self {
             structural_path,
@@ -108,7 +104,7 @@ impl EntryKey {
 pub(crate) struct ArtifactIdentity(NonZeroU64);
 
 impl ArtifactIdentity {
-    #[allow(dead_code)]
+    #[cfg(test)]
     const fn get(self) -> u64 {
         self.0.get()
     }
@@ -121,7 +117,6 @@ pub struct EntryHandle {
     entry_index: u32,
 }
 
-#[allow(dead_code)]
 impl EntryHandle {
     pub(crate) const fn new(artifact: ArtifactIdentity, entry_index: u32) -> Self {
         Self {
@@ -144,13 +139,11 @@ impl EntryHandle {
 /// PR 2 wires this foundation into the concrete artifact builder. Keeping the
 /// allocator private prevents process identities from becoming report or cache
 /// identities.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct ArtifactIdentityAllocator {
     last_allocated: AtomicU64,
 }
 
-#[allow(dead_code)]
 impl ArtifactIdentityAllocator {
     pub(crate) const fn new() -> Self {
         Self {
@@ -191,10 +184,8 @@ impl ArtifactIdentityAllocator {
     }
 }
 
-#[allow(dead_code)]
 static ARTIFACT_IDENTITIES: ArtifactIdentityAllocator = ArtifactIdentityAllocator::new();
 
-#[allow(dead_code)]
 pub(crate) fn allocate_artifact_identity(
     phase: ResourcePhase,
 ) -> Result<ArtifactIdentity, ResourceError> {
@@ -202,14 +193,12 @@ pub(crate) fn allocate_artifact_identity(
 }
 
 /// Artifact-local exact-byte identity interner.
-#[allow(dead_code)]
 #[derive(Debug, Default)]
 pub(crate) struct IdentityInterner {
     values: HashMap<Arc<str>, Arc<str>>,
     distinct_bytes: u128,
 }
 
-#[allow(dead_code)]
 impl IdentityInterner {
     pub(crate) fn contains(&self, value: &str) -> bool {
         self.values.contains_key(value)

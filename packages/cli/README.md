@@ -53,7 +53,7 @@ Use it from `intlify.config.json`:
     "mode": "standard",
     "ignorePatterns": []
   },
-  // Linter options are added in Phase 3C.
+  // Linter options are not available yet.
   "lint": {}
 }
 ```
@@ -180,7 +180,7 @@ A matching check exits with `0`. Missing, changed, stale, or non-canonical manag
 
 ## Formatter Limitations
 
-The resource + catalog formatter acceptance gate covers the JSON adapter and `intlify fmt`; catalog linting remains deferred until the Phase 3C linter exists.
+The resource + catalog formatter acceptance gate covers the JSON adapter and `intlify fmt`; catalog linting remains deferred until the linter exists.
 
 - YAML, Vue SFC, JSONC, JSON5, and XLIFF adapters are not included in the initial JSON tier
 - line wrapping is not supported

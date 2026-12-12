@@ -72,6 +72,10 @@ impl ArtifactNamespace {
         }
     }
 
+    #[allow(
+        dead_code,
+        reason = "canonical fingerprint payloads as the message linker design defines them; no caller fingerprints a value yet"
+    )]
     pub(crate) const fn fingerprint_discriminant(self) -> u8 {
         match self {
             Self::Project => 0,
@@ -209,7 +213,6 @@ impl CatalogScopeName {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limit(
         &self,
         limits: &LinkLimits,
@@ -329,15 +332,6 @@ impl ReferenceArtifactIdentity {
         &self.segments
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn decoded_bytes(&self) -> u64 {
-        self.segments
-            .iter()
-            .map(|segment| segment.as_str().len() as u64)
-            .sum()
-    }
-
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limits(
         &self,
         limits: &LinkLimits,
@@ -396,15 +390,6 @@ impl DeliveryUnitId {
         &self.0
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn decoded_bytes(&self) -> u64 {
-        self.0
-            .iter()
-            .map(|segment| segment.as_str().len() as u64)
-            .sum()
-    }
-
-    #[allow(dead_code)]
     pub(crate) fn revalidate_limits(
         &self,
         limits: &LinkLimits,

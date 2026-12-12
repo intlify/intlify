@@ -6,12 +6,9 @@
 //! This crate keeps the browser/edge boundary thin and delegates parser,
 //! snapshot, diagnostics, and source text behavior to `ox_mf2_parser`.
 
-mod diagnostics;
 mod error;
-mod handles;
 mod input;
 mod options;
-mod source_text;
 
 use wasm_bindgen::prelude::*;
 

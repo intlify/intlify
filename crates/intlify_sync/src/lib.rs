@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Explicit localization synchronization of the first increment.
+//! Explicit localization synchronization for the experimental workflow.
 //!
 //! The work set holds one work item for every message and requested locale
 //! other than the source's that has no translation selected for exactly its

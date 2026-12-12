@@ -14,7 +14,7 @@
 
 use crate::error::{ValueConstructionError, ValueGrammar};
 use crate::fingerprint::{write_sequence, write_tagged_field, FingerprintPayload};
-use crate::{ArtifactLimitEvidence, ArtifactNamespace, LinkLimitCounter, LinkLimits};
+use crate::{ArtifactNamespace, LinkLimitCounter};
 
 /// One exact Unicode segment in a portable project-relative path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -38,11 +38,6 @@ impl PortablePathSegment {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
-    }
-
-    #[allow(dead_code)]
-    fn revalidate_limit(&self, limits: &LinkLimits) -> Result<(), ArtifactLimitEvidence> {
-        LinkLimitCounter::PathSegmentBytes.check_artifact_limit(self.0.len() as u64, limits)
     }
 }
 
@@ -81,33 +76,11 @@ impl PortableRelativePath {
         &self.0
     }
 
-    #[allow(dead_code)]
     pub(crate) fn decoded_bytes(&self) -> u64 {
         self.0
             .iter()
             .map(|segment| segment.as_str().len() as u64)
             .sum()
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn revalidate_limits(
-        &self,
-        limits: &LinkLimits,
-    ) -> Result<(), ArtifactLimitEvidence> {
-        LinkLimitCounter::PathSegments.check_artifact_limit(self.0.len() as u64, limits)?;
-
-        for segment in &self.0 {
-            segment.revalidate_limit(limits)?;
-        }
-
-        let mut total = 0_u64;
-        for segment in &self.0 {
-            total = total
-                .checked_add(segment.as_str().len() as u64)
-                .expect("checked path components cannot overflow u64");
-            LinkLimitCounter::PathBytes.check_artifact_limit(total, limits)?;
-        }
-        Ok(())
     }
 }
 
@@ -160,10 +133,7 @@ impl FingerprintPayload for SourceDocumentIdentity {
 mod tests {
     use super::{PortablePathSegment, PortableRelativePath, SourceDocumentIdentity};
     use crate::fingerprint::FingerprintPayload;
-    use crate::{
-        ArtifactNamespace, LinkLimitCounter, LinkLimitObservation, LinkLimits,
-        ValueConstructionError, ValueGrammar,
-    };
+    use crate::{ArtifactNamespace, LinkLimitCounter, ValueConstructionError, ValueGrammar};
 
     #[test]
     fn path_segments_retain_exact_bytes_without_separator_rewriting() {
@@ -239,40 +209,5 @@ mod tests {
         assert_eq!(payload[0], 0x01);
         assert_eq!(payload[9], 0x00);
         assert_eq!(payload[10], 0x02);
-    }
-
-    #[test]
-    fn lower_path_limits_follow_count_segment_and_running_total_order() {
-        let path = PortableRelativePath::try_new(vec![
-            PortablePathSegment::try_new("abc").unwrap(),
-            PortablePathSegment::try_new("def").unwrap(),
-        ])
-        .unwrap();
-
-        let count_zero = LinkLimits::default()
-            .try_with_limit(LinkLimitCounter::PathSegments, 0)
-            .unwrap();
-        let evidence = path.revalidate_limits(&count_zero).unwrap_err();
-        assert_eq!(evidence.counter(), LinkLimitCounter::PathSegments);
-        assert_eq!(evidence.observation(), LinkLimitObservation::Exact(1));
-
-        let segment_first_over = LinkLimits::default()
-            .try_with_limit(LinkLimitCounter::PathSegmentBytes, 2)
-            .unwrap();
-        let evidence = path.revalidate_limits(&segment_first_over).unwrap_err();
-        assert_eq!(evidence.counter(), LinkLimitCounter::PathSegmentBytes);
-        assert_eq!(evidence.observation(), LinkLimitObservation::Exact(3));
-
-        let path_exact = LinkLimits::default()
-            .try_with_limit(LinkLimitCounter::PathBytes, 6)
-            .unwrap();
-        assert!(path.revalidate_limits(&path_exact).is_ok());
-
-        let path_first_over = LinkLimits::default()
-            .try_with_limit(LinkLimitCounter::PathBytes, 5)
-            .unwrap();
-        let evidence = path.revalidate_limits(&path_first_over).unwrap_err();
-        assert_eq!(evidence.counter(), LinkLimitCounter::PathBytes);
-        assert_eq!(evidence.observation(), LinkLimitObservation::Exact(6));
     }
 }

@@ -12,8 +12,8 @@ use serde_json::Value;
 
 use super::super::delivery::DeliveryOutputRoot;
 use super::manifest::{
-    exact_object, parse_unique_json, plain_u16, Blake3Fingerprint, CanonicalJsonWriter,
-    ManifestCodecError, ManifestCodecErrorKind, BLAKE3_ALGORITHM, LOWER_HEX,
+    exact_object, parse_lower_hex, parse_unique_json, plain_u16, Blake3Fingerprint,
+    CanonicalJsonWriter, ManifestCodecError, ManifestCodecErrorKind, BLAKE3_ALGORITHM, LOWER_HEX,
 };
 
 pub(super) const CONTROL_WIRE_LIMIT: usize = 65_536;
@@ -591,25 +591,6 @@ fn lower_hex(bytes: &[u8]) -> String {
         output.push(char::from(LOWER_HEX[(byte & 0x0f) as usize]));
     }
     output
-}
-
-fn parse_lower_hex<const N: usize>(value: &str) -> Option<[u8; N]> {
-    if value.len() != N.checked_mul(2)? {
-        return None;
-    }
-    let mut bytes = [0_u8; N];
-    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
-        bytes[index] = (lower_hex_value(pair[0])? << 4) | lower_hex_value(pair[1])?;
-    }
-    Some(bytes)
-}
-
-fn lower_hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

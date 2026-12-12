@@ -383,8 +383,8 @@ impl CstTriviaRange<'_> {
 /// decoding paths that might surface a wider value.
 #[inline]
 fn kind_from_u16(value: u16) -> SyntaxKind {
-    // SAFETY: `SyntaxKind` is `#[repr(u16)]` and `#[non_exhaustive]`. We map
-    // known values explicitly through a table; unknown values go to
+    // `SyntaxKind` is `#[repr(u16)]` and `#[non_exhaustive]`. Known values
+    // map explicitly through a table; unknown values go to
     // `SyntaxKind::Unknown` so traversal stays well-defined.
     match value {
         v if v == SyntaxKind::Tombstone as u16 => SyntaxKind::Tombstone,

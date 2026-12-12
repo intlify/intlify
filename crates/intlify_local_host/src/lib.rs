@@ -11,7 +11,9 @@
 //! registry, for which exact inputs, under which authority. It never weakens
 //! a check made there. Its host makes an authorized change current only
 //! after checking the base and the authority again at that point, and only
-//! in memory: nothing it publishes is written anywhere yet.
+//! in memory. Separately, its state directory keeps that state between
+//! processes for the experimental workflow, without design 029's
+//! publication guarantees.
 //!
 //! The only authority this phase establishes is explicitly test-owned, and
 //! an ordinary build cannot establish one at all, nor draw a fresh identity.
