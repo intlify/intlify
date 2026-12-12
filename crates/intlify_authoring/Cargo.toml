@@ -30,15 +30,15 @@ intlify_measurement = { path = "../intlify_measurement", features = ["owner-run"
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 ox_mf2_parser = { path = "../ox_mf2_parser" }
 # Name cooking must match the parser, so the same normalization crate is used.
-unicode-normalization = "0.1.24"
-schemars = { version = "1.0", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }
+unicode-normalization = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
 
 [dev-dependencies]
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
-jsonschema = { version = "=0.56.0", default-features = false }
-tempfile = "3"
+jsonschema = { workspace = true }
+tempfile = { workspace = true }
 
 # The resolution fixtures need an authoring context, and the only context this
 # phase admits is the non-default test one. Declaring the requirement keeps the

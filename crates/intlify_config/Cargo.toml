@@ -43,28 +43,27 @@ intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 intlify_measurement = { path = "../intlify_measurement", features = [
   "acquisition"
 ], optional = true }
-schemars = { version = "1.0", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }
-blake3 = { version = "=1.8.7", optional = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
+blake3 = { workspace = true, optional = true }
 # Reachable only through the non-default icu4x feature.
 intlify_locale_icu4x = { path = "../intlify_locale_icu4x", optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Fresh owner-run nonce and record identities from the operating system; no
 # timestamp, PID, hostname, or caller-supplied identity.
-getrandom = { version = "=0.4.3", optional = true }
+getrandom = { workspace = true, optional = true }
 
 [build-dependencies]
 # Build-time observations are produced only for the benchmark feature.
-blake3 = { version = "=1.8.7", optional = true }
-serde_json = { version = "1.0.106", optional = true }
+blake3 = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
-# Reuse the version already locked for intlify_contract's schema tests.
-jsonschema = { version = "=0.56.0", default-features = false }
-tempfile = "3"
+jsonschema = { workspace = true }
+tempfile = { workspace = true }
 
 [[example]]
 name = "generate_measurement_schema"

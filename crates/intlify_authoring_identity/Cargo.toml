@@ -28,10 +28,10 @@ benchmark = [
 # What a message is, and what one analysis found, are decided there. This crate
 # adds persistent identity on top and never re-derives either.
 intlify_authoring = { path = "../intlify_authoring" }
-schemars = { version = "1.0", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
+schemars = { workspace = true }
+serde = { workspace = true }
 # The committed schemas are generated as JSON values.
-serde_json = "1.0.106"
+serde_json = { workspace = true }
 # The owner-neutral 026 records and the owner run that captures and seals them,
 # the Producer that reads the fixtures, and the counts and digests the records
 # carry. Ordinary consumers never build any of them.
@@ -50,9 +50,9 @@ intlify_authoring_js = { path = "../intlify_authoring_js" }
 # Fixtures name their bytes by digest, as a caller would.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
-jsonschema = { version = "=0.56.0", default-features = false }
+jsonschema = { workspace = true }
 # The smoke writes its records into a fresh directory of its own.
-tempfile = "3"
+tempfile = { workspace = true }
 
 [[bench]]
 name = "authoring_identity_reconciliation"

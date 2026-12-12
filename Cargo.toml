@@ -18,6 +18,40 @@ rust-version = "1.95.0"
 license = "MIT"
 repository = "https://github.com/intlify/intlify"
 
+# External dependencies that more than one crate uses, so each version is
+# decided in one place. A crate adds its own features and `optional` beside
+# `workspace = true`; the standalone tool workspaces keep their own.
+[workspace.dependencies]
+allocation-counter = "=0.8.1"
+blake3 = "=1.8.7"
+getrandom = "=0.4.3"
+# Draft 7 validation without HTTP or file retrieval, TLS, or IDNA/ICU data, in
+# one version for every crate's schema tests: two oracles would be two answers
+# about whether a generated schema admits a record.
+jsonschema = { version = "=0.56.0", default-features = false }
+napi = { version = "3", default-features = false }
+napi-build = "2"
+napi-derive = "3"
+# Every Oxc crate is pinned to one exact release, because they share internal
+# API contracts and upgrading one without the others breaks them. The parser's
+# regular expression validation is a feature each user turns on.
+oxc_allocator = "=0.141.0"
+oxc_ast = "=0.141.0"
+oxc_ast_visit = "=0.141.0"
+oxc_diagnostics = "=0.141.0"
+oxc_parser = { version = "=0.141.0", default-features = false }
+oxc_semantic = "=0.141.0"
+oxc_span = "=0.141.0"
+schemars = { version = "1.0", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+# `arbitrary_precision` and `preserve_order` change how values decode, so each
+# crate that relies on them turns them on itself.
+serde_json = "1.0.106"
+tempfile = "3"
+unicode-normalization = "0.1.24"
+wasm-bindgen = "0.2.125"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
