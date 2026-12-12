@@ -57,7 +57,7 @@ pub fn work_set_path(root: &Path) -> PathBuf {
 /// set removes the file.
 pub fn sync(config: &ProjectConfig) -> Result<usize, SyncError> {
     let messages = source_messages(config).map_err(SyncError::Build)?;
-    let store = read_store(config)?;
+    let store = read_store(config).map_err(SyncError::Store)?;
     let items = derive_work_set(
         &messages,
         &config.requested_locales,
@@ -72,7 +72,7 @@ pub fn sync(config: &ProjectConfig) -> Result<usize, SyncError> {
 /// once, remove the file, and return how many translations were selected.
 pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
     let messages = source_messages(config).map_err(SyncError::Build)?;
-    let mut store = read_store(config)?;
+    let mut store = read_store(config).map_err(SyncError::Store)?;
     let current = derive_work_set(
         &messages,
         &config.requested_locales,
@@ -97,11 +97,11 @@ pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
     Ok(count)
 }
 
-fn read_store(config: &ProjectConfig) -> Result<Store, SyncError> {
+/// The project's Store, under its owner and requested locales.
+pub(crate) fn read_store(config: &ProjectConfig) -> Result<Store, StoreFailure> {
     Store::read(
         &store_dir(&config.root),
         &config.owner,
         &config.requested_locales,
     )
-    .map_err(SyncError::Store)
 }
