@@ -2,7 +2,7 @@
 
 # Phase 4 fixtures
 
-Design 015's Phase 4, Target and Compatibility Groups, partitions the Target IDs into Deployment Compatibility Groups exactly, fixes the canonical order of targets, groups, members, and relations, validates the hydration relations, and hands design 020 the Group ID selection vectors. Its resolution phases are 11 to 13: `target-resolution`, `group-resolution`, and `hydration-validation`; `locale-resolution`, Phase 7, checks the target map's and Target IDs' bounds before them. Plan 023 implements them as crate-private semantic state on top of Phase 3's, and plan 024 completes them with 024's hydration roles and static compatibility and with 017's directions. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
+Design 015's Phase 4, Target and Compatibility Groups, partitions the Target IDs into Deployment Compatibility Groups exactly, fixes the canonical order of targets, groups, members, and relations, validates the hydration relations, and hands design 020 the Group ID selection vectors. Its resolution phases are 11 to 13: `target-resolution`, `group-resolution`, and `hydration-validation`; `locale-resolution`, Phase 7, checks the target map's and Target IDs' bounds before them. This crate implements them as crate-private semantic state on top of Phase 3's, with 024's hydration roles and static compatibility and 017's directions. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
 
 Like Phase 3, Phase 4 produces no public `LocalizationProjectProfile`, outcome, Finding, or Evidence; Phase 5 builds those from this state. Where a row says a check is blocking, the resolver records a blocking result with 015's code and reason on the unit that found it, and the units that need its value are not evaluated, with that result as their cause.
 
@@ -27,7 +27,7 @@ vp run bench:config:smoke
 
 ## Completion conditions
 
-Plan 017 lists five exit criteria for Phase 4.
+Phase 4 has five exit criteria.
 
 | Condition | Checked by |
 | --- | --- |
@@ -35,13 +35,13 @@ Plan 017 lists five exit criteria for Phase 4.
 | The authoring order of members and relations does not change semantic equality | `reordering_targets_and_their_locales_changes_nothing_phase_11_records`, `reordering_groups_and_members_changes_nothing_phase_12_records`, `reordering_relations_changes_nothing_phase_13_records`, `reordering_sets_objects_and_the_collection_changes_no_semantic_state`. Equality is by value; profile equality and the digest are Phase 5's |
 | A hydration mismatch is a deterministic blocking result | `equal_endpoints_and_a_repeated_pair_are_invalid_relations`, `an_endpoint_naming_no_target_or_another_groups_member_is_invalid`, `a_target_serving_and_hydrating_in_one_group_takes_two_roles`, `endpoints_with_other_locales_or_defaults_are_incompatible_with_nothing_intersected`, `a_statically_known_incompatibility_blocks_the_relation`, `the_roles_come_from_each_target_profiles_body`. The Finding itself is Phase 5's |
 | Requirement planning and linking are not implemented on 015's side | `each_relationship_is_what_015_s_selection_rules_conclude`, `the_two_profiles_hand_over_their_groups_in_canonical_order`: the vectors leave every relationship to 020, and the resolver admits no selector |
-| The target and group measurement keeps its Target, Group, membership, and relation work and a deterministic checksum in the common projection, with accounting, diagnostics, and order kept as 026 adopts them | `every_declared_case_is_admitted_against_fixed_input_result_and_work_expectations`, `the_work_counts_the_bounds_units_and_what_resolved`, `the_work_counts_relations_roles_units_and_what_was_checked`, `the_profile_declares_exactly_the_execution_states_its_cases_run_in`, and `vp run bench:config:smoke`. Neither operation reuses an index or scratch, so every case runs fresh (plan 023 decision #15) |
+| The target and group measurement keeps its Target, Group, membership, and relation work and a deterministic checksum in the common projection, with accounting, diagnostics, and order kept as 026 adopts them | `every_declared_case_is_admitted_against_fixed_input_result_and_work_expectations`, `the_work_counts_the_bounds_units_and_what_resolved`, `the_work_counts_relations_roles_units_and_what_was_checked`, `the_profile_declares_exactly_the_execution_states_its_cases_run_in`, and `vp run bench:config:smoke`. Neither operation reuses an index or scratch, so every case runs fresh |
 
-Design 024 defines the hydration roles a Target Profile declares in its body, `ssr-renderer` and `browser-hydration-client`, and the closed static compatibility of two Target Profiles: equal `mf2Specification`, `execution`, and `locale.services`, never their physical dimensions (plan 024). Phase 13 reads both from the Target Profiles Phase 9 resolved, and Phase 11 checks that each target's Target Profile has a direction for each locale it requests, so Phase 4 is complete.
+Design 024 defines the hydration roles a Target Profile declares in its body, `ssr-renderer` and `browser-hydration-client`, and the closed static compatibility of two Target Profiles: equal `mf2Specification`, `execution`, and `locale.services`, never their physical dimensions. Phase 13 reads both from the Target Profiles Phase 9 resolved, and Phase 11 checks that each target's Target Profile has a direction for each locale it requests, so Phase 4 is complete.
 
 ## Acceptance examples
 
-Plan 023 fixes thirteen examples.
+Thirteen examples cover the phase.
 
 | Input | Result | Checked by |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ Plan 023 fixes thirteen examples.
 | One group, with the selector omitted or naming it | Vectors in which 020 selects that group | `each_vector_hands_over_its_producer_s_groups_and_their_bindings`, `the_two_profiles_hand_over_their_groups_in_canonical_order` |
 | Several groups, with the selector omitted, unknown, repeated, a Target ID, or part of a group | Vectors in which 020 rejects the selection; 020 verifies them | `each_vector_hands_over_its_producer_s_groups_and_their_bindings`, `each_relationship_is_what_015_s_selection_rules_conclude` |
 
-Plan 024 adds six examples of 024's roles and compatibility and of 017's directions.
+Six more examples cover 024's roles and compatibility and 017's directions.
 
 | Input | Result | Checked by |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ The rows come from design 015's Coverage inventory, grouped by the resolution ph
 | Requirement | Owner |
 | --- | --- |
 | Findings, Evidence, outcomes, and the profile equality and digest that include targets, groups, and relations | Phase 5 |
-| Resolution from a configuration whose structural admission admitted only part of it | Phase 5 (plan 023 decision ◆#2) |
+| Resolution from a configuration whose structural admission admitted only part of it | Phase 5 |
 | The Handoff Vectors' closed schema, the Suite Index, and traceability | Phase 6 |
 | Selector admission, Requirement and Message Bundle Plans, graph-artifact applicability, and coverage debt | Design 020 |
 | Group-scoped Releases, both hydration outputs in one Release Snapshot, and independent publication of groups | Design 025 |
@@ -158,4 +158,4 @@ The rows come from design 015's Coverage inventory, grouped by the resolution ph
 ## Deliberately not covered in Phase 4
 
 - **Rejecting role-carrying Target Profiles in 024's minimum export** — a rule of 024's exporter, which does not exist yet (016's Phase 5 and design 028 build it).
-- **Index and scratch reuse in the target and group measurement** — both operations build a fresh evaluation and state for every case, so there is no reuse to compare (plan 023 decision #15).
+- **Index and scratch reuse in the target and group measurement** — both operations build a fresh evaluation and state for every case, so there is no reuse to compare.

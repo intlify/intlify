@@ -2,7 +2,7 @@
 
 # Phase 5 fixtures
 
-Design 015's Phase 5, Resolver Construction, Invocation, and Evidence, constructs one immutable resolver from the built-in Resolver Construction Root Package and a Resolver Construction Input Set, admits each input of an invocation at its closed pre-invocation boundary, and runs the resolution phases over the state Phases 3 and 4 build. An invocation returns a checked or blocked outcome with its Resolver Construction Identity, its Findings, its Shared and Entry Resolution Evidence under the reporting bounds, the profile view and its semantic digest, and the Materialized Resolution Input Set a replay reads. The phase also adds four benchmark phases: `profile_resolver_construct`, `profile_evidence_materialize`, `profile_resolve_e2e`, and `profile_resolve_peak_memory`. Plan 025 implements it. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
+Design 015's Phase 5, Resolver Construction, Invocation, and Evidence, constructs one immutable resolver from the built-in Resolver Construction Root Package and a Resolver Construction Input Set, admits each input of an invocation at its closed pre-invocation boundary, and runs the resolution phases over the state Phases 3 and 4 build. An invocation returns a checked or blocked outcome with its Resolver Construction Identity, its Findings, its Shared and Entry Resolution Evidence under the reporting bounds, the profile view and its semantic digest, and the Materialized Resolution Input Set a replay reads. The phase also adds four benchmark phases: `profile_resolver_construct`, `profile_evidence_materialize`, `profile_resolve_e2e`, and `profile_resolve_peak_memory`. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
 
 Everything Phase 5 builds is crate-private. No binding or CLI calls the resolver, and there is no public `LocalizationProjectProfile` yet; that is Phase 7's. Live host inspection is Phase 7's too, so Phase 5 exercises the reasons a host produces through the closed report its adapter hands each boundary.
 
@@ -55,7 +55,7 @@ A Python script that never reads this crate computed them. It writes `C` from 01
 
 ## Completion conditions
 
-Plan 017 lists eight exit criteria for Phase 5.
+Phase 5 has eight exit criteria.
 
 | Condition | Checked by |
 | --- | --- |
@@ -68,7 +68,7 @@ Plan 017 lists eight exit criteria for Phase 5.
 | Construction and invocation duration and peak live memory are separate records, each with its Memory Observation Domain, observer, retained input and data, and reuse state; setup, I/O, checksums, and reporting stay outside the component intervals | `a_memory_run_projects_each_construction_and_invocation_case_as_its_peak`, `each_entry_invocation_has_a_memory_boundary_of_its_own`, `only_an_invocation_leaves_out_what_the_resolver_held_before`, `each_domain_states_the_reuse_state_it_observes`, `a_memory_case_is_described_by_its_observer_and_reads_no_clock`, `every_active_pair_calls_its_real_core_operation_between_exact_markers`, `every_interval_excludes_the_work_015_keeps_outside_it`, and `vp run bench:config:smoke` |
 | The immutable resolver, the complete outcome, and scratch have checked ownership; a resolver resets after a checked or blocked outcome, and fresh, reused, and replay runs agree in meaning; Shared output and Entry Evidence stay separate checksum domains. An outcome borrows its caller's `OutcomeStorage`, so nothing resets it while it lives | `a_reused_resolver_resolves_as_a_fresh_one`, `each_state_runs_its_own_work_once_before_every_start_mark`, `every_state_is_expected_to_resolve_each_recipe_as_the_reused_resolver_does`, `a_replay_gives_the_shared_projection_of_the_invocation`, `each_declared_replay_frames_what_the_invocation_of_its_set_predicts`, `a_set_holds_only_the_replay_inventory`, `every_part_of_the_outcome_and_the_set_is_observed_in_its_domain`, `a_programmatic_entry_shares_the_shared_domain_of_its_files_case` |
 
-Plan 017 also lists eight work items.
+Phase 5 also has eight work items.
 
 | Work item | Checked by |
 | --- | --- |
@@ -389,15 +389,15 @@ Phase 6 builds on this phase:
 - The Suite Index Schema and Suite Index, the complete construction package and authorities, one Case Schema with its five manifest kinds, and the traceability report.
 - The six Phase 6 rows above.
 - The benchmark registry, the case inventory, the common projection and report fixtures, and the deterministic integrity gates.
-- The traceability record of Conditional Obligation `015-AD-001`, and how the Suite Index classifies the future-specification condition that the Phase 2 fixtures leave deliberately uncovered (plan 022 decision 62, plan 025 decision 337).
+- The traceability record of Conditional Obligation `015-AD-001`, and how the Suite Index classifies the future-specification condition that the Phase 2 fixtures leave deliberately uncovered.
 - A checker that recomputes the three vector families of `fixtures/evidence-records/vectors.json`, which Phase 6 added (`vp run vectors:evidence-records:check`).
 - This matrix, as a starting point for the suite's cases.
 
 ## Deliberately not covered in Phase 5
 
 - **The trusted local editor-navigation mapping** — a design decision merged in #516 made this requirement conditional: it records Conditional Obligation `015-AD-001`. No product adapter keeps such a mapping, so the obligation is inactive, and the traceability report records `verificationStatus: not-applicable` with `reason: no-trusted-local-editor-navigation-adapter`. Phase 5 owns the requirement that no unsafe exact pointer survives in what the resolver retains, and hands the traceability record to Phase 6. The product integration that adds such an adapter, under Phase 7 or design 029, activates the obligation with its own cases.
-- **The physical provider representation** — not applicable until a baked provider is offered. Only the serialized blob provider exists (plan 022 decisions 5 and 62, plan 025 decision 336). The rest of the requirement is checked above.
-- **Refusing an empty `safe-uri` host** — 015 asks for an ASCII lowercase host when the authority is present and does not exclude an empty one, and RFC 3986's generic syntax allows it. A locator is compared, never dereferenced, so `https:///x` and `https://:8080/x` are admitted as given (plan 025 decision 363).
+- **The physical provider representation** — not applicable until a baked provider is offered. Only the serialized blob provider exists. The rest of the requirement is checked above.
+- **Refusing an empty `safe-uri` host** — 015 asks for an ASCII lowercase host when the authority is present and does not exclude an empty one, and RFC 3986's generic syntax allows it. A locator is compared, never dereferenced, so `https:///x` and `https://:8080/x` are admitted as given.
 - **Worker scheduling** — core resolution is synchronous and scheduler-neutral and starts no thread, so only concurrent callers of one resolver are checked.
 - **Logs, caches, and telemetry** — the crate has no path to any of them, so the secret-canary sweep checks everything an outcome retains instead.
 - **Live host values** — Phase 7 inspects them. Phase 5 checks the trees and closed reports a binding hands over, for the Snapshot, the call site, the selector, and the collection.

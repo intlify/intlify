@@ -2,7 +2,7 @@
 
 # Phase 6 fixtures
 
-Design 015's Phase 6, Conformance Suite Revision `"0"`, materializes the suite that checks the resolver Phase 5 builds. The Suite Index Schema and the Suite Index pin the construction package, its authorities, and the Registry Package by content. One Case Schema closes the five manifest kinds: Resolver Construction Cases, Resolver Input Admission Cases, Resolver Cases with their paired file and programmatic entries, Handoff Vectors, and Conditional Obligations. The runner opens the suite from the index alone and runs every case. The traceability report gives every subject of the suite one record, and the benchmark's traceability document maps each active phase/cost pair and each case of the Workload Profile to what verifies it. Plan 027 implements the phase. This file maps the phase's completion conditions to the tests and commands that check them, and names what Phase 7 and other designs own.
+Design 015's Phase 6, Conformance Suite Revision `"0"`, materializes the suite that checks the resolver Phase 5 builds. The Suite Index Schema and the Suite Index pin the construction package, its authorities, and the Registry Package by content. One Case Schema closes the five manifest kinds: Resolver Construction Cases, Resolver Input Admission Cases, Resolver Cases with their paired file and programmatic entries, Handoff Vectors, and Conditional Obligations. The runner opens the suite from the index alone and runs every case. The traceability report gives every subject of the suite one record, and the benchmark's traceability document maps each active phase/cost pair and each case of the Workload Profile to what verifies it. This file maps the phase's completion conditions to the tests and commands that check them, and names what Phase 7 and other designs own.
 
 The suite lives in [`conformance/`](../../conformance/README.md), whose README describes its layout and how the generator writes it. The crate builds the runner, the report, and the generator, an example, with its `conformance` feature.
 
@@ -38,7 +38,7 @@ vp run bench:config:smoke
 
 ## Completion conditions
 
-Plan 017 lists seven exit criteria for Phase 6.
+Phase 6 has seven exit criteria.
 
 | Condition | Checked by |
 | --- | --- |
@@ -50,7 +50,7 @@ Plan 017 lists seven exit criteria for Phase 6.
 | Every implemented production boundary has its required and optional benchmark inventory and the applicable positive, negative, and boundary fixtures of the common projection and report, and the smoke validation succeeds without a numeric threshold | `declared_matrix_is_finite_unique_ordered_and_covers_every_active_boundary`, `registry_identity_revision_codec_and_exact_inventory_are_required`, `not_applicable_requires_both_the_planned_rule_and_independent_owner_proof`, `missing_unsupported_malformed_and_duplicate_native_inputs_keep_the_complete_negative_inventory`, `the_committed_fixtures_are_what_a_fixed_value_run_produces`, `each_fixture_is_admitted_by_its_schema_and_decodes_and_encodes_to_its_own_bytes`, `actual_provider_description_is_supported_without_a_numeric_threshold`, `smoke_profile_fixes_the_complete_inventory_and_observational_sampling`, and `vp run bench:config:smoke` |
 | The storage, reuse, and measurement requirements, and profiling verification where it is provided, map to the traceability report; a zero-required-runtime-work claim needs Instrumentation Isolation Evidence | `the_benchmark_s_pairs_and_cases_are_mapped_by_its_document`, `a_benchmark_subject_without_evidence_is_a_gap`, `each_active_pair_is_listed_once_in_the_order_the_profile_measures_it`, `each_part_of_each_pair_is_verified_and_profiling_has_a_reason`, `each_domain_states_the_reuse_state_it_observes`, `each_state_runs_its_own_work_once_before_every_start_mark`, `fresh_and_reused_engines_agree_on_every_semantic_and_work_observation`. Neither smoke profile provides a profiler, and the crate makes no zero-required-runtime-work claim, so neither profiling verification nor Instrumentation Isolation Evidence applies |
 
-Plan 017 also lists seven work items.
+Phase 6 also has seven work items.
 
 | Work item | Checked by |
 | --- | --- |

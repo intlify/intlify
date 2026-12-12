@@ -2,7 +2,7 @@
 
 # Phase 2 fixtures
 
-Design 015's Phase 2, the Locale Canonicalization Boundary, defines the Locale Canonicalization Specification, the provider boundary, the admission of a canonicalization data artifact, and a data-free integration into this crate, and then evaluates the ICU4X reference adapter against conformance fixtures. Plan 022 implements it. This file maps the phase's coverage to the tests that check it, and names what it leaves to later phases.
+Design 015's Phase 2, the Locale Canonicalization Boundary, defines the Locale Canonicalization Specification, the provider boundary, the admission of a canonicalization data artifact, and a data-free integration into this crate, and then evaluates the ICU4X reference adapter against conformance fixtures. This file maps the phase's coverage to the tests that check it, and names what it leaves to later phases.
 
 Phase 2 spans two crates. The binding, the classification of admission failures, the provider behind the non-default `icu4x` feature, and the canonicalization measurements behind `benchmark` are in this one. The artifact reader, the conformance layer, the generator, and the corpus gate are in [`intlify_locale_icu4x`](../../../intlify_locale_icu4x/README.md); its tests are marked _(adapter)_.
 
@@ -46,7 +46,7 @@ Phase 2's data is the adapter's. This crate's tests and measurements read the ad
 
 ## Completion conditions
 
-Design 015 completes Phase 2 when the specification, the provider boundary, the data-artifact admission, and the data-free integration exist and the ICU4X reference adapter passes the conformance fixtures, with canonicalization measured as design 026 adopts it. Plan 022 checks that through four conditions.
+Design 015 completes Phase 2 when the specification, the provider boundary, the data-artifact admission, and the data-free integration exist and the ICU4X reference adapter passes the conformance fixtures, with canonicalization measured as design 026 adopts it. Four conditions check that.
 
 | Condition | Checked by |
 | --- | --- |
@@ -163,5 +163,5 @@ Design 015 lists these beside the Phase 2 items. None is approximated here; Phas
 
 These are named so that their absence is a decision rather than an oversight.
 
-- **A baked provider** — plan 022 ships the blob alone. A test loads ICU4X's own baked data for the four marker families and finds the blob's payloads, so one dataset digest covers both. Equal profiles from a baked and a blob provider need a baked provider and a profile.
+- **A baked provider** — only the blob ships. A test loads ICU4X's own baked data for the four marker families and finds the blob's payloads, so one dataset digest covers both. Equal profiles from a baked and a blob provider need a baked provider and a profile.
 - **A later specification revision** — admitting private-use or another extension would take a new canonicalization specification revision with its own scope, matching, and consumer rules. Revision `"0"` rejects those inputs, and the binding admits revision `"0"` alone.
