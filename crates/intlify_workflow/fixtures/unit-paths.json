@@ -1,0 +1,15 @@
+[
+  { "path": "src/app.ts", "unit": true },
+  { "path": "src/main.mts", "unit": true },
+  { "path": "src/legacy.js", "unit": true },
+  { "path": "src/lib/format.mjs", "unit": true },
+  { "path": "src/types.d.ts", "unit": false },
+  { "path": "src/types.d.mts", "unit": false },
+  { "path": "src/style.css", "unit": false },
+  { "path": "src/.cache/x.ts", "unit": false },
+  { "path": "src/lib/.generated/w.ts", "unit": false },
+  { "path": "src/node_modules/y.ts", "unit": false },
+  { "path": "src/lib/node_modules/z.mjs", "unit": false },
+  { "path": "vite.config.ts", "unit": false },
+  { "path": "scripts/build.mjs", "unit": false }
+]
