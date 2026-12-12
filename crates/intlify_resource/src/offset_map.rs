@@ -531,9 +531,7 @@ fn validate_message_segment(
 }
 
 fn is_boundary(value: &str, offset: u32) -> bool {
-    usize::try_from(offset)
-        .ok()
-        .is_some_and(|offset| value.is_char_boundary(offset))
+    usize::try_from(offset).is_ok_and(|offset| value.is_char_boundary(offset))
 }
 
 fn slice(value: &str, span: Utf8ByteSpan) -> &str {

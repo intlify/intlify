@@ -20,3 +20,21 @@ wasm-bindgen = "0.2.125"
 # The parser core keeps the workspace `unsafe_code = forbid` policy.
 [lints.rust]
 unsafe_code = "allow"
+
+[lints.clippy]
+# Cargo cannot merge `workspace = true` with the `unsafe_code` override above,
+# so this is a copy of the workspace's clippy table.
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+similar_names = "allow"
+too_many_lines = "allow"
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_sign_loss = "allow"
+cast_lossless = "allow"
+# Binding entry points receive owned values from napi-rs and wasm-bindgen.
+needless_pass_by_value = "allow"

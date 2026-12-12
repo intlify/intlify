@@ -74,9 +74,12 @@ pub fn parse_batch(
             .map_err(snapshot_write)?;
     Ok(JsNativeSnapshotResult {
         bytes: Uint8Array::from(snapshot.bytes),
-        roots: snapshot.roots.into_iter().map(|root| root.raw()).collect(),
+        roots: snapshot
+            .roots
+            .into_iter()
+            .map(ox_mf2_parser::RootId::raw)
+            .collect(),
         execution: Some(match snapshot.execution {
-            ox_mf2_parser::BatchExecution::Sequential => "sequential".to_string(),
             ox_mf2_parser::BatchExecution::Parallel => "parallel".to_string(),
             _ => "sequential".to_string(),
         }),

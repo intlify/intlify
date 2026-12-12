@@ -5,6 +5,10 @@ use serde::Deserialize;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag for each boolean of the JavaScript options object"
+)]
 pub(crate) struct WasmParseOptions {
     #[serde(default = "default_true")]
     pub collect_trivia: bool,
@@ -29,6 +33,10 @@ impl Default for WasmParseOptions {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag for each boolean of the JavaScript options object"
+)]
 pub(crate) struct WasmParseBatchOptions {
     #[serde(default = "default_true")]
     pub collect_trivia: bool,

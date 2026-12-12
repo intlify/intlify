@@ -198,7 +198,7 @@ fn nonzero_padding_is_rejected() {
     // bytes [172..176) are padding.
     let count = u16::from_le_bytes(bytes[24..26].try_into().unwrap()) as usize;
     let table_end = HEADER_SIZE as usize + count * SECTION_RECORD_SIZE as usize;
-    assert!(bytes[table_end] == 0);
+    assert_eq!(bytes[table_end], 0);
     bytes[table_end] = 0xFF;
     let err = decode_snapshot(&bytes).unwrap_err();
     assert_eq!(err.code, DecodeErrorCode::InvalidPadding);

@@ -647,7 +647,7 @@ mod tests {
 
     #[test]
     fn ws_and_bidi_predicates_match_spec() {
-        for b in [b' ', b'\t', b'\r', b'\n'] {
+        for b in *b" \t\r\n" {
             assert!(is_ws_byte(b));
         }
         assert!(!is_ws_byte(b'.'));
@@ -676,10 +676,10 @@ mod tests {
 
     #[test]
     fn name_predicates_cover_ascii_fast_path() {
-        for b in [b'A', b'a', b'Z', b'+', b'_'] {
+        for b in *b"AaZ+_" {
             assert_eq!(ascii_is_name_start(b), Some(true));
         }
-        for b in [b'0', b'-', b'.'] {
+        for b in *b"0-." {
             assert_eq!(ascii_is_name_start(b), Some(false));
             assert_eq!(ascii_is_name_char(b), Some(true));
         }
