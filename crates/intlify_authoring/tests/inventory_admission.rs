@@ -14,42 +14,24 @@
 use intlify_authoring::test_context::{admit_inventory as admit_test, TestContext};
 use intlify_authoring::{
     admit_inventory, intent_revision, resolve_declarations, AdmissionFailure, AnalysisWorkspace,
-    ArtifactRelation, AuthoringLimits, ByteRange, Completeness, ContextKind, DeclarationFacts,
-    DeclarationInput, DeclarationMetadata, Exclusion, InputSegment, InventoryArtifact,
-    InventoryBuilder, InventoryFailure, MessageInput, Occurrence, OccurrenceRole, OwnerIdentity,
-    OwnerKind, ParameterBinding, ReferenceFacts, SnapshotMismatch, SourceBytes, SourceSnapshot,
+    ArtifactRelation, ByteRange, Completeness, ContextKind, DeclarationFacts, DeclarationInput,
+    DeclarationMetadata, Exclusion, InputSegment, InventoryArtifact, InventoryBuilder,
+    InventoryFailure, MessageInput, Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind,
+    ParameterBinding, ReferenceFacts, SnapshotMismatch, SourceBytes, SourceSnapshot,
     SurfaceVocabulary, UnitOutcome, UnitResult, VersionedIdentity, ARTIFACT_INTEGRITY_DOMAIN,
 };
 use intlify_shared_json::encoding::{digest_bytes, hash, Domain};
 use intlify_shared_json::token::IntegrityDigest;
 use serde_json::{json, Value};
 
+mod support;
+
+use support::{limits, owner};
+
 const SOURCE: &str = "const pay = intent('Pay now')\n\
 const hello = mf2`Hello {$name}!`\n\
 greet(intent(hello, { name }))\n\
 brand.textContent = noIntent('Intlify', 'Product name')\n";
-
-fn limits() -> AuthoringLimits {
-    AuthoringLimits {
-        declarations: 1024,
-        message_text_bytes: 64 * 1024,
-        emitted_mf2_bytes: 128 * 1024,
-        extraction_segments: 4096,
-        parameter_names: 64,
-        parameter_name_bytes: 256,
-        metadata_value_bytes: 4096,
-        vocabulary_members: 256,
-        projection_nodes: 4096,
-        projection_depth: 32,
-        diagnostics: 256,
-    }
-    .validate()
-    .expect("satisfiable bounds")
-}
-
-fn owner() -> OwnerIdentity {
-    OwnerIdentity::new(OwnerKind::Application, "storefront").expect("checked project id")
-}
 
 fn context() -> TestContext {
     TestContext::builder(

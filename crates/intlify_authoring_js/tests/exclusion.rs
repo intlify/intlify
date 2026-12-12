@@ -10,13 +10,7 @@ mod support;
 
 use intlify_authoring::{OccurrenceRole, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{detail, Grammar, JsLimitKind, ProducerFailure, UnitAnalysis};
-use support::{
-    analyze, at, diagnostics, expect, limits, occurrence, profile, try_analyze, PRELUDE,
-};
-
-fn source(body: &str) -> String {
-    format!("{PRELUDE}{body}")
-}
+use support::{analyze, at, diagnostics, expect, limits, occurrence, profile, source, try_analyze};
 
 fn excluded(analysis: &UnitAnalysis) -> Vec<((u64, u64), String)> {
     analysis

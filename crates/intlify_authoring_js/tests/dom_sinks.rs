@@ -11,19 +11,9 @@ mod support;
 use intlify_authoring::{intent_revision, OccurrenceRole, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{detail, Grammar, ProducerFailure, UnitAnalysis};
 use support::{
-    analyze, analyze_dom, analyze_dom_as, at, diagnostics, dom_profile, expect, limits, occurrence,
-    try_analyze, PRELUDE,
+    analyze, analyze_dom, analyze_dom_as, at, declared, diagnostics, dom_profile, expect, limits,
+    occurrence, try_analyze, PRELUDE,
 };
-
-/// The declarations, as roles and ranges.
-fn declared(analysis: &UnitAnalysis) -> Vec<(OccurrenceRole, (u64, u64))> {
-    analysis
-        .inspection_facts()
-        .declarations()
-        .iter()
-        .map(|facts| occurrence(facts.occurrence()))
-        .collect()
-}
 
 /// A reference's range and the ranges of the declarations it names.
 type Named = ((u64, u64), Vec<(u64, u64)>);

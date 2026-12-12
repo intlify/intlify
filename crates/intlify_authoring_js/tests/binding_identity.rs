@@ -13,17 +13,8 @@ use intlify_authoring_js::{
     detail, BindingError, Grammar, Intrinsic, IntrinsicBinding, JsAuthoringProfile,
 };
 use support::{
-    analyze, analyze_as, at, diagnostics, expect, limits, nth, occurrence, try_analyze, PRELUDE,
+    analyze, analyze_as, at, declared, diagnostics, expect, limits, nth, try_analyze, PRELUDE,
 };
-
-fn declared(analysis: &intlify_authoring_js::UnitAnalysis) -> Vec<(OccurrenceRole, (u64, u64))> {
-    analysis
-        .inspection_facts()
-        .declarations()
-        .iter()
-        .map(|facts| occurrence(facts.occurrence()))
-        .collect()
-}
 
 #[test]
 fn a_named_import_and_its_alias_both_bind_the_intrinsic() {

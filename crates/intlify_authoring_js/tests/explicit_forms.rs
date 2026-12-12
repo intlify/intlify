@@ -13,11 +13,7 @@ use intlify_authoring::{
     UnitOutcome,
 };
 use intlify_authoring_js::{detail, Grammar, UnitAnalysis};
-use support::{analyze, analyze_as, at, diagnostics, expect, nth, occurrence, PRELUDE};
-
-fn source(body: &str) -> String {
-    format!("{PRELUDE}{body}")
-}
+use support::{analyze, analyze_as, at, diagnostics, expect, nth, occurrence, source, PRELUDE};
 
 /// The declarations, as roles and ranges.
 fn declarations(analysis: &UnitAnalysis) -> Vec<(OccurrenceRole, (u64, u64))> {

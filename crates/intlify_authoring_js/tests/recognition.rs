@@ -13,13 +13,9 @@ use intlify_authoring_js::{
     analyze_unit, detail, Grammar, JsAnalysisWorkspace, JsLimitKind, ProducerFailure, UnitAnalysis,
 };
 use support::{
-    admit, at, context, diagnostics, expect, limits, never, occurrence, profile, try_analyze,
-    PRELUDE,
+    admit, at, context, diagnostics, expect, limits, never, occurrence, profile, source,
+    try_analyze,
 };
-
-fn source(body: &str) -> String {
-    format!("{PRELUDE}{body}")
-}
 
 #[test]
 fn declarations_one_unit_holds_are_the_shared_bound_exactly() {

@@ -11,12 +11,8 @@ mod support;
 use intlify_authoring::{detail as shared, OccurrenceRole, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{detail, Grammar, JsLimitKind, UnitAnalysis};
 use support::{
-    analyze, at, diagnostics, expect, limits, nth, occurrence, profile, try_analyze, PRELUDE,
+    analyze, at, diagnostics, expect, limits, nth, occurrence, profile, source, try_analyze,
 };
-
-fn source(body: &str) -> String {
-    format!("{PRELUDE}{body}")
-}
 
 /// The parameters of each established reference, as names and ranges.
 fn supplied(analysis: &UnitAnalysis) -> Vec<Vec<(String, (u64, u64))>> {
