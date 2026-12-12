@@ -19,7 +19,7 @@
 //! diagnostic, and the rest of the unit is still read. A bound on the
 //! invocation or on a whole unit is an operational failure.
 
-use intlify_authoring::{AuthoringLimits, LimitScope, LimitsError};
+use intlify_authoring::{AuthoringLimits, AuthoringLimitsError, LimitScope};
 
 /// Which named bound an invocation exhausted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -101,7 +101,7 @@ pub enum JsLimitsError {
     /// A bound was supplied that no invocation could satisfy.
     UnsatisfiableBound(JsLimitKind),
     /// The shared crate refused one of its own bounds.
-    Authoring(LimitsError),
+    Authoring(AuthoringLimitsError),
 }
 
 /// Inclusive upper bounds applied to one invocation.
@@ -165,7 +165,7 @@ impl JsAuthoringLimits {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use intlify_authoring::LimitKind;
+    use intlify_authoring::AuthoringLimitKind;
 
     use super::*;
 
@@ -221,9 +221,9 @@ pub(crate) mod tests {
         limits.authoring.projection_depth = 0;
         assert_eq!(
             limits.validate(),
-            Err(JsLimitsError::Authoring(LimitsError::UnsatisfiableBound(
-                LimitKind::ProjectionDepth
-            )))
+            Err(JsLimitsError::Authoring(
+                AuthoringLimitsError::UnsatisfiableBound(AuthoringLimitKind::ProjectionDepth)
+            ))
         );
         // An empty scope, an empty unit, and a unit allowed no reference,
         // exclusion or parameter are meaningful bounds, not defects.

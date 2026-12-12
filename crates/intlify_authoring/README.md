@@ -56,7 +56,7 @@ One invocation produces one of three things, and they are deliberately not inter
 
 A blocked result keeps its facts because they support inspection, and puts them behind a differently named accessor because they are not the complete authoring input a build requires. An operational failure is separated from a diagnostic because the author wrote nothing wrong and cannot fix it by editing source.
 
-A bound is either on one declaration or on the invocation, and `LimitKind::scope` says which. A bound on one message — its text or emitted size, its extraction segments, its parameter names, a metadata value, or its projection — blocks that declaration with an `authoring-resource-limit` record whose `limit()` names the bound, and the other declarations are still resolved. A bound on the invocation — how many declarations, vocabulary members or diagnostics it may hold — fails it. Either way no result is built from work that stopped short.
+A bound is either on one declaration or on the invocation, and `AuthoringLimitKind::scope` says which. A bound on one message — its text or emitted size, its extraction segments, its parameter names, a metadata value, or its projection — blocks that declaration with an `authoring-resource-limit` record whose `limit()` names the bound, and the other declarations are still resolved. A bound on the invocation — how many declarations, vocabulary members or diagnostics it may hold — fails it. Either way no result is built from work that stopped short.
 
 ## Current status
 

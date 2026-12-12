@@ -24,7 +24,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::limits::{AuthoringLimits, LimitKind};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 use crate::primitives::ByteRange;
 
 /// The opening and closing delimiters of a quoted pattern.
@@ -69,7 +69,7 @@ pub(crate) enum LiteralFailure {
     /// The text contains a scalar that MF2 pattern text cannot represent.
     UnrepresentableScalar { offset: u64 },
     /// A named bound was exhausted.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
 }
 
 fn push_segment(
@@ -79,7 +79,9 @@ fn push_segment(
     source: ByteRange,
 ) -> Result<(), LiteralFailure> {
     if segments.len() as u64 >= limits.extraction_segments {
-        return Err(LiteralFailure::Limit(LimitKind::ExtractionSegments));
+        return Err(LiteralFailure::Limit(
+            AuthoringLimitKind::ExtractionSegments,
+        ));
     }
     segments.push(ExtractionSegment { extracted, source });
     Ok(())
@@ -96,7 +98,7 @@ pub(crate) fn encode(
 ) -> Result<String, LiteralFailure> {
     segments.clear();
     if text.len() as u64 > limits.message_text_bytes {
-        return Err(LiteralFailure::Limit(LimitKind::MessageTextBytes));
+        return Err(LiteralFailure::Limit(AuthoringLimitKind::MessageTextBytes));
     }
 
     // Exact reserve for the common case with no escapes; escaping grows it.
@@ -141,7 +143,7 @@ pub(crate) fn encode(
     )?;
 
     if output.len() as u64 > limits.emitted_mf2_bytes {
-        return Err(LiteralFailure::Limit(LimitKind::EmittedMf2Bytes));
+        return Err(LiteralFailure::Limit(AuthoringLimitKind::EmittedMf2Bytes));
     }
     Ok(output)
 }
@@ -182,7 +184,8 @@ pub(crate) fn identity_segment(byte_length: u64) -> Result<ExtractionSegment, Li
 fn range(start: u64, end: u64) -> Result<ByteRange, LiteralFailure> {
     // Both endpoints are produced by forward scanning, so a reversed range
     // would be an encoder defect rather than an input failure.
-    ByteRange::new(start, end).map_err(|_| LiteralFailure::Limit(LimitKind::ExtractionSegments))
+    ByteRange::new(start, end)
+        .map_err(|_| LiteralFailure::Limit(AuthoringLimitKind::ExtractionSegments))
 }
 
 /// Recover the displayed text from an encoded quoted pattern.
@@ -347,7 +350,7 @@ mod tests {
         assert!(encode("abcd", &limits, &mut segments).is_ok());
         assert_eq!(
             encode("abcde", &limits, &mut segments),
-            Err(LiteralFailure::Limit(LimitKind::MessageTextBytes))
+            Err(LiteralFailure::Limit(AuthoringLimitKind::MessageTextBytes))
         );
 
         // "{{ab}}" is exactly six emitted bytes.
@@ -356,7 +359,7 @@ mod tests {
         assert!(encode("ab", &emitted, &mut segments).is_ok());
         assert_eq!(
             encode("abc", &emitted, &mut segments),
-            Err(LiteralFailure::Limit(LimitKind::EmittedMf2Bytes))
+            Err(LiteralFailure::Limit(AuthoringLimitKind::EmittedMf2Bytes))
         );
 
         // "a{b" needs five segments: open, "a", escape, "b", close.
@@ -366,7 +369,9 @@ mod tests {
         count.extraction_segments = 4;
         assert_eq!(
             encode("a{b", &count, &mut segments),
-            Err(LiteralFailure::Limit(LimitKind::ExtractionSegments))
+            Err(LiteralFailure::Limit(
+                AuthoringLimitKind::ExtractionSegments
+            ))
         );
     }
 

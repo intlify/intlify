@@ -75,7 +75,7 @@ pub fn analyze_scope(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, LimitKind};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
 
     use super::*;
     use crate::grammar::Grammar;
@@ -230,7 +230,7 @@ mod tests {
                 &limits
             ),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Declarations
+                AuthoringLimitKind::Declarations
             )))
         );
     }

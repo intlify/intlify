@@ -225,7 +225,7 @@ where
         if self.found.declarations.len() as u64 >= self.limits.authoring.declarations {
             return Err(ProducerFailure::Authoring(
                 intlify_authoring::AuthoringFailure::Limit(
-                    intlify_authoring::LimitKind::Declarations,
+                    intlify_authoring::AuthoringLimitKind::Declarations,
                 ),
             ));
         }
@@ -681,7 +681,7 @@ mod tests {
     use std::cell::Cell;
     use std::fmt::Write;
 
-    use intlify_authoring::{AuthoringFailure, LimitKind, Location};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Location};
     use oxc_allocator::Allocator;
 
     use super::*;
@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(
             run_with(declarations, &limits),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Declarations
+                AuthoringLimitKind::Declarations
             )))
         );
 

@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(rename_all = "kebab-case")]
-pub enum LimitKind {
+pub enum AuthoringLimitKind {
     /// Declarations accepted in one invocation.
     Declarations,
     /// Bytes of one supplied message text, before MF2 encoding.
@@ -48,7 +48,7 @@ pub enum LimitKind {
     Diagnostics,
 }
 
-impl LimitKind {
+impl AuthoringLimitKind {
     /// Return the exact wire spelling used in diagnostics and ordering.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -106,9 +106,9 @@ pub enum LimitScope {
 
 /// Complete failure of a limit construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LimitsError {
+pub enum AuthoringLimitsError {
     /// A bound was supplied that no invocation could satisfy.
-    UnsatisfiableBound(LimitKind),
+    UnsatisfiableBound(AuthoringLimitKind),
 }
 
 /// Inclusive upper bounds applied to one invocation.
@@ -148,15 +148,18 @@ impl AuthoringLimits {
     /// A zero bound is admitted where it has a meaning, such as accepting no
     /// declarations. Bounds that must be positive for any message to succeed
     /// are rejected here instead of failing every later message.
-    pub fn validate(self) -> Result<Self, LimitsError> {
+    pub fn validate(self) -> Result<Self, AuthoringLimitsError> {
         for (value, kind) in [
-            (self.emitted_mf2_bytes, LimitKind::EmittedMf2Bytes),
-            (self.extraction_segments, LimitKind::ExtractionSegments),
-            (self.projection_depth, LimitKind::ProjectionDepth),
-            (self.projection_nodes, LimitKind::ProjectionNodes),
+            (self.emitted_mf2_bytes, AuthoringLimitKind::EmittedMf2Bytes),
+            (
+                self.extraction_segments,
+                AuthoringLimitKind::ExtractionSegments,
+            ),
+            (self.projection_depth, AuthoringLimitKind::ProjectionDepth),
+            (self.projection_nodes, AuthoringLimitKind::ProjectionNodes),
         ] {
             if value == 0 {
-                return Err(LimitsError::UnsatisfiableBound(kind));
+                return Err(AuthoringLimitsError::UnsatisfiableBound(kind));
             }
         }
         Ok(self)
@@ -190,26 +193,26 @@ pub(crate) mod tests {
             (
                 (|limits: &mut AuthoringLimits| limits.emitted_mf2_bytes = 0)
                     as fn(&mut AuthoringLimits),
-                LimitKind::EmittedMf2Bytes,
+                AuthoringLimitKind::EmittedMf2Bytes,
             ),
             (
                 |limits: &mut AuthoringLimits| limits.extraction_segments = 0,
-                LimitKind::ExtractionSegments,
+                AuthoringLimitKind::ExtractionSegments,
             ),
             (
                 |limits: &mut AuthoringLimits| limits.projection_depth = 0,
-                LimitKind::ProjectionDepth,
+                AuthoringLimitKind::ProjectionDepth,
             ),
             (
                 |limits: &mut AuthoringLimits| limits.projection_nodes = 0,
-                LimitKind::ProjectionNodes,
+                AuthoringLimitKind::ProjectionNodes,
             ),
         ] {
             let mut limits = generous();
             mutate(&mut limits);
             assert_eq!(
                 limits.validate(),
-                Err(LimitsError::UnsatisfiableBound(kind))
+                Err(AuthoringLimitsError::UnsatisfiableBound(kind))
             );
         }
         // Accepting no declarations is a meaningful bound, not a defect.
@@ -221,17 +224,17 @@ pub(crate) mod tests {
     #[test]
     fn limit_spellings_are_distinct_and_stable() {
         let kinds = [
-            LimitKind::Declarations,
-            LimitKind::MessageTextBytes,
-            LimitKind::EmittedMf2Bytes,
-            LimitKind::ExtractionSegments,
-            LimitKind::ParameterNames,
-            LimitKind::ParameterNameBytes,
-            LimitKind::MetadataValueBytes,
-            LimitKind::VocabularyMembers,
-            LimitKind::ProjectionNodes,
-            LimitKind::ProjectionDepth,
-            LimitKind::Diagnostics,
+            AuthoringLimitKind::Declarations,
+            AuthoringLimitKind::MessageTextBytes,
+            AuthoringLimitKind::EmittedMf2Bytes,
+            AuthoringLimitKind::ExtractionSegments,
+            AuthoringLimitKind::ParameterNames,
+            AuthoringLimitKind::ParameterNameBytes,
+            AuthoringLimitKind::MetadataValueBytes,
+            AuthoringLimitKind::VocabularyMembers,
+            AuthoringLimitKind::ProjectionNodes,
+            AuthoringLimitKind::ProjectionDepth,
+            AuthoringLimitKind::Diagnostics,
         ];
         let mut spellings: Vec<&str> = kinds.iter().map(|kind| kind.as_str()).collect();
         spellings.sort_unstable();
@@ -249,19 +252,19 @@ pub(crate) mod tests {
     #[test]
     fn a_bound_on_one_message_stops_that_declaration_and_the_rest_stop_the_invocation() {
         let declaration = [
-            LimitKind::MessageTextBytes,
-            LimitKind::EmittedMf2Bytes,
-            LimitKind::ExtractionSegments,
-            LimitKind::ParameterNames,
-            LimitKind::ParameterNameBytes,
-            LimitKind::MetadataValueBytes,
-            LimitKind::ProjectionNodes,
-            LimitKind::ProjectionDepth,
+            AuthoringLimitKind::MessageTextBytes,
+            AuthoringLimitKind::EmittedMf2Bytes,
+            AuthoringLimitKind::ExtractionSegments,
+            AuthoringLimitKind::ParameterNames,
+            AuthoringLimitKind::ParameterNameBytes,
+            AuthoringLimitKind::MetadataValueBytes,
+            AuthoringLimitKind::ProjectionNodes,
+            AuthoringLimitKind::ProjectionDepth,
         ];
         let invocation = [
-            LimitKind::Declarations,
-            LimitKind::VocabularyMembers,
-            LimitKind::Diagnostics,
+            AuthoringLimitKind::Declarations,
+            AuthoringLimitKind::VocabularyMembers,
+            AuthoringLimitKind::Diagnostics,
         ];
         for kind in declaration {
             assert_eq!(kind.scope(), LimitScope::Declaration, "{kind:?}");

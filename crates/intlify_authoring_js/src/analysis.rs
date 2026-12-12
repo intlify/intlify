@@ -13,8 +13,8 @@
 //! could not be read is not evidence that it contains no declarations.
 
 use intlify_authoring::{
-    AuthoringBasis, AuthoringContext, AuthoringFailure, Detail, Diagnostic, LimitKind, Location,
-    ReasonFamily, Region, SourceSnapshot, UnitOutcome,
+    AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
+    Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
 
 use crate::binding::IntrinsicSymbols;
@@ -332,7 +332,7 @@ fn merge(
     recognized.declarations.extend(found.declarations);
     if recognized.declarations.len() as u64 > limits.authoring.declarations {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Declarations,
+            AuthoringLimitKind::Declarations,
         )));
     }
     recognized
@@ -377,7 +377,7 @@ fn failed(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, LimitKind};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
 
     use super::*;
     use crate::grammar::Grammar;
@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(
             analyzed_with(&profile(), text.as_bytes(), &limits),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
     }

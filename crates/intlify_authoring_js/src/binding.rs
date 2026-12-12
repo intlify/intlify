@@ -300,7 +300,7 @@ fn unsupported_import(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, Diagnostic, LimitKind, Location};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Diagnostic, Location};
     use oxc_allocator::Allocator;
 
     use super::*;
@@ -524,7 +524,7 @@ mod tests {
         assert_eq!(
             scan(parsed.program, &bindings(), &mut full).map(|_| ()),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
     }

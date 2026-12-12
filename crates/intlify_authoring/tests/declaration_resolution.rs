@@ -13,8 +13,8 @@ use intlify_authoring::test_context::{LocaleRule, TestContext};
 use intlify_authoring::{
     compare_parameters, intent_revision, resolve_declarations,
     resolve_declarations_with_cancellation, AnalysisWorkspace, AuthoringContext, AuthoringFailure,
-    AuthoringLimits, AuthoringResult, ByteRange, ContextKind, DeclarationInput,
-    DeclarationMetadata, Detail, InputSegment, LimitKind, MappingError, MessageInput, MessageRange,
+    AuthoringLimitKind, AuthoringLimits, AuthoringResult, ByteRange, ContextKind, DeclarationInput,
+    DeclarationMetadata, Detail, InputSegment, MappingError, MessageInput, MessageRange,
     Occurrence, OccurrenceRole, Outcome, OwnerIdentity, OwnerKind, ParameterBinding, ReasonFamily,
     SourceLocaleBasis, SourceSnapshot, Stage, SurfaceVocabulary, VersionedIdentity,
 };
@@ -93,7 +93,7 @@ fn reasons(result: &intlify_authoring::AuthoringResult) -> Vec<&str> {
 }
 
 /// Each record of an exhausted bound, as the stage it stopped and the bound.
-fn exhausted(result: &AuthoringResult) -> Vec<(Stage, Option<LimitKind>)> {
+fn exhausted(result: &AuthoringResult) -> Vec<(Stage, Option<AuthoringLimitKind>)> {
     result
         .diagnostics()
         .iter()
@@ -526,7 +526,7 @@ fn the_diagnostics_budget_bounds_what_is_collected_not_only_what_is_returned() {
 
     assert_eq!(
         resolve_within(&context, &[input], &limits).unwrap_err(),
-        AuthoringFailure::Limit(intlify_authoring::LimitKind::Diagnostics)
+        AuthoringFailure::Limit(intlify_authoring::AuthoringLimitKind::Diagnostics)
     );
 
     // Below the budget the same shape still reports every diagnostic.
@@ -615,7 +615,7 @@ fn a_metadata_value_past_its_bound_blocks_rather_than_being_truncated() {
         exhausted(&result),
         [(
             Stage::ContextResolution,
-            Some(LimitKind::MetadataValueBytes)
+            Some(AuthoringLimitKind::MetadataValueBytes)
         )]
     );
     assert_eq!(reasons(&result).len(), 1);
@@ -642,7 +642,7 @@ fn a_metadata_value_past_its_bound_blocks_rather_than_being_truncated() {
         exhausted(&result),
         [(
             Stage::ContextResolution,
-            Some(LimitKind::MetadataValueBytes)
+            Some(AuthoringLimitKind::MetadataValueBytes)
         )]
     );
 }
@@ -719,7 +719,7 @@ fn a_bound_exhausted_while_composing_reports_as_the_bound_it_is() {
         exhausted(&result),
         [(
             Stage::ResultConstruction,
-            Some(LimitKind::ExtractionSegments)
+            Some(AuthoringLimitKind::ExtractionSegments)
         )]
     );
     assert!(result.inspection_facts().is_empty());
@@ -734,39 +734,39 @@ fn a_bound_on_one_message_blocks_that_declaration_and_spares_the_others() {
     // measures one message, so its author can meet it by changing that
     // message, and the declaration beside it is established either way.
     type Set = fn(&mut AuthoringLimits, u64);
-    let cases: [(LimitKind, MessageInput<'static>, Set); 7] = [
+    let cases: [(AuthoringLimitKind, MessageInput<'static>, Set); 7] = [
         (
-            LimitKind::MessageTextBytes,
+            AuthoringLimitKind::MessageTextBytes,
             MessageInput::Literal("Pay now or pay later"),
             |limits, bound| limits.message_text_bytes = bound,
         ),
         (
-            LimitKind::EmittedMf2Bytes,
+            AuthoringLimitKind::EmittedMf2Bytes,
             MessageInput::Literal("Pay now or pay later"),
             |limits, bound| limits.emitted_mf2_bytes = bound,
         ),
         (
-            LimitKind::ExtractionSegments,
+            AuthoringLimitKind::ExtractionSegments,
             MessageInput::Literal("a{b}c{d}e"),
             |limits, bound| limits.extraction_segments = bound,
         ),
         (
-            LimitKind::ParameterNames,
+            AuthoringLimitKind::ParameterNames,
             MessageInput::Mf2("{$a} {$b} {$c}"),
             |limits, bound| limits.parameter_names = bound,
         ),
         (
-            LimitKind::ParameterNameBytes,
+            AuthoringLimitKind::ParameterNameBytes,
             MessageInput::Mf2("{$amount}"),
             |limits, bound| limits.parameter_name_bytes = bound,
         ),
         (
-            LimitKind::ProjectionNodes,
+            AuthoringLimitKind::ProjectionNodes,
             MessageInput::Mf2(SELECTING),
             |limits, bound| limits.projection_nodes = bound,
         ),
         (
-            LimitKind::ProjectionDepth,
+            AuthoringLimitKind::ProjectionDepth,
             MessageInput::Mf2(SELECTING),
             |limits, bound| limits.projection_depth = bound,
         ),
@@ -839,13 +839,13 @@ fn a_bound_on_the_whole_invocation_still_fails_it() {
     limits.declarations = 1;
     assert_eq!(
         resolve_within(&context(), &pair, &limits).unwrap_err(),
-        AuthoringFailure::Limit(LimitKind::Declarations)
+        AuthoringFailure::Limit(AuthoringLimitKind::Declarations)
     );
     let mut limits = self::limits();
     limits.vocabulary_members = 1;
     assert_eq!(
         resolve_within(&context(), &pair, &limits).unwrap_err(),
-        AuthoringFailure::Limit(LimitKind::VocabularyMembers)
+        AuthoringFailure::Limit(AuthoringLimitKind::VocabularyMembers)
     );
 }
 

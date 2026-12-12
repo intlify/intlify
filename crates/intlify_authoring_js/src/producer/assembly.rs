@@ -23,8 +23,8 @@
 //! input.
 
 use intlify_authoring::{
-    AuthoringContext, AuthoringFailure, Completeness, Diagnostic, InventoryArtifact,
-    InventoryBuilder, LimitKind, Outcome, UnitOutcome, UnitResult,
+    AuthoringContext, AuthoringFailure, AuthoringLimitKind, Completeness, Diagnostic,
+    InventoryArtifact, InventoryBuilder, Outcome, UnitOutcome, UnitResult,
 };
 
 use super::failure::ProducerFailure;
@@ -157,12 +157,12 @@ pub(crate) fn assemble<A: Analyzed>(
     };
     if total(|record| record.facts.declarations().len()) > limits.authoring.declarations {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Declarations,
+            AuthoringLimitKind::Declarations,
         )));
     }
     if total(|record| record.diagnostics.len()) > limits.authoring.diagnostics {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Diagnostics,
+            AuthoringLimitKind::Diagnostics,
         )));
     }
 

@@ -537,9 +537,9 @@ impl Output {
 #[cfg(test)]
 mod tests {
     use intlify_authoring::{
-        validate_input_map, AuthoringFailure, ByteRange, InputSegment, IntegrityDigest, LimitKind,
-        Location, Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind, SourceSnapshot,
-        VersionedIdentity,
+        validate_input_map, AuthoringFailure, AuthoringLimitKind, ByteRange, InputSegment,
+        IntegrityDigest, Location, Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind,
+        SourceSnapshot, VersionedIdentity,
     };
     use intlify_shared_json::encoding::digest_bytes;
     use oxc_allocator::Allocator;
@@ -1293,7 +1293,7 @@ mod tests {
                 &mut reporter
             ),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
     }

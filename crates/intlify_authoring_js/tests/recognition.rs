@@ -8,7 +8,7 @@ mod support;
 use std::cell::Cell;
 use std::fmt::Write;
 
-use intlify_authoring::{AuthoringFailure, LimitKind, ReasonFamily, UnitOutcome};
+use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{
     analyze_unit, detail, Grammar, JsAnalysisWorkspace, JsLimitKind, ProducerFailure, UnitAnalysis,
 };
@@ -27,7 +27,7 @@ fn declarations_one_unit_holds_are_the_shared_bound_exactly() {
     assert_eq!(
         try_analyze(Grammar::JsModule, &text, &profile(), &bounded),
         Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Declarations
+            AuthoringLimitKind::Declarations
         )))
     );
 }
@@ -84,7 +84,7 @@ fn a_shared_bound_on_one_message_blocks_only_its_declaration() {
         record.origin().code(),
         ReasonFamily::AuthoringResourceLimit.as_str()
     );
-    assert_eq!(record.limit(), Some(LimitKind::MessageTextBytes));
+    assert_eq!(record.limit(), Some(AuthoringLimitKind::MessageTextBytes));
     assert_eq!(
         record.occurrence().map(|at| occurrence(at).1),
         Some(at(&text, "'Pay now'"))
@@ -110,7 +110,7 @@ fn diagnostics_are_the_shared_bound_for_host_and_shared_records_together() {
     assert_eq!(
         try_analyze(Grammar::JsModule, &text, &profile(), &bounded),
         Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Diagnostics
+            AuthoringLimitKind::Diagnostics
         )))
     );
 }

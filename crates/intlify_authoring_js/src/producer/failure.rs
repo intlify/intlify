@@ -140,15 +140,15 @@ impl From<AuthoringFailure> for ProducerFailure {
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::LimitKind;
+    use intlify_authoring::AuthoringLimitKind;
 
     use super::*;
 
     #[test]
     fn a_shared_failure_keeps_its_cause_and_a_stop_stays_a_stop() {
         assert_eq!(
-            ProducerFailure::from(AuthoringFailure::Limit(LimitKind::Declarations)),
-            ProducerFailure::Authoring(AuthoringFailure::Limit(LimitKind::Declarations))
+            ProducerFailure::from(AuthoringFailure::Limit(AuthoringLimitKind::Declarations)),
+            ProducerFailure::Authoring(AuthoringFailure::Limit(AuthoringLimitKind::Declarations))
         );
         assert_eq!(
             ProducerFailure::from(AuthoringFailure::LocaleProviderUnavailable),

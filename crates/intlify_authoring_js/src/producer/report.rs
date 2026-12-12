@@ -13,8 +13,8 @@
 
 use super::failure::ProducerFailure;
 use intlify_authoring::{
-    AuthoringFailure, ByteRange, Detail, Diagnostic, DiagnosticOrigin, LimitKind, Location,
-    ReasonFamily, Region, Severity, SourceSnapshot, Stage,
+    AuthoringFailure, AuthoringLimitKind, ByteRange, Detail, Diagnostic, DiagnosticOrigin,
+    Location, ReasonFamily, Region, Severity, SourceSnapshot, Stage,
 };
 
 /// Records for one unit.
@@ -73,7 +73,7 @@ impl Reporter {
     pub(crate) fn push(&mut self, diagnostic: Diagnostic) -> Result<(), ProducerFailure> {
         if self.diagnostics.len() as u64 >= self.budget {
             return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics,
+                AuthoringLimitKind::Diagnostics,
             )));
         }
         self.diagnostics.push(diagnostic);
@@ -242,7 +242,7 @@ mod tests {
         assert_eq!(
             reporter.push(record()),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
         assert_eq!(reporter.into_diagnostics().len(), 2);

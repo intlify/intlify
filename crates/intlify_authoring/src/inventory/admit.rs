@@ -27,7 +27,7 @@ use crate::context::{AuthoringContext, CanonicalLocale, ContextKind, LocaleFailu
 use crate::declaration::{
     compare_parameters, DeclarationFacts, ParameterBinding, SourceLocaleBasis,
 };
-use crate::limits::{AuthoringLimits, LimitKind};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 use crate::message::{analyze_message, MessageFailure, MessageInput};
 use crate::primitives::{ByteRange, Occurrence, SnapshotMismatch};
 use crate::specification::mf2_specification;
@@ -79,7 +79,7 @@ pub enum AdmissionFailure {
     /// The canonicalization provider could not answer.
     LocaleProviderUnavailable,
     /// A named bound was exhausted while checking.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
     /// Re-analysis of a retained message failed operationally.
     Message(MessageFailure),
 }
@@ -181,7 +181,7 @@ pub(crate) fn admit(
 
     admit_context(inventory, context, entry)?;
     if inventory.declarations().len() as u64 > limits.declarations {
-        return Err(AdmissionFailure::Limit(LimitKind::Declarations));
+        return Err(AdmissionFailure::Limit(AuthoringLimitKind::Declarations));
     }
     for facts in inventory.declarations() {
         check_declaration(facts, context, limits, workspace)?;
@@ -273,12 +273,16 @@ fn check_declaration(
             return Err(AdmissionFailure::InconsistentContext);
         }
         if usage.value.as_str().len() as u64 > limits.metadata_value_bytes {
-            return Err(AdmissionFailure::Limit(LimitKind::MetadataValueBytes));
+            return Err(AdmissionFailure::Limit(
+                AuthoringLimitKind::MetadataValueBytes,
+            ));
         }
     }
     if let Some(description) = &projection.description {
         if description.as_str().len() as u64 > limits.metadata_value_bytes {
-            return Err(AdmissionFailure::Limit(LimitKind::MetadataValueBytes));
+            return Err(AdmissionFailure::Limit(
+                AuthoringLimitKind::MetadataValueBytes,
+            ));
         }
     }
     Ok(())
