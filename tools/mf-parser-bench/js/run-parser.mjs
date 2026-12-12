@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { getTarget } from '../targets.mjs'
+import { parseArgs, requiredArg } from './args.mjs'
 import { checksumValue, runJsParserTarget } from './parser-targets.mjs'
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -75,31 +76,4 @@ function selectBenchmarkCases(corpus, targetName) {
   return corpus.cases.filter(
     testCase => testCase.expected === 'parse-ok' && !testCase.unsupportedBy?.includes(targetName)
   )
-}
-
-function requiredArg(values, name) {
-  const value = values[name]
-  if (!value) {
-    throw new Error(`Missing required option --${name}`)
-  }
-  return value
-}
-
-function parseArgs(values) {
-  const args = {}
-  for (let index = 0; index < values.length; index++) {
-    const value = values[index]
-    if (!value.startsWith('--')) {
-      throw new Error(`Unexpected argument: ${value}`)
-    }
-    const key = value.slice(2)
-    const next = values[index + 1]
-    if (!next || next.startsWith('--')) {
-      args[key] = 'true'
-    } else {
-      args[key] = next
-      index++
-    }
-  }
-  return args
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 
+import { assertArray, assertObject, assertString } from '../bench-assert.mjs'
 import {
   MESSAGE_BENCHMARK_BOUNDARIES,
   MESSAGE_BENCHMARK_NON_INTERVALS,
@@ -721,24 +722,6 @@ function assertExactFields(value, pointer, allowedFields) {
       const separator = pointer === '/' ? '' : '/'
       throw new Error(`${pointer}${separator}${field} is unknown`)
     }
-  }
-}
-
-function assertObject(value, pointer) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${pointer} must be an object`)
-  }
-}
-
-function assertArray(value, pointer) {
-  if (!Array.isArray(value)) {
-    throw new Error(`${pointer} must be an array`)
-  }
-}
-
-function assertString(value, pointer) {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`${pointer} must be a non-empty string`)
   }
 }
 
