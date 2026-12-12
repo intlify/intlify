@@ -1500,6 +1500,56 @@ mod tests {
     }
 
     #[test]
+    fn edits_inside_literals_on_adjacent_lines_each_keep_their_id() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'", "'Save now'");
+        edit(dir.path(), "'Welcome'", "'Welcome back'");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edits update");
+        };
+        assert_eq!(changes.kept, 1);
+        assert_eq!(
+            changes.continued,
+            [
+                (ids["'Save'"].clone(), place(6, 22, "'Save now'")),
+                (ids["'Welcome'"].clone(), place(7, 32, "'Welcome back'")),
+            ]
+        );
+    }
+
+    #[test]
+    fn changes_of_quotes_on_adjacent_lines_each_keep_their_id() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'", "\"Save\"");
+        edit(dir.path(), "'Welcome'", "\"Welcome\"");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edits update");
+        };
+        assert_eq!(
+            changes.continued,
+            [
+                (ids["'Save'"].clone(), place(6, 22, "\"Save\"")),
+                (ids["'Welcome'"].clone(), place(7, 32, "\"Welcome\"")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_semicolon_beside_a_change_of_quotes_on_the_next_line_keeps_both_ids() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        edit(dir.path(), "'Welcome'", "\"Welcome\"");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edits update");
+        };
+        assert_eq!(changes.kept, 2);
+        assert_eq!(
+            changes.continued,
+            [(ids["'Welcome'"].clone(), place(7, 32, "\"Welcome\""))]
+        );
+    }
+
+    #[test]
     fn declarations_an_edit_only_moved_are_kept() {
         let (dir, config, _) = project();
         edit(

@@ -276,6 +276,20 @@ fn a_semicolon_or_a_change_of_quotes_keeps_every_id() {
 }
 
 #[test]
+fn a_semicolon_and_a_change_of_quotes_on_adjacent_lines_keep_every_id() {
+    let dir = project();
+    let active = ids(&artifact(dir.path(), "registry.json"), "active");
+    edit(dir.path(), "'Save'\n", "'Save';\n");
+    edit(dir.path(), "intent('Welcome')", "intent(\"Welcome\")");
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(
+        ids(&artifact(dir.path(), "registry.json"), "active"),
+        active
+    );
+}
+
+#[test]
 fn a_literal_wrapped_in_intent_stops_the_update() {
     let dir = project();
     let id = id_of(dir.path(), "'Save'");
