@@ -29,6 +29,7 @@ pub mod analysis;
 pub mod build;
 pub mod command;
 pub mod config;
+mod describe;
 pub mod identity;
 mod limits;
 pub mod place;

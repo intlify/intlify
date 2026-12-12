@@ -637,7 +637,12 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
     fs::remove_file(dir.path().join(REGISTRY).join("artifacts/update.json")).unwrap();
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
-    assert!(result.stderr.contains("cannot be read"));
+    assert!(
+        result.stderr.contains("the kept registry cannot be read: ")
+            && result.stderr.contains("is not a complete state"),
+        "{}",
+        result.stderr
+    );
     assert_eq!(identity(dir.path(), "init").exit_code, 1);
 
     let dir = example_project();
@@ -647,7 +652,9 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
     assert!(
-        result.stderr.contains("not admissible"),
+        result.stderr.contains(
+            "the kept registry is not admitted: its bytes are not one sealed artifact of its kind"
+        ),
         "{}",
         result.stderr
     );
