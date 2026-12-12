@@ -1,15 +1,21 @@
-import { resolve } from 'node:path'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
 
-import type { NativeBinding } from '../src/native.ts'
+import type { FailurePlace, NativeBinding } from '../src/native.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
 
-function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serve' = 'build') {
+function plugin(
+  options: { devUpdates?: boolean } = {},
+  command: 'build' | 'serve' = 'build',
+  at = root
+) {
   const native = {
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
@@ -50,7 +56,7 @@ function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serv
     },
     ws: { send: (payload: unknown) => sent.push(payload) }
   }
-  hook('configResolved')({ root, command })
+  hook('configResolved')({ root: at, command })
   hook('configureServer')(server)
   // The dev server tells each of its environments, the page's first.
   const update = (
@@ -61,12 +67,60 @@ function plugin(options: { devUpdates?: boolean } = {}, command: 'build' | 'serv
   return { native, hook, update, server, invalidated, logged, sent }
 }
 
+/**
+ * A failure the binding throws, with the place of the declaration it names.
+ *
+ * @param place - The place, when the failure names a declaration.
+ * @returns The error.
+ */
+function failure(place?: FailurePlace): Error {
+  const error = new Error('the identity registry does not cover 1 declaration(s)')
+  return place === undefined ? error : Object.assign(error, { place })
+}
+
+/**
+ * What `run` throws.
+ *
+ * @param run - What to run.
+ * @returns The thrown value, with the properties a build tool reads.
+ */
+function thrown(run: () => unknown): Error & { id?: string; loc?: unknown } {
+  try {
+    run()
+  } catch (error) {
+    return error as Error
+  }
+  throw new Error('nothing was thrown')
+}
+
+const declared = { path: 'src/app.ts', line: 23, column: 22 }
+const app = resolve(root, 'src/app.ts')
+/** The projects the tests wrote, removed after each test. */
+const written: string[] = []
+
+/**
+ * Write a project whose only unit is `src/app.ts`.
+ *
+ * @param text - The unit's text.
+ * @returns The project's root.
+ */
+function projectWith(text: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'intlify-vite-'))
+  written.push(dir)
+  mkdirSync(join(dir, 'src'))
+  writeFileSync(join(dir, 'src/app.ts'), text)
+  return dir
+}
+
 describe('intlify/vite', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
   afterEach(() => {
     vi.useRealTimers()
+    for (const dir of written.splice(0)) {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test('serves the generated modules under their virtual ids', () => {
@@ -242,6 +296,98 @@ describe('intlify/vite', () => {
     ])
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('the dev server shows a unit that failed to build on the declaration the failure names', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server shows a locale module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.localeModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locale/ja'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server shows a catalog module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.catalogModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locales'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server gives Vite the column in UTF-16 code units', () => {
+    // The place counts characters, and the emoji before the literal is two
+    // code units.
+    const project = projectWith(
+      "import { intent } from 'intlify'\nconst marker = '😀'; save.textContent = 'Save now'\n"
+    )
+    const { native, hook } = plugin({}, 'serve', project)
+    native.transformUnit.mockImplementation(() => {
+      throw failure({ path: 'src/app.ts', line: 2, column: 40 })
+    })
+    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
+    expect(error.loc).toEqual({ file: join(project, 'src/app.ts'), line: 2, column: 40 })
+  })
+
+  test('the dev server still shows a failure whose line the file no longer has', () => {
+    // The file changed after the build read it.
+    const project = projectWith('export {}\n')
+    const { native, hook } = plugin({}, 'serve', project)
+    const placed = failure(declared)
+    native.transformUnit.mockImplementation(() => {
+      throw placed
+    })
+    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
+    expect(error).toBe(placed)
+    expect(error.id).toBe(join(project, 'src/app.ts'))
+  })
+
+  test('the dev server leaves a failure that names no declaration as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    const unplaced = failure()
+    native.transformUnit.mockImplementation(() => {
+      throw unplaced
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(unplaced)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('the dev server leaves a thrown value other than an error as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    // Only an error of the binding is placed, whatever a value carries.
+    const value = { place: declared }
+    native.transformUnit.mockImplementation(() => {
+      throw value
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(value)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('a build leaves a failure as it is', () => {
+    const { native, hook } = plugin()
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
   })
 })
 

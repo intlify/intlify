@@ -67,7 +67,7 @@ pub enum BuildFailure {
     Identity(IdentityFailure),
     /// The registry does not establish some declarations, each with its
     /// place and why; an identity update has to settle them first.
-    Unresolved(Vec<String>),
+    Unresolved(Vec<Uncovered>),
     /// Compilation could not run.
     Compile(String),
     /// The Store cannot be read.
@@ -90,6 +90,36 @@ pub enum BuildFailure {
     Stale(String),
 }
 
+/// A declaration the registry does not establish.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Uncovered {
+    /// Where it is.
+    pub place: Place,
+    /// Why the registry does not establish it.
+    pub reason: String,
+}
+
+impl BuildFailure {
+    /// The place of the first declaration the failure names, when it names
+    /// one in a source unit: a declaration the registry does not establish,
+    /// or a message without a definition. A unit that cannot be lowered, or
+    /// is stale, is the unit being lowered, and the other failures name no
+    /// declaration.
+    #[must_use]
+    pub fn place(&self) -> Option<&Place> {
+        // A place at line 0 names only a unit.
+        let in_unit = |place: &&Place| place.line > 0;
+        match self {
+            Self::Unresolved(items) => items.iter().map(|item| &item.place).find(in_unit),
+            Self::Link(LinkFailure::Missing(requirements), places) => requirements
+                .iter()
+                .filter_map(|requirement| places.get(&requirement.intent_id))
+                .find(in_unit),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for BuildFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -101,7 +131,7 @@ impl fmt::Display for BuildFailure {
                     items.len()
                 )?;
                 for item in items {
-                    write!(f, "\n  {item}")?;
+                    write!(f, "\n  {}\n    {}", item.place, item.reason)?;
                 }
                 Ok(())
             }
@@ -151,18 +181,17 @@ pub fn transform_unit(
 }
 
 /// One declaration the registry does not establish, by its place and why.
-fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> String {
+fn unresolved(places: &Places<'_>, diagnostic: &Diagnostic) -> Uncovered {
     let location = diagnostic.location();
-    let place = match location.range() {
-        Some(range) => places.at(location.source(), range).to_string(),
-        None => location.source().unit().as_str().to_owned(),
-    };
     let reason = match diagnostic.detail().map(Detail::as_str) {
         Some("identity-association-missing") => "the registry holds no identity for it yet",
         Some(detail) => detail,
         None => diagnostic.origin().code(),
     };
-    format!("{place}\n    {reason}")
+    Uncovered {
+        place: places.at(location.source(), location.range()),
+        reason: reason.to_owned(),
+    }
 }
 
 /// The project compiled against its kept registry.
@@ -714,13 +743,81 @@ mod tests {
             "  save.title = intent('Save the draft')\n  brand.textContent",
         );
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
-        let Err(BuildFailure::Unresolved(items)) = prepare(&config, &overrides) else {
+        let failure = prepare(&config, &overrides).unwrap_err();
+        let BuildFailure::Unresolved(items) = &failure else {
             panic!("the build is not refused for the new declaration");
         };
         assert_eq!(
             items,
-            ["src/app.ts:13:23  'Save the draft'\n    the registry holds no identity for it yet"]
+            &[Uncovered {
+                place: Place {
+                    path: "src/app.ts".to_owned(),
+                    line: 13,
+                    column: 23,
+                    text: "'Save the draft'".to_owned(),
+                },
+                reason: "the registry holds no identity for it yet".to_owned(),
+            }]
         );
+        // The text names it by its place, and says why on the next line.
+        assert!(failure.to_string().ends_with(
+            ":\n  src/app.ts:13:23  'Save the draft'\n    the registry holds no identity for it yet"
+        ));
+    }
+
+    #[test]
+    fn a_failure_is_placed_at_the_first_declaration_the_registry_does_not_cover() {
+        let (_dir, config) = project(APP);
+        let edited = APP.replace(
+            "  brand.textContent",
+            "  save.title = intent('Save the draft')\n  heading.title = intent('Welcome back')\n  brand.textContent",
+        );
+        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
+        let failure = prepare(&config, &overrides).unwrap_err();
+        assert!(matches!(&failure, BuildFailure::Unresolved(items) if items.len() == 2));
+        assert_eq!(
+            failure.place().map(Place::location),
+            Some("src/app.ts:13:23".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_place_that_names_only_a_unit_does_not_place_a_failure() {
+        let uncovered = |path: &str, line, column| Uncovered {
+            place: Place {
+                path: path.to_owned(),
+                line,
+                column,
+                text: String::new(),
+            },
+            reason: "the evidence does not establish it".to_owned(),
+        };
+        let unit = uncovered("src.app.ts", 0, 0);
+        let declaration = uncovered("src/app.ts", 10, 22);
+        assert_eq!(
+            BuildFailure::Unresolved(vec![unit.clone(), declaration.clone()]).place(),
+            Some(&declaration.place)
+        );
+        assert_eq!(BuildFailure::Unresolved(vec![unit]).place(), None);
+    }
+
+    #[test]
+    fn a_failure_without_a_declaration_has_no_place() {
+        // Lowering and staleness are about the unit being lowered.
+        let failures = [
+            BuildFailure::Stale("src/app.ts".to_owned()),
+            BuildFailure::Lowering(
+                "src/app.ts".to_owned(),
+                LoweringFailure {
+                    at: 0,
+                    reason: "an unexpected call".to_owned(),
+                },
+            ),
+            BuildFailure::Compile("an Intent without its declaration".to_owned()),
+        ];
+        for failure in failures {
+            assert_eq!(failure.place(), None, "{failure}");
+        }
     }
 
     #[test]
@@ -765,6 +862,22 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_is_placed_at_the_first_message_without_a_definition() {
+        let (dir, _config) = project(APP);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Link(LinkFailure::Missing(missing), places) = &failure else {
+            panic!("the build is not refused for the missing translations");
+        };
+        // The messages are declared in different places.
+        let first = &places[&missing[0].intent_id];
+        assert_ne!(first, &places[&missing[2].intent_id]);
+        assert_eq!(failure.place(), Some(first));
+    }
+
+    #[test]
     fn a_development_build_renders_untranslated_messages_as_source_and_reports_them() {
         let (dir, _config) = project(APP);
         let path = dir.path().join("intlify.config.json");
@@ -800,7 +913,8 @@ mod tests {
         fs::write(&path, &edited).unwrap();
         assert!(matches!(
             crate::identity::update_in_development(&config),
-            Ok(crate::identity::UpdateReport::Updated(changes)) if changes.continued.len() == 3
+            Ok(crate::identity::UpdateReport::Updated(changes))
+                if (changes.kept, changes.continued.len()) == (2, 1)
         ));
         fs::write(
             &path,

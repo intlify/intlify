@@ -27,8 +27,8 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Occurrence,
-    SourceBytes, SourceSnapshot, Token,
+    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts,
+    MessageIntentId, Occurrence, SourceBytes, SourceSnapshot, Token,
 };
 use intlify_authoring_identity::{
     admit_registry, admit_update, AdmittedRegistry, BasisGap, ContinuationBasis, DeclarationClass,
@@ -111,9 +111,11 @@ pub enum UpdateReport {
 /// The identities an update kept, carried, allocated and retired.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Changes {
-    /// Declarations that keep their ID unchanged.
+    /// Declarations that keep their ID unchanged, including those an edit
+    /// elsewhere in their unit only moved.
     pub kept: usize,
-    /// Declarations an edit carried their ID to, with the ID.
+    /// Declarations an edit changed, or a confirmation named, with the ID
+    /// they keep.
     pub continued: Vec<(String, Place)>,
     /// New declarations, with the ID allocated to each.
     pub allocated: Vec<(String, Place)>,
@@ -511,6 +513,9 @@ fn update_in(
     for (occurrence, class) in plan.classification().declarations() {
         match class {
             DeclarationClass::Retained(_) => changes.kept += 1,
+            DeclarationClass::Continued(id) if !edited(base, &edits, id, occurrence) => {
+                changes.kept += 1;
+            }
             // Here an explicit decision is only ever a named continuation.
             DeclarationClass::Continued(id) | DeclarationClass::Explicit(id) => changes
                 .continued
@@ -699,6 +704,21 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
             }),
     );
     items
+}
+
+/// Whether an edit changed the declaration `new` that carries `id`: it
+/// replaced the ID's kept declaration with bytes `new` lies on, rather than
+/// only moving it.
+fn edited(
+    base: &AdmittedRegistry,
+    edits: &[SourceEdit],
+    id: &MessageIntentId,
+    new: &Occurrence,
+) -> bool {
+    base.snapshot()
+        .entries()
+        .iter()
+        .any(|entry| entry.intent_id() == id && replaced(edits, entry.declaration(), new))
 }
 
 /// Whether one derived edit replaced the kept declaration `old` with bytes
@@ -898,15 +918,16 @@ impl<'a> Places<'a> {
     }
 
     pub(crate) fn of(&self, occurrence: &Occurrence) -> Place {
-        self.at(occurrence.source(), occurrence.range())
+        self.at(occurrence.source(), Some(occurrence.range()))
     }
 
     /// The place of `range` in the unit `source` names, when that unit is
-    /// captured as it is; otherwise only the unit's name.
-    pub(crate) fn at(&self, source: &SourceSnapshot, range: ByteRange) -> Place {
+    /// captured as it is; otherwise, or without a range, only the unit's
+    /// name, at line 0.
+    pub(crate) fn at(&self, source: &SourceSnapshot, range: Option<ByteRange>) -> Place {
         let unit = source.unit().as_str();
-        match self.units.get(unit) {
-            Some(captured) if source == &captured.snapshot => {
+        match (self.units.get(unit), range) {
+            (Some(captured), Some(range)) if source == &captured.snapshot => {
                 place_in(&captured.path, &captured.bytes, range)
             }
             _ => Place {
@@ -1357,6 +1378,86 @@ mod tests {
             .continued
             .contains(&(save.clone(), place(6, 22, "'Save'"))));
         assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+    }
+
+    #[test]
+    fn a_confirmed_declaration_is_continued_and_the_others_in_its_unit_kept() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'\n", "'Save';\n");
+        let save = &ids["'Save'"];
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:6:22", save)])
+        else {
+            panic!("the confirmation updates");
+        };
+        assert_eq!(changes.kept, 2);
+        assert_eq!(changes.continued, [(save.clone(), place(6, 22, "'Save'"))]);
+    }
+
+    #[test]
+    fn a_declaration_confirmed_through_a_move_is_continued() {
+        let (dir, config, ids) = project();
+        // Moving a line deletes it and adds it elsewhere, so no replacement
+        // falls on both of its declarations.
+        edit(dir.path(), "  save.textContent = 'Save'\n", "");
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  save.textContent = 'Save'\n",
+        );
+        let save = &ids["'Save'"];
+        let Ok(UpdateReport::Updated(changes)) = confirm(&config, &[keep("src/app.ts:9:22", save)])
+        else {
+            panic!("the confirmation updates");
+        };
+        assert_eq!(changes.kept, 2);
+        assert_eq!(changes.continued, [(save.clone(), place(9, 22, "'Save'"))]);
+    }
+
+    #[test]
+    fn an_edited_declaration_is_continued_and_the_others_in_its_unit_kept() {
+        let (dir, config, ids) = project();
+        edit(dir.path(), "'Save'", "'Save now'");
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the edit updates");
+        };
+        assert_eq!(changes.kept, 2);
+        assert_eq!(
+            changes.continued,
+            [(ids["'Save'"].clone(), place(6, 22, "'Save now'"))]
+        );
+    }
+
+    #[test]
+    fn declarations_an_edit_only_moved_are_kept() {
+        let (dir, config, _) = project();
+        edit(
+            dir.path(),
+            "export function render",
+            "// The page's text.\nexport function render",
+        );
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the moved declarations update");
+        };
+        assert_eq!(changes.kept, 3);
+        assert_eq!(changes.continued, []);
+    }
+
+    #[test]
+    fn a_declaration_whose_description_alone_changed_is_kept() {
+        let (dir, config, _) = project();
+        edit(
+            dir.path(),
+            "  save.textContent",
+            "  /* @intlify { \"description\": \"Saves the form\" } */\n  save.textContent",
+        );
+        update(&config).unwrap();
+        edit(dir.path(), "Saves the form", "Saves the draft");
+        // The revision changes, so the update publishes; the ID stays.
+        let Ok(UpdateReport::Updated(changes)) = update(&config) else {
+            panic!("the description updates");
+        };
+        assert_eq!(changes.kept, 3);
+        assert_eq!(changes.continued, []);
     }
 
     #[test]

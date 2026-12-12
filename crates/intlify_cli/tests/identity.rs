@@ -165,6 +165,12 @@ fn an_edited_string_keeps_its_id_and_changes_its_revision() {
     assert!(result.stdout.contains(&format!(
         "continued  {id}  src/app.ts:{line}:{column}  'Save changes'"
     )));
+    // The other declarations of the unit were not edited.
+    assert!(
+        result.stdout.contains("  kept       2\n  continued  1\n"),
+        "{}",
+        result.stdout
+    );
     assert!(result.stdout.contains("allocated  0") && result.stdout.contains("retired    0"));
 
     let updated = artifact(dir.path(), "registry.json");
