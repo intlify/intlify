@@ -17,6 +17,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { digest, encode } from './framing.mjs'
+import { repeatsMember } from './strict-json.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const vectorsPath = resolve(
@@ -137,49 +138,6 @@ function depth(bytes) {
     }
   }
   return deepest
-}
-
-/**
- * Whether one object of a valid JSON text names a member twice, comparing
- * the decoded names.
- *
- * @param text - A text that is one JSON value.
- * @returns Whether a member repeats.
- */
-function repeats(text) {
-  const open = []
-  let index = 0
-  while (index < text.length) {
-    const character = text[index]
-    if (character === '"') {
-      let end = index + 1
-      while (text[end] !== '"') {
-        end += text[end] === '\\' ? 2 : 1
-      }
-      const top = open.at(-1)
-      if (top?.names && top.expectName) {
-        const name = JSON.parse(text.slice(index, end + 1))
-        if (top.names.has(name)) {
-          return true
-        }
-        top.names.add(name)
-        top.expectName = false
-      }
-      index = end + 1
-      continue
-    }
-    if (character === '{') {
-      open.push({ names: new Set(), expectName: true })
-    } else if (character === '[') {
-      open.push({ names: null })
-    } else if (character === '}' || character === ']') {
-      open.pop()
-    } else if (character === ',' && open.at(-1)?.names) {
-      open.at(-1).expectName = true
-    }
-    index += 1
-  }
-  return false
 }
 
 /**
@@ -310,7 +268,7 @@ function decide(text, limits, assertion) {
   if (!shaped(inside)) {
     return 'shape'
   }
-  if (repeats(text)) {
+  if (repeatsMember(text)) {
     return 'repeated-member'
   }
   if (outside.unknown) {

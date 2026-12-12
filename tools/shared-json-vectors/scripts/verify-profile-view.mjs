@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { compareText } from './compare-text.mjs'
 import { digest, encode } from './framing.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -59,17 +60,6 @@ const MODES = new Set(['direct-required', 'fallback-allowed'])
 
 /** The only placement mode revision "0" admits. */
 const PLACEMENT_MODES = new Set(['duplicate'])
-
-/**
- * Compare two strings by their unsigned UTF-8 bytes.
- *
- * @param left - The first string.
- * @param right - The second string.
- * @returns Negative, zero, or positive, as for a sort.
- */
-function compareText(left, right) {
-  return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'))
-}
 
 /**
  * Whether a value is a JSON object.

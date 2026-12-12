@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { compareText } from './compare-text.mjs'
 import { digest, encode } from './framing.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -25,17 +26,6 @@ const SEMANTIC_DOMAIN = 'intent-surface-class-vocabulary-semantic-digest'
 
 /** The complete IdentityToken grammar of design 017. */
 const IDENTITY_TOKEN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/
-
-/**
- * Compare two strings by their unsigned UTF-8 bytes.
- *
- * @param left - The first string.
- * @param right - The second string.
- * @returns Negative, zero, or positive, as for a sort.
- */
-function compareText(left, right) {
-  return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'))
-}
 
 /**
  * Whether two JSON values are the same value, whatever their member order.

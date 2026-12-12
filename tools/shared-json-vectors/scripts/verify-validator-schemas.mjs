@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { JsonNumber, parseJson, readNumber } from './json-number.mjs'
 import {
   evaluate,
   normalizeReference,
@@ -83,58 +84,6 @@ const problems = []
  */
 function problem(message) {
   problems.push(message)
-}
-
-/** A JSON number as its text spelled it. */
-class JsonNumber {
-  /**
-   * Keep a number's text.
-   *
-   * @param source - The number's text.
-   */
-  constructor(source) {
-    this.source = source
-  }
-}
-
-/**
- * Parse JSON text, keeping each number's text.
- *
- * @param text - The JSON text.
- * @returns The value, with each number a `JsonNumber`.
- */
-function parseJson(text) {
-  return JSON.parse(text, (_name, value, context) => {
-    if (typeof value !== 'number') {
-      return value
-    }
-    if (context?.source === undefined) {
-      throw new Error('JSON.parse does not give the source text of numbers')
-    }
-    return new JsonNumber(context.source)
-  })
-}
-
-/**
- * Read a number's text as its sign, its significant digits, and the exponent
- * of the last of them.
- *
- * @param source - The number's text.
- * @returns The sign (-1, 0, or 1), the digits, and the exponent.
- */
-function readNumber(source) {
-  const [, minus, whole, fraction = '', written = '0'] =
-    /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(source)
-  const significant = (whole + fraction).replace(/^0+/, '')
-  if (significant === '') {
-    return { sign: 0, digits: '', exponent: 0n }
-  }
-  const digits = significant.replace(/0+$/, '')
-  return {
-    sign: minus === '-' ? -1 : 1,
-    digits,
-    exponent: BigInt(written) - BigInt(fraction.length) + BigInt(significant.length - digits.length)
-  }
 }
 
 /**

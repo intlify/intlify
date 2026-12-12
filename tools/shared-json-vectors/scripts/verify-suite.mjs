@@ -59,6 +59,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
+import { compareText } from './compare-text.mjs'
+import { fileDigest, pinned } from './digests.mjs'
 import { encode, digest as semanticDigest } from './framing.mjs'
 import { repeatsMember } from './strict-json.mjs'
 import {
@@ -259,30 +261,6 @@ const failures = []
  */
 function fail(message) {
   failures.push(message)
-}
-
-/**
- * The file digest of exact bytes.
- *
- * @param bytes - The bytes.
- * @returns `sha256:` and 64 lowercase hexadecimal digits.
- */
-function fileDigest(bytes) {
-  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`
-}
-
-/**
- * Read one digest the crate pins out of a module's source.
- *
- * @param source - The module's source text.
- * @param name - The constant's name.
- * @returns The digest, or undefined when it is not there.
- */
-function pinned(source, name) {
-  const match = source.match(
-    new RegExp(`pub\\(crate\\) const ${name}: &str =\\s*"(sha256:[0-9a-f]{64})";`)
-  )
-  return match?.[1]
 }
 
 /**
@@ -790,15 +768,6 @@ const SHORT = {
 }
 
 /**
- * Order two strings by their UTF-8 bytes.
- *
- * @param left - One string.
- * @param right - The other string.
- * @returns A negative number, zero, or a positive number.
- */
-const byBytes = (left, right) => Buffer.compare(Buffer.from(left), Buffer.from(right))
-
-/**
  * A value with every object's members in ascending unsigned byte order of
  * their names.
  *
@@ -812,7 +781,7 @@ function sortedValue(value) {
   if (value === null || typeof value !== 'object') {
     return value
   }
-  const names = Object.keys(value).sort(byBytes)
+  const names = Object.keys(value).sort(compareText)
   return Object.fromEntries(names.map(name => [name, sortedValue(value[name])]))
 }
 
@@ -939,7 +908,7 @@ function compareEdges(left, right) {
   if ('key' in left !== 'key' in right) {
     return 'key' in left ? -1 : 1
   }
-  return 'key' in left ? byBytes(left.key, right.key) : left.index - right.index
+  return 'key' in left ? compareText(left.key, right.key) : left.index - right.index
 }
 
 /**
@@ -1414,7 +1383,7 @@ const dataAddresses = (
   readJson(resolve(icu4xData, 'manifest.json'), 'manifest.json').value?.payloads ?? []
 )
   .map(payload => payload.address)
-  .toSorted(byBytes)
+  .toSorted(compareText)
 // Each side's own adapter, by the slot its entry fixture submits through.
 const SOURCES = { file: 'configuration-file', programmatic: 'configuration-programmatic' }
 const SELECTORS = { file: 'profile-selector-cli', programmatic: 'profile-selector-programmatic' }
@@ -1620,7 +1589,7 @@ for (const entry of index.value.resolverCases ?? []) {
   }
   if (
     !altered &&
-    (!isDeepStrictEqual(Object.keys(supplied).toSorted(byBytes), dataAddresses) ||
+    (!isDeepStrictEqual(Object.keys(supplied).toSorted(compareText), dataAddresses) ||
       !sameBytes(data.manifest, 'manifest.json') ||
       dataAddresses.some(address => !sameBytes(supplied[address], address)))
   ) {
@@ -1678,7 +1647,7 @@ for (const entry of index.value.resolverCases ?? []) {
   const traced = Array.isArray(traceability?.checkIds) ? traceability.checkIds : []
   if (
     !Array.isArray(traceability?.checkIds) ||
-    !traced.every((check, at) => at === 0 || byBytes(traced[at - 1], check) < 0) ||
+    !traced.every((check, at) => at === 0 || compareText(traced[at - 1], check) < 0) ||
     ![...reported].every(check => traced.includes(check)) ||
     !traced.every(
       check => reported.has(check) || (codelessChecks.has(check) && owners.has(check))
@@ -2170,7 +2139,7 @@ function bindingSubset(facts, bindings, inputs) {
  */
 function compareUnitIds(left, right) {
   for (let at = 0; at < Math.min(left.length, right.length); at++) {
-    const order = byBytes(left[at], right[at])
+    const order = compareText(left[at], right[at])
     if (order !== 0) {
       return order
     }
@@ -2259,7 +2228,7 @@ function graphAdmission(facts, inputs) {
       .sort(compareUnitIds)
     admitted.push({ identity: graph.identity, targets: graph.targets, roots })
   }
-  admitted.sort((left, right) => byBytes(left.identity, right.identity))
+  admitted.sort((left, right) => compareText(left.identity, right.identity))
   return { outcome: 'admitted', graphs: admitted }
 }
 
@@ -2631,7 +2600,7 @@ const obligationRows = [
       row => row?.properties?.id?.const
     )
   )
-].toSorted(byBytes)
+].toSorted(compareText)
 const listedObligations = (index.value.conditionalObligations ?? []).map(entry => entry?.id)
 if (obligationRows.length === 0 || !isDeepStrictEqual(listedObligations, obligationRows)) {
   fail('index: the conditional obligations are not one manifest for each row of the table')

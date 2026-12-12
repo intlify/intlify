@@ -20,7 +20,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-import { digest as semanticDigest } from './framing.mjs'
+import { pinned } from './digests.mjs'
+import { digest as semanticDigest, frame } from './framing.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -240,21 +241,6 @@ function digest(bytes) {
 }
 
 /**
- * Write one field frame: the tag, the payload length as eight bytes
- * big-endian, and the payload.
- *
- * @param tag - The record-local tag.
- * @param payload - The payload.
- * @returns The frame.
- */
-function frame(tag, payload) {
-  const header = Buffer.alloc(9)
-  header.writeUInt8(tag, 0)
-  header.writeBigUInt64BE(BigInt(payload.length), 1)
-  return Buffer.concat([header, payload])
-}
-
-/**
  * Write a collection: the count, then each item's length and bytes.
  *
  * @param items - The item records.
@@ -270,20 +256,6 @@ function collection(items) {
     parts.push(length, item)
   }
   return Buffer.concat(parts)
-}
-
-/**
- * Read one digest the crate pins out of its source.
- *
- * @param source - The source text of the Root Package module.
- * @param name - The constant's name.
- * @returns The digest, or undefined when it is not there.
- */
-function pinned(source, name) {
-  const match = source.match(
-    new RegExp(`pub\\(crate\\) const ${name}: &str =\\s*"(sha256:[0-9a-f]{64})";`)
-  )
-  return match?.[1]
 }
 
 const rootBytes = readFileSync(resolve(construction, 'root-package-v0.json'))

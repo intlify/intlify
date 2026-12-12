@@ -15,6 +15,17 @@
  * @returns Whether a member repeats.
  */
 export function repeatsMember(text) {
+  return repeatedMember(text) !== undefined
+}
+
+/**
+ * The first member name a JSON text repeats within one object. The text is
+ * valid JSON, and names compare as decoded strings.
+ *
+ * @param text - The JSON text.
+ * @returns The decoded name, or undefined when no member repeats.
+ */
+export function repeatedMember(text) {
   const open = []
   let name = false
   for (let at = 0; at < text.length; at += 1) {
@@ -28,7 +39,7 @@ export function repeatsMember(text) {
       if (name && names instanceof Set) {
         const decoded = JSON.parse(text.slice(at, end + 1))
         if (names.has(decoded)) {
-          return true
+          return decoded
         }
         names.add(decoded)
         name = false
@@ -47,5 +58,5 @@ export function repeatsMember(text) {
       name = open.at(-1) instanceof Set
     }
   }
-  return false
+  return undefined
 }

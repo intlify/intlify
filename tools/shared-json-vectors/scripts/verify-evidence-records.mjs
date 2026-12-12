@@ -19,7 +19,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-import { encode } from './framing.mjs'
+import { encode, frame } from './framing.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const crate = resolve(here, '../../../crates/intlify_config')
@@ -44,29 +44,6 @@ const FILE_IDENTITY = 'intlify-file-source.v0:storefront/intlify.config.json'
 
 /** The families of the vectors, beside their note. */
 const FAMILIES = ['sourceRevisions', 'subjectTokens', 'evidenceTokens', 'accountingViews']
-
-/**
- * Encode an unsigned 64-bit length, big-endian.
- *
- * @param value - The length to encode.
- * @returns The eight bytes.
- */
-function u64(value) {
-  const bytes = Buffer.alloc(8)
-  bytes.writeBigUInt64BE(BigInt(value))
-  return bytes
-}
-
-/**
- * Frame one field as its one-byte tag, its byte length, and its bytes.
- *
- * @param tag - The field's tag.
- * @param payload - The field's bytes.
- * @returns The frame.
- */
-function frame(tag, payload) {
-  return Buffer.concat([Buffer.from([tag]), u64(payload.length), payload])
-}
 
 /**
  * The `sha256:` presentation of the SHA-256 of some bytes.

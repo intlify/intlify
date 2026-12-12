@@ -24,6 +24,7 @@ import {
   BENCHMARK_KINDS,
   benchmarkSubjects
 } from './benchmark-traceability.mjs'
+import { compareText } from './compare-text.mjs'
 import { repeatsMember } from './strict-json.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -66,17 +67,6 @@ const ARRAYS = {
 }
 
 let failures = 0
-
-/**
- * Compares two strings by their UTF-8 bytes.
- *
- * @param left - One string.
- * @param right - The other.
- * @returns Their order.
- */
-function byBytes(left, right) {
-  return Buffer.compare(Buffer.from(left), Buffer.from(right))
-}
 
 /**
  * Report one failure.
@@ -199,7 +189,7 @@ const expected = new Map(KINDS.map(kind => [kind, new Map()]))
  * @param evidence - The evidence IDs.
  */
 function expect(kind, id, evidence) {
-  expected.get(kind).set(id, [...new Set(evidence)].sort(byBytes))
+  expected.get(kind).set(id, [...new Set(evidence)].sort(compareText))
 }
 // Each Resolver Case's expected outcome fixtures, read once for the
 // Findings.
@@ -352,7 +342,7 @@ for (const record of report.records ?? []) {
   }
   of.set(id, record)
   const want = expected.get(kind).get(id)
-  const evidence = [...(record.evidence ?? [])].sort(byBytes)
+  const evidence = [...(record.evidence ?? [])].sort(compareText)
   const status = record.verificationStatus
   const classes = record.classes
   if (want === undefined || want.length === 0 || !isDeepStrictEqual(evidence, want)) {
