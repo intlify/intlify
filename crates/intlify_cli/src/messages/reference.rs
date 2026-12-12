@@ -942,9 +942,7 @@ fn external_snapshot_observation(snapshots: &[ExternalArtifactSnapshot]) -> Vec<
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::ops::Deref;
-    use std::path::{Path, PathBuf};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::path::Path;
 
     use intlify_contract::{
         ArtifactNamespace, CatalogScopeId, CatalogScopeName, LinkLimitCounter, LinkLimits,
@@ -957,40 +955,10 @@ mod tests {
         produce_reference_inventory, MessageLinkCache, ReferenceParticipant, ReferenceSourceFailure,
     };
     use crate::messages::validate_messages_config;
+    use crate::test_support::TempRoot;
 
     const ZERO_REFERENCES: &[u8] =
         include_bytes!("../../../intlify_contract/fixtures/reference/v0.1/zero-references.json");
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new(name: &str) -> Self {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("system clock should be after the epoch")
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "intlify-message-reference-{name}-{}-{unique}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&path).expect("temporary project root should be created");
-            Self(path)
-        }
-    }
-
-    impl Deref for TempRoot {
-        type Target = Path;
-
-        fn deref(&self) -> &Self::Target {
-            &self.0
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn write(root: &Path, relative: &str, bytes: impl AsRef<[u8]>) {
         let path = root.join(relative);

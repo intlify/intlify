@@ -14,6 +14,8 @@ mod difference;
 mod error;
 mod inspection;
 mod manifest;
+#[cfg(test)]
+mod test_support;
 mod transaction;
 
 use std::path::Path;
@@ -227,16 +229,12 @@ fn finish_stage(
 
 #[cfg(test)]
 mod tests {
+    use super::test_support::{target, TempProject};
+    use crate::test_support::export_artifact;
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use intlify_contract::{LinkLimits, Locale};
-    use intlify_export::{
-        ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
-        ExportArtifactPath, ExportArtifactPayload, ExportArtifactSet, ExportMediaType,
-    };
-    use intlify_linker::{DynamicReferenceMode, LinkPolicy, PlacementPolicy};
-    use tempfile::{Builder, TempDir};
+    use intlify_export::{ExportArtifact, ExportArtifactSet};
 
     use super::difference::{ArtifactChangedComponent, CheckDifference};
     use super::error::{
@@ -245,72 +243,10 @@ mod tests {
     };
     use super::manifest::{CheckedOutputManifest, OUTPUT_MANIFEST_BASENAME};
     use super::PreparedOutput;
-    use crate::messages::delivery::{
-        BuiltInExporterId, DeliveryTargetInput, ResolvedDeliveryTarget, ResolvedDeliveryTargets,
-    };
-
-    struct TempProject(TempDir);
-
-    impl TempProject {
-        fn new() -> Self {
-            Self(
-                Builder::new()
-                    .prefix("intlify-output-inspection-")
-                    .tempdir()
-                    .unwrap(),
-            )
-        }
-
-        fn path(&self) -> &Path {
-            self.0.path()
-        }
-
-        fn output(&self) -> PathBuf {
-            self.path().join("generated/messages")
-        }
-    }
-
-    fn policy() -> LinkPolicy {
-        LinkPolicy::try_new(
-            vec![Locale::try_new("en").unwrap()],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            DynamicReferenceMode::Compat,
-            PlacementPolicy::Duplicate,
-            &LinkLimits::default(),
-        )
-        .unwrap()
-    }
-
-    fn target() -> ResolvedDeliveryTarget {
-        ResolvedDeliveryTargets::try_new(
-            &[DeliveryTargetInput::new(
-                "web",
-                "esm",
-                "generated/messages",
-                &[],
-                None,
-            )],
-            &policy(),
-        )
-        .unwrap()
-        .targets()[0]
-            .clone()
-    }
+    use crate::messages::delivery::BuiltInExporterId;
 
     fn artifact(path: &[&str], kind: &str, media: &str, payload: &[u8]) -> ExportArtifact {
-        ExportArtifact::new(
-            ExportArtifactPath::try_new(path.iter().copied()).unwrap(),
-            ExportArtifactKind::try_new(kind).unwrap(),
-            ExportArtifactFormatVersion::DRAFT_V0_1,
-            ExportArtifactPayload::try_new(payload.to_vec()).unwrap(),
-            ExportArtifactMetadata::try_new(
-                Some(ExportMediaType::try_new(media).unwrap()),
-                Vec::new(),
-            )
-            .unwrap(),
-        )
+        export_artifact(path, kind, Some(media), payload)
     }
 
     fn loader_set(payload: &[u8]) -> ExportArtifactSet {

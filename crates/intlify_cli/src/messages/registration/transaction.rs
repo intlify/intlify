@@ -2850,17 +2850,13 @@ fn required_capability(
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::{target, TempProject};
+    use crate::test_support::esm_module;
     use std::cell::{Cell, RefCell};
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
-    use intlify_contract::{LinkLimits, Locale};
-    use intlify_export::{
-        ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
-        ExportArtifactPath, ExportArtifactPayload, ExportArtifactSet, ExportMediaType,
-    };
-    use intlify_linker::{DynamicReferenceMode, LinkPolicy, PlacementPolicy};
-    use tempfile::{Builder, TempDir};
+    use intlify_export::ExportArtifactSet;
 
     #[cfg(windows)]
     use super::write_output_with_transaction_id_source;
@@ -2869,40 +2865,13 @@ mod tests {
         NoTransactionHooks, OutputRootControlId, TransactionHooks, TransactionId,
         WriteRegistrationOutcome, WriteRegistrationStatus,
     };
-    use crate::messages::delivery::{
-        DeliveryTargetInput, ResolvedDeliveryTarget, ResolvedDeliveryTargets,
-    };
+    use crate::messages::delivery::ResolvedDeliveryTarget;
     use crate::messages::registration::error::{
         OutputRegistrationError, OutputRegistrationErrorEvidence, OutputState,
         UnsupportedCapabilityEvidence,
     };
     use crate::messages::registration::manifest::OUTPUT_MANIFEST_BASENAME;
     use crate::messages::registration::PreparedOutput;
-
-    struct TempProject(TempDir);
-
-    impl TempProject {
-        fn new() -> Self {
-            Self(
-                Builder::new()
-                    .prefix("intlify-output-transaction-")
-                    .tempdir()
-                    .unwrap(),
-            )
-        }
-
-        fn path(&self) -> &Path {
-            self.0.path()
-        }
-
-        fn output(&self) -> PathBuf {
-            self.path().join("generated/messages")
-        }
-
-        fn output_parent(&self) -> PathBuf {
-            self.path().join("generated")
-        }
-    }
 
     #[cfg(not(windows))]
     #[test]
@@ -2952,54 +2921,11 @@ mod tests {
         assert!(!project.output().exists());
     }
 
-    fn policy() -> LinkPolicy {
-        LinkPolicy::try_new(
-            vec![Locale::try_new("en").unwrap()],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            DynamicReferenceMode::Compat,
-            PlacementPolicy::Duplicate,
-            &LinkLimits::default(),
-        )
-        .unwrap()
-    }
-
-    fn target() -> ResolvedDeliveryTarget {
-        ResolvedDeliveryTargets::try_new(
-            &[DeliveryTargetInput::new(
-                "web",
-                "esm",
-                "generated/messages",
-                &[],
-                None,
-            )],
-            &policy(),
-        )
-        .unwrap()
-        .targets()[0]
-            .clone()
-    }
-
-    fn artifact(path: &[&str], payload: &[u8]) -> ExportArtifact {
-        ExportArtifact::new(
-            ExportArtifactPath::try_new(path.iter().copied()).unwrap(),
-            ExportArtifactKind::try_new("dev.intlify/esm-module").unwrap(),
-            ExportArtifactFormatVersion::DRAFT_V0_1,
-            ExportArtifactPayload::try_new(payload.to_vec()).unwrap(),
-            ExportArtifactMetadata::try_new(
-                Some(ExportMediaType::try_new("text/javascript").unwrap()),
-                Vec::new(),
-            )
-            .unwrap(),
-        )
-    }
-
     fn artifact_set(records: &[(&[&str], &[u8])]) -> ExportArtifactSet {
         ExportArtifactSet::try_new(
             records
                 .iter()
-                .map(|(path, payload)| artifact(path, payload))
+                .map(|(path, payload)| esm_module(path, payload))
                 .collect(),
         )
         .unwrap()

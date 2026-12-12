@@ -676,8 +676,9 @@ fn usize_to_u64(value: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use intlify_contract::{LinkLimits, Locale};
-    use intlify_linker::{DynamicReferenceMode, LinkPolicy, PlacementPolicy};
+    use crate::test_support::link_policy;
+    use intlify_contract::Locale;
+    use intlify_linker::LinkPolicy;
 
     use super::{
         BuiltInExporterId, CheckedEagerLocales, DeliveryOutputRoot, DeliveryOutputRootError,
@@ -686,21 +687,8 @@ mod tests {
         EagerLocalesError, ResolvedDeliveryTargets,
     };
 
-    fn locale(value: &str) -> Locale {
-        Locale::try_new(value).unwrap()
-    }
-
     fn policy(locales: &[&str]) -> LinkPolicy {
-        LinkPolicy::try_new(
-            locales.iter().map(|value| locale(value)).collect(),
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            DynamicReferenceMode::Compat,
-            PlacementPolicy::Duplicate,
-            &LinkLimits::default(),
-        )
-        .unwrap()
+        link_policy(locales, Vec::new())
     }
 
     fn input<'a>(
