@@ -153,6 +153,61 @@ pub(crate) fn sorted_members(
     Ok(members)
 }
 
+/// Refuse a scope larger than the unit bound. Both the declared membership and
+/// what was supplied are bounded before either is sorted, so no caller-sized
+/// work happens ahead of the check.
+pub(crate) fn bounded(
+    membership: usize,
+    supplied: usize,
+    limits: &JsAuthoringLimits,
+) -> Result<(), ProducerFailure> {
+    if membership as u64 > limits.units || supplied as u64 > limits.units {
+        return Err(ProducerFailure::Limit(JsLimitKind::Units));
+    }
+    Ok(())
+}
+
+/// Put what was supplied in unit order, refusing a unit supplied twice.
+pub(crate) fn sorted_by_unit<T>(
+    items: &[T],
+    unit: impl Fn(&T) -> &Token,
+) -> Result<Vec<&T>, ProducerFailure> {
+    let mut sorted: Vec<&T> = items.iter().collect();
+    sorted.sort_unstable_by(|left, right| unit(left).cmp(unit(right)));
+    if let Some(pair) = sorted
+        .windows(2)
+        .find(|pair| unit(pair[0]) == unit(pair[1]))
+    {
+        return Err(ProducerFailure::DuplicateUnit {
+            unit: unit(pair[0]).clone(),
+        });
+    }
+    Ok(sorted)
+}
+
+/// Refuse a complete scope that leaves a member out. Everything supplied is a
+/// distinct member by the time this runs, so a member is missing exactly when
+/// nothing supplied names it.
+pub(crate) fn missing_member<T>(
+    completeness: Completeness,
+    members: &[&UnitMember],
+    supplied: &[&T],
+    unit: impl Fn(&T) -> &Token,
+) -> Result<(), ProducerFailure> {
+    if completeness == Completeness::Complete {
+        if let Some(missing) = members.iter().find(|member| {
+            supplied
+                .binary_search_by(|item| unit(item).cmp(&member.unit))
+                .is_err()
+        }) {
+            return Err(ProducerFailure::MissingMember {
+                unit: missing.unit.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Return whether a snapshot is a member of the sorted membership at its own
 /// revision.
 pub(crate) fn is_member(members: &[&UnitMember], snapshot: &SourceSnapshot) -> bool {
@@ -180,24 +235,9 @@ pub fn admit_units<'b>(
     limits: &JsAuthoringLimits,
 ) -> Result<Vec<AdmittedUnit<'b>>, ProducerFailure> {
     check_invocation(context, profile)?;
-    // Both lists are bounded before either is sorted, so no caller-sized work
-    // happens ahead of the check.
-    if membership.len() as u64 > limits.units || units.len() as u64 > limits.units {
-        return Err(ProducerFailure::Limit(JsLimitKind::Units));
-    }
-
+    bounded(membership.len(), units.len(), limits)?;
     let members = sorted_members(membership)?;
-
-    let mut supplied: Vec<&SourceUnit<'b>> = units.iter().collect();
-    supplied.sort_unstable_by(|left, right| left.snapshot.unit().cmp(right.snapshot.unit()));
-    if let Some(pair) = supplied
-        .windows(2)
-        .find(|pair| pair[0].snapshot.unit() == pair[1].snapshot.unit())
-    {
-        return Err(ProducerFailure::DuplicateUnit {
-            unit: pair[0].snapshot.unit().clone(),
-        });
-    }
+    let supplied = sorted_by_unit(units, |unit| unit.snapshot.unit())?;
 
     let mut grammars = Vec::with_capacity(supplied.len());
     let mut total = 0_u64;
@@ -224,19 +264,9 @@ pub fn admit_units<'b>(
         grammars.push(grammar);
     }
 
-    if completeness == Completeness::Complete {
-        // Every supplied unit is a distinct member by now, so a complete scope
-        // is missing a member exactly when some member has no supplied unit.
-        if let Some(missing) = members.iter().find(|member| {
-            supplied
-                .binary_search_by(|unit| unit.snapshot.unit().cmp(&member.unit))
-                .is_err()
-        }) {
-            return Err(ProducerFailure::MissingMember {
-                unit: missing.unit.clone(),
-            });
-        }
-    }
+    missing_member(completeness, &members, &supplied, |unit| {
+        unit.snapshot.unit()
+    })?;
 
     supplied
         .into_iter()

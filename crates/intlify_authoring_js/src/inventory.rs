@@ -29,9 +29,12 @@ use intlify_authoring::{
 
 use crate::analysis::UnitAnalysis;
 use crate::failure::ProducerFailure;
-use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::limits::JsAuthoringLimits;
 use crate::profile::JsAuthoringProfile;
-use crate::unit::{check_invocation, is_member, sorted_members, UnitMember};
+use crate::unit::{
+    bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
+    UnitMember,
+};
 
 /// A checked inventory, and whether it covers its whole declared scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,21 +131,9 @@ pub fn assemble_inventory(
     limits: &JsAuthoringLimits,
 ) -> Result<AssembledInventory, ProducerFailure> {
     check_invocation(context, profile)?;
-    if membership.len() as u64 > limits.units || analyses.len() as u64 > limits.units {
-        return Err(ProducerFailure::Limit(JsLimitKind::Units));
-    }
+    bounded(membership.len(), analyses.len(), limits)?;
     let members = sorted_members(membership)?;
-
-    let mut read: Vec<&UnitAnalysis> = analyses.iter().collect();
-    read.sort_unstable_by(|left, right| left.source().unit().cmp(right.source().unit()));
-    if let Some(pair) = read
-        .windows(2)
-        .find(|pair| pair[0].source().unit() == pair[1].source().unit())
-    {
-        return Err(ProducerFailure::DuplicateUnit {
-            unit: pair[0].source().unit().clone(),
-        });
-    }
+    let read = sorted_by_unit(analyses, |analysis| analysis.source().unit())?;
     for analysis in &read {
         let source = analysis.source();
         let unit = || source.unit().clone();
@@ -156,18 +147,9 @@ pub fn assemble_inventory(
             return Err(ProducerFailure::NotAMember { unit: unit() });
         }
     }
-    if completeness == Completeness::Complete {
-        // Every analysis is a distinct member by now, so a complete scope is
-        // missing a member exactly when some member has no analysis.
-        if let Some(missing) = members.iter().find(|member| {
-            read.binary_search_by(|analysis| analysis.source().unit().cmp(member.unit()))
-                .is_err()
-        }) {
-            return Err(ProducerFailure::MissingMember {
-                unit: missing.unit().clone(),
-            });
-        }
-    }
+    missing_member(completeness, &members, &read, |analysis| {
+        analysis.source().unit()
+    })?;
 
     // Each unit stayed within these bounds on its own; the invocation is
     // bounded by them as a whole.
