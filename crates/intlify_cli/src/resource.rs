@@ -201,9 +201,7 @@ fn insert_site(details: &mut Map<String, Value>, source: Option<&str>, site: &Re
     let source = source.expect("resource processing sites require the original host source");
     let offset = site.span().start();
     assert!(
-        usize::try_from(offset)
-            .ok()
-            .is_some_and(|offset| offset <= source.len()),
+        usize::try_from(offset).is_ok_and(|offset| offset <= source.len()),
         "published resource sites stay within the original host source"
     );
     let (line, column) = one_site_location(source, offset);

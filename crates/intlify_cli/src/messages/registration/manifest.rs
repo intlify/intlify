@@ -195,21 +195,25 @@ impl Blake3Fingerprint {
     }
 
     pub(super) fn from_lower_hex(value: &str) -> Option<Self> {
-        if value.len() != 64 {
-            return None;
-        }
-        let mut digest = [0_u8; 32];
-        for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
-            let high = lower_hex_value(pair[0])?;
-            let low = lower_hex_value(pair[1])?;
-            digest[index] = (high << 4) | low;
-        }
-        Some(Self(digest))
+        parse_lower_hex::<32>(value).map(Self)
     }
 
     pub(super) const fn as_bytes(self) -> [u8; 32] {
         self.0
     }
+}
+
+/// Decode exactly `N` bytes written as `2 * N` lowercase hexadecimal digits.
+pub(super) fn parse_lower_hex<const N: usize>(value: &str) -> Option<[u8; N]> {
+    let (pairs, rest) = value.as_bytes().as_chunks::<2>();
+    if pairs.len() != N || !rest.is_empty() {
+        return None;
+    }
+    let mut bytes = [0_u8; N];
+    for (byte, pair) in bytes.iter_mut().zip(pairs) {
+        *byte = (lower_hex_value(pair[0])? << 4) | lower_hex_value(pair[1])?;
+    }
+    Some(bytes)
 }
 
 fn lower_hex_value(byte: u8) -> Option<u8> {
