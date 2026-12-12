@@ -17,6 +17,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use intlify_dev_support::{pretty_json, settle, Comparison, Mode};
+
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     intent_revision, resolve_declarations, AnalysisWorkspace, AuthoringContext, AuthoringLimits,
@@ -199,7 +201,9 @@ fn vector(id: &str, note: &str, same: &[&str], artifact: &InventoryArtifact) -> 
 }
 
 fn main() -> ExitCode {
-    let write = matches!(std::env::args().nth(1).as_deref(), Some("--write"));
+    let Some(mode) = Mode::from_env("generate_inventory_vectors") else {
+        return ExitCode::FAILURE;
+    };
     let context = TestContext::builder(
         owner(),
         SurfaceVocabulary::new(["checkout", "nav"]).expect("a vocabulary"),
@@ -237,43 +241,12 @@ fn main() -> ExitCode {
         "projectionSpecification": intlify_authoring::projection_specification(),
         "vectors": vectors,
     });
-    let mut rendered = serde_json::to_string_pretty(&document).expect("serializable document");
-    rendered.push('\n');
-
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ARTIFACT);
-    let committed = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    if write {
-        if committed.as_ref() == Some(&document) {
-            println!("{} is already fresh", path.display());
-            return ExitCode::SUCCESS;
-        }
-        if let Some(parent) = path.parent() {
-            if let Err(error) = std::fs::create_dir_all(parent) {
-                eprintln!("could not create {}: {error}", parent.display());
-                return ExitCode::FAILURE;
-            }
-        }
-        return match std::fs::write(&path, rendered) {
-            Ok(()) => {
-                println!("wrote {}", path.display());
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("could not write {}: {error}", path.display());
-                ExitCode::FAILURE
-            }
-        };
-    }
-    match committed {
-        Some(committed) if committed == document => {
-            println!("{} is fresh", path.display());
-            ExitCode::SUCCESS
-        }
-        _ => {
-            eprintln!("{} is stale; rerun with --write", path.display());
-            ExitCode::FAILURE
-        }
-    }
+    settle(
+        mode,
+        &path,
+        pretty_json(&document).as_bytes(),
+        Comparison::Json,
+    )
+    .into()
 }

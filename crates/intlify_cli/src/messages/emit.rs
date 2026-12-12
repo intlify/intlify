@@ -29,6 +29,7 @@ use self::report::{
     ReducedSummary, WriteSummary,
 };
 use super::delivery::{DeliveryTargetSelectionError, ResolvedDeliveryTarget};
+use super::evidence::{portable_path_label, source_path_label, source_value};
 use super::exporter_registry::BuiltInExporterRegistry;
 use super::observation::{
     MessageBenchmarkObserver, MessageBenchmarkStage, NoopMessageBenchmarkObserver,
@@ -615,12 +616,12 @@ fn reference_source_error(failure: &ReferenceSourceFailure) -> OperationalError 
             host_primary,
             error,
             ..
-        } => artifact_contract_error(error, &portable_path_string(host_primary)),
+        } => artifact_contract_error(error, &portable_path_label(host_primary)),
     }
 }
 
 fn producer_failure_error(failure: &JsProducerFailure) -> OperationalError {
-    let path = portable_source_path(failure.source());
+    let path = source_path_label(failure.source());
     let mut evidence = serde_json::Map::new();
     evidence.insert(
         "producer".to_owned(),
@@ -634,7 +635,7 @@ fn producer_failure_error(failure: &JsProducerFailure) -> OperationalError {
         "reason".to_owned(),
         Value::String(failure.reason().as_str().to_owned()),
     );
-    evidence.insert("source".to_owned(), source_identity_value(failure.source()));
+    evidence.insert("source".to_owned(), source_value(failure.source()));
     if let Some(span) = failure.span() {
         evidence.insert(
             "span".to_owned(),
@@ -779,25 +780,6 @@ fn target_selection_error(
             "target": operand.unwrap_or_default(),
         }))),
     }
-}
-
-fn source_identity_value(source: &intlify_contract::SourceDocumentIdentity) -> Value {
-    json!({
-        "namespace": { "kind": source.namespace().as_str() },
-        "path": source.path().segments().iter().map(intlify_contract::PortablePathSegment::as_str).collect::<Vec<_>>(),
-    })
-}
-
-fn portable_source_path(source: &intlify_contract::SourceDocumentIdentity) -> String {
-    portable_path_string(source.path())
-}
-
-fn portable_path_string(path: &intlify_contract::PortableRelativePath) -> String {
-    path.segments()
-        .iter()
-        .map(intlify_contract::PortablePathSegment::as_str)
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 fn count(value: usize) -> u64 {

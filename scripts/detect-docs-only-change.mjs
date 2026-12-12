@@ -31,6 +31,7 @@ export const testedDesignDocuments = new Set([])
 export const configTestInputs = [
   'crates/intlify_config/',
   'crates/intlify_config_memory_bench/',
+  'crates/intlify_dev_support/',
   'crates/intlify_locale_icu4x/',
   'crates/intlify_measurement/',
   'crates/intlify_shared_json/',

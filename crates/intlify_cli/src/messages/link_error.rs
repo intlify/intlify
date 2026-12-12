@@ -6,15 +6,17 @@
 //! The adapter preserves checked identities and closed variant names while
 //! excluding Rust debug output and implementation-specific source chains.
 
-use intlify_contract::{
-    ArtifactNamespace, CatalogScopeId, DeliveryUnitId, LinkLimitEvidence, LinkLimitObservation,
-    MessageSelector, ReferenceArtifactIdentity, SourceDocumentIdentity,
-};
+use intlify_contract::{LinkLimitEvidence, LinkLimitObservation};
 use intlify_linker::{
     ArtifactContractSubject, ArtifactKind, ConfiguredRootIdentity, DeliveryEdgeEndpoint,
-    InvalidRequestError, ResolvedCatalogScopeId, ScopeEndpoint, ScopeUse, UnsupportedContractError,
+    InvalidRequestError, ScopeEndpoint, ScopeUse, UnsupportedContractError,
 };
 use serde_json::{json, Value};
+
+use super::evidence::{
+    delivery_unit_value, reference_artifact_value, resolved_scope_value, scope_value,
+    selector_value, source_value,
+};
 
 pub(super) fn invalid_request_value(error: &InvalidRequestError) -> Value {
     match error {
@@ -128,7 +130,7 @@ pub(super) fn invalid_request_value(error: &InvalidRequestError) -> Value {
         }
         InvalidRequestError::DuplicateReferenceArtifact(identity) => json!({
             "reason": "duplicate_reference_artifact",
-            "artifact": reference_identity_value(identity),
+            "artifact": reference_artifact_value(identity),
         }),
         InvalidRequestError::DuplicateDefinitionArtifact(source) => json!({
             "reason": "duplicate_definition_artifact",
@@ -161,7 +163,7 @@ pub(super) fn invalid_request_value(error: &InvalidRequestError) -> Value {
             delivery_unit,
         } => json!({
             "reason": "missing_reference_delivery_unit",
-            "artifact": reference_identity_value(artifact),
+            "artifact": reference_artifact_value(artifact),
             "deliveryUnit": delivery_unit_value(delivery_unit),
         }),
         InvalidRequestError::ConfiguredRootRequiresDeliveryUnit => {
@@ -227,70 +229,17 @@ fn configured_root_value(root: &ConfiguredRootIdentity) -> Value {
     })
 }
 
-fn selector_value(selector: &MessageSelector) -> Value {
-    match selector {
-        MessageSelector::Exact(key) => json!({ "kind": "exact", "key": key.as_str() }),
-        MessageSelector::Prefix(prefix) => {
-            json!({ "kind": "prefix", "prefix": prefix.as_str() })
-        }
-        MessageSelector::Pattern(pattern) => {
-            json!({ "kind": "pattern", "pattern": pattern.as_str() })
-        }
-        MessageSelector::AllInScope => json!({ "kind": "all-in-scope" }),
-        MessageSelector::UnboundedDynamic => json!({ "kind": "unbounded-dynamic" }),
-    }
-}
-
 fn artifact_subject_value(subject: &ArtifactContractSubject) -> Value {
     match subject {
         ArtifactContractSubject::Reference(identity) => json!({
             "kind": "reference",
-            "identity": reference_identity_value(identity),
+            "identity": reference_artifact_value(identity),
         }),
         ArtifactContractSubject::Definition(source) => json!({
             "kind": "definition",
             "source": source_value(source),
         }),
     }
-}
-
-fn reference_identity_value(identity: &ReferenceArtifactIdentity) -> Value {
-    json!({
-        "namespace": namespace_value(identity.namespace()),
-        "segments": identity.segments().iter().map(intlify_contract::ReferenceArtifactSegment::as_str).collect::<Vec<_>>(),
-    })
-}
-
-fn source_value(source: &SourceDocumentIdentity) -> Value {
-    json!({
-        "namespace": namespace_value(source.namespace()),
-        "path": source.path().segments().iter().map(intlify_contract::PortablePathSegment::as_str).collect::<Vec<_>>(),
-    })
-}
-
-fn resolved_scope_value(scope: &ResolvedCatalogScopeId) -> Value {
-    scope_value(scope.as_catalog_scope())
-}
-
-fn scope_value(scope: &CatalogScopeId) -> Value {
-    json!({
-        "namespace": namespace_value(scope.namespace()),
-        "name": scope.name().as_str(),
-    })
-}
-
-fn namespace_value(namespace: ArtifactNamespace) -> Value {
-    json!({ "kind": namespace.as_str() })
-}
-
-fn delivery_unit_value(delivery_unit: &DeliveryUnitId) -> Value {
-    Value::Array(
-        delivery_unit
-            .segments()
-            .iter()
-            .map(|segment| Value::String(segment.as_str().to_owned()))
-            .collect(),
-    )
 }
 
 const fn scope_endpoint_token(endpoint: ScopeEndpoint) -> &'static str {

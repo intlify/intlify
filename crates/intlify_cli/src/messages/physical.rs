@@ -11,7 +11,6 @@
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -23,6 +22,9 @@ use intlify_resource::ProjectRelativeResourcePath;
 use serde_json::{json, Map, Value};
 
 use crate::error::OperationalError;
+use crate::paths::{
+    compare_directory_results, exact_slash_path, inspect_physical_identity, normalized_io_kind,
+};
 
 /// One representable regular-file candidate discovered beneath the project root.
 #[derive(Debug)]
@@ -339,17 +341,6 @@ fn unix_changed_nanos(metadata: &Metadata) -> i128 {
     i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec())
 }
 
-pub(crate) fn inspect_physical_identity(path: &Path) -> io::Result<FileId> {
-    let metadata = fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::IsADirectory,
-            "selected project inventory participant is not a file",
-        ));
-    }
-    file_id::get_file_id(path)
-}
-
 fn project_relative_resource_path(
     project_root: &Path,
     path: &Path,
@@ -365,37 +356,6 @@ fn project_relative_label(project_root: &Path, path: &Path) -> Option<String> {
         return Some(".".to_owned());
     }
     exact_slash_path(relative)
-}
-
-fn exact_slash_path(path: &Path) -> Option<String> {
-    let mut normalized = String::new();
-    for component in path.components() {
-        use std::path::Component;
-        match component {
-            Component::Prefix(prefix) => {
-                normalized.push_str(&prefix.as_os_str().to_str()?.replace('\\', "/"));
-            }
-            Component::RootDir => {
-                if !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-            }
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normalized.is_empty() && !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-                normalized.push_str("..");
-            }
-            Component::Normal(part) => {
-                if !normalized.is_empty() && !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-                normalized.push_str(part.to_str()?);
-            }
-        }
-    }
-    Some(normalized)
 }
 
 /// Compare slash-separated portable paths segment by segment by exact UTF-8.
@@ -434,37 +394,6 @@ pub(crate) fn portable_path(path: &str) -> Result<PortableRelativePath, ValueCon
             .map(PortablePathSegment::try_new)
             .collect::<Result<Vec<_>, _>>()?,
     )
-}
-
-fn compare_directory_results(
-    left: &Result<fs::DirEntry, io::Error>,
-    right: &Result<fs::DirEntry, io::Error>,
-) -> Ordering {
-    match (left, right) {
-        (Ok(left), Ok(right)) => compare_native_os_str(&left.file_name(), &right.file_name()),
-        (Ok(_), Err(_)) => Ordering::Less,
-        (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => Ordering::Equal,
-    }
-}
-
-#[cfg(unix)]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    use std::os::unix::ffi::OsStrExt;
-
-    left.as_bytes().cmp(right.as_bytes())
-}
-
-#[cfg(windows)]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    use std::os::windows::ffi::OsStrExt;
-
-    left.encode_wide().cmp(right.encode_wide())
-}
-
-#[cfg(not(any(unix, windows)))]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    left.as_encoded_bytes().cmp(right.as_encoded_bytes())
 }
 
 fn directory_read_error(path: Option<&str>, error: &io::Error) -> OperationalError {
@@ -537,14 +466,4 @@ fn io_details(error: &io::Error) -> Map<String, Value> {
         details.insert("rawOsError".to_owned(), json!(raw_os_error));
     }
     details
-}
-
-fn normalized_io_kind(error: &io::Error) -> &'static str {
-    match error.kind() {
-        io::ErrorKind::NotFound => "not_found",
-        io::ErrorKind::PermissionDenied => "permission_denied",
-        io::ErrorKind::IsADirectory => "not_file",
-        io::ErrorKind::NotADirectory => "not_directory",
-        _ => "unknown",
-    }
 }

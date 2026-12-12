@@ -32,24 +32,22 @@ intlify_authoring = { path = "../intlify_authoring" }
 # reader the shared crate uses, and sealing an inventory reports its encoding
 # failures. Both crates are already in its dependency graph.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
-serde_json = "1.0.106"
-# Keep the exact pins aligned with intlify_producer_js, because Oxc crates
-# share internal API contracts and upgrading one without the other breaks both.
-oxc_allocator = "=0.141.0"
-oxc_ast = "=0.141.0"
-oxc_ast_visit = "=0.141.0"
-oxc_diagnostics = "=0.141.0"
-# The default feature validates regular expression literals, whose syntax
-# errors are early errors a conforming host rejects.
-oxc_parser = "=0.141.0"
-oxc_semantic = "=0.141.0"
-oxc_span = "=0.141.0"
+serde_json = { workspace = true }
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_ast_visit = { workspace = true }
+oxc_diagnostics = { workspace = true }
+# The `regular_expression` feature validates regular expression literals,
+# whose syntax errors are early errors a conforming host rejects.
+oxc_parser = { workspace = true, features = ["regular_expression"] }
+oxc_semantic = { workspace = true }
+oxc_span = { workspace = true }
 # The owner-neutral 026 records and the owner run that captures and seals them,
 # with the derives this owner's own record fragments need. Ordinary consumers
 # never build any of them.
 intlify_measurement = { path = "../intlify_measurement", features = ["owner-run"], optional = true }
-schemars = { version = "1.0", features = ["derive"], optional = true }
-serde = { version = "1", features = ["derive"], optional = true }
+schemars = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The only context this phase admits is the explicitly test-owned one. Enabling
@@ -57,8 +55,8 @@ serde = { version = "1", features = ["derive"], optional = true }
 intlify_authoring = { path = "../intlify_authoring", features = ["test-context"] }
 # Fixtures name their bytes by digest, as a caller would.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
-serde = { version = "1", features = ["derive"] }
-tempfile = "3"
+serde = { workspace = true }
+tempfile = { workspace = true }
 
 [[bench]]
 name = "authoring_js_discovery"

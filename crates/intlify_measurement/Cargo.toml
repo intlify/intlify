@@ -31,21 +31,21 @@ allocation-counter = ["acquisition", "dep:allocation-counter"]
 # digests, and bounded strict reading. The digest feature is required here
 # because every common record carries an integrity digest.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
-schemars = { version = "1.0", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
 # Fresh instance identities only; no timestamp, PID, hostname, or caller input.
 # These records are representation, not acquisition, so they are portable: the
 # clock and system views that are POSIX-only stay with the owner that acquires
 # them.
-getrandom = { version = "=0.4.3" }
+getrandom = { workspace = true }
 # The owner-run native checksum algorithm. Every owner frames its own values
 # under its own label, so one algorithm does not make two owners' checksums
 # comparable.
-blake3 = { version = "=1.8.7", optional = true }
+blake3 = { workspace = true, optional = true }
 # Thread-local counts of the bytes requested through the global allocator, by
 # `Layout`. Reachable only through the non-default allocation-counter feature.
-allocation-counter = { version = "=0.8.1", optional = true }
+allocation-counter = { workspace = true, optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Locked safe clock and kernel-view APIs, for acquisition only.
@@ -53,6 +53,4 @@ rustix = { version = "=1.1.5", features = ["system", "time"], optional = true }
 
 [dev-dependencies]
 # Independent Draft 7 oracle; no HTTP/file retrieval, TLS, or IDNA/ICU data.
-# Exactly the version every other crate's schema tests use: two oracles would
-# be two answers about whether a generated schema admits a record.
-jsonschema = { version = "=0.56.0", default-features = false }
+jsonschema = { workspace = true }

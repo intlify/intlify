@@ -6,7 +6,8 @@
 //! A generated schema is representation data. It admits no record on its own:
 //! integrity, binding, and inventory remain separate checks.
 
-use schemars::{generate::SchemaSettings, JsonSchema, Schema};
+pub use intlify_shared_json::schema::draft7_schema;
+use schemars::{JsonSchema, Schema};
 use serde_json::Value;
 
 /// Generate a record's Draft 7 schema under the exact name it is known by.
@@ -18,18 +19,6 @@ pub fn draft7_record_schema<T: JsonSchema>(title: &str) -> Result<Value, serde_j
     let mut value = draft7_schema::<T>()?;
     if let Some(object) = value.as_object_mut() {
         object.insert("title".to_owned(), Value::String(title.to_owned()));
-    }
-    Ok(value)
-}
-
-/// Generate one model's Draft 7 schema without the generator-only root `$id`.
-pub fn draft7_schema<T: JsonSchema>() -> Result<Value, serde_json::Error> {
-    let root = SchemaSettings::draft07()
-        .into_generator()
-        .into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(root)?;
-    if let Some(object) = value.as_object_mut() {
-        object.remove("$id");
     }
     Ok(value)
 }
@@ -83,6 +72,7 @@ fn admits_null(member: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use schemars::generate::SchemaSettings;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
 

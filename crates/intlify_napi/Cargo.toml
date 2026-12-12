@@ -15,11 +15,11 @@ crate-type = ["cdylib", "rlib"]
 # under the experimental, test-owned workflow, so the binding is private to
 # the repository.
 intlify_workflow = { path = "../intlify_workflow" }
-napi = { version = "3", default-features = false }
-napi-derive = "3"
+napi = { workspace = true }
+napi-derive = { workspace = true }
 
 [build-dependencies]
-napi-build = "2"
+napi-build = { workspace = true }
 
 # The napi macros expand to unsafe code.
 [lints.rust]

@@ -27,12 +27,12 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
-blake3 = "=1.8.7"
+blake3 = { workspace = true }
 # Filesystem-capability crates are exact-pinned so their no-follow semantics cannot drift.
 cap-fs-ext = "=4.0.3"
 cap-std = "=4.0.3"
 file-id = "0.2"
-getrandom = "=0.4.3"
+getrandom = { workspace = true }
 glob = "0.3"
 intlify_config = { path = "../intlify_config" }
 intlify_contract = { path = "../intlify_contract" }
@@ -43,17 +43,17 @@ intlify_producer_js = { path = "../intlify_producer_js" }
 intlify_resource = { path = "../intlify_resource" }
 intlify_workflow = { path = "../intlify_workflow", optional = true }
 ox_mf2_parser = { path = "../ox_mf2_parser" }
-schemars = { version = "1.0", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1.0.106", features = ["arbitrary_precision", "preserve_order"] }
-unicode-normalization = "0.1"
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
+unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 # The identity tests read a message's revision as the authoring crate defines it.
 intlify_authoring = { path = "../intlify_authoring" }
 # The sync tests check that an imported translation links, as a build would.
 intlify_workflow = { path = "../intlify_workflow" }
-tempfile = "3"
+tempfile = { workspace = true }
 
 # The identity commands exist only with the experimental feature.
 [[test]]
@@ -65,4 +65,4 @@ name = "sync"
 required-features = ["experimental"]
 
 [build-dependencies]
-blake3 = "=1.8.7"
+blake3 = { workspace = true }

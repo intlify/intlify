@@ -8,15 +8,13 @@
 //! reconstructs common artifact types, enforces the independent wire ceiling,
 //! and keeps payload and manifest fingerprints in separate typed values.
 
-use std::fmt;
-
+use intlify_config::json::decode_unique_json;
 use intlify_export::{
     ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
     ExportArtifactPath, ExportArtifactPayload, ExportArtifactRelationship,
     ExportArtifactRelationshipKind, ExportArtifactSet, ExportError, ExportErrorKind,
     ExportMediaType, OutputLimitCounter,
 };
-use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::super::delivery::BuiltInExporterId;
@@ -537,105 +535,11 @@ fn usize_to_u64(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
+/// Decode one JSON value whose objects repeat no member. Any failure is an
+/// invalid manifest or control file; the callers check the size, the byte
+/// order mark and UTF-8 first.
 pub(super) fn parse_unique_json(source: &str) -> Result<Value, ManifestCodecError> {
-    let mut deserializer = serde_json::Deserializer::from_str(source);
-    UniqueJsonValueSeed
-        .deserialize(&mut deserializer)
-        .and_then(|value| {
-            deserializer.end()?;
-            Ok(value)
-        })
-        .map_err(|_| ManifestCodecError::invalid())
-}
-
-#[derive(Clone, Copy)]
-struct UniqueJsonValueSeed;
-
-struct UniqueJsonValueVisitor;
-
-impl<'de> DeserializeSeed<'de> for UniqueJsonValueSeed {
-    type Value = Value;
-
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        deserializer.deserialize_any(UniqueJsonValueVisitor)
-    }
-}
-
-impl<'de> Visitor<'de> for UniqueJsonValueVisitor {
-    type Value = Value;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a JSON value without duplicate object members")
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-        Ok(Value::Bool(value))
-    }
-
-    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-        Ok(Value::Number(value.into()))
-    }
-
-    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-        Ok(Value::Number(value.into()))
-    }
-
-    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
-    where
-        E: de::Error,
-    {
-        serde_json::Number::from_f64(value)
-            .map(Value::Number)
-            .ok_or_else(|| de::Error::custom("non-finite JSON number"))
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
-    where
-        E: de::Error,
-    {
-        Ok(Value::String(value.to_owned()))
-    }
-
-    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
-        Ok(Value::String(value))
-    }
-
-    fn visit_none<E>(self) -> Result<Self::Value, E> {
-        Ok(Value::Null)
-    }
-
-    fn visit_unit<E>(self) -> Result<Self::Value, E> {
-        Ok(Value::Null)
-    }
-
-    fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-    where
-        A: SeqAccess<'de>,
-    {
-        let mut values = Vec::new();
-        while let Some(value) = sequence.next_element_seed(UniqueJsonValueSeed)? {
-            values.push(value);
-        }
-        Ok(Value::Array(values))
-    }
-
-    fn visit_map<A>(self, mut object: A) -> Result<Self::Value, A::Error>
-    where
-        A: MapAccess<'de>,
-    {
-        let mut values = serde_json::Map::new();
-        while let Some(key) = object.next_key::<String>()? {
-            if values.contains_key(&key) {
-                return Err(de::Error::custom("duplicate object member"));
-            }
-            let value = object.next_value_seed(UniqueJsonValueSeed)?;
-            values.insert(key, value);
-        }
-        Ok(Value::Object(values))
-    }
+    decode_unique_json(source).map_err(|_| ManifestCodecError::invalid())
 }
 
 fn encode_manifest(manifest: &OutputManifest) -> Result<Box<[u8]>, ManifestCodecError> {

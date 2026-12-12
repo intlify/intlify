@@ -16,12 +16,12 @@ workspace = true
 intlify_authoring = { path = "../intlify_authoring" }
 # String literals in generated modules are written as JSON strings, which are
 # JavaScript string literals.
-serde_json = "1.0.106"
+serde_json = { workspace = true }
 # The application module is parsed again to find what the recognized sites
 # need around them: call arguments, the intrinsic import, and `render`.
-oxc_allocator = "=0.141.0"
-oxc_ast = "=0.141.0"
-oxc_ast_visit = "=0.141.0"
-oxc_diagnostics = "=0.141.0"
-oxc_parser = "=0.141.0"
-oxc_span = "=0.141.0"
+oxc_allocator = { workspace = true }
+oxc_ast = { workspace = true }
+oxc_ast_visit = { workspace = true }
+oxc_diagnostics = { workspace = true }
+oxc_parser = { workspace = true, features = ["regular_expression"] }
+oxc_span = { workspace = true }

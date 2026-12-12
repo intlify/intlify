@@ -1,0 +1,22 @@
+[package]
+name = "intlify_dev_support"
+version = "0.14.0-alpha.12"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# Contributor tooling only: the generators under the crates' `examples/` use
+# it as a development dependency, so no library or product build contains it.
+[dependencies]
+serde = { workspace = true }
+# A JSON artifact whose layout the repository formatter owns is compared by
+# its decoded value.
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

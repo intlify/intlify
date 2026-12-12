@@ -16,6 +16,7 @@ mod fmt;
 mod input;
 pub mod messages;
 mod output;
+mod paths;
 mod resource;
 pub mod schema;
 pub mod version;
