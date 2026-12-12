@@ -89,7 +89,7 @@ impl Grammar {
     /// Each goal is set explicitly. The parser's own TypeScript default decides
     /// between module and script from the source, which is the inference this
     /// registry exists to avoid.
-    pub(crate) const fn source_type(self) -> SourceType {
+    pub const fn source_type(self) -> SourceType {
         match self {
             Self::JsModule => SourceType::mjs(),
             Self::JsScript => SourceType::script(),

@@ -231,7 +231,7 @@ mod tests {
     use intlify_authoring_js::Grammar;
 
     use super::*;
-    use crate::sources::{snapshot_of, unit_of};
+    use crate::sources::{snapshot_of, unit_of, UnitKind};
 
     fn config() -> ProjectConfig {
         ProjectConfig {
@@ -249,7 +249,7 @@ mod tests {
         let config = config();
         CapturedUnit {
             path: path.to_owned(),
-            grammar: Grammar::TsModule,
+            kind: UnitKind::Script(Grammar::TsModule),
             bytes: text.as_bytes().to_vec(),
             snapshot: snapshot_of(
                 &config.owner,

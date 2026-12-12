@@ -30,13 +30,30 @@ use intlify_shared_json::encoding::digest_bytes;
 /// The directory below the project root that holds the units.
 pub const SOURCE_DIR: &str = "src";
 
+/// What a unit is, decided once from its file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitKind {
+    /// A JavaScript or TypeScript module, read under its grammar.
+    Script(Grammar),
+}
+
+impl UnitKind {
+    /// The grammar the unit's snapshot names and its code is read under.
+    #[must_use]
+    pub const fn grammar(self) -> Grammar {
+        match self {
+            Self::Script(grammar) => grammar,
+        }
+    }
+}
+
 /// One captured unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedUnit {
     /// The path below the project root, with `/` separators.
     pub path: String,
-    /// The grammar the unit is read under.
-    pub grammar: Grammar,
+    /// What the unit is.
+    pub kind: UnitKind,
     /// The captured bytes.
     pub bytes: Vec<u8>,
     /// The snapshot naming those bytes.
@@ -109,7 +126,7 @@ pub fn capture_sources(
     }
     let mut units = Vec::with_capacity(files.len());
     let mut total = 0_u64;
-    for (path, grammar) in files {
+    for (path, kind) in files {
         if units.len() == limits.units {
             return Err(CaptureFailure::TooLarge);
         }
@@ -119,10 +136,10 @@ pub fn capture_sources(
         if total > limits.total_bytes {
             return Err(CaptureFailure::TooLarge);
         }
-        let snapshot = snapshot_of(owner, &unit, grammar, &bytes);
+        let snapshot = snapshot_of(owner, &unit, kind.grammar(), &bytes);
         units.push(CapturedUnit {
             path,
-            grammar,
+            kind,
             bytes,
             snapshot,
         });
@@ -170,7 +187,7 @@ pub fn unit_of(path: &str) -> Result<Token, CaptureFailure> {
 fn walk(
     dir: &Path,
     relative: &str,
-    files: &mut Vec<(String, Grammar)>,
+    files: &mut Vec<(String, UnitKind)>,
 ) -> Result<(), CaptureFailure> {
     let entries =
         fs::read_dir(dir).map_err(|error| CaptureFailure::Io(dir.to_owned(), error.kind()))?;
@@ -197,24 +214,25 @@ fn walk(
             if !name.starts_with('.') && name != "node_modules" {
                 walk(&path, &child, files)?;
             }
-        } else if let Some(grammar) = grammar_of(name) {
+        } else if let Some(kind) = kind_of(name) {
             // Opening a pipe could wait for a writer forever.
             if !file_type.is_file() {
                 return Err(CaptureFailure::NotFile(path));
             }
-            files.push((child, grammar));
+            files.push((child, kind));
         }
     }
     Ok(())
 }
 
-fn grammar_of(name: &str) -> Option<Grammar> {
+/// What the file `name` is as a unit, when it is one.
+fn kind_of(name: &str) -> Option<UnitKind> {
     let path = Path::new(name);
     // A declaration file, such as `types.d.ts`, holds no source.
     let declarations = Path::new(path.file_stem()?).extension() == Some("d".as_ref());
     match path.extension()?.to_str()? {
-        "ts" | "mts" if !declarations => Some(Grammar::TsModule),
-        "js" | "mjs" => Some(Grammar::JsModule),
+        "ts" | "mts" if !declarations => Some(UnitKind::Script(Grammar::TsModule)),
+        "js" | "mjs" => Some(UnitKind::Script(Grammar::JsModule)),
         _ => None,
     }
 }
@@ -252,7 +270,7 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    fn captured(root: &Path) -> Vec<(String, String, Grammar)> {
+    fn captured(root: &Path) -> Vec<(String, String, UnitKind)> {
         capture_sources(root, &owner(), &LIMITS)
             .unwrap()
             .into_iter()
@@ -260,7 +278,7 @@ mod tests {
                 (
                     unit.snapshot.unit().as_str().to_owned(),
                     unit.path,
-                    unit.grammar,
+                    unit.kind,
                 )
             })
             .collect()
@@ -285,22 +303,22 @@ mod tests {
                 (
                     "src.app.ts".to_owned(),
                     "src/app.ts".to_owned(),
-                    Grammar::TsModule
+                    UnitKind::Script(Grammar::TsModule)
                 ),
                 (
                     "src.legacy.js".to_owned(),
                     "src/legacy.js".to_owned(),
-                    Grammar::JsModule
+                    UnitKind::Script(Grammar::JsModule)
                 ),
                 (
                     "src.lib.format.mjs".to_owned(),
                     "src/lib/format.mjs".to_owned(),
-                    Grammar::JsModule
+                    UnitKind::Script(Grammar::JsModule)
                 ),
                 (
                     "src.main.mts".to_owned(),
                     "src/main.mts".to_owned(),
-                    Grammar::TsModule
+                    UnitKind::Script(Grammar::TsModule)
                 ),
             ]
         );

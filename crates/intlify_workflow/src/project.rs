@@ -88,7 +88,7 @@ pub(crate) fn capture_and_analyze(
     for unit in &mut units {
         if let Some(bytes) = overrides.get(&unit.path) {
             let token = unit_of(&unit.path).expect("a captured unit has a name");
-            unit.snapshot = snapshot_of(&config.owner, &token, unit.grammar, bytes);
+            unit.snapshot = snapshot_of(&config.owner, &token, unit.kind.grammar(), bytes);
             unit.bytes.clone_from(bytes);
         }
     }

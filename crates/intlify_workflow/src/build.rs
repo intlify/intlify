@@ -21,7 +21,6 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, PreviousUpdate,
     RetainedSources,
 };
-use intlify_authoring_js::Grammar;
 use intlify_planning::{link, link_for_development, LinkFailure, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
@@ -37,7 +36,7 @@ use crate::place::{Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, identity_limits, read_kept, restored, state_dir,
 };
-use crate::sources::CapturedUnit;
+use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::store_dir;
 
 /// The prefix of the virtual module of one locale.
@@ -55,7 +54,7 @@ pub struct Build {
 
 #[derive(Debug, Clone)]
 struct UnitBuild {
-    grammar: Grammar,
+    kind: UnitKind,
     bytes: Vec<u8>,
     sites: Vec<Site>,
 }
@@ -410,7 +409,7 @@ pub fn prepare_for(
             (
                 unit.snapshot.unit().as_str(),
                 UnitBuild {
-                    grammar: unit.grammar,
+                    kind: unit.kind,
                     bytes: unit.bytes.clone(),
                     sites: Vec::new(),
                 },
@@ -525,11 +524,11 @@ impl Build {
         if unit.bytes != code.as_bytes() {
             return Err(BuildFailure::Stale(path.to_owned()));
         }
-        let typescript = matches!(unit.grammar, Grammar::TsModule | Grammar::TsScript);
-        if unit.sites.is_empty() && !imports_values_from(code, typescript, INTRINSICS_MODULE) {
+        let source_type = unit.kind.grammar().source_type();
+        if unit.sites.is_empty() && !imports_values_from(code, source_type, INTRINSICS_MODULE) {
             return Ok(None);
         }
-        lower_module(code, typescript, INTRINSICS_MODULE, &unit.sites)
+        lower_module(code, source_type, INTRINSICS_MODULE, &unit.sites)
             .map(Some)
             .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }

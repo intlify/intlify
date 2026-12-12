@@ -93,12 +93,12 @@ impl fmt::Display for LoweringFailure {
 /// Lower `source`, whose intrinsics come from `module`.
 pub fn lower_module(
     source: &str,
-    typescript: bool,
+    source_type: SourceType,
     module: &str,
     sites: &[Site],
 ) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type(typescript)).parse();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
     if parsed.panicked || !parsed.diagnostics.is_empty() {
         let at = parsed
             .diagnostics
@@ -332,9 +332,9 @@ pub fn lower_module(
 /// even when it uses no intrinsic, so that the import never reaches the
 /// runtime. An import that names only types, with `import type` or with
 /// `type` on each of its names, is left to the TypeScript compiler.
-pub fn imports_values_from(source: &str, typescript: bool, module: &str) -> bool {
+pub fn imports_values_from(source: &str, source_type: SourceType, module: &str) -> bool {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type(typescript)).parse();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
     parsed.program.body.iter().any(|statement| {
         matches!(
             statement,
@@ -358,14 +358,6 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
                     | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
                 })
         })
-}
-
-fn source_type(typescript: bool) -> SourceType {
-    if typescript {
-        SourceType::ts()
-    } else {
-        SourceType::mjs()
-    }
 }
 
 /// What replaces a range of the module: text, and ranges of the source that
@@ -586,7 +578,7 @@ mod tests {
     #[test]
     fn the_module_becomes_a_factory_with_each_site_replaced() {
         assert_eq!(
-            lower_module(APP, true, "intlify", &sites()).unwrap(),
+            lower_module(APP, SourceType::ts(), "intlify", &sites()).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -616,7 +608,7 @@ mod tests {
             .into_iter()
             .map(|site| shift(site, &source))
             .collect();
-        let lowered = lower_module(&source, true, "intlify", &sites).unwrap();
+        let lowered = lower_module(&source, SourceType::ts(), "intlify", &sites).unwrap();
         assert!(lowered.contains("const format1 = binding.format"));
         assert!(lowered.contains("save.textContent = format1(handles[0], 0)"));
     }
@@ -680,11 +672,17 @@ mod tests {
             ),
         ] {
             assert!(
-                lower_module(source, true, "intlify", &[]).is_err(),
+                lower_module(source, SourceType::ts(), "intlify", &[]).is_err(),
                 "{label}"
             );
         }
-        assert!(lower_module("export function render( {}\n", true, "intlify", &[]).is_err());
+        assert!(lower_module(
+            "export function render( {}\n",
+            SourceType::ts(),
+            "intlify",
+            &[]
+        )
+        .is_err());
     }
 
     #[test]
@@ -692,7 +690,7 @@ mod tests {
         let wrong = [Site::Exclusion {
             call: range(APP, "'Intlify'"),
         }];
-        assert!(lower_module(APP, true, "intlify", &wrong).is_err());
+        assert!(lower_module(APP, SourceType::ts(), "intlify", &wrong).is_err());
     }
 
     #[test]
@@ -735,7 +733,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, true, "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -775,7 +773,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, true, "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
                 "export function createApplication(binding) {\n",
@@ -809,7 +807,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, true, "intlify", &crossing)
+            lower_module(APP, SourceType::ts(), "intlify", &crossing)
                 .unwrap_err()
                 .reason,
             "two sites overlap"
@@ -829,7 +827,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, true, "intlify", &dropped)
+            lower_module(APP, SourceType::ts(), "intlify", &dropped)
                 .unwrap_err()
                 .reason,
             "a site lies inside text that another site replaces"
@@ -840,16 +838,23 @@ mod tests {
     fn only_a_value_import_from_the_module_counts_as_importing_it() {
         assert!(imports_values_from(
             "import { intent } from 'intlify'\n",
-            true,
+            SourceType::ts(),
             "intlify"
         ));
-        assert!(imports_values_from("import 'intlify'\n", false, "intlify"));
+        assert!(imports_values_from(
+            "import 'intlify'\n",
+            SourceType::mjs(),
+            "intlify"
+        ));
         for source in [
             "import {} from 'intlify'\n",
             "import * as intrinsics from 'intlify'\n",
             "import { intent, type MessageParameters } from 'intlify'\n",
         ] {
-            assert!(imports_values_from(source, true, "intlify"), "{source}");
+            assert!(
+                imports_values_from(source, SourceType::ts(), "intlify"),
+                "{source}"
+            );
         }
         for source in [
             "console.log('intlify')\n",
@@ -860,7 +865,10 @@ mod tests {
             "import { type MessageParameters, type MessageDeclaration } from 'intlify'\n",
             "import { createLocalizer } from 'intlify/runtime'\n",
         ] {
-            assert!(!imports_values_from(source, true, "intlify"), "{source}");
+            assert!(
+                !imports_values_from(source, SourceType::ts(), "intlify"),
+                "{source}"
+            );
         }
     }
 }
