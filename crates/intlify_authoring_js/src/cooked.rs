@@ -38,9 +38,10 @@ use oxc_ast::ast::{StringLiteral, TemplateElement};
 use oxc_span::Span;
 
 use crate::detail;
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
-use crate::report::Reporter;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 use crate::syntax::StaticLiteral;
 
 /// One decoded literal and where each run of its text came from.

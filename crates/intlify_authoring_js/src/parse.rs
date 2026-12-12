@@ -22,9 +22,9 @@ use oxc_parser::{ParseOptions, Parser};
 use oxc_semantic::{Semantic, SemanticBuilder, Stats};
 use oxc_span::GetSpan;
 
-use crate::failure::ProducerFailure;
 use crate::grammar::Grammar;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::producer::failure::ProducerFailure;
 
 /// What reading one unit established.
 #[derive(Debug)]

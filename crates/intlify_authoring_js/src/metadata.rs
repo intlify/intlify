@@ -45,11 +45,12 @@ use oxc_span::{GetSpan, Span};
 use serde_json::Value;
 
 use crate::detail;
-use crate::explicit::Recognized;
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
-use crate::report::Reporter;
+use crate::producer::candidate::Recognized;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 
 /// How many nodes the walk enters between two cancellation probes.
 const PROBE_INTERVAL: u32 = 1024;

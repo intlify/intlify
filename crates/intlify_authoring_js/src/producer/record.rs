@@ -1,0 +1,120 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! What one unit established, whatever host syntax it was read from.
+
+use intlify_authoring::{
+    AuthoringBasis, DeclarationFacts, Diagnostic, Exclusion, ReferenceFacts, SourceSnapshot,
+    UnitOutcome,
+};
+
+use crate::profile::JsAuthoringProfile;
+
+/// What analyzing one unit established, apart from what reading its host
+/// syntax took.
+///
+/// Nothing in it borrows a workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnitRecord {
+    pub(crate) source: SourceSnapshot,
+    pub(crate) outcome: UnitOutcome,
+    pub(crate) facts: UnitFacts,
+    pub(crate) diagnostics: Box<[Diagnostic]>,
+    /// What the unit was read under, so that an inventory is never assembled
+    /// from units read under different contexts or profiles.
+    pub(crate) basis: AuthoringBasis,
+    pub(crate) profile: JsAuthoringProfile,
+}
+
+impl UnitRecord {
+    /// Return whether the unit was read under this context basis and
+    /// profile.
+    pub(crate) fn read_under(&self, basis: &AuthoringBasis, profile: &JsAuthoringProfile) -> bool {
+        self.basis == *basis && self.profile == *profile
+    }
+}
+
+/// What assembly reads from one unit's analysis.
+pub(crate) trait Analyzed {
+    /// Borrow the unit's record.
+    fn record(&self) -> &UnitRecord;
+}
+
+impl Analyzed for UnitRecord {
+    fn record(&self) -> &UnitRecord {
+        self
+    }
+}
+
+/// The facts one unit established, each list in canonical occurrence order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnitFacts {
+    pub(crate) declarations: Box<[DeclarationFacts]>,
+    pub(crate) references: Box<[ReferenceFacts]>,
+    pub(crate) exclusions: Box<[Exclusion]>,
+}
+
+impl UnitFacts {
+    /// Borrow the declarations.
+    #[must_use]
+    pub fn declarations(&self) -> &[DeclarationFacts] {
+        &self.declarations
+    }
+
+    /// Borrow the references.
+    #[must_use]
+    pub fn references(&self) -> &[ReferenceFacts] {
+        &self.references
+    }
+
+    /// Borrow the exclusions.
+    #[must_use]
+    pub fn exclusions(&self) -> &[Exclusion] {
+        &self.exclusions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use intlify_authoring::AuthoringContext;
+
+    use super::*;
+    use crate::grammar::Grammar;
+    use crate::test_support::{context, profile, snapshot, UNIT};
+
+    fn record() -> UnitRecord {
+        UnitRecord {
+            source: snapshot(UNIT, Grammar::JsModule, b"intent('Pay')\n"),
+            outcome: UnitOutcome::Checked,
+            facts: UnitFacts::default(),
+            diagnostics: Box::default(),
+            basis: context().basis().clone(),
+            profile: profile(),
+        }
+    }
+
+    #[test]
+    fn a_record_is_read_under_its_own_basis_and_profile_only() {
+        let record = record();
+        let basis = context().basis().clone();
+        assert!(record.read_under(&basis, &profile()));
+        // Another profile, under the same basis.
+        assert!(!record.read_under(&basis, &JsAuthoringProfile::new()));
+        // Another basis, under the same profile.
+        let other = intlify_authoring::test_context::TestContext::builder(
+            crate::test_support::owner(),
+            intlify_authoring::SurfaceVocabulary::new(["nav"]).unwrap(),
+        )
+        .authoring_profile(profile().identity().clone())
+        .build()
+        .unwrap();
+        assert_ne!(other.basis(), &basis);
+        assert!(!record.read_under(other.basis(), &profile()));
+    }
+
+    #[test]
+    fn a_record_is_its_own_analysis() {
+        let record = record();
+        assert_eq!(record.record(), &record);
+    }
+}

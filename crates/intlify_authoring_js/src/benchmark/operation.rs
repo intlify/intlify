@@ -321,7 +321,10 @@ pub(super) fn observe_classify(output: &ClassifyOutput, input: ClassifyInput<'_>
             semantic.uint(recognized.declarations.len() as u64);
             for declared in &recognized.declarations {
                 semantic.text(declared.occurrence.role().as_str());
-                semantic.flag(matches!(declared.source, crate::explicit::Source::Authored));
+                semantic.flag(matches!(
+                    declared.source,
+                    crate::producer::candidate::Source::Authored
+                ));
                 semantic.text(&declared.text);
                 range(&mut positions, declared.occurrence.range());
                 segments += declared.input_map.len() as u64;

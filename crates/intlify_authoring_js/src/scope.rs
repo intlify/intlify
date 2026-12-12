@@ -1,18 +1,44 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The whole run over one scope, for a caller with nothing to do between the
-//! steps.
+//! One scope's inventory: assembled from the analyses a caller ran, or read
+//! in one call by a caller with nothing to do between the steps.
 
 use intlify_authoring::{AuthoringContext, Completeness};
 
-use crate::analysis::analyze_unit;
-use crate::failure::ProducerFailure;
-use crate::inventory::{assemble_inventory, AssembledInventory};
+use crate::analysis::{analyze_unit, UnitAnalysis};
 use crate::limits::JsAuthoringLimits;
+use crate::producer::assembly::{assemble, AssembledInventory};
+use crate::producer::failure::ProducerFailure;
+use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
-use crate::unit::{admit_units, SourceUnit, UnitMember};
 use crate::workspace::JsAnalysisWorkspace;
+
+/// Merge the analyses of one invocation's units into a sealed inventory.
+///
+/// `membership` and `completeness` are the scope the units were admitted for,
+/// and `scope` names it in the inventory. The analyses may be given in any
+/// order. Checks run before any fact is copied, in unit order, so the same
+/// inputs report the same failure however they were supplied.
+pub fn assemble_inventory(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    scope: &str,
+    completeness: Completeness,
+    membership: &[UnitMember],
+    analyses: &[UnitAnalysis],
+    limits: &JsAuthoringLimits,
+) -> Result<AssembledInventory, ProducerFailure> {
+    assemble(
+        context,
+        profile,
+        scope,
+        completeness,
+        membership,
+        analyses,
+        limits,
+    )
+}
 
 /// Read one scope: admit its units, analyze each in unit order with one
 /// workspace, and assemble what they hold into one inventory.

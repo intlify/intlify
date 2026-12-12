@@ -35,13 +35,14 @@ use self::survey::{key, Candidate, Key, Receiver, Survey, Tracking, Unestablishe
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::settle;
 use crate::detail;
-use crate::explicit::{Declared, Source, Used};
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::metadata::Annotation;
 use crate::parse::Parsed;
+use crate::producer::candidate::{Declared, Source, Used};
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
 use crate::profile::TEXT_CONTENT_USAGE;
-use crate::report::Reporter;
+use crate::span::SpanReporter;
 
 /// What automatic recognition found in one unit.
 #[derive(Debug, Default)]

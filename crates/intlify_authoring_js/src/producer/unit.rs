@@ -22,7 +22,7 @@ use intlify_authoring::{
     Token,
 };
 
-use crate::failure::ProducerFailure;
+use super::failure::ProducerFailure;
 use crate::grammar::Grammar;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::profile::JsAuthoringProfile;

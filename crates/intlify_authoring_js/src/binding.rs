@@ -32,8 +32,9 @@ use oxc_semantic::SymbolId;
 use oxc_span::GetSpan;
 
 use crate::detail;
-use crate::failure::ProducerFailure;
-use crate::report::Reporter;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 
 /// One of the three authoring intrinsics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
