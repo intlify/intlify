@@ -78,6 +78,7 @@ impl Architecture {
     }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub(crate) fn kernel_family(value: &[u8]) -> Acquired<KernelFamily> {
     observation(match value {
         b"Linux" => Ok(KernelFamily::Linux),
@@ -114,6 +115,7 @@ pub(crate) fn architecture(value: &[u8]) -> Acquired<Architecture> {
 
 /// Retain only an entire bounded numeric release. Never strip a private suffix
 /// and claim the remaining prefix is the original release or OS/build identity.
+#[cfg(any(test, target_os = "linux", target_os = "macos"))]
 pub(crate) fn kernel_release(value: &[u8]) -> Acquired<String> {
     let admitted = !value.is_empty()
         && value.len() <= 32

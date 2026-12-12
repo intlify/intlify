@@ -121,7 +121,11 @@ pub(crate) fn member_paths(
 /// The member paths of `record` under `start` whose omission `schema` and
 /// `decodes` judge differently. Each path is left out once, where it first
 /// occurs.
-#[cfg(all(test, feature = "benchmark"))]
+#[cfg(all(
+    test,
+    feature = "benchmark",
+    any(target_os = "linux", target_os = "macos")
+))]
 pub(crate) fn omission_disagreements(
     record: &Value,
     start: &str,

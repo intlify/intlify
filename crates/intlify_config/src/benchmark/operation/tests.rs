@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::benchmark::cases::ExpectedKind;
-use crate::benchmark::clock::{tests::ScriptedClock, MonotonicClock};
+use crate::benchmark::clock::tests::ScriptedClock;
 use crate::benchmark::locale_icu4x;
 use crate::benchmark::quantity::Quantity;
 use crate::input_limits::Bound;
@@ -593,6 +593,8 @@ fn a_fresh_resolution_engine_that_binds_otherwise_fails_before_the_start_read() 
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn real_clock_runs_all_active_pairs_without_numeric_performance_gates() {
+    use crate::benchmark::clock::MonotonicClock;
+
     let clock = MonotonicClock::acquire().unwrap();
     for prepared in operations() {
         let first = prepared.once(&clock).unwrap();

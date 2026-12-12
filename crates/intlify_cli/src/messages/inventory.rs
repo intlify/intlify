@@ -1469,10 +1469,9 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::{
-        acquire_snapshot, admit_domain_observations, compare_portable_path_str, contract_scope_id,
-        discover_project_candidates, distinct_catalog_domains, group_physical_targets,
-        prepare_group, produce_definition_inventory, DefinitionInventory, DomainObservation,
-        LogicalTarget, RESOURCE_DEFINITION_PRODUCER_ID, RESOURCE_DEFINITION_PRODUCER_REVISION,
+        admit_domain_observations, compare_portable_path_str, contract_scope_id,
+        distinct_catalog_domains, produce_definition_inventory, DefinitionInventory,
+        DomainObservation, RESOURCE_DEFINITION_PRODUCER_ID, RESOURCE_DEFINITION_PRODUCER_REVISION,
     };
     use crate::messages::validate_messages_config;
 
@@ -2068,6 +2067,11 @@ mod tests {
     #[test]
     fn physical_identity_change_before_snapshot_is_source_changed() {
         use std::os::unix::fs::symlink;
+
+        use super::{
+            acquire_snapshot, discover_project_candidates, group_physical_targets, prepare_group,
+            LogicalTarget,
+        };
 
         let root = TempRoot::new("source-changed");
         write(&root, "actual/first.json", r#"{"first":"value"}"#);

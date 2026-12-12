@@ -18,12 +18,13 @@ pub(in crate::benchmark) use intlify_measurement::pipeline::{
 };
 
 // Submitting owner documents other than this run's own, and admitting produced
-// artifacts directly, are how the negative fixtures below reach the pipeline.
-// A fixed-value run draws its record identities from the source it is handed.
+// artifacts directly, are how the negative fixtures below reach the pipeline,
+// and those fixtures run only on Linux and macOS. A fixed-value run draws its
+// record identities from the source it is handed.
 #[cfg(test)]
-pub(in crate::benchmark) use intlify_measurement::pipeline::{
-    produce_from, produce_with_owner, validate,
-};
+pub(in crate::benchmark) use intlify_measurement::pipeline::produce_from;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+pub(in crate::benchmark) use intlify_measurement::pipeline::{produce_with_owner, validate};
 
 use super::identity::{OwnerRecordIdentity, RecordIdentity, VersionedIdentity};
 use super::measurement::{self, EvidenceBody, ExpectedOwner};
