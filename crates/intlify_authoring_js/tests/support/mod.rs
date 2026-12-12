@@ -15,9 +15,9 @@ use intlify_authoring::{
     OccurrenceRole, OwnerIdentity, OwnerKind, ReasonFamily, SourceSnapshot, SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_unit, AdmittedUnit, DomGlobal, Grammar, Intrinsic, IntrinsicBinding,
-    JsAnalysisWorkspace, JsAuthoringLimits, JsAuthoringProfile, ProducerFailure, SourceUnit,
-    UnitAnalysis, UnitMember,
+    admit_units, analyze_unit, analyze_unit_with_cancellation, AdmittedUnit, DomGlobal, Grammar,
+    Intrinsic, IntrinsicBinding, JsAnalysisWorkspace, JsAuthoringLimits, JsAuthoringProfile,
+    ProducerFailure, SourceUnit, UnitAnalysis, UnitMember,
 };
 use intlify_shared_json::encoding::digest_bytes;
 
@@ -168,7 +168,7 @@ pub fn read_unit<C>(
 where
     C: Fn() -> bool + ?Sized,
 {
-    analyze_unit(
+    analyze_unit_with_cancellation(
         &context(),
         &JsAuthoringProfile::new(),
         unit,
@@ -213,7 +213,6 @@ pub fn try_analyze_in(
         &units[0],
         limits,
         &mut JsAnalysisWorkspace::new(),
-        &never,
     )
 }
 

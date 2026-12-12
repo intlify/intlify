@@ -123,7 +123,7 @@ pub struct UnitWork {
     /// Symbols an accepted unit declares.
     pub symbols: u64,
     /// Identifier references in an accepted unit.
-    pub references: u64,
+    pub identifier_references: u64,
     /// Steps spent proving DOM receiver evidence, every function's together.
     /// Nothing is proven, and so nothing counted, without a DOM global.
     pub proof_steps: u64,
@@ -132,11 +132,24 @@ pub struct UnitWork {
 /// Analyze one admitted unit.
 ///
 /// The unit is parsed once, under the grammar its snapshot names, and read
-/// for the explicit forms the profile registers. The probe is asked around
-/// parsing, after the semantic checks, while the tree is walked, and between
-/// declarations. How often it is asked is not part of the contract, so it has
-/// to be cheap and must not count on a number of calls.
-pub fn analyze_unit<C>(
+/// for the explicit forms the profile registers.
+pub fn analyze_unit(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    limits: &JsAuthoringLimits,
+    workspace: &mut JsAnalysisWorkspace,
+) -> Result<UnitAnalysis, ProducerFailure> {
+    analyze_unit_with_cancellation(context, profile, unit, limits, workspace, &|| false)
+}
+
+/// Analyze one admitted unit under a caller-owned cancellation probe.
+///
+/// The probe is asked around parsing, after the semantic checks, while the
+/// tree is walked, and between declarations. How often it is asked is not
+/// part of the contract, so it has to be cheap and must not count on a number
+/// of calls.
+pub fn analyze_unit_with_cancellation<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
@@ -269,7 +282,7 @@ where
     work.ast_nodes = u64::from(parsed.stats.nodes);
     work.scopes = u64::from(parsed.stats.scopes);
     work.symbols = u64::from(parsed.stats.symbols);
-    work.references = u64::from(parsed.stats.references);
+    work.identifier_references = u64::from(parsed.stats.references);
 
     // With no intrinsic registered, no syntax is an authoring form, so there
     // is nothing to walk for.
@@ -396,7 +409,6 @@ mod tests {
             &units[0],
             limits,
             &mut JsAnalysisWorkspace::new(),
-            &|| false,
         )
     }
 
@@ -479,7 +491,7 @@ mod tests {
         assert_eq!(work.scopes, 1);
         // The three imports are the only declared names.
         assert_eq!(work.symbols, 3);
-        assert_eq!(work.references, 3);
+        assert_eq!(work.identifier_references, 3);
     }
 
     #[test]

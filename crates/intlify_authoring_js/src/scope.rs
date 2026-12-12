@@ -60,7 +60,7 @@ pub fn analyze_scope(
     let mut workspace = JsAnalysisWorkspace::new();
     let analyses = admitted
         .iter()
-        .map(|unit| analyze_unit(context, profile, unit, limits, &mut workspace, &|| false))
+        .map(|unit| analyze_unit(context, profile, unit, limits, &mut workspace))
         .collect::<Result<Vec<_>, _>>()?;
     assemble_inventory(
         context,
@@ -134,7 +134,7 @@ mod tests {
         let analyses: Vec<_> = admitted
             .iter()
             .map(|unit| {
-                analyze_unit(&context, &profile, unit, &limits, &mut workspace, &|| false)
+                analyze_unit(&context, &profile, unit, &limits, &mut workspace)
                     .expect("the analysis runs")
             })
             .collect();

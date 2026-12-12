@@ -199,7 +199,10 @@ fn parsed(work: UnitWork) -> [(&'static str, Count); 4] {
         ("ast_nodes", Count::exact(work.ast_nodes)),
         ("scopes", Count::exact(work.scopes)),
         ("symbols", Count::exact(work.symbols)),
-        ("identifier_references", Count::exact(work.references)),
+        (
+            "identifier_references",
+            Count::exact(work.identifier_references),
+        ),
     ]
 }
 

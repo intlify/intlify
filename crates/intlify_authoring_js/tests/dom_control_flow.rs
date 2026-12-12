@@ -15,7 +15,8 @@ use std::fmt::Write;
 
 use intlify_authoring::{OccurrenceRole, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{
-    analyze_unit, detail, Grammar, JsAnalysisWorkspace, JsLimitKind, ProducerFailure,
+    analyze_unit_with_cancellation, detail, Grammar, JsAnalysisWorkspace, JsLimitKind,
+    ProducerFailure,
 };
 use support::{
     admit, analyze_dom, analyze_dom_as, at, context, diagnostics, dom_profile, expect, limits,
@@ -318,7 +319,7 @@ fn stopping_at_any_probe_during_a_proof_yields_no_result() {
         let mut roomy = limits();
         roomy.authoring.declarations = 1024;
         roomy.references = 1024;
-        let result = analyze_unit(
+        let result = analyze_unit_with_cancellation(
             &context(),
             &dom_profile(),
             &units[0],

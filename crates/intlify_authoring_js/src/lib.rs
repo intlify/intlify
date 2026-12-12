@@ -54,7 +54,7 @@ mod syntax;
 mod test_support;
 mod workspace;
 
-pub use analysis::{analyze_unit, UnitAnalysis, UnitWork};
+pub use analysis::{analyze_unit, analyze_unit_with_cancellation, UnitAnalysis, UnitWork};
 pub use binding::{BindingError, Intrinsic, IntrinsicBinding};
 pub use grammar::{Grammar, GRAMMAR_REVISION};
 pub use limits::{JsAuthoringLimits, JsLimitKind, JsLimitsError};

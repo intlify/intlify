@@ -17,14 +17,14 @@ use intlify_authoring::{
     Completeness, InventoryArtifact, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_scope, analyze_unit, assemble_inventory, AdmittedUnit, AssembledInventory,
-    CheckedInventory, Grammar, JsAnalysisWorkspace, JsAuthoringLimits, ProducerFailure, SourceUnit,
-    UnitAnalysis, UnitMember,
+    admit_units, analyze_scope, analyze_unit, analyze_unit_with_cancellation, assemble_inventory,
+    AdmittedUnit, AssembledInventory, CheckedInventory, Grammar, JsAnalysisWorkspace,
+    JsAuthoringLimits, ProducerFailure, SourceUnit, UnitAnalysis, UnitMember,
 };
 use serde_json::Value;
 use support::{
-    at, context, context_builder, dom_profile, limits, member, never, nth, occurrence, profile,
-    snapshot, PRELUDE,
+    at, context, context_builder, dom_profile, limits, member, nth, occurrence, profile, snapshot,
+    PRELUDE,
 };
 
 /// Design 028's representative application, byte for byte.
@@ -72,15 +72,8 @@ fn read_all(units: &[AdmittedUnit<'_>], limits: &JsAuthoringLimits) -> Vec<UnitA
     units
         .iter()
         .map(|unit| {
-            analyze_unit(
-                &context(),
-                &dom_profile(),
-                unit,
-                limits,
-                &mut workspace,
-                &never,
-            )
-            .expect("the analysis runs")
+            analyze_unit(&context(), &dom_profile(), unit, limits, &mut workspace)
+                .expect("the analysis runs")
         })
         .collect()
 }
@@ -358,7 +351,7 @@ fn a_cancelled_unit_leaves_nothing_to_assemble() {
         Completeness::Complete,
         &members(&["a"]),
     );
-    let stopped = analyze_unit(
+    let stopped = analyze_unit_with_cancellation(
         &context(),
         &dom_profile(),
         &admitted[0],
@@ -554,7 +547,6 @@ fn a_unit_of_another_owner_is_refused() {
         &admitted[0],
         &limits(),
         &mut JsAnalysisWorkspace::new(),
-        &never,
     )
     .unwrap();
     assert_eq!(
@@ -605,7 +597,6 @@ fn units_read_under_other_inputs_are_not_put_into_one_inventory() {
         &admitted[0],
         &limits(),
         &mut JsAnalysisWorkspace::new(),
-        &never,
     )
     .unwrap();
     assert_eq!(
@@ -623,7 +614,6 @@ fn units_read_under_other_inputs_are_not_put_into_one_inventory() {
         &admitted[0],
         &limits(),
         &mut JsAnalysisWorkspace::new(),
-        &never,
     )
     .unwrap();
     assert_eq!(
@@ -702,7 +692,6 @@ fn the_artifact_does_not_depend_on_order_or_scheduling() {
                         unit,
                         &limits(),
                         &mut JsAnalysisWorkspace::new(),
-                        &never,
                     )
                     .unwrap()
                 })

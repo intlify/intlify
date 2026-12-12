@@ -10,11 +10,11 @@ use std::fmt::Write;
 
 use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, ReasonFamily, UnitOutcome};
 use intlify_authoring_js::{
-    analyze_unit, detail, Grammar, JsAnalysisWorkspace, JsLimitKind, ProducerFailure, UnitAnalysis,
+    analyze_unit, analyze_unit_with_cancellation, detail, Grammar, JsAnalysisWorkspace,
+    JsLimitKind, ProducerFailure, UnitAnalysis,
 };
 use support::{
-    admit, at, context, diagnostics, expect, limits, never, occurrence, profile, source,
-    try_analyze,
+    admit, at, context, diagnostics, expect, limits, occurrence, profile, source, try_analyze,
 };
 
 #[test]
@@ -127,7 +127,7 @@ fn stopping(text: &str, stop_at: Option<u32>) -> (Result<UnitAnalysis, ProducerF
     let mut roomy = limits();
     roomy.authoring.declarations = 1024;
     roomy.references = 1024;
-    let result = analyze_unit(
+    let result = analyze_unit_with_cancellation(
         &context(),
         &profile(),
         &units[0],
@@ -185,7 +185,7 @@ fn a_reused_workspace_gives_what_a_fresh_one_gives_for_recognized_units() {
         .collect();
     let admitted = admit(&named);
     let analyze = |unit, workspace: &mut JsAnalysisWorkspace| {
-        analyze_unit(&context(), &profile(), unit, &limits(), workspace, &never).unwrap()
+        analyze_unit(&context(), &profile(), unit, &limits(), workspace).unwrap()
     };
     let fresh: Vec<UnitAnalysis> = admitted
         .iter()
@@ -200,7 +200,7 @@ fn a_reused_workspace_gives_what_a_fresh_one_gives_for_recognized_units() {
         calls.get() >= 4
     };
     assert_eq!(
-        analyze_unit(
+        analyze_unit_with_cancellation(
             &context(),
             &profile(),
             &admitted[0],
