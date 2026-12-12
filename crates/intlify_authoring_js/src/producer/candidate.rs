@@ -6,7 +6,7 @@
 
 use intlify_authoring::{Exclusion, InputSegment, Occurrence, ParameterBinding};
 
-use crate::metadata::Annotation;
+use super::annotation::Annotation;
 
 /// What a declaration's text is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

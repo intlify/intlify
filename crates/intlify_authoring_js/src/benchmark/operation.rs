@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::owner::LABELS;
 use crate::analysis::{classify, Classification, UnitAnalysis, UnitWork};
-use crate::metadata::Annotation;
+use crate::producer::annotation::Annotation;
 use crate::{
     assemble_inventory, AdmittedUnit, AssembledInventory, CheckedInventory, JsAnalysisWorkspace,
     JsAuthoringLimits, JsAuthoringProfile, JsLimitKind, ProducerFailure, UnitMember,

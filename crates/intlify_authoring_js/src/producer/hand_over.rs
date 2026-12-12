@@ -17,12 +17,12 @@ use intlify_authoring::{
     DeclarationInput, DeclarationMetadata, Exclusion, MessageInput, Outcome, ReferenceFacts,
 };
 
+use super::annotation::Annotation;
 use super::candidate::{Declared, Recognized, Source, Used};
 use super::failure::ProducerFailure;
 use super::record::UnitFacts;
 use super::report::Reporter;
 use crate::limits::JsAuthoringLimits;
-use crate::metadata::Annotation;
 
 /// Hand the declarations to the shared crate and settle every use.
 ///
@@ -185,7 +185,7 @@ mod tests {
     use crate::analysis::{classify, Classification, Classified};
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::metadata::Values;
+    use crate::producer::annotation::Values;
     use crate::test_support::{admit, context, profile, snapshot, PRELUDE, UNIT};
     use crate::workspace::JsAnalysisWorkspace;
 
