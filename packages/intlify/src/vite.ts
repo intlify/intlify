@@ -38,12 +38,24 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { relative, resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 
 import { nativeBinding } from './native.ts'
+import {
+  configPath,
+  invalidateGenerated,
+  isWatchedChange,
+  reportUntranslated,
+  RESOLVED,
+  scheduleReload,
+  unitPath
+} from './watch.ts'
 
 import type { FailurePlace, NativeBinding } from './native.ts'
+import type { DevServer, PendingReload } from './watch.ts'
 import type { Plugin } from 'vite'
+
+export { isKept, unitPath } from './watch.ts'
 
 /**
  * What the integration takes.
@@ -60,20 +72,8 @@ export interface IntlifyOptions {
   readonly devUpdates?: boolean
 }
 
-type DevServer = {
-  readonly config: { readonly logger: { info(message: string): void; warn(message: string): void } }
-  readonly moduleGraph: {
-    readonly idToModuleMap: ReadonlyMap<string, unknown>
-    invalidateModule(module: never): void
-  }
-  readonly ws: { send(payload: { type: 'full-reload' }): void }
-}
-
 const CATALOG = 'virtual:intlify/locales'
-// How long the dev server waits for more changes before it reloads the page.
-const RELOAD_DELAY_MS = 100
 const LOCALE = 'virtual:intlify/locale/'
-const RESOLVED = '\0'
 
 /**
  * Create the integration.
@@ -86,22 +86,10 @@ export default function intlify(
   options: IntlifyOptions = {},
   native: () => NativeBinding = nativeBinding
 ): Plugin {
-  let root = process.cwd()
-  let config = resolve(root, options.config ?? 'intlify.config.json')
+  let config = configPath(process.cwd(), options.config)
   let development = false
   let reported = ''
   const profile = options.profile ?? null
-  const report = (server: DevServer | undefined, lines: string[]): void => {
-    const text = lines.join('\n  ')
-    if (server !== undefined && text !== reported) {
-      reported = text
-      if (lines.length > 0) {
-        server.config.logger.warn(
-          `[intlify] ${lines.length} message(s) show their source text until translated (run \`intlify sync\`):\n  ${text}`
-        )
-      }
-    }
-  }
   // On the dev server, a failed build is shown where it is about.
   const built = <T>(build: () => T): T => {
     try {
@@ -111,16 +99,7 @@ export default function intlify(
     }
   }
   let devServer: DevServer | undefined
-  let pendingReload: ReturnType<typeof setTimeout> | undefined
-  const reloadSoon = (server: DevServer): void => {
-    if (pendingReload !== undefined) {
-      clearTimeout(pendingReload)
-    }
-    pendingReload = setTimeout(() => {
-      pendingReload = undefined
-      server.ws.send({ type: 'full-reload' })
-    }, RELOAD_DELAY_MS)
-  }
+  const reload: PendingReload = { timer: undefined }
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -130,8 +109,7 @@ export default function intlify(
       return { optimizeDeps: { exclude: ['intlify'] } }
     },
     configResolved(resolved) {
-      root = resolved.root
-      config = resolve(root, options.config ?? 'intlify.config.json')
+      config = configPath(resolved.root, options.config)
       development = resolved.command === 'serve'
     },
     configureServer(server) {
@@ -152,7 +130,11 @@ export default function intlify(
         return built(() => {
           const code = native().localeModule(config, profile, locale, development)
           if (development) {
-            report(devServer, native().untranslated(config, profile))
+            reported = reportUntranslated(
+              devServer,
+              native().untranslated(config, profile),
+              reported
+            )
           }
           return code
         })
@@ -173,12 +155,11 @@ export default function intlify(
       if (this.environment.name !== 'client') {
         return undefined
       }
-      const dev = server as unknown as DevServer
-      const unit = unitPath(config, file) !== undefined
-      if (!unit && !isKept(config, file) && relative(config, file) !== '') {
+      if (!isWatchedChange(config, file)) {
         return undefined
       }
-      if (unit && options.devUpdates === true) {
+      const dev = server as unknown as DevServer
+      if (options.devUpdates === true && unitPath(config, file) !== undefined) {
         try {
           const changed = native().devUpdate(config, profile)
           if (changed !== '') {
@@ -192,12 +173,8 @@ export default function intlify(
           )
         }
       }
-      for (const [id, module] of dev.moduleGraph.idToModuleMap) {
-        if (id.startsWith(RESOLVED + 'virtual:intlify/') || unitPath(config, id) !== undefined) {
-          dev.moduleGraph.invalidateModule(module as never)
-        }
-      }
-      reloadSoon(dev)
+      invalidateGenerated(dev, config)
+      scheduleReload(dev, reload)
       return []
     }
   }
@@ -248,32 +225,4 @@ function columnIn(file: string, place: FailurePlace): number {
   return Array.from(line)
     .slice(0, place.column - 1)
     .join('').length
-}
-
-/**
- * Whether a file belongs to the project's kept registry or Store.
- *
- * @param config - The configuration file's path; its directory is the project root.
- * @param file - The file's path.
- * @returns Whether the file is under the project's `.intlify` directory.
- */
-export function isKept(config: string, file: string): boolean {
-  const path = relative(resolve(config, '..'), file).split(sep).join('/')
-  return path.startsWith('.intlify/')
-}
-
-/**
- * The path of a module below the project root, when it is a source unit.
- *
- * @param config - The configuration file's path; its directory is the project root.
- * @param id - The module's id.
- * @returns The path with `/` separators, or `undefined`.
- */
-export function unitPath(config: string, id: string): string | undefined {
-  const file = id.split('?', 1)[0]
-  if (!/\.(?:m?ts|m?js)$/.test(file) || /\.d\.m?ts$/.test(file)) {
-    return undefined
-  }
-  const path = relative(resolve(config, '..'), file).split(sep).join('/')
-  return path.startsWith('src/') ? path : undefined
 }

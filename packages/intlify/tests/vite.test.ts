@@ -5,8 +5,17 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vite-plus/test'
 
 import intlify, { isKept, unitPath } from '../src/vite.ts'
+import {
+  configPath,
+  invalidateGenerated,
+  isWatchedChange,
+  projectPath,
+  reportUntranslated,
+  scheduleReload
+} from '../src/watch.ts'
 
 import type { FailurePlace, NativeBinding } from '../src/native.ts'
+import type { DevServer, PendingReload } from '../src/watch.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
@@ -112,89 +121,88 @@ function projectWith(text: string): string {
   return dir
 }
 
-describe('intlify/vite', () => {
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-  afterEach(() => {
-    vi.useRealTimers()
-    for (const dir of written.splice(0)) {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
+afterEach(() => {
+  vi.useRealTimers()
+  for (const dir of written.splice(0)) {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
-  test('serves the generated modules under their virtual ids', () => {
-    const { native, hook } = plugin()
-    expect(hook('resolveId')('virtual:intlify/locales')).toBe('\0virtual:intlify/locales')
-    expect(hook('resolveId')('virtual:intlify/locale/ja')).toBe('\0virtual:intlify/locale/ja')
-    expect(hook('resolveId')('./app.ts')).toBeUndefined()
-    expect(hook('load')('\0virtual:intlify/locales')).toBe('catalog')
-    expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
-    expect(hook('load')(resolve(root, 'src/app.ts'))).toBeUndefined()
-  })
+/**
+ * A dev server that records what it was told.
+ *
+ * @returns The server, and what it logged, invalidated and sent.
+ */
+function devServer() {
+  const logged: string[] = []
+  const invalidated: unknown[] = []
+  const sent: unknown[] = []
+  const server: DevServer = {
+    config: {
+      logger: {
+        info: (message: string) => logged.push(`info ${message}`),
+        warn: (message: string) => logged.push(`warn ${message}`)
+      }
+    },
+    moduleGraph: {
+      idToModuleMap: new Map<string, unknown>([
+        ['\0virtual:intlify/locales', 'catalog-module'],
+        ['\0virtual:intlify/locale/ja', 'ja-module'],
+        [resolve(root, 'src/app.ts'), 'app-module'],
+        [resolve(root, 'index.html'), 'page-module']
+      ]),
+      invalidateModule: (module: never) => invalidated.push(module)
+    },
+    ws: { send: (payload: unknown) => sent.push(payload) }
+  }
+  return { server, logged, invalidated, sent }
+}
 
-  test('lowers source units only', () => {
-    const { native, hook } = plugin()
-    expect(hook('transform')('code', resolve(root, 'src/app.ts'))).toEqual({
-      code: 'lowered:code',
-      map: null
-    })
-    expect(native.transformUnit).toHaveBeenCalledWith(
-      config,
-      'web-app',
-      'src/app.ts',
-      'code',
-      false
-    )
-    expect(hook('transform')('code', resolve(root, 'src/main.ts'))).toBeUndefined()
-    expect(hook('transform')('code', resolve(root, 'node_modules/x/index.js'))).toBeUndefined()
-    expect(native.transformUnit).toHaveBeenCalledTimes(2)
-  })
-
+describe('config', () => {
   test('keeps the runtime out of dependency pre-bundling', () => {
     const { hook } = plugin()
     expect(hook('config')()).toEqual({ optimizeDeps: { exclude: ['intlify'] } })
   })
+})
 
-  test('a changed unit, kept file or configuration regenerates the modules and reloads', () => {
-    const { update, invalidated, sent } = plugin()
-    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
-    // A unit is lowered again too: its handles number the messages of the
-    // whole project, so a message added elsewhere can move them.
-    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
-    vi.advanceTimersByTime(100)
-    expect(sent).toEqual([{ type: 'full-reload' }])
-    for (const file of [resolve(root, '.intlify/registry/current.json'), config]) {
-      invalidated.length = 0
-      expect(update(file)).toEqual([])
-      expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
-      vi.advanceTimersByTime(100)
-    }
-    expect(sent).toHaveLength(3)
-    // Anything else is not this plugin's.
-    expect(update(resolve(root, 'index.html'))).toBeUndefined()
-    vi.advanceTimersByTime(100)
-    expect(sent).toHaveLength(3)
+describe('resolveId', () => {
+  test('the catalog resolves to its generated module', () => {
+    const { hook } = plugin()
+    expect(hook('resolveId')('virtual:intlify/locales')).toBe('\0virtual:intlify/locales')
   })
 
-  test('a burst of changes reloads the page once', () => {
-    const { update, sent } = plugin()
-    update(resolve(root, 'src/app.ts'))
-    for (const name of ['current.json', 'artifacts/registry.json', 'artifacts/inventory.json']) {
-      vi.advanceTimersByTime(60)
-      update(resolve(root, '.intlify/registry', name))
-    }
-    vi.advanceTimersByTime(99)
-    expect(sent).toEqual([])
-    vi.advanceTimersByTime(1)
-    expect(sent).toEqual([{ type: 'full-reload' }])
+  test("a locale's module resolves to its generated module", () => {
+    const { hook } = plugin()
+    expect(hook('resolveId')('virtual:intlify/locale/ja')).toBe('\0virtual:intlify/locale/ja')
   })
 
-  test('the dev server builds the locale modules for development', () => {
+  test('another id is left to Vite', () => {
+    const { hook } = plugin()
+    expect(hook('resolveId')('./app.ts')).toBeUndefined()
+  })
+})
+
+describe('load', () => {
+  test('the catalog is the binding’s catalog module', () => {
+    const { hook } = plugin()
+    expect(hook('load')('\0virtual:intlify/locales')).toBe('catalog')
+  })
+
+  test("a build loads a locale's module built for production", () => {
+    const { native, hook } = plugin()
+    expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
+  })
+
+  test("the dev server loads a locale's module built for development", () => {
     const { native, hook } = plugin({}, 'serve')
     hook('load')('\0virtual:intlify/locale/ja')
     expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true)
+  })
+
+  test('another module is left to Vite', () => {
+    const { hook } = plugin()
+    expect(hook('load')(resolve(root, 'src/app.ts'))).toBeUndefined()
   })
 
   test('the dev server reports the messages shown as source once for the same list', () => {
@@ -215,6 +223,178 @@ describe('intlify/vite', () => {
       'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja',
       'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
     ])
+  })
+
+  test('the dev server shows a locale module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.localeModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locale/ja'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server shows a catalog module that failed to build on the declaration', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.catalogModule.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('load')('\0virtual:intlify/locales'))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+})
+
+describe('transform', () => {
+  test('a source unit is lowered', () => {
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', resolve(root, 'src/app.ts'))).toEqual({
+      code: 'lowered:code',
+      map: null
+    })
+    expect(native.transformUnit).toHaveBeenCalledWith(
+      config,
+      'web-app',
+      'src/app.ts',
+      'code',
+      false
+    )
+  })
+
+  test('a source unit the binding leaves as it is is not transformed', () => {
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', resolve(root, 'src/main.ts'))).toBeUndefined()
+    expect(native.transformUnit).toHaveBeenCalledTimes(1)
+  })
+
+  test('a module that is no source unit is not given to the binding', () => {
+    const { native, hook } = plugin()
+    expect(hook('transform')('code', resolve(root, 'node_modules/x/index.js'))).toBeUndefined()
+    expect(native.transformUnit).not.toHaveBeenCalled()
+  })
+
+  test('the dev server shows a unit that failed to build on the declaration the failure names', () => {
+    const { native, hook } = plugin({}, 'serve')
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBe(app)
+    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  })
+
+  test('the dev server gives Vite the column in UTF-16 code units', () => {
+    // The place counts characters, and the emoji before the literal is two
+    // code units.
+    const project = projectWith(
+      "import { intent } from 'intlify'\nconst marker = '😀'; save.textContent = 'Save now'\n"
+    )
+    const { native, hook } = plugin({}, 'serve', project)
+    native.transformUnit.mockImplementation(() => {
+      throw failure({ path: 'src/app.ts', line: 2, column: 40 })
+    })
+    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
+    expect(error.loc).toEqual({ file: join(project, 'src/app.ts'), line: 2, column: 40 })
+  })
+
+  test('the dev server still shows a failure whose line the file no longer has', () => {
+    // The file changed after the build read it.
+    const project = projectWith('export {}\n')
+    const { native, hook } = plugin({}, 'serve', project)
+    const placed = failure(declared)
+    native.transformUnit.mockImplementation(() => {
+      throw placed
+    })
+    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
+    expect(error).toBe(placed)
+    expect(error.id).toBe(join(project, 'src/app.ts'))
+  })
+
+  test('the dev server leaves a failure that names no declaration as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    const unplaced = failure()
+    native.transformUnit.mockImplementation(() => {
+      throw unplaced
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(unplaced)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('the dev server leaves a thrown value other than an error as it is', () => {
+    const { native, hook } = plugin({}, 'serve')
+    // Only an error of the binding is placed, whatever a value carries.
+    const value = { place: declared }
+    native.transformUnit.mockImplementation(() => {
+      throw value
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(value)
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+
+  test('a build leaves a failure as it is', () => {
+    const { native, hook } = plugin()
+    native.transformUnit.mockImplementation(() => {
+      throw failure(declared)
+    })
+    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error.id).toBeUndefined()
+    expect(error.loc).toBeUndefined()
+  })
+})
+
+describe('hotUpdate', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  test('a changed unit regenerates the modules, lowers the units again and reloads', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'src/app.ts'))).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a changed kept file regenerates the modules, lowers the units again and reloads', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, '.intlify/registry/current.json'))).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('a changed configuration regenerates the modules, lowers the units again and reloads', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(config)).toEqual([])
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+
+  test('another file is left alone', () => {
+    const { update, invalidated, sent } = plugin()
+    expect(update(resolve(root, 'index.html'))).toBeUndefined()
+    expect(invalidated).toEqual([])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([])
+  })
+
+  test('a burst of changes reloads the page once', () => {
+    const { update, sent } = plugin()
+    update(resolve(root, 'src/app.ts'))
+    for (const name of ['current.json', 'artifacts/registry.json', 'artifacts/inventory.json']) {
+      vi.advanceTimersByTime(60)
+      update(resolve(root, '.intlify/registry', name))
+    }
+    vi.advanceTimersByTime(99)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(sent).toEqual([{ type: 'full-reload' }])
   })
 
   test('a changed unit reloads the page without an update when devUpdates is off', () => {
@@ -297,97 +477,25 @@ describe('intlify/vite', () => {
     vi.advanceTimersByTime(100)
     expect(sent).toEqual([{ type: 'full-reload' }])
   })
+})
 
-  test('the dev server shows a unit that failed to build on the declaration the failure names', () => {
-    const { native, hook } = plugin({}, 'serve')
-    native.transformUnit.mockImplementation(() => {
-      throw failure(declared)
-    })
-    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
-    expect(error.id).toBe(app)
-    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+describe('configPath', () => {
+  test('without a configuration given, it is intlify.config.json at the root', () => {
+    expect(configPath(root, undefined)).toBe(config)
   })
 
-  test('the dev server shows a locale module that failed to build on the declaration', () => {
-    const { native, hook } = plugin({}, 'serve')
-    native.localeModule.mockImplementation(() => {
-      throw failure(declared)
-    })
-    const error = thrown(() => hook('load')('\0virtual:intlify/locale/ja'))
-    expect(error.id).toBe(app)
-    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
+  test('a given configuration is resolved from the root', () => {
+    expect(configPath(root, 'config/app.json')).toBe(resolve(root, 'config/app.json'))
+  })
+})
+
+describe('projectPath', () => {
+  test('a file below the project root is named with `/` separators', () => {
+    expect(projectPath(config, resolve(root, 'src/lib/a.ts'))).toBe('src/lib/a.ts')
   })
 
-  test('the dev server shows a catalog module that failed to build on the declaration', () => {
-    const { native, hook } = plugin({}, 'serve')
-    native.catalogModule.mockImplementation(() => {
-      throw failure(declared)
-    })
-    const error = thrown(() => hook('load')('\0virtual:intlify/locales'))
-    expect(error.id).toBe(app)
-    expect(error.loc).toEqual({ file: app, line: 23, column: 21 })
-  })
-
-  test('the dev server gives Vite the column in UTF-16 code units', () => {
-    // The place counts characters, and the emoji before the literal is two
-    // code units.
-    const project = projectWith(
-      "import { intent } from 'intlify'\nconst marker = '😀'; save.textContent = 'Save now'\n"
-    )
-    const { native, hook } = plugin({}, 'serve', project)
-    native.transformUnit.mockImplementation(() => {
-      throw failure({ path: 'src/app.ts', line: 2, column: 40 })
-    })
-    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
-    expect(error.loc).toEqual({ file: join(project, 'src/app.ts'), line: 2, column: 40 })
-  })
-
-  test('the dev server still shows a failure whose line the file no longer has', () => {
-    // The file changed after the build read it.
-    const project = projectWith('export {}\n')
-    const { native, hook } = plugin({}, 'serve', project)
-    const placed = failure(declared)
-    native.transformUnit.mockImplementation(() => {
-      throw placed
-    })
-    const error = thrown(() => hook('transform')('code', join(project, 'src/main.ts')))
-    expect(error).toBe(placed)
-    expect(error.id).toBe(join(project, 'src/app.ts'))
-  })
-
-  test('the dev server leaves a failure that names no declaration as it is', () => {
-    const { native, hook } = plugin({}, 'serve')
-    const unplaced = failure()
-    native.transformUnit.mockImplementation(() => {
-      throw unplaced
-    })
-    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
-    expect(error).toBe(unplaced)
-    expect(error.id).toBeUndefined()
-    expect(error.loc).toBeUndefined()
-  })
-
-  test('the dev server leaves a thrown value other than an error as it is', () => {
-    const { native, hook } = plugin({}, 'serve')
-    // Only an error of the binding is placed, whatever a value carries.
-    const value = { place: declared }
-    native.transformUnit.mockImplementation(() => {
-      throw value
-    })
-    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
-    expect(error).toBe(value)
-    expect(error.id).toBeUndefined()
-    expect(error.loc).toBeUndefined()
-  })
-
-  test('a build leaves a failure as it is', () => {
-    const { native, hook } = plugin()
-    native.transformUnit.mockImplementation(() => {
-      throw failure(declared)
-    })
-    const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
-    expect(error.id).toBeUndefined()
-    expect(error.loc).toBeUndefined()
+  test('a file outside the project root starts with `..`', () => {
+    expect(projectPath(config, resolve('/elsewhere/a.ts'))).toBe('../elsewhere/a.ts')
   })
 })
 
@@ -400,13 +508,19 @@ describe('unitPath', () => {
     expect(unitPath(config, `${resolve(root, 'src/lib/a.mjs')}?v=1`)).toBe('src/lib/a.mjs')
   })
 
-  test('declaration files and files other than scripts are not units', () => {
+  test('a declaration file is not a unit', () => {
     expect(unitPath(config, resolve(root, 'src/types.d.ts'))).toBeUndefined()
+  })
+
+  test('a file other than a script is not a unit', () => {
     expect(unitPath(config, resolve(root, 'src/style.css'))).toBeUndefined()
   })
 
-  test('a script outside src is not a unit', () => {
+  test('a script at the project root is not a unit', () => {
     expect(unitPath(config, resolve(root, 'vite.config.ts'))).toBeUndefined()
+  })
+
+  test('a script outside the project is not a unit', () => {
     expect(unitPath(config, resolve('/elsewhere/src/app.ts'))).toBeUndefined()
   })
 })
@@ -418,5 +532,86 @@ describe('isKept', () => {
 
   test('a file elsewhere is not kept', () => {
     expect(isKept(config, resolve(root, 'src/app.ts'))).toBe(false)
+  })
+})
+
+describe('isWatchedChange', () => {
+  test('a source unit is watched', () => {
+    expect(isWatchedChange(config, resolve(root, 'src/app.ts'))).toBe(true)
+  })
+
+  test('a kept file is watched', () => {
+    expect(isWatchedChange(config, resolve(root, '.intlify/store/ja.json'))).toBe(true)
+  })
+
+  test('the configuration is watched', () => {
+    expect(isWatchedChange(config, config)).toBe(true)
+  })
+
+  test('another file is not watched', () => {
+    expect(isWatchedChange(config, resolve(root, 'index.html'))).toBe(false)
+  })
+})
+
+describe('reportUntranslated', () => {
+  test('a list is warned with one message per line, and becomes the reported list', () => {
+    const { server, logged } = devServer()
+    expect(reportUntranslated(server, ['a in ja', 'b in ja'], '')).toBe('a in ja\n  b in ja')
+    expect(logged).toEqual([
+      'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
+    ])
+  })
+
+  test('the list already reported is not warned again', () => {
+    const { server, logged } = devServer()
+    expect(reportUntranslated(server, ['a in ja'], 'a in ja')).toBe('a in ja')
+    expect(logged).toEqual([])
+  })
+
+  test('an empty list becomes the reported list without a warning', () => {
+    const { server, logged } = devServer()
+    expect(reportUntranslated(server, [], 'a in ja')).toBe('')
+    expect(logged).toEqual([])
+  })
+
+  test('before the dev server is configured, nothing is reported', () => {
+    expect(reportUntranslated(undefined, ['a in ja'], '')).toBe('')
+  })
+})
+
+describe('scheduleReload', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  test('the page reloads once the delay has passed', () => {
+    const { server, sent } = devServer()
+    const pending: PendingReload = { timer: undefined }
+    scheduleReload(server, pending)
+    vi.advanceTimersByTime(99)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+    expect(pending.timer).toBeUndefined()
+  })
+
+  test('a reload asked for while one waits starts the wait again', () => {
+    const { server, sent } = devServer()
+    const pending: PendingReload = { timer: undefined }
+    scheduleReload(server, pending)
+    vi.advanceTimersByTime(60)
+    scheduleReload(server, pending)
+    vi.advanceTimersByTime(60)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(40)
+    expect(sent).toEqual([{ type: 'full-reload' }])
+  })
+})
+
+describe('invalidateGenerated', () => {
+  test('the generated modules and the units are invalidated, and nothing else', () => {
+    const { server, invalidated } = devServer()
+    invalidateGenerated(server, config)
+    expect(invalidated).toEqual(['catalog-module', 'ja-module', 'app-module'])
   })
 })
