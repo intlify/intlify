@@ -88,11 +88,11 @@ Behind the `test-authority` feature, the crate also keeps one host's state in a 
 
 | Function | What it does |
 | --- | --- |
-| `read_state` | Reads the current registry, the update that produced it, the inventory that update was planned from, and the bytes of every source that inventory was analyzed from. A directory that does not exist or is empty is absent; a partly written or edited state is refused, never repaired |
+| `read_state` | Reads what `current.json` names: the current registry, the update that produced it, the inventory that update was planned from, and the bytes of every source that inventory was analyzed from. A directory that does not exist or is empty is absent. It refuses an unreadable pointer, a missing file and a step the pointer does not name, but it does not check the artifacts and the sources against each other |
 | `create_state`, `write_state` | Write each file to a new temporary file beside it and rename it over the old one, writing `current.json` last |
 | `derive_edit` | Derives one edit between the bytes retained for the current registry and the bytes captured now: a shortest edit script over lines, narrowed line by line where both sides of a changed run have as many lines, and as a whole elsewhere. The identity crate's verifier alone decides what the edit carries across |
 
-Every file is written whole, but the set is not: a write interrupted between two renames leaves a state the next read refuses, and two writers at once can overwrite each other, since nothing locks the directory. The directory is meant to be kept under version control, which recovers it. Design 029's protected pointer, locks and pending transactions come later.
+The artifacts and the sources are checked against each other when the state is admitted: the registry names its update and the update its inventory by digest, and every source has to match its snapshot. A partly written or edited state is refused there, never repaired. Every file is written whole, but the set is not: a write interrupted between two renames leaves a state that the next read or admission refuses, and two writers at once can overwrite each other, since nothing locks the directory. The directory is meant to be kept under version control, which recovers it. Design 029's protected pointer, locks and pending transactions come later.
 
 ## Current status
 
