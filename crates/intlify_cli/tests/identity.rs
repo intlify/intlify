@@ -11,42 +11,11 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::{intent_revision, IntentProjection};
 use serde_json::Value;
 
+mod common;
+
+use common::example_project;
+
 const REGISTRY: &str = ".intlify/registry";
-
-fn example() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web-vanilla-ts")
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let name = entry.file_name();
-        if name == "node_modules" || name == "dist" {
-            continue;
-        }
-        let target = to.join(&name);
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-/// A copy of the example project, with its kept registry.
-fn project() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    for name in ["intlify.config.json", "src", ".intlify"] {
-        let from = example().join(name);
-        if from.is_dir() {
-            copy_dir(&from, &dir.path().join(name));
-        } else {
-            fs::copy(from, dir.path().join(name)).unwrap();
-        }
-    }
-    dir
-}
 
 fn identity(dir: &Path, command: &str) -> intlify_cli::CliRunResult {
     intlify_cli::run(["identity", command], dir)
@@ -137,7 +106,7 @@ fn revision(inventory: &Value, entry: &Value) -> String {
 
 #[test]
 fn the_example_keeps_a_current_registry() {
-    let dir = project();
+    let dir = example_project();
     let before = kept(dir.path());
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
@@ -152,7 +121,7 @@ fn the_example_keeps_a_current_registry() {
 
 #[test]
 fn an_edited_string_keeps_its_id_and_changes_its_revision() {
-    let dir = project();
+    let dir = example_project();
     let registry = artifact(dir.path(), "registry.json");
     let entry = entry_for(dir.path(), &registry, "'Save'").clone();
     let id = entry["intentId"]["value"].as_str().unwrap().to_owned();
@@ -188,7 +157,7 @@ fn an_edited_string_keeps_its_id_and_changes_its_revision() {
 
 #[test]
 fn a_new_string_gets_a_new_id_and_a_removed_one_is_retired() {
-    let dir = project();
+    let dir = example_project();
     let before = ids(&artifact(dir.path(), "registry.json"), "active");
     let added =
         "  const footer = document.querySelector('#footer')\n  footer.textContent = 'Saved'\n";
@@ -219,7 +188,7 @@ fn a_new_string_gets_a_new_id_and_a_removed_one_is_retired() {
 
 #[test]
 fn the_same_text_in_another_place_is_another_intent() {
-    let dir = project();
+    let dir = example_project();
     let registry = artifact(dir.path(), "registry.json");
     let welcome = entry_for(dir.path(), &registry, "'Welcome'")["intentId"]["value"].clone();
     edit(
@@ -238,7 +207,7 @@ fn the_same_text_in_another_place_is_another_intent() {
 
 #[test]
 fn an_edit_across_a_literal_end_stops_the_update_and_writes_nothing() {
-    let dir = project();
+    let dir = example_project();
     // A parameter goes in after the wording: the edit rewrites the closing
     // quote, so it crosses the literal's end.
     edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
@@ -259,7 +228,7 @@ fn an_edit_across_a_literal_end_stops_the_update_and_writes_nothing() {
 
 #[test]
 fn a_semicolon_or_a_change_of_quotes_keeps_every_id() {
-    let dir = project();
+    let dir = example_project();
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     for (from, to) in [
         ("'Save'\n", "'Save';\n"),
@@ -277,7 +246,7 @@ fn a_semicolon_or_a_change_of_quotes_keeps_every_id() {
 
 #[test]
 fn a_semicolon_and_a_change_of_quotes_on_adjacent_lines_keep_every_id() {
-    let dir = project();
+    let dir = example_project();
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     edit(dir.path(), "'Save'\n", "'Save';\n");
     edit(dir.path(), "intent('Welcome')", "intent(\"Welcome\")");
@@ -291,7 +260,7 @@ fn a_semicolon_and_a_change_of_quotes_on_adjacent_lines_keep_every_id() {
 
 #[test]
 fn a_literal_wrapped_in_intent_stops_the_update() {
-    let dir = project();
+    let dir = example_project();
     let id = id_of(dir.path(), "'Save'");
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = identity(dir.path(), "update");
@@ -303,7 +272,7 @@ fn a_literal_wrapped_in_intent_stops_the_update() {
 
 #[test]
 fn a_line_moved_to_another_unit_stops_the_update() {
-    let dir = project();
+    let dir = example_project();
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     edit(dir.path(), "  save.textContent = 'Save'\n", "");
     fs::write(
@@ -338,7 +307,7 @@ fn suggested(stderr: &str) -> Vec<String> {
 
 #[test]
 fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
-    let dir = project();
+    let dir = example_project();
     let registry = artifact(dir.path(), "registry.json");
     let id = entry_for(dir.path(), &registry, "'Save'")["intentId"]["value"]
         .as_str()
@@ -366,7 +335,7 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
 
 #[test]
 fn a_stopped_update_suggests_the_profile_it_was_given() {
-    let dir = project();
+    let dir = example_project();
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = intlify_cli::run(["identity", "update", "--profile", "web-app"], dir.path());
     assert_eq!(result.exit_code, 1);
@@ -378,7 +347,7 @@ fn a_stopped_update_suggests_the_profile_it_was_given() {
 
 #[test]
 fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
-    let dir = project();
+    let dir = example_project();
     let registry = artifact(dir.path(), "registry.json");
     let id = entry_for(dir.path(), &registry, "'Save'")["intentId"]["value"]
         .as_str()
@@ -429,7 +398,7 @@ fn suggested_after(stderr: &str, header: &str) -> Vec<String> {
 
 #[test]
 fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
-    let dir = project();
+    let dir = example_project();
     let id = id_of(dir.path(), "'Save'");
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     let (line, column) = place(dir.path(), "'Save'");
@@ -463,7 +432,7 @@ fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
 
 #[test]
 fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
-    let dir = project();
+    let dir = example_project();
     let id = id_of(dir.path(), "'Save'");
     let before = ids(&artifact(dir.path(), "registry.json"), "active");
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
@@ -494,7 +463,7 @@ fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
 
 #[test]
 fn a_restore_gives_a_retired_id_back() {
-    let dir = project();
+    let dir = example_project();
     let id = id_of(dir.path(), "'Save'");
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     let line = "  save.textContent = 'Save'\n";
@@ -541,7 +510,7 @@ fn two_stopped_edits(dir: &Path) -> [(String, String); 2] {
 
 #[test]
 fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
-    let dir = project();
+    let dir = example_project();
     let [(save, save_place), (greeting, greeting_place)] = two_stopped_edits(dir.path());
     let before = kept(dir.path());
     let result = intlify_cli::run(
@@ -580,7 +549,7 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
 
 #[test]
 fn the_command_a_partial_confirmation_suggests_keeps_every_id() {
-    let dir = project();
+    let dir = example_project();
     let active = ids(&artifact(dir.path(), "registry.json"), "active");
     let [(save, save_place), (greeting, greeting_place)] = two_stopped_edits(dir.path());
     let stopped = intlify_cli::run(
@@ -613,7 +582,7 @@ fn the_command_a_partial_confirmation_suggests_keeps_every_id() {
 
 #[test]
 fn a_confirmation_keeps_the_id_an_edit_would_replace() {
-    let dir = project();
+    let dir = example_project();
     let registry = artifact(dir.path(), "registry.json");
     let id = entry_for(dir.path(), &registry, "'Welcome'")["intentId"]["value"]
         .as_str()
@@ -645,7 +614,7 @@ fn a_confirmation_keeps_the_id_an_edit_would_replace() {
 
 #[test]
 fn initialization_happens_once_and_only_where_nothing_is_kept() {
-    let dir = project();
+    let dir = example_project();
     let result = identity(dir.path(), "init");
     assert_eq!(result.exit_code, 1);
     assert!(result.stderr.contains("already kept"));
@@ -664,14 +633,14 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
 
 #[test]
 fn a_damaged_registry_is_refused_not_initialized_again() {
-    let dir = project();
+    let dir = example_project();
     fs::remove_file(dir.path().join(REGISTRY).join("artifacts/update.json")).unwrap();
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
     assert!(result.stderr.contains("cannot be read"));
     assert_eq!(identity(dir.path(), "init").exit_code, 1);
 
-    let dir = project();
+    let dir = example_project();
     let path = dir.path().join(REGISTRY).join("artifacts/registry.json");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, text.replacen("\"active\"", "\"retired\"", 1)).unwrap();
@@ -686,7 +655,7 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
 
 #[test]
 fn a_string_added_again_reports_its_new_id_not_a_retired_one() {
-    let dir = project();
+    let dir = example_project();
     let added =
         "  const footer = document.querySelector('#footer')\n  footer.textContent = 'Saved'\n";
     // Every removal retires an ID whose last declaration is the very
@@ -723,7 +692,7 @@ fn a_string_added_again_reports_its_new_id_not_a_retired_one() {
 
 #[test]
 fn a_version_request_prints_the_version_unless_help_is_asked_for() {
-    let dir = project();
+    let dir = example_project();
     let version = intlify_cli::run(["--version"], dir.path());
     assert_eq!(version.exit_code, 0);
     for args in [
@@ -741,7 +710,7 @@ fn a_version_request_prints_the_version_unless_help_is_asked_for() {
 
 #[test]
 fn the_configuration_is_read_from_the_named_file_only() {
-    let dir = project();
+    let dir = example_project();
     let nested = dir.path().join("nested");
     fs::create_dir_all(&nested).unwrap();
     // No search upward from the working directory.

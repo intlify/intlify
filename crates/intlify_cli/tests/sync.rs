@@ -6,43 +6,17 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use intlify_workflow::build::prepare;
 use intlify_workflow::config::read_config;
 use serde_json::Value;
 
+mod common;
+
+use common::example_project;
+
 const WORK_SET: &str = ".intlify/work-set.json";
-
-fn example() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web-vanilla-ts")
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
-fn project() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    for name in ["intlify.config.json", "src", ".intlify"] {
-        let from = example().join(name);
-        if from.is_dir() {
-            copy_dir(&from, &dir.path().join(name));
-        } else {
-            fs::copy(from, dir.path().join(name)).unwrap();
-        }
-    }
-    dir
-}
 
 fn intlify(dir: &Path, args: &[&str]) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), dir)
@@ -80,7 +54,7 @@ fn ja_module(dir: &Path) -> String {
 /// imported, it links in ja.
 #[test]
 fn a_new_string_is_listed_untranslated_and_links_once_imported() {
-    let dir = project();
+    let dir = example_project();
     assert_eq!(
         intlify(dir.path(), &["sync"]).stdout,
         "Every requested locale is translated; there is no work set to fill.\n"
@@ -155,7 +129,7 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
 
 #[test]
 fn a_partly_filled_or_wrong_work_set_imports_nothing() {
-    let dir = project();
+    let dir = example_project();
     let path = dir.path().join("src/app.ts");
     let text = fs::read_to_string(&path).unwrap();
     let added = concat!(
@@ -225,7 +199,7 @@ fn a_partly_filled_or_wrong_work_set_imports_nothing() {
 
 #[test]
 fn sync_refuses_a_source_the_registry_does_not_cover() {
-    let dir = project();
+    let dir = example_project();
     let path = dir.path().join("src/app.ts");
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
