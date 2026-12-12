@@ -17,8 +17,8 @@ use intlify_authoring::{
     SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_unit, assemble_inventory, DomGlobal, Intrinsic, IntrinsicBinding,
-    JsAnalysisWorkspace, JsAuthoringProfile, ProducerFailure, SourceUnit, UnitMember,
+    analyze_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, ProducerFailure,
+    SourceUnit, UnitMember,
 };
 
 use crate::config::ProjectConfig;
@@ -121,28 +121,13 @@ pub fn analyze(
         .iter()
         .map(|unit| SourceUnit::new(unit.snapshot.clone(), &unit.bytes))
         .collect();
-    let admitted = admit_units(
-        context,
-        &profile,
-        Completeness::Complete,
-        &membership,
-        &supplied,
-        &limits,
-    )
-    .map_err(AnalysisFailure::Producer)?;
-    let mut workspace = JsAnalysisWorkspace::new();
-    let analyses = admitted
-        .iter()
-        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(AnalysisFailure::Producer)?;
-    let assembled = assemble_inventory(
+    let assembled = analyze_scope(
         context,
         &profile,
         config.scope.as_str(),
         Completeness::Complete,
         &membership,
-        &analyses,
+        &supplied,
         &limits,
     )
     .map_err(AnalysisFailure::Producer)?;
