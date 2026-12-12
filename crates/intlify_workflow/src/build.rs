@@ -35,10 +35,9 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::identity::IdentityFailure;
+use crate::limits::identity_limits;
 use crate::place::{Place, Places};
-use crate::project::{
-    capture_and_analyze, edits_from_kept, identity_limits, read_kept, restored, state_dir,
-};
+use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::read_store;
 

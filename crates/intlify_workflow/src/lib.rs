@@ -30,6 +30,7 @@ pub mod build;
 pub mod command;
 pub mod config;
 pub mod identity;
+mod limits;
 pub mod place;
 mod project;
 pub mod sources;

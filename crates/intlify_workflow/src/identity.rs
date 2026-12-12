@@ -39,20 +39,19 @@ use intlify_authoring_identity::{
     RetainedSources, SourceEdit, Unresolved,
 };
 use intlify_local_host::host::{
-    create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostLimits,
-    HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure,
-    StateRead, StoredSource, StoredState, StoredStep,
+    create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
+    MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure, StateRead,
+    StoredSource, StoredState, StoredStep,
 };
 use intlify_local_host::test_authority::TestAuthority;
-use intlify_local_host::{Action, AuthorityLimits, Principal, UpdateMode};
+use intlify_local_host::{Action, Principal, UpdateMode};
 
 use crate::analysis::{self, AnalysisFailure};
 use crate::config::ProjectConfig;
+use crate::limits::CONFIRMATIONS;
+use crate::limits::{host_limits, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
-use crate::project::{
-    capture_and_analyze, edits_from_kept, identity_limits, read_kept, restored, state_dir,
-    STATE_LIMITS,
-};
+use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
 use crate::sources::{CaptureFailure, CapturedUnit};
 
 /// The host's identity for the project's registry destination.
@@ -60,9 +59,6 @@ const BINDING: &str = "intlify-local-registry";
 
 /// The one principal the local host establishes.
 const PRINCIPAL: &str = "local-developer";
-
-/// The most explicit choices one invocation confirms.
-const CONFIRMATIONS: usize = 256;
 
 /// What one update did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1017,17 +1013,7 @@ fn setup<'a>(config: &'a ProjectConfig, context: &TestContext) -> HostSetup<'a> 
         owner: config.owner.clone(),
         scope: config.scope.as_str(),
         context: context.basis().clone(),
-        limits: HostLimits {
-            identity: identity_limits(),
-            authority: AuthorityLimits {
-                principals: 1,
-                sources: 256,
-                anchors: 4,
-                // One for each explicit choice an invocation names.
-                confirmations: CONFIRMATIONS as u64,
-            },
-            generations: 4,
-        },
+        limits: host_limits(),
     }
 }
 

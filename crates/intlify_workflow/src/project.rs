@@ -15,52 +15,22 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{AdmissionFailure, SourceBytes, SourceSnapshot, Token};
-use intlify_authoring_identity::{admit_registry, admit_update, IdentityLimits, SourceEdit};
+use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
-    derive_edit, read_state, RestoredGeneration, StateLimits, StateRead, StoredSource, StoredState,
+    derive_edit, read_state, RestoredGeneration, StateRead, StoredSource, StoredState,
 };
 
 use crate::analysis::{self, Analysis};
 use crate::config::ProjectConfig;
 use crate::identity::IdentityFailure;
-use crate::sources::{capture_sources, snapshot_of, unit_of, CaptureLimits, CapturedUnit};
+use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
 
 /// Where the registry state is kept, below the project root.
 pub const STATE_DIR: &str = ".intlify/registry";
 
 /// The most lines one derived edit may change.
 const MAX_CHANGED_LINES: usize = 4096;
-
-/// How much of the project's sources one invocation captures.
-pub(crate) const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
-    units: 256,
-    unit_bytes: 1024 * 1024,
-    total_bytes: 16 * 1024 * 1024,
-};
-
-/// How much kept state one invocation reads.
-pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
-    file_bytes: 64 * 1024 * 1024,
-    sources: 256,
-};
-
-/// How much the identity crate admits, compiles and reconciles in one
-/// invocation.
-pub(crate) fn identity_limits() -> IdentityLimits {
-    IdentityLimits {
-        entries: 1 << 14,
-        decisions: 1 << 14,
-        lineage_links: 256,
-        lineage_members: 1024,
-        source_edits: 256,
-        replacements: 1 << 14,
-        replacement_bytes: 16 * 1024 * 1024,
-        history_steps: 64,
-        candidates: 1 << 14,
-        diagnostics: 1 << 12,
-        targets: 1 << 14,
-    }
-}
 
 /// The directory the registry state of a project rooted at `root` is kept in.
 pub fn state_dir(root: &Path) -> PathBuf {
