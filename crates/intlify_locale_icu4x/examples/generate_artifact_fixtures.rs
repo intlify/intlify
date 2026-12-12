@@ -180,13 +180,8 @@ fn files() -> Result<Vec<(&'static str, Vec<u8>)>, String> {
 }
 
 fn main() -> ExitCode {
-    let mode = match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
-        [flag] if flag == "--write" => Mode::Write,
-        [flag] if flag == "--check" => Mode::Check,
-        _ => {
-            eprintln!("usage: generate_artifact_fixtures (--check | --write)");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_artifact_fixtures") else {
+        return ExitCode::FAILURE;
     };
     let files = match files() {
         Ok(files) => files,

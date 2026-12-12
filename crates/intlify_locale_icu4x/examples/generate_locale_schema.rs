@@ -12,17 +12,9 @@ use std::process::ExitCode;
 use intlify_dev_support::{settle, Comparison, Mode};
 use intlify_locale_icu4x::schema::{format_schema, COMMITTED_SCHEMAS};
 
-const USAGE: &str = "generate_locale_schema [--check|--write]";
-
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let mode = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--check"] | [] => Mode::Check,
-        ["--write"] => Mode::Write,
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_locale_schema") else {
+        return ExitCode::FAILURE;
     };
 
     let mut failed = false;

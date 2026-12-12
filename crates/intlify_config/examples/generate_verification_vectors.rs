@@ -19,13 +19,8 @@ use intlify_dev_support::{pretty_json, settle, Comparison, Mode};
 const ARTIFACT: &str = "fixtures/verification/vectors.json";
 
 fn main() -> ExitCode {
-    let mode = match std::env::args().nth(1).as_deref() {
-        None | Some("--check") => Mode::Check,
-        Some("--write") => Mode::Write,
-        Some(_) => {
-            eprintln!("usage: generate_verification_vectors [--check | --write]");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_verification_vectors") else {
+        return ExitCode::FAILURE;
     };
     let document = match intlify_config::vector_support::verification::document() {
         Ok(document) => document,

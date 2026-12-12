@@ -243,10 +243,8 @@ fn entry(id: &str, note: &str, artifact: &impl serde::Serialize) -> Value {
 }
 
 fn main() -> ExitCode {
-    let mode = if matches!(std::env::args().nth(1).as_deref(), Some("--write")) {
-        Mode::Write
-    } else {
-        Mode::Check
+    let Some(mode) = Mode::from_env("generate_registry_vectors") else {
+        return ExitCode::FAILURE;
     };
     let context = TestContext::builder(
         owner(),

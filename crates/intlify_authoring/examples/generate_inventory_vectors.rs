@@ -201,10 +201,8 @@ fn vector(id: &str, note: &str, same: &[&str], artifact: &InventoryArtifact) -> 
 }
 
 fn main() -> ExitCode {
-    let mode = if matches!(std::env::args().nth(1).as_deref(), Some("--write")) {
-        Mode::Write
-    } else {
-        Mode::Check
+    let Some(mode) = Mode::from_env("generate_inventory_vectors") else {
+        return ExitCode::FAILURE;
     };
     let context = TestContext::builder(
         owner(),

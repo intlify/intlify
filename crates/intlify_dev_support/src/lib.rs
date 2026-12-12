@@ -8,6 +8,7 @@
 //! happened. How an artifact is compared stays the generator's choice. It is a
 //! development dependency only and never part of a product.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
@@ -22,6 +23,35 @@ pub enum Mode {
     Check,
     /// Write every artifact whose committed copy is not fresh.
     Write,
+}
+
+impl Mode {
+    /// Read a generator's arguments, after the program name.
+    ///
+    /// Nothing or `--check` checks, and `--write` writes. Anything else, a
+    /// mistyped flag or a second flag included, is refused, so it never runs
+    /// as a check.
+    #[must_use]
+    pub fn parse<S: AsRef<OsStr>>(arguments: &[S]) -> Option<Self> {
+        match arguments {
+            [] => Some(Self::Check),
+            [flag] if flag.as_ref() == "--check" => Some(Self::Check),
+            [flag] if flag.as_ref() == "--write" => Some(Self::Write),
+            _ => None,
+        }
+    }
+
+    /// Read this process's arguments with [`Mode::parse`], printing
+    /// `usage: <program> [--check | --write]` when they are refused.
+    #[must_use]
+    pub fn from_env(program: &str) -> Option<Self> {
+        let arguments = std::env::args_os().skip(1).collect::<Vec<_>>();
+        let mode = Self::parse(&arguments);
+        if mode.is_none() {
+            eprintln!("usage: {program} [--check | --write]");
+        }
+        mode
+    }
 }
 
 /// How a committed artifact is compared with the generated one.
@@ -301,5 +331,37 @@ mod tests {
     #[test]
     fn pretty_json_indents_by_two_spaces_and_ends_with_one_newline() {
         assert_eq!(pretty_json(&json!({"a": [1, 2]})).as_bytes(), SPREAD);
+    }
+
+    #[test]
+    fn nothing_or_check_checks_and_write_writes() {
+        let none: [&str; 0] = [];
+        assert_eq!(Mode::parse(&none), Some(Mode::Check));
+        assert_eq!(Mode::parse(&["--check"]), Some(Mode::Check));
+        assert_eq!(Mode::parse(&["--write"]), Some(Mode::Write));
+    }
+
+    #[test]
+    fn any_other_argument_is_refused_rather_than_checked() {
+        for arguments in [
+            &["--writes"][..],
+            &["write"],
+            &["-w"],
+            &["--Check"],
+            &["--write", "--check"],
+            &["--check", "--check"],
+            &[""],
+        ] {
+            assert_eq!(Mode::parse(arguments), None, "{arguments:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_argument_that_is_not_unicode_is_refused() {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+
+        assert_eq!(Mode::parse(&[OsStr::from_bytes(b"--write\xff")]), None);
     }
 }

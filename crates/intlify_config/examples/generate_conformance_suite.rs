@@ -35,14 +35,8 @@ use intlify_dev_support::{settle, Comparison, Mode};
 const ROOT: &str = "conformance";
 
 fn main() -> ExitCode {
-    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
-    let mode = match args.iter().map(|arg| arg.to_str()).collect::<Vec<_>>()[..] {
-        [] | [Some("--check")] => Mode::Check,
-        [Some("--write")] => Mode::Write,
-        _ => {
-            eprintln!("usage: generate_conformance_suite [--check | --write]");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_conformance_suite") else {
+        return ExitCode::FAILURE;
     };
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let support = (|| {

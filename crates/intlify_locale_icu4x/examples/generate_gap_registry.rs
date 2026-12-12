@@ -6,7 +6,6 @@
 //! committed artifact in `data/`. The check fails when a case is blocking or
 //! the committed registry is stale.
 
-use std::env;
 use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
@@ -34,7 +33,9 @@ const LIMITS: ReadLimits = ReadLimits {
 };
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
-    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let Some(mode) = Mode::from_env("generate_gap_registry") else {
+        return Ok(ExitCode::FAILURE);
+    };
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let data = root.join("data");
     let manifest = VerifiedManifest::read(&std::fs::read(data.join("manifest.json"))?, &LIMITS)
@@ -61,11 +62,6 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
         counts.blocking
     );
     let path = root.join("evidence").join("gap-registry.json");
-    let mode = match args.as_slice() {
-        [flag] if flag == "--check" => Mode::Check,
-        [flag] if flag == "--write" => Mode::Write,
-        _ => return Err("usage: generate_gap_registry (--check | --write)".into()),
-    };
     if !settle(mode, &path, registry.text().as_bytes(), Comparison::Bytes).is_settled() {
         return Ok(ExitCode::FAILURE);
     }

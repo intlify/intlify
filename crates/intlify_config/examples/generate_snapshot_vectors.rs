@@ -17,17 +17,8 @@ use intlify_dev_support::{pretty_json, settle, Comparison, Mode};
 const ARTIFACT: &str = "fixtures/snapshot/vectors.json";
 
 fn main() -> ExitCode {
-    // At most one flag: an extra argument, as in `--write --check`, is refused
-    // before anything is written (plan 025 decision #297).
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mode = match args.as_slice() {
-        [] => Mode::Check,
-        [flag] if flag == "--check" => Mode::Check,
-        [flag] if flag == "--write" => Mode::Write,
-        _ => {
-            eprintln!("usage: generate_snapshot_vectors [--check | --write]");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_snapshot_vectors") else {
+        return ExitCode::FAILURE;
     };
     let document = intlify_config::vector_support::snapshot::document();
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ARTIFACT);

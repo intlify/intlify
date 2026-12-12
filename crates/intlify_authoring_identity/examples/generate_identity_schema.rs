@@ -13,17 +13,9 @@ use intlify_authoring::schema::format_schema;
 use intlify_authoring_identity::schema::COMMITTED_SCHEMAS;
 use intlify_dev_support::{settle, Comparison, Mode};
 
-const USAGE: &str = "generate_identity_schema [--check|--write]";
-
 fn main() -> ExitCode {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let mode = match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--check"] | [] => Mode::Check,
-        ["--write"] => Mode::Write,
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_identity_schema") else {
+        return ExitCode::FAILURE;
     };
 
     let mut failed = false;

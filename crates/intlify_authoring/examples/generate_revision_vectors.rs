@@ -160,10 +160,8 @@ fn occurrence() -> Occurrence {
 }
 
 fn main() -> ExitCode {
-    let mode = if matches!(std::env::args().nth(1).as_deref(), Some("--write")) {
-        Mode::Write
-    } else {
-        Mode::Check
+    let Some(mode) = Mode::from_env("generate_revision_vectors") else {
+        return ExitCode::FAILURE;
     };
     let limits = limits();
     let occurrence = occurrence();

@@ -27,13 +27,8 @@ use intlify_dev_support::{settle, Comparison, Mode};
 const ROOT: &str = "conformance";
 
 fn main() -> ExitCode {
-    let mode = match std::env::args().nth(1).as_deref() {
-        None | Some("--check") => Mode::Check,
-        Some("--write") => Mode::Write,
-        Some(_) => {
-            eprintln!("usage: generate_construction_artifacts [--check | --write]");
-            return ExitCode::FAILURE;
-        }
+    let Some(mode) = Mode::from_env("generate_construction_artifacts") else {
+        return ExitCode::FAILURE;
     };
     let support = (|| {
         use intlify_config::construction_support as support;

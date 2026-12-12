@@ -7,14 +7,13 @@
 //! record, discovery, caller-selected schema, or measurement execution.
 
 use std::error::Error;
-use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use intlify_dev_support::{settle, Comparison, Mode};
 
 const USAGE: &str =
-    "usage: generate_measurement_schema <plan|case|evidence|evaluation|report|traceability> [--check|--write]";
+    "usage: generate_measurement_schema <plan|case|evidence|evaluation|report|traceability> [--check | --write]";
 
 fn run() -> Result<ExitCode, Box<dyn Error>> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
@@ -55,14 +54,8 @@ fn run() -> Result<ExitCode, Box<dyn Error>> {
     let artifact = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join(directory)
         .join(name);
-    let mode = match &args[1..] {
-        [] => {
-            io::stdout().lock().write_all(output.as_bytes())?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        [flag] if flag == "--check" => Mode::Check,
-        [flag] if flag == "--write" => Mode::Write,
-        _ => return Err(USAGE.into()),
+    let Some(mode) = Mode::parse(&args[1..]) else {
+        return Err(USAGE.into());
     };
     Ok(settle(mode, &artifact, output.as_bytes(), Comparison::Bytes).into())
 }
