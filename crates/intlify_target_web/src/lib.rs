@@ -13,10 +13,13 @@
 //! U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, so a value
 //! never reorders the text around it. The functions receive values that the
 //! runtime has already checked; they do not parse, look anything up, or
-//! convert a value.
+//! convert a value. A message whose numbers or plural forms would be found
+//! for a locale the engine's `Intl` does not accept is refused rather than
+//! generated, since its module would throw when it loads.
 
 pub mod aot;
+pub mod intl;
 pub mod lower;
 
-pub use aot::{emit_locale_module, LocaleMessage};
+pub use aot::{emit_locale_module, LocaleMessage, RefusedLocale};
 pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};

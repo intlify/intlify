@@ -91,7 +91,7 @@ fn formats_after(
     slots: &[Value],
     after_load: &str,
 ) -> Vec<String> {
-    let module = emit_locale_module(locale, &[message(source, translation, locale)]);
+    let module = emit_locale_module(locale, &[message(source, translation, locale)]).unwrap();
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("module.mjs"), module).unwrap();
     fs::write(

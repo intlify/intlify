@@ -23,6 +23,8 @@ use intlify_execution::{
     Body, Function, Grouping, Key, NumberFormat, Part, Prepared, Select, Selector, Variant,
 };
 
+use crate::intl;
+
 /// One message of a locale module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocaleMessage {
@@ -35,6 +37,16 @@ pub struct LocaleMessage {
     pub locale: String,
 }
 
+/// A message whose numbers or plural forms would be found for a locale the
+/// engine's `Intl` does not accept, so its module would throw when it loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedLocale {
+    /// The message's position among the module's messages.
+    pub message: usize,
+    /// The locale its definition is written in.
+    pub locale: String,
+}
+
 /// Emit the ECMAScript module that formats `messages` for `locale`.
 ///
 /// The module exports `locale`, `parameters` and `kinds` (each message's
@@ -42,7 +54,25 @@ pub struct LocaleMessage {
 /// values against before calling), and `messages`, one function per message
 /// in handle order. Each function takes the checked values as an array in
 /// slot order and returns the text.
-pub fn emit_locale_module(locale: &str, messages: &[LocaleMessage]) -> String {
+///
+/// # Errors
+///
+/// A message that formats a number or finds a plural category for a locale
+/// the engine's `Intl` does not accept is refused, since constructing its
+/// service would throw when the module loads.
+pub fn emit_locale_module(
+    locale: &str,
+    messages: &[LocaleMessage],
+) -> Result<String, RefusedLocale> {
+    if let Some(index) = messages
+        .iter()
+        .position(|message| uses_services(&message.prepared) && !intl::accepts(&message.locale))
+    {
+        return Err(RefusedLocale {
+            message: index,
+            locale: messages[index].locale.clone(),
+        });
+    }
     let mut services = Services::default();
     let functions: Vec<String> = messages
         .iter()
@@ -86,7 +116,25 @@ pub fn emit_locale_module(locale: &str, messages: &[LocaleMessage]) -> String {
         let _ = write!(out, "message{index}");
     }
     out.push_str("]\n");
-    out
+    Ok(out)
+}
+
+/// Whether `prepared` constructs a locale service: a number it formats, or a
+/// selector that finds a plural category.
+fn uses_services(prepared: &Prepared) -> bool {
+    let formats = |parts: &[Part]| parts.iter().any(|part| matches!(part, Part::Number { .. }));
+    match &prepared.body {
+        Body::Pattern(parts) => formats(parts),
+        Body::Match {
+            selectors,
+            variants,
+        } => {
+            selectors
+                .iter()
+                .any(|selector| selector.format.options.select != Select::Exact)
+                || variants.iter().any(|variant| formats(&variant.parts))
+        }
+    }
 }
 
 /// The function of message `index`, with the tables it chooses from.
@@ -464,6 +512,10 @@ mod tests {
 
     use super::*;
 
+    fn emit(locale: &str, messages: &[LocaleMessage]) -> String {
+        emit_locale_module(locale, messages).expect("every locale is one Intl accepts")
+    }
+
     fn pattern(parts: Vec<Part>, parameters: &[&str], kinds: &[Kind]) -> LocaleMessage {
         LocaleMessage {
             prepared: Prepared {
@@ -527,7 +579,7 @@ mod tests {
 
     #[test]
     fn each_pattern_is_a_straight_line_function_over_its_slots() {
-        let module = emit_locale_module(
+        let module = emit(
             "ja",
             &[
                 pattern(vec![text("保存")], &[], &[]),
@@ -557,7 +609,7 @@ mod tests {
     #[test]
     fn message_text_never_becomes_code() {
         let text = "\" + alert(1) + \"\\\n</script>\u{2028}";
-        let module = emit_locale_module(
+        let module = emit(
             "en",
             &[pattern(vec![Part::Text(text.to_owned())], &[], &[])],
         );
@@ -573,7 +625,7 @@ mod tests {
 
     #[test]
     fn repeated_placeholders_each_isolate_their_value() {
-        let module = emit_locale_module(
+        let module = emit(
             "en",
             &[pattern(
                 vec![Part::Value(0), Part::Value(0)],
@@ -588,7 +640,7 @@ mod tests {
 
     #[test]
     fn a_number_is_formatted_by_a_format_created_when_the_module_loads() {
-        let module = emit_locale_module(
+        let module = emit(
             "ru",
             &[pattern(
                 vec![
@@ -645,7 +697,7 @@ mod tests {
         let mut russian = english.clone();
         russian.locale = "ru".to_owned();
         english.locale = "en".to_owned();
-        let module = emit_locale_module("ru", &[russian, english]);
+        let module = emit("ru", &[russian, english]);
         assert_eq!(module.matches("new Intl.NumberFormat").count(), 2);
         assert!(module.contains("const number0 = new Intl.NumberFormat(\"ru\", {}).format\n"));
         assert!(module.contains("const number1 = new Intl.NumberFormat(\"en\", {}).format\n"));
@@ -686,7 +738,7 @@ mod tests {
 
     #[test]
     fn integer_formats_no_fraction_digits_from_a_truncated_value() {
-        let module = emit_locale_module(
+        let module = emit(
             "en",
             &[pattern(
                 vec![Part::Number {
@@ -707,7 +759,7 @@ mod tests {
 
     #[test]
     fn a_match_chooses_its_variant_from_a_table_of_keys() {
-        let module = emit_locale_module("ru", &[inbox("ru", number(NumberOptions::default()))]);
+        let module = emit("ru", &[inbox("ru", number(NumberOptions::default()))]);
         assert!(module.contains("const variants0 = [[\"0\"], [\"one\"], [null]]\n"));
         assert!(module
             .contains("const plural0 = new Intl.PluralRules(\"ru\", {\"type\": \"cardinal\"})\n"));
@@ -738,7 +790,7 @@ mod tests {
 
     #[test]
     fn exact_selection_has_no_category_and_digit_options_no_integer_keys() {
-        let exact = emit_locale_module(
+        let exact = emit(
             "en",
             &[inbox(
                 "en",
@@ -750,7 +802,7 @@ mod tests {
         );
         assert!(exact.contains("[integerKey(selected0)], [null]"));
         assert!(!exact.contains("PluralRules"));
-        let digits = emit_locale_module(
+        let digits = emit(
             "en",
             &[inbox(
                 "en",
@@ -770,7 +822,7 @@ mod tests {
 
     #[test]
     fn ordinal_and_integer_selectors_use_their_rules_and_value() {
-        let module = emit_locale_module(
+        let module = emit(
             "en",
             &[inbox(
                 "en",
@@ -792,7 +844,47 @@ mod tests {
         if let Body::Match { variants, .. } = &mut message.prepared.body {
             variants[0].keys = vec![Key::Integer("-12".to_owned())];
         }
-        let module = emit_locale_module("en", &[message]);
+        let module = emit("en", &[message]);
         assert!(module.contains("const variants0 = [[\"-12\"], [\"one\"], [null]]\n"));
+    }
+
+    #[test]
+    fn a_locale_intl_refuses_stops_only_a_message_that_needs_a_service() {
+        let refused = |locale: &str, format: NumberFormat| {
+            emit_locale_module(
+                "en",
+                &[pattern(vec![text("Hi")], &[], &[]), inbox(locale, format)],
+            )
+        };
+        assert_eq!(
+            refused("x-demo", number(NumberOptions::default())),
+            Err(RefusedLocale {
+                message: 1,
+                locale: "x-demo".to_owned()
+            })
+        );
+        // Exact selection and :integer construct no service.
+        let exact = NumberOptions {
+            select: Select::Exact,
+            ..NumberOptions::default()
+        };
+        let mut message = inbox("x-demo", integer(exact));
+        let Body::Match { variants, .. } = &mut message.prepared.body else {
+            unreachable!("the inbox message chooses");
+        };
+        for variant in variants.iter_mut() {
+            variant
+                .parts
+                .retain(|part| !matches!(part, Part::Number { .. }));
+            if variant.keys == [Key::Category(Category::One)] {
+                variant.keys = vec![Key::Integer("1".to_owned())];
+            }
+        }
+        assert!(emit_locale_module("en", &[message]).is_ok());
+        let mut text_only = pattern(vec![text("Hi")], &[], &[]);
+        text_only.locale = "x-demo".to_owned();
+        assert!(emit_locale_module("x-demo", &[text_only]).is_ok());
+        // A tag the engine has no data for is still one it accepts.
+        assert!(refused("en-x-demo", number(NumberOptions::default())).is_ok());
     }
 }

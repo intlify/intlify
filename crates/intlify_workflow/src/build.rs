@@ -79,12 +79,29 @@ pub enum BuildFailure {
     /// Some requested locale has no definition for some message; the places
     /// of the messages' declarations, by Intent ID, name them.
     Link(LinkFailure, BTreeMap<String, Place>),
+    /// A message formats numbers or selects plural forms for a locale the
+    /// engine's `Intl` does not accept.
+    Locale(Box<UnusableLocale>),
     /// A message is outside the execution profile.
     Unsupported(Box<UnsupportedMessage>),
     /// A module could not be lowered.
     Lowering(String, LoweringFailure),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
+}
+
+/// A message that formats numbers or selects plural forms for a locale the
+/// engine's `Intl` does not accept, so its module would throw when it loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnusableLocale {
+    /// Its Intent ID.
+    pub intent_id: String,
+    /// Where it is declared, when the build knows.
+    pub place: Option<Place>,
+    /// The requested locale whose module it is in.
+    pub locale: String,
+    /// The locale its definition is written in.
+    pub definition_locale: String,
 }
 
 /// A message outside the execution profile.
@@ -129,6 +146,7 @@ impl BuildFailure {
                 .iter()
                 .filter_map(|requirement| places.get(&requirement.intent_id))
                 .find(in_unit),
+            Self::Locale(message) => message.place.as_ref().filter(in_unit),
             Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             _ => None,
         }
@@ -174,6 +192,17 @@ impl fmt::Display for BuildFailure {
                     }
                 }
                 Ok(())
+            }
+            Self::Locale(message) => {
+                let at = message
+                    .place
+                    .as_ref()
+                    .map_or_else(|| message.intent_id.clone(), ToString::to_string);
+                write!(
+                    f,
+                    "a message cannot be built:\n  {at}  in {}: it formats numbers or selects plural forms for {}, which Intl does not accept as a locale",
+                    message.locale, message.definition_locale
+                )
             }
             Self::Unsupported(message) => match &message.place {
                 Some(place) => write!(
@@ -482,7 +511,16 @@ fn locale_modules(
                 locale: definition.locale.clone(),
             });
         }
-        modules.insert(locale.clone(), emit_locale_module(locale, &entries));
+        let module = emit_locale_module(locale, &entries).map_err(|refused| {
+            let message = &messages[refused.message];
+            BuildFailure::Locale(Box::new(UnusableLocale {
+                intent_id: message.intent_id.clone(),
+                place: places.get(&message.intent_id).cloned(),
+                locale: locale.clone(),
+                definition_locale: refused.locale,
+            }))
+        })?;
+        modules.insert(locale.clone(), module);
     }
     Ok(modules)
 }
@@ -666,8 +704,14 @@ mod tests {
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
 
     fn project(app: &str) -> (tempfile::TempDir, ProjectConfig) {
+        project_in(CONFIG, app)
+    }
+
+    /// A project of `config` whose application unit is `app`, with its
+    /// identity registry up to date.
+    fn project_in(config: &str, app: &str) -> (tempfile::TempDir, ProjectConfig) {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::write(dir.path().join("intlify.config.json"), config).unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src/app.ts"), app).unwrap();
         fs::write(dir.path().join("src/main.ts"), MAIN).unwrap();
@@ -952,6 +996,32 @@ mod tests {
             .find(|message| message.text == "'Save'")
             .unwrap();
         assert_eq!(save.place, "src/app.ts:10:22");
+    }
+
+    #[test]
+    fn a_number_for_a_locale_intl_refuses_stops_the_build() {
+        let app = APP.replace("intent('Welcome')", "intent('{$n :number} new', { n: 2 })");
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 11));
+        let text = failure.to_string();
+        assert!(
+            text.starts_with(
+                "a message cannot be built:\n  src/app.ts:11:32  '{$n :number} new'  in x-demo: "
+            ),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("it formats numbers or selects plural forms for x-demo, which Intl does not accept as a locale"),
+            "{text}"
+        );
+        // A tag the engine has no data for is still one it accepts, and a
+        // message that formats no number needs no locale service.
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"en-x-demo\""), &app);
+        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
+        assert!(prepare(&config, &BTreeMap::new()).is_ok());
     }
 
     #[test]
