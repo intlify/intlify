@@ -6,12 +6,14 @@ vi.mock('virtual:intlify/locales', () => ({
       Promise.resolve({
         locale: 'en',
         parameters: [[], ['name']],
+        kinds: [[], ['text']],
         messages: [() => 'Save', (slots: readonly string[]) => `Hello ⁨${slots[0]}⁩!`]
       }),
     ja: () =>
       Promise.resolve({
         locale: 'ja',
         parameters: [[], ['name']],
+        kinds: [[], ['text']],
         messages: [() => '保存', (slots: readonly string[]) => `こんにちは、⁨${slots[0]}⁩！`]
       })
   }

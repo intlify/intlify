@@ -26,6 +26,13 @@ export class IntlifyError extends Error {
 }
 
 /**
+ * The kind of a message's parameter, which its source message fixes: a
+ * number when the source formats it with `:number` or `:integer`, and text
+ * otherwise.
+ */
+export type ParameterKind = 'text' | 'number'
+
+/**
  * What a binding reads of a locale's generated module. Declared here rather
  * than taken from the virtual module, so the bundled declarations of
  * `intlify/runtime` do not import it.
@@ -33,8 +40,10 @@ export class IntlifyError extends Error {
 export type LocaleMessages = {
   /** Each message's canonical parameter names, in handle order. */
   readonly parameters: readonly (readonly string[])[]
+  /** The kind of each of those parameters. */
+  readonly kinds: readonly (readonly ParameterKind[])[]
   /** Each message's formatting function, in handle order. */
-  readonly messages: readonly ((slots: readonly string[]) => string)[]
+  readonly messages: readonly ((slots: readonly (string | number)[]) => string)[]
 }
 
 /**
@@ -53,6 +62,7 @@ export type Binding = {
 const { freeze, getOwnPropertyDescriptor, getPrototypeOf, prototype: objectPrototype } = Object
 const { apply, ownKeys } = Reflect
 const { isArray } = Array
+const { isFinite: finite } = Number
 // Applied with `Reflect.apply`, never through the value's prototype.
 // oxlint-disable-next-line typescript/unbound-method
 const charCodeAt = String.prototype.charCodeAt
@@ -60,7 +70,7 @@ const charCodeAt = String.prototype.charCodeAt
 /**
  * The binding a lowered module formats with in `module`'s locale: one handle
  * per message, which no other binding accepts, and a `format` that checks
- * each call's values against the message's parameter names first.
+ * each call's values against the message's parameter names and kinds first.
  *
  * @param module - The locale's generated module.
  * @returns The frozen binding.
@@ -73,22 +83,29 @@ export function bindingFor(module: LocaleMessages): Binding {
     if (index === undefined) {
       throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
     }
-    const slots = textSlots(module.parameters[index], parameters, use)
+    const slots = slotValues(module.parameters[index], module.kinds[index], parameters, use)
     return module.messages[index](slots)
   }
   return freeze({ format, handles })
 }
 
 /**
- * Check a call's values against its message's parameter names and give them
- * in slot order.
+ * Check a call's values against its message's parameter names and kinds, and
+ * give them in slot order. A text parameter takes a string, and a number
+ * parameter a finite number; nothing is converted.
  *
  * @param names - The message's canonical parameter names, in slot order.
+ * @param kinds - The kind of each name.
  * @param parameters - The call's parameter object, absent for none.
  * @param use - The use's number, for the error.
  * @returns The values, in slot order.
  */
-export function textSlots(names: readonly string[], parameters: unknown, use: number): string[] {
+export function slotValues(
+  names: readonly string[],
+  kinds: readonly ParameterKind[],
+  parameters: unknown,
+  use: number
+): (string | number)[] {
   const fail = (reason: string): never => {
     throw new IntlifyError(`use ${use}: ${reason}`)
   }
@@ -126,8 +143,19 @@ export function textSlots(names: readonly string[], parameters: unknown, use: nu
       fail(`${key} is not a parameter of this message`)
     }
   }
-  return names.map(name => {
+  return names.map((name, slot) => {
     const value = values.get(name)
+    if (kinds[slot] === 'number') {
+      if (typeof value !== 'number' || !finite(value)) {
+        return fail(`the value of ${name} is not a finite number`)
+      }
+      return value
+    }
+    if (typeof value === 'number') {
+      return fail(
+        `the value of ${name} is a number, but the message takes text; write {$${name} :number} in the message to pass a number`
+      )
+    }
     if (typeof value !== 'string') {
       return fail(`the value of ${name} is not a string`)
     }

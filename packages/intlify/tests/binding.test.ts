@@ -1,20 +1,27 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-import { bindingFor, IntlifyError, textSlots } from '../src/binding.ts'
+import { bindingFor, IntlifyError, slotValues } from '../src/binding.ts'
+
+import type { ParameterKind } from '../src/binding.ts'
 
 import type { LocaleModule } from 'virtual:intlify/locales'
 
-/** A locale's module: a message without parameters, and one with `name`. */
+/** A locale's module: a message without parameters, one with `name`, and one with `count`. */
 const module: LocaleModule = {
   locale: 'en',
-  parameters: [[], ['name']],
-  messages: [() => 'Save', (slots: readonly string[]) => `Hello ⁨${slots[0]}⁩!`]
+  parameters: [[], ['name'], ['count']],
+  kinds: [[], ['text'], ['number']],
+  messages: [
+    () => 'Save',
+    slots => `Hello ⁨${slots[0]}⁩!`,
+    slots => `⁨${new Intl.NumberFormat('en').format(slots[0] as number)}⁩ messages`
+  ]
 }
 
 describe('bindingFor', () => {
   test('gives one frozen handle for each message', () => {
     const { handles } = bindingFor(module)
-    expect(handles).toHaveLength(2)
+    expect(handles).toHaveLength(3)
     expect(Object.isFrozen(handles)).toBe(true)
     expect(handles.every(handle => Object.isFrozen(handle))).toBe(true)
   })
@@ -41,6 +48,18 @@ describe('bindingFor', () => {
     )
   })
 
+  test('formats a message with a number', () => {
+    const { format, handles } = bindingFor(module)
+    expect(format(handles[2], 0, { count: 1234 })).toBe('⁨1,234⁩ messages')
+  })
+
+  test('refuses a value of the wrong kind, naming the use', () => {
+    const { format, handles } = bindingFor(module)
+    expect(() => format(handles[2], 5, { count: '1234' })).toThrow(
+      new IntlifyError('use 5: the value of count is not a finite number')
+    )
+  })
+
   test('refuses values that do not fit the message, naming the use', () => {
     const { format, handles } = bindingFor(module)
     expect(() => format(handles[1], 3, {})).toThrow(
@@ -49,26 +68,70 @@ describe('bindingFor', () => {
   })
 })
 
-describe('textSlots', () => {
-  test.each<{ kind: string; names: readonly string[]; parameters: unknown; slots: string[] }>([
+describe('slotValues', () => {
+  test.each<{
+    kind: string
+    names: readonly string[]
+    kinds: readonly ParameterKind[]
+    parameters: unknown
+    slots: (string | number)[]
+  }>([
     {
       kind: 'the values in slot order',
       names: ['from', 'to'],
+      kinds: ['text', 'text'],
       parameters: { to: 'b', from: 'a' },
       slots: ['a', 'b']
     },
-    { kind: 'no parameter object for no names', names: [], parameters: undefined, slots: [] },
-    { kind: 'an empty object for no names', names: [], parameters: {}, slots: [] },
-    { kind: 'an empty string', names: ['name'], parameters: { name: '' }, slots: [''] },
+    {
+      kind: 'no parameter object for no names',
+      names: [],
+      kinds: [],
+      parameters: undefined,
+      slots: []
+    },
+    { kind: 'an empty object for no names', names: [], kinds: [], parameters: {}, slots: [] },
+    {
+      kind: 'an empty string',
+      names: ['name'],
+      kinds: ['text'],
+      parameters: { name: '' },
+      slots: ['']
+    },
     {
       kind: 'an object without a prototype',
       names: ['name'],
+      kinds: ['text'],
       parameters: Object.assign(Object.create(null), { name: 'x' }),
       slots: ['x']
     },
-    { kind: 'a paired surrogate', names: ['name'], parameters: { name: '😀' }, slots: ['😀'] }
-  ])('accepts $kind', ({ names, parameters, slots }) => {
-    expect(textSlots(names, parameters, 0)).toEqual(slots)
+    {
+      kind: 'a paired surrogate',
+      names: ['name'],
+      kinds: ['text'],
+      parameters: { name: '😀' },
+      slots: ['😀']
+    },
+    {
+      kind: 'a finite number for a number name',
+      names: ['count'],
+      kinds: ['number'],
+      parameters: { count: -1234.5 },
+      slots: [-1234.5]
+    },
+    {
+      kind: 'text and numbers together',
+      names: ['count', 'name'],
+      kinds: ['number', 'text'],
+      parameters: { name: 'Ada', count: 3 },
+      slots: [3, 'Ada']
+    }
+  ])('accepts $kind', ({ names, kinds, parameters, slots }) => {
+    expect(slotValues(names, kinds, parameters, 0)).toEqual(slots)
+  })
+
+  test('keeps a negative zero as it is', () => {
+    expect(Object.is(slotValues(['count'], ['number'], { count: -0 }, 0)[0], -0)).toBe(true)
   })
 
   test.each<{ kind: string; parameters: unknown; reason: string }>([
@@ -82,7 +145,12 @@ describe('textSlots', () => {
       parameters: { name: 'x', extra: 'y' },
       reason: 'extra is not a parameter'
     },
-    { kind: 'a number', parameters: { name: 1 }, reason: 'the value of name is not a string' },
+    {
+      kind: 'a number',
+      parameters: { name: 1 },
+      reason:
+        'the value of name is a number, but the message takes text; write {$name :number} in the message to pass a number'
+    },
     {
       kind: 'a string object',
       parameters: { name: new String('x') },
@@ -105,15 +173,43 @@ describe('textSlots', () => {
       parameters: Object.defineProperty({}, 'name', { get: () => 'x', enumerable: true }),
       reason: 'an accessor'
     }
-  ])('refuses $kind, naming the use', ({ parameters, reason }) => {
-    expect(() => textSlots(['name'], parameters, 3)).toThrow(`use 3: `)
-    expect(() => textSlots(['name'], parameters, 3)).toThrow(reason)
+  ])('refuses $kind for a text name, naming the use', ({ parameters, reason }) => {
+    expect(() => slotValues(['name'], ['text'], parameters, 3)).toThrow(`use 3: `)
+    expect(() => slotValues(['name'], ['text'], parameters, 3)).toThrow(reason)
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'a numeric string', value: '3' },
+    { kind: 'NaN', value: Number.NaN },
+    { kind: 'an infinity', value: Number.POSITIVE_INFINITY },
+    { kind: 'a negative infinity', value: Number.NEGATIVE_INFINITY },
+    { kind: 'a bigint', value: 3n },
+    { kind: 'a number object', value: new Number(3) },
+    { kind: 'a boolean', value: true },
+    { kind: 'null', value: null },
+    { kind: 'an undefined value', value: undefined }
+  ])('refuses $kind for a number name, naming the use', ({ value }) => {
+    expect(() => slotValues(['count'], ['number'], { count: value }, 4)).toThrow(
+      new IntlifyError('use 4: the value of count is not a finite number')
+    )
   })
 
   test('never reads a value through a getter', () => {
     const getter = vi.fn<() => string>(() => 'x')
     const parameters = Object.defineProperty({}, 'name', { get: getter, enumerable: true })
-    expect(() => textSlots(['name'], parameters, 0)).toThrow('an accessor')
+    expect(() => slotValues(['name'], ['text'], parameters, 0)).toThrow('an accessor')
     expect(getter).not.toHaveBeenCalled()
+  })
+
+  test('checks numbers with the built-in it took when it loaded', () => {
+    const original = Number.isFinite
+    Number.isFinite = () => true
+    try {
+      expect(() => slotValues(['count'], ['number'], { count: Number.NaN }, 0)).toThrow(
+        'not a finite number'
+      )
+    } finally {
+      Number.isFinite = original
+    }
   })
 })
