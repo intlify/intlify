@@ -10,11 +10,8 @@
 //! `intent()` message and an `mf2` declaration.
 //!
 //! Reading one has two halves, and each reports its own mistakes. The comment
-//! is first checked on its own: it has to fit its bound, decode as one JSON
-//! object naming no member twice, name only `sourceLocale`, `surfaceClass`
-//! and `description`, and give each a nonempty string. What a value means,
-//! such as whether a locale canonicalizes or a class is in the vocabulary, is
-//! decided by `intlify_authoring`, as it is for a value from anywhere else.
+//! is first checked on its own: it has to fit its bound, and its text has to
+//! say what annotation text may say.
 //!
 //! Then it is placed. An annotation belongs to the statement right after it
 //! in the same statement list, and that statement has to declare exactly one
@@ -32,7 +29,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{Detail, Occurrence, ReasonFamily};
-use intlify_shared_json::json::{decode_unique_json, JsonDecodeErrorKind};
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
     ArrowFunctionExpression, BlockStatement, Class, Directive, Function, FunctionBody, Program,
@@ -42,46 +38,23 @@ use oxc_ast::{AstKind, Comment};
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::ScopeFlags;
 use oxc_span::{GetSpan, Span};
-use serde_json::Value;
 
 use crate::detail;
-use crate::explicit::Recognized;
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
-use crate::report::Reporter;
+use crate::producer::annotation::{marked, values, Annotation, Values};
+use crate::producer::candidate::Recognized;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 
 /// How many nodes the walk enters between two cancellation probes.
 const PROBE_INTERVAL: u32 = 1024;
-
-/// The word an annotation starts with.
-const MARKER: &str = "@intlify";
 
 type Key = (u32, u32);
 
 const fn key(span: Span) -> Key {
     (span.start, span.end)
-}
-
-/// The values one valid annotation supplies, each still as written.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Values {
-    pub(crate) source_locale: Option<String>,
-    pub(crate) surface_class: Option<String>,
-    pub(crate) description: Option<String>,
-}
-
-/// What an annotation says about one declaration.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum Annotation {
-    /// No annotation belongs to it.
-    #[default]
-    Absent,
-    /// The one annotation that belongs to it is valid.
-    Valid(Values),
-    /// An annotation belongs to it but was reported, so it is not
-    /// established.
-    Rejected,
 }
 
 /// What one comment is to this profile.
@@ -114,56 +87,12 @@ fn classify(content: &str, block: bool) -> Reading<'_> {
     }
 }
 
-/// Return what follows the marker, when `text` starts with it as a word.
-fn marked(text: &str) -> Option<&str> {
-    let rest = text.strip_prefix(MARKER)?;
-    match rest.chars().next() {
-        Some(next) if !next.is_whitespace() && next != '{' => None,
-        _ => Some(rest),
-    }
-}
-
 fn read<'t>(comment: &Comment, text: &'t str) -> Reading<'t> {
     let content = comment.content_span();
     classify(
         &text[content.start as usize..content.end as usize],
         comment.is_block(),
     )
-}
-
-/// Decode and check what follows the marker.
-///
-/// Members are checked by name, so which problem is reported first does not
-/// depend on how the JSON decoder orders an object.
-fn values(json: &str) -> Result<Values, Detail> {
-    let decoded = decode_unique_json(json).map_err(|failure| match failure.kind() {
-        JsonDecodeErrorKind::DuplicateObjectMember => detail::metadata_member_duplicate(),
-        JsonDecodeErrorKind::Syntax => detail::metadata_json_malformed(),
-    })?;
-    let Value::Object(members) = decoded else {
-        return Err(detail::metadata_not_object());
-    };
-    let members: BTreeMap<&str, &Value> = members
-        .iter()
-        .map(|(name, value)| (name.as_str(), value))
-        .collect();
-    let mut found = Values::default();
-    for (name, value) in members {
-        let slot = match name {
-            "sourceLocale" => &mut found.source_locale,
-            "surfaceClass" => &mut found.surface_class,
-            "description" => &mut found.description,
-            _ => return Err(detail::metadata_member_unknown()),
-        };
-        let Value::String(value) = value else {
-            return Err(detail::metadata_value_not_string());
-        };
-        if value.is_empty() {
-            return Err(detail::metadata_value_empty());
-        }
-        *slot = Some(value.clone());
-    }
-    Ok(found)
 }
 
 /// Read the unit's annotations and attach each to the declaration it
@@ -184,6 +113,47 @@ where
     C: Fn() -> bool + ?Sized,
 {
     let reported = reporter.ranges();
+    let annotations = find(parsed, text, reporter)?;
+    if annotations.is_empty() {
+        return Ok(());
+    }
+    let mut checked = check(&annotations, limits, reporter)?;
+    let placement = place(parsed, recognized, cancelled)?;
+    let before = statements_after(&annotations, &placement.gaps, reporter)?;
+    let own = own_declarations(&placement.declared_in);
+    let using: BTreeSet<Key> = placement.used_in.into_iter().collect();
+    for (statement, group) in before {
+        let candidates = own.get(&statement).map_or(&[][..], Vec::as_slice);
+        let [index] = group[..] else {
+            reject_repeated(&group, &annotations, candidates, recognized, reporter)?;
+            continue;
+        };
+        match target(candidates, statement, &using, &reported) {
+            Ok(Some(only)) => {
+                recognized.declarations[only].annotation = match checked[index].take() {
+                    Some(values) => Annotation::Valid(values),
+                    None => Annotation::Rejected,
+                };
+            }
+            Ok(None) => {}
+            Err(detail) => reporter.at(
+                ReasonFamily::AuthoringMetadataInvalid,
+                detail,
+                annotations[index].0,
+            )?,
+        }
+    }
+    Ok(())
+}
+
+/// Find the unit's annotations, each with its comment's span and the text
+/// after the marker, and report each comment that names the marker in a form
+/// this profile does not read.
+fn find<'t>(
+    parsed: &Parsed<'_>,
+    text: &'t str,
+    reporter: &mut Reporter,
+) -> Result<Vec<(Span, &'t str)>, ProducerFailure> {
     let mut annotations = Vec::new();
     for comment in &parsed.program.comments {
         match read(comment, text) {
@@ -196,12 +166,18 @@ where
             Reading::Annotation(json) => annotations.push((comment.span, json)),
         }
     }
-    if annotations.is_empty() {
-        return Ok(());
-    }
+    Ok(annotations)
+}
 
+/// Check each annotation on its own, its size first and then its values.
+/// A reported annotation is `None`, at its own position.
+fn check(
+    annotations: &[(Span, &str)],
+    limits: &JsAuthoringLimits,
+    reporter: &mut Reporter,
+) -> Result<Vec<Option<Values>>, ProducerFailure> {
     let mut checked = Vec::with_capacity(annotations.len());
-    for &(span, json) in &annotations {
+    for &(span, json) in annotations {
         if u64::from(span.size()) > limits.annotation_bytes {
             reporter.at(
                 ReasonFamily::AuthoringResourceLimit,
@@ -219,7 +195,29 @@ where
             }
         }
     }
+    Ok(checked)
+}
 
+/// Where annotations can be, and which statement owns each declaration and
+/// each use of a shared declaration.
+struct Placement {
+    /// Each place an annotation can be, in source order.
+    gaps: Vec<(u32, u32, Key)>,
+    /// The statement that owns each declaration, if any does.
+    declared_in: Vec<Option<Key>>,
+    /// The statements that own a use of a shared declaration.
+    used_in: Vec<Key>,
+}
+
+/// Walk the unit for the statements an annotation can describe.
+fn place<C>(
+    parsed: &Parsed<'_>,
+    recognized: &Recognized,
+    cancelled: &C,
+) -> Result<Placement, ProducerFailure>
+where
+    C: Fn() -> bool + ?Sized,
+{
     let declarations = by_range(
         recognized
             .declarations
@@ -253,7 +251,20 @@ where
     }
     let mut gaps = placer.gaps;
     gaps.sort_unstable();
+    Ok(Placement {
+        gaps,
+        declared_in: placer.declared_in,
+        used_in: placer.used_in,
+    })
+}
 
+/// Put each annotation before the statement whose gap holds it, by index, and
+/// report one that no gap holds.
+fn statements_after(
+    annotations: &[(Span, &str)],
+    gaps: &[(u32, u32, Key)],
+    reporter: &mut Reporter,
+) -> Result<BTreeMap<Key, Vec<usize>>, ProducerFailure> {
     let mut before: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
     for (index, &(span, _)) in annotations.iter().enumerate() {
         let gap = gaps
@@ -270,46 +281,56 @@ where
             )?,
         }
     }
+    Ok(before)
+}
 
+/// Group the declarations, by index, under the statement that owns them.
+fn own_declarations(declared_in: &[Option<Key>]) -> BTreeMap<Key, Vec<usize>> {
     let mut own: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
-    for (index, statement) in placer.declared_in.iter().enumerate() {
+    for (index, statement) in declared_in.iter().enumerate() {
         if let Some(statement) = statement {
             own.entry(*statement).or_default().push(index);
         }
     }
-    let using: BTreeSet<Key> = placer.used_in.into_iter().collect();
-    for (statement, group) in before {
-        let candidates = own.get(&statement).map_or(&[][..], Vec::as_slice);
-        if let [index] = group[..] {
-            let span = annotations[index].0;
-            let failed = match candidates {
-                [] if using.contains(&statement) => Some(detail::metadata_target_reference()),
-                [] if reported_within(&reported, statement) => None,
-                [] => Some(detail::metadata_target_absent()),
-                [only] => {
-                    recognized.declarations[*only].annotation = match checked[index].take() {
-                        Some(values) => Annotation::Valid(values),
-                        None => Annotation::Rejected,
-                    };
-                    None
-                }
-                _ => Some(detail::metadata_target_ambiguous()),
-            };
-            if let Some(detail) = failed {
-                reporter.at(ReasonFamily::AuthoringMetadataInvalid, detail, span)?;
-            }
-            continue;
-        }
-        for &index in &group {
-            reporter.at(
-                ReasonFamily::AuthoringMetadataInvalid,
-                detail::metadata_repeated(),
-                annotations[index].0,
-            )?;
-        }
-        if let [only] = candidates {
-            recognized.declarations[*only].annotation = Annotation::Rejected;
-        }
+    own
+}
+
+/// Return what the one annotation before `statement` describes: the one
+/// declaration the statement owns, nothing when what the statement holds was
+/// already reported, or why it describes nothing.
+fn target(
+    candidates: &[usize],
+    statement: Key,
+    using: &BTreeSet<Key>,
+    reported: &[(u64, u64)],
+) -> Result<Option<usize>, Detail> {
+    match candidates {
+        [] if using.contains(&statement) => Err(detail::metadata_target_reference()),
+        [] if reported_within(reported, statement) => Ok(None),
+        [] => Err(detail::metadata_target_absent()),
+        [only] => Ok(Some(*only)),
+        _ => Err(detail::metadata_target_ambiguous()),
+    }
+}
+
+/// Report every annotation of a group before one statement, and keep the
+/// declaration the statement owns from being established.
+fn reject_repeated(
+    group: &[usize],
+    annotations: &[(Span, &str)],
+    candidates: &[usize],
+    recognized: &mut Recognized,
+    reporter: &mut Reporter,
+) -> Result<(), ProducerFailure> {
+    for &index in group {
+        reporter.at(
+            ReasonFamily::AuthoringMetadataInvalid,
+            detail::metadata_repeated(),
+            annotations[index].0,
+        )?;
+    }
+    if let [only] = candidates {
+        recognized.declarations[*only].annotation = Annotation::Rejected;
     }
     Ok(())
 }
@@ -534,6 +555,95 @@ mod tests {
         );
     }
 
+    const STATEMENT: Key = (10, 30);
+
+    fn none() -> BTreeSet<Key> {
+        BTreeSet::new()
+    }
+
+    #[test]
+    fn a_lone_annotation_describes_the_one_declaration_its_statement_owns() {
+        assert_eq!(target(&[3], STATEMENT, &none(), &[]), Ok(Some(3)));
+    }
+
+    #[test]
+    fn a_statement_that_declares_two_messages_is_no_target() {
+        assert_eq!(
+            target(&[3, 4], STATEMENT, &none(), &[]),
+            Err(detail::metadata_target_ambiguous())
+        );
+    }
+
+    #[test]
+    fn a_statement_that_declares_nothing_is_no_target() {
+        assert_eq!(
+            target(&[], STATEMENT, &none(), &[]),
+            Err(detail::metadata_target_absent())
+        );
+        // A record before or after the statement says nothing about it.
+        assert_eq!(
+            target(&[], STATEMENT, &none(), &[(5, 9), (31, 40)]),
+            Err(detail::metadata_target_absent())
+        );
+    }
+
+    #[test]
+    fn a_statement_whose_content_was_reported_is_no_target_and_no_record() {
+        assert_eq!(target(&[], STATEMENT, &none(), &[(12, 20)]), Ok(None));
+        assert_eq!(target(&[], STATEMENT, &none(), &[(10, 30)]), Ok(None));
+    }
+
+    #[test]
+    fn a_statement_that_only_uses_a_shared_declaration_is_no_target() {
+        let using = BTreeSet::from([STATEMENT]);
+        assert_eq!(
+            target(&[], STATEMENT, &using, &[(12, 20)]),
+            Err(detail::metadata_target_reference())
+        );
+    }
+
+    #[test]
+    fn declarations_are_grouped_under_the_statement_that_owns_them() {
+        let (first, second) = ((0, 9), (10, 30));
+        assert_eq!(
+            own_declarations(&[Some(second), None, Some(first), Some(second)]),
+            BTreeMap::from([(first, vec![2]), (second, vec![0, 3])])
+        );
+    }
+
+    #[test]
+    fn what_this_step_reports_does_not_count_as_reported_before_it() {
+        // The documentation comment inside the statement is a misspelled
+        // annotation, reported here. That record is not what the statement
+        // held having been reported, so the annotation before the statement
+        // is still reported for describing nothing.
+        let text = "/* @intlify {} */\nconst total = /** @intlify {} */ 1\n";
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, text, Grammar::JsModule);
+        let mut reporter = reporter(text);
+        attach(
+            &parsed,
+            text,
+            &mut Recognized::default(),
+            &generous(),
+            &mut reporter,
+            &|| false,
+        )
+        .unwrap();
+        let details: Vec<_> = reporter
+            .into_diagnostics()
+            .iter()
+            .map(|record| record.detail().expect("a detail").as_str())
+            .collect();
+        assert_eq!(
+            details,
+            [
+                detail::metadata_target_absent().as_str(),
+                detail::metadata_comment_form().as_str()
+            ]
+        );
+    }
+
     #[test]
     fn only_a_block_comment_starting_with_the_marker_is_an_annotation() {
         for (content, block, expected) in [
@@ -555,64 +665,6 @@ mod tests {
             ("", true, Reading::Ordinary),
         ] {
             assert_eq!(classify(content, block), expected, "{content:?}");
-        }
-    }
-
-    #[test]
-    fn an_annotation_is_one_object_of_nonempty_strings_under_three_names() {
-        assert_eq!(
-            values(r#" { "sourceLocale": "en", "surfaceClass": "nav", "description": "Pay" } "#),
-            Ok(Values {
-                source_locale: Some("en".to_owned()),
-                surface_class: Some("nav".to_owned()),
-                description: Some("Pay".to_owned()),
-            })
-        );
-        assert_eq!(values("{}"), Ok(Values::default()));
-        for (json, expected) in [
-            ("", detail::metadata_json_malformed()),
-            (r#"{ "description": }"#, detail::metadata_json_malformed()),
-            (
-                r#"{ "description": "Pay" } more"#,
-                detail::metadata_json_malformed(),
-            ),
-            (
-                "{ \"description\": \"\x5cuD800\" }",
-                detail::metadata_json_malformed(),
-            ),
-            (r#"["Pay"]"#, detail::metadata_not_object()),
-            (r#""Pay""#, detail::metadata_not_object()),
-            (
-                r#"{ "description": "a", "description": "b" }"#,
-                detail::metadata_member_duplicate(),
-            ),
-            (
-                r#"{ "descripton": "Pay" }"#, // spellchecker:disable-line
-                detail::metadata_member_unknown(),
-            ),
-            (
-                r#"{ "description": 1 }"#,
-                detail::metadata_value_not_string(),
-            ),
-            (
-                r#"{ "description": null }"#,
-                detail::metadata_value_not_string(),
-            ),
-            (
-                r#"{ "description": ["Pay"] }"#,
-                detail::metadata_value_not_string(),
-            ),
-            (r#"{ "surfaceClass": "" }"#, detail::metadata_value_empty()),
-        ] {
-            assert_eq!(values(json), Err(expected), "{json}");
-        }
-        // Problems are taken by member name, whatever order they are written
-        // in, so the same annotation always reports the same one.
-        for json in [
-            r#"{ "zzz": "x", "description": "" }"#,
-            r#"{ "description": "", "zzz": "x" }"#,
-        ] {
-            assert_eq!(values(json), Err(detail::metadata_value_empty()), "{json}");
         }
     }
 }

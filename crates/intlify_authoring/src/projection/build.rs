@@ -29,13 +29,13 @@ use super::model::{
     PatternBody, PatternPart, PatternTag, TextPart, TextTag, Value, VariableTag, VariableValue,
     Variant, VariantKey,
 };
-use crate::limits::{AuthoringLimits, LimitKind};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 
 /// Complete failure of a projection construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProjectionFailure {
     /// A named bound was exhausted.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
     /// The admitted syntax tree had a shape this walker does not recognize.
     UnsupportedStructure,
 }
@@ -86,14 +86,18 @@ impl<'a> Builder<'a> {
     fn account(&mut self) -> Result<(), ProjectionFailure> {
         self.nodes += 1;
         if self.nodes > self.limits.projection_nodes {
-            return Err(ProjectionFailure::Limit(LimitKind::ProjectionNodes));
+            return Err(ProjectionFailure::Limit(
+                AuthoringLimitKind::ProjectionNodes,
+            ));
         }
         Ok(())
     }
 
     fn depth(&self, depth: u32) -> Result<(), ProjectionFailure> {
         if u64::from(depth) > self.limits.projection_depth {
-            return Err(ProjectionFailure::Limit(LimitKind::ProjectionDepth));
+            return Err(ProjectionFailure::Limit(
+                AuthoringLimitKind::ProjectionDepth,
+            ));
         }
         Ok(())
     }
@@ -742,14 +746,18 @@ mod tests {
         nodes.projection_nodes = 3;
         assert_eq!(
             Builder::new(view, &nodes).message(),
-            Err(ProjectionFailure::Limit(LimitKind::ProjectionNodes))
+            Err(ProjectionFailure::Limit(
+                AuthoringLimitKind::ProjectionNodes
+            ))
         );
 
         let mut depth = crate::limits::tests::generous();
         depth.projection_depth = 1;
         assert_eq!(
             Builder::new(view, &depth).message(),
-            Err(ProjectionFailure::Limit(LimitKind::ProjectionDepth))
+            Err(ProjectionFailure::Limit(
+                AuthoringLimitKind::ProjectionDepth
+            ))
         );
     }
 }

@@ -36,9 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_authoring::{
-    Exclusion, InputSegment, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily,
-};
+use intlify_authoring::{Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily};
 use oxc_ast::ast::{
     BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
     TaggedTemplateExpression, VariableDeclarationKind, VariableDeclarator,
@@ -49,68 +47,23 @@ use oxc_semantic::{ReferenceId, Scoping, SymbolFlags, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{self, Bindings, Intrinsic, IntrinsicSymbols};
-use crate::cooked::{cook_string, cook_template, settle, Cooked};
+use crate::cooked::{cook_static, cook_template, settle, Cooked};
 use crate::detail;
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
-use crate::metadata::Annotation;
 use crate::parameters;
 use crate::parse::Parsed;
-use crate::report::Reporter;
-use crate::syntax::{static_string, transparent};
+use crate::producer::annotation::Annotation;
+use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Used};
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
+use crate::syntax::{static_literal, static_string, transparent};
 
 /// How many nodes the walk enters between two cancellation probes.
 ///
 /// Identifier references are read without being entered, so they do not
 /// count toward the interval.
 const PROBE_INTERVAL: u32 = 1024;
-
-/// What a declaration's text is written in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Source {
-    /// MF2, as `intent()` sources and `mf2` tags are.
-    Authored,
-    /// Displayed text, as a literal assigned to a proven sink is. Its braces
-    /// are characters, and it carries the sink's usage.
-    Displayed,
-}
-
-/// One declaration found in the unit, ready for the shared crate.
-#[derive(Debug)]
-pub(crate) struct Declared {
-    pub(crate) occurrence: Occurrence,
-    pub(crate) source: Source,
-    pub(crate) text: String,
-    pub(crate) input_map: Vec<InputSegment>,
-    /// What the declaration's own use site supplied, when it is used where it
-    /// is declared and that use site could be read.
-    pub(crate) parameters: Option<Vec<ParameterBinding>>,
-    /// What an `@intlify` annotation says about it, once annotations are read.
-    pub(crate) annotation: Annotation,
-}
-
-/// One use site found in the unit.
-#[derive(Debug)]
-pub(crate) struct Used {
-    pub(crate) occurrence: Occurrence,
-    /// Index of the declaration it uses.
-    pub(crate) declaration: usize,
-    /// Whether the declaration is shared, so this use site's parameters are
-    /// compared on their own rather than as the declaration's.
-    pub(crate) shared: bool,
-    pub(crate) parameters: Vec<ParameterBinding>,
-}
-
-/// Everything recognized in one unit.
-#[derive(Debug, Default)]
-pub(crate) struct Recognized {
-    pub(crate) declarations: Vec<Declared>,
-    pub(crate) uses: Vec<Used>,
-    pub(crate) exclusions: Vec<Exclusion>,
-    /// The unit's intrinsic bindings, which later recognition reads to leave
-    /// explicit forms to this recognizer.
-    pub(crate) intrinsics: IntrinsicSymbols,
-}
 
 /// Recognize the explicit authoring forms of one accepted unit.
 pub(crate) fn recognize<C>(
@@ -120,7 +73,7 @@ pub(crate) fn recognize<C>(
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<Recognized, ProducerFailure>
+) -> Result<(Recognized, IntrinsicSymbols), ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -148,9 +101,7 @@ where
     }
     recognizer.resolve()?;
     recognizer.check_overlap()?;
-    let mut found = recognizer.found;
-    found.intrinsics = intrinsics;
-    Ok(found)
+    Ok((recognizer.found, intrinsics))
 }
 
 /// What a `const` binding is initialized with, when that matters here.
@@ -274,7 +225,7 @@ where
         if self.found.declarations.len() as u64 >= self.limits.authoring.declarations {
             return Err(ProducerFailure::Authoring(
                 intlify_authoring::AuthoringFailure::Limit(
-                    intlify_authoring::LimitKind::Declarations,
+                    intlify_authoring::AuthoringLimitKind::Declarations,
                 ),
             ));
         }
@@ -367,26 +318,14 @@ where
             .reporter
             .occurrence(call.span, OccurrenceRole::Reference)?;
 
+        if let Some(literal) = static_literal(source) {
+            let Some(cooked) = cook_static(self.text, literal, self.limits) else {
+                return Ok(());
+            };
+            let cooked = settle(cooked, literal.span(), self.reporter)?;
+            return self.inline(literal.span(), cooked, occurrence, supplied);
+        }
         match transparent(source) {
-            Expression::StringLiteral(literal) => {
-                let cooked = settle(
-                    cook_string(self.text, literal, self.limits),
-                    literal.span,
-                    self.reporter,
-                )?;
-                self.inline(literal.span, cooked, occurrence, supplied)
-            }
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                let Some(element) = template.quasis.first() else {
-                    return Ok(());
-                };
-                let cooked = settle(
-                    cook_template(self.text, element, self.limits),
-                    template.span,
-                    self.reporter,
-                )?;
-                self.inline(template.span, cooked, occurrence, supplied)
-            }
             Expression::TemplateLiteral(_) => self.report(
                 ReasonFamily::AuthoringSourceDynamic,
                 detail::template_substitution(),
@@ -504,31 +443,17 @@ where
             _ => {}
         }
 
-        let cooked = match transparent(reason) {
-            Expression::StringLiteral(literal) => settle(
-                cook_string(self.text, literal, self.limits),
-                literal.span,
-                self.reporter,
-            )?,
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                let Some(element) = template.quasis.first() else {
-                    return Ok(());
-                };
-                settle(
-                    cook_template(self.text, element, self.limits),
-                    template.span,
-                    self.reporter,
-                )?
-            }
-            _ => {
-                return self.report(
-                    unsupported,
-                    detail::exclusion_reason_dynamic(),
-                    reason.span(),
-                )
-            }
+        let Some(literal) = static_literal(reason) else {
+            return self.report(
+                unsupported,
+                detail::exclusion_reason_dynamic(),
+                reason.span(),
+            );
         };
-        let Some(cooked) = cooked else {
+        let Some(cooked) = cook_static(self.text, literal, self.limits) else {
+            return Ok(());
+        };
+        let Some(cooked) = settle(cooked, literal.span(), self.reporter)? else {
             return Ok(());
         };
         if cooked.text.is_empty() {
@@ -627,21 +552,6 @@ where
         }
         Ok(())
     }
-}
-
-/// Return whether two declarations claim overlapping source.
-///
-/// Declarations that only touch, one ending where the next begins, do not
-/// overlap.
-pub(crate) fn overlapping(declarations: &[Declared]) -> bool {
-    let mut ranges: Vec<_> = declarations
-        .iter()
-        .map(|declared| declared.occurrence.range())
-        .collect();
-    ranges.sort_unstable();
-    ranges
-        .windows(2)
-        .any(|pair| pair[1].start() < pair[0].end())
 }
 
 impl<'a, C> Visit<'a> for Recognizer<'_, C>
@@ -771,13 +681,13 @@ mod tests {
     use std::cell::Cell;
     use std::fmt::Write;
 
-    use intlify_authoring::{AuthoringFailure, ByteRange, LimitKind, Location};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Location};
     use oxc_allocator::Allocator;
 
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{at, bindings, nth, parse, reporter, snapshot, PRELUDE, UNIT};
+    use crate::test_support::{at, bindings, nth, parse, reporter, PRELUDE};
 
     type Range = (u64, u64);
 
@@ -823,7 +733,8 @@ mod tests {
         let arena = Allocator::default();
         let parsed = parse(&arena, text, grammar);
         let mut reporter = reporter(text);
-        let recognized = recognize(&parsed, text, &bindings(), limits, &mut reporter, cancelled)?;
+        let (recognized, _) =
+            recognize(&parsed, text, &bindings(), limits, &mut reporter, cancelled)?;
         let records = reporter
             .into_diagnostics()
             .iter()
@@ -1216,7 +1127,7 @@ mod tests {
         assert_eq!(
             run_with(declarations, &limits),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Declarations
+                AuthoringLimitKind::Declarations
             )))
         );
 
@@ -1240,38 +1151,5 @@ mod tests {
             run_with(exclusions, &limits),
             Err(ProducerFailure::Limit(JsLimitKind::Exclusions))
         );
-    }
-
-    fn declared(start: u64, end: u64) -> Declared {
-        Declared {
-            occurrence: Occurrence::new(
-                snapshot(UNIT, Grammar::JsModule, b"0123456789"),
-                ByteRange::new(start, end).unwrap(),
-                OccurrenceRole::IntentLiteral,
-            )
-            .unwrap(),
-            source: Source::Authored,
-            text: String::new(),
-            input_map: Vec::new(),
-            parameters: None,
-            annotation: Annotation::Absent,
-        }
-    }
-
-    #[test]
-    fn declarations_overlap_when_they_share_a_byte_in_any_order() {
-        assert!(!overlapping(&[]));
-        assert!(!overlapping(&[declared(0, 4)]));
-        // Touching is not overlapping.
-        assert!(!overlapping(&[declared(0, 4), declared(4, 9)]));
-        assert!(!overlapping(&[declared(4, 9), declared(0, 4)]));
-        assert!(overlapping(&[declared(0, 9), declared(2, 4)]));
-        assert!(overlapping(&[declared(2, 4), declared(2, 4)]));
-        assert!(overlapping(&[declared(5, 9), declared(0, 6)]));
-        assert!(overlapping(&[
-            declared(7, 9),
-            declared(0, 2),
-            declared(1, 3)
-        ]));
     }
 }

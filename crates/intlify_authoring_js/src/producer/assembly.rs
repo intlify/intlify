@@ -5,7 +5,7 @@
 //!
 //! An invocation runs in two layers. [`crate::analyze_unit`] reads one unit
 //! and nothing else, so a caller may read units in any order and on any
-//! workers it owns. [`assemble_inventory`] then merges what they established
+//! workers it owns. [`crate::assemble_inventory`] then merges what they established
 //! in one deterministic step: the result depends on which analyses it is
 //! given, never on the order they arrive in or how they were scheduled. This
 //! crate starts no thread in either layer.
@@ -23,15 +23,18 @@
 //! input.
 
 use intlify_authoring::{
-    AuthoringContext, AuthoringFailure, Completeness, Diagnostic, InventoryArtifact,
-    InventoryBuilder, LimitKind, Outcome, UnitOutcome, UnitResult,
+    AuthoringContext, AuthoringFailure, AuthoringLimitKind, Completeness, Diagnostic,
+    InventoryArtifact, InventoryBuilder, Outcome, UnitOutcome, UnitResult,
 };
 
-use crate::analysis::UnitAnalysis;
-use crate::failure::ProducerFailure;
-use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use super::failure::ProducerFailure;
+use super::record::{Analyzed, UnitRecord};
+use super::unit::{
+    bounded, check_invocation, is_member, missing_member, sorted_by_unit, sorted_members,
+    UnitMember,
+};
+use crate::limits::JsAuthoringLimits;
 use crate::profile::JsAuthoringProfile;
-use crate::unit::{check_invocation, is_member, sorted_members, UnitMember};
 
 /// A checked inventory, and whether it covers its whole declared scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,78 +115,54 @@ impl AssembledInventory {
     }
 }
 
-/// Merge the analyses of one invocation's units into a sealed inventory.
+/// Merge the records of one invocation's analyses into a sealed inventory.
 ///
-/// `membership` and `completeness` are the scope the units were admitted for,
-/// and `scope` names it in the inventory. The analyses may be given in any
-/// order. Checks run before any fact is copied, in unit order, so the same
-/// inputs report the same failure however they were supplied.
-pub fn assemble_inventory(
+/// This is [`crate::assemble_inventory`] for any analysis that keeps a
+/// record.
+pub(crate) fn assemble<A: Analyzed>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     scope: &str,
     completeness: Completeness,
     membership: &[UnitMember],
-    analyses: &[UnitAnalysis],
+    analyses: &[A],
     limits: &JsAuthoringLimits,
 ) -> Result<AssembledInventory, ProducerFailure> {
     check_invocation(context, profile)?;
-    if membership.len() as u64 > limits.units || analyses.len() as u64 > limits.units {
-        return Err(ProducerFailure::Limit(JsLimitKind::Units));
-    }
+    bounded(membership.len(), analyses.len(), limits)?;
     let members = sorted_members(membership)?;
-
-    let mut read: Vec<&UnitAnalysis> = analyses.iter().collect();
-    read.sort_unstable_by(|left, right| left.source().unit().cmp(right.source().unit()));
-    if let Some(pair) = read
-        .windows(2)
-        .find(|pair| pair[0].source().unit() == pair[1].source().unit())
-    {
-        return Err(ProducerFailure::DuplicateUnit {
-            unit: pair[0].source().unit().clone(),
-        });
-    }
-    for analysis in &read {
-        let source = analysis.source();
+    let read: Vec<_> = sorted_by_unit(analyses, |analysis| analysis.record().source.unit())?
+        .into_iter()
+        .map(Analyzed::record)
+        .collect();
+    for record in &read {
+        let source = &record.source;
         let unit = || source.unit().clone();
         if source.owner() != context.owner() {
             return Err(ProducerFailure::ForeignOwner { unit: unit() });
         }
-        if !analysis.read_under(context.basis(), profile) {
+        if !record.read_under(context.basis(), profile) {
             return Err(ProducerFailure::ForeignAnalysis { unit: unit() });
         }
         if !is_member(&members, source) {
             return Err(ProducerFailure::NotAMember { unit: unit() });
         }
     }
-    if completeness == Completeness::Complete {
-        // Every analysis is a distinct member by now, so a complete scope is
-        // missing a member exactly when some member has no analysis.
-        if let Some(missing) = members.iter().find(|member| {
-            read.binary_search_by(|analysis| analysis.source().unit().cmp(member.unit()))
-                .is_err()
-        }) {
-            return Err(ProducerFailure::MissingMember {
-                unit: missing.unit().clone(),
-            });
-        }
-    }
+    missing_member(completeness, &members, &read, |record| record.source.unit())?;
 
     // Each unit stayed within these bounds on its own; the invocation is
     // bounded by them as a whole.
-    let total = |count: fn(&UnitAnalysis) -> usize| -> u64 {
-        read.iter().map(|analysis| count(analysis) as u64).sum()
+    let total = |count: fn(&UnitRecord) -> usize| -> u64 {
+        read.iter().map(|record| count(record) as u64).sum()
     };
-    if total(|analysis| analysis.inspection_facts().declarations().len())
-        > limits.authoring.declarations
-    {
+    if total(|record| record.facts.declarations().len()) > limits.authoring.declarations {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Declarations,
+            AuthoringLimitKind::Declarations,
         )));
     }
-    if total(|analysis| analysis.diagnostics().len()) > limits.authoring.diagnostics {
+    if total(|record| record.diagnostics.len()) > limits.authoring.diagnostics {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Diagnostics,
+            AuthoringLimitKind::Diagnostics,
         )));
     }
 
@@ -195,12 +174,9 @@ pub fn assemble_inventory(
     )
     .map_err(|_| ProducerFailure::InvalidScope)?;
     let mut diagnostics = Vec::new();
-    for analysis in &read {
-        builder.unit(UnitResult::new(
-            analysis.source().clone(),
-            analysis.outcome(),
-        ));
-        let facts = analysis.inspection_facts();
+    for record in &read {
+        builder.unit(UnitResult::new(record.source.clone(), record.outcome));
+        let facts = &record.facts;
         builder.declarations(facts.declarations().iter().cloned());
         for reference in facts.references() {
             builder.reference(reference.clone());
@@ -208,14 +184,14 @@ pub fn assemble_inventory(
         for exclusion in facts.exclusions() {
             builder.exclusion(exclusion.clone());
         }
-        diagnostics.extend(analysis.diagnostics().iter().cloned());
+        diagnostics.extend(record.diagnostics.iter().cloned());
     }
     let inventory = builder.finish().map_err(ProducerFailure::Inventory)?;
     let artifact = InventoryArtifact::seal(inventory).map_err(ProducerFailure::Sealing)?;
     diagnostics.sort_by(Diagnostic::reporting_cmp);
     let outcome = if read
         .iter()
-        .all(|analysis| analysis.outcome() == UnitOutcome::Checked)
+        .all(|record| record.outcome == UnitOutcome::Checked)
     {
         Outcome::Checked
     } else {
@@ -235,7 +211,7 @@ mod tests {
     use crate::test_support::{context, profile};
 
     fn empty(completeness: Completeness) -> AssembledInventory {
-        assemble_inventory(
+        assemble::<UnitRecord>(
             &context(),
             &profile(),
             "empty",
@@ -286,7 +262,7 @@ mod tests {
         .build()
         .unwrap();
         assert_eq!(
-            assemble_inventory(
+            assemble::<UnitRecord>(
                 &bare,
                 &profile,
                 "empty",

@@ -11,32 +11,26 @@
 //! A unit the author has to fix is a failed unit, not a failed invocation. It
 //! carries one diagnostic saying why, and it establishes nothing: a unit that
 //! could not be read is not evidence that it contains no declarations.
-//!
-//! A unit that was read hands the declarations it found to
-//! `intlify_authoring`, which decides what each message means and whether the
-//! use site written with it supplies what it requires. A use of a shared
-//! declaration is compared here, with the same comparison, because its
-//! declaration may be written anywhere in the unit. A use whose declaration
-//! could not be established is not a fact either; the declaration's own
-//! diagnostics say why, so the use adds none.
 
 use intlify_authoring::{
-    compare_parameters, resolve_declarations_with_cancellation, AuthoringBasis, AuthoringContext,
-    AuthoringFailure, DeclarationFacts, DeclarationInput, DeclarationMetadata, Detail, Diagnostic,
-    Exclusion, LimitKind, Location, MessageInput, Outcome, ReasonFamily, ReferenceFacts, Region,
-    SourceSnapshot, UnitOutcome,
+    AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
+    Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
 
+use crate::binding::IntrinsicSymbols;
 use crate::detail;
 use crate::dom;
-use crate::explicit::{self, Recognized, Source};
-use crate::failure::ProducerFailure;
+use crate::explicit;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
-use crate::metadata::{self, Annotation};
+use crate::metadata;
 use crate::parse::{self, Reading};
-use crate::profile::{JsAuthoringProfile, TEXT_CONTENT_USAGE};
-use crate::report::Reporter;
-use crate::unit::{check_usage_profile, AdmittedUnit};
+use crate::producer::candidate::{overlapping, Recognized};
+use crate::producer::failure::ProducerFailure;
+use crate::producer::hand_over::hand_over;
+use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
+use crate::producer::report::Reporter;
+use crate::producer::unit::{check_usage_profile, AdmittedUnit};
+use crate::profile::JsAuthoringProfile;
 use crate::workspace::JsAnalysisWorkspace;
 
 /// What analyzing one unit established.
@@ -45,29 +39,22 @@ use crate::workspace::JsAnalysisWorkspace;
 /// moves on to another unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitAnalysis {
-    source: SourceSnapshot,
-    outcome: UnitOutcome,
-    facts: UnitFacts,
-    diagnostics: Box<[Diagnostic]>,
+    record: UnitRecord,
     work: UnitWork,
     outside_profile: u64,
-    /// What the unit was read under, so that an inventory is never assembled
-    /// from units read under different contexts or profiles.
-    basis: AuthoringBasis,
-    profile: JsAuthoringProfile,
 }
 
 impl UnitAnalysis {
     /// Borrow the analyzed unit's snapshot.
     #[must_use]
     pub const fn source(&self) -> &SourceSnapshot {
-        &self.source
+        &self.record.source
     }
 
     /// Return what happened to the unit.
     #[must_use]
     pub const fn outcome(&self) -> UnitOutcome {
-        self.outcome
+        self.record.outcome
     }
 
     /// Return the unit's facts, when every occurrence in it was resolved.
@@ -77,7 +64,7 @@ impl UnitAnalysis {
     /// covered.
     #[must_use]
     pub fn checked(&self) -> Option<&UnitFacts> {
-        matches!(self.outcome, UnitOutcome::Checked).then_some(&self.facts)
+        matches!(self.record.outcome, UnitOutcome::Checked).then_some(&self.record.facts)
     }
 
     /// Return the independently established facts, whatever the outcome.
@@ -85,13 +72,13 @@ impl UnitAnalysis {
     /// These support inspection only. They are not complete authoring input.
     #[must_use]
     pub const fn inspection_facts(&self) -> &UnitFacts {
-        &self.facts
+        &self.record.facts
     }
 
     /// Borrow the diagnostics, in reporting order.
     #[must_use]
     pub fn diagnostics(&self) -> &[Diagnostic] {
-        &self.diagnostics
+        &self.record.diagnostics
     }
 
     /// Return the logical work the analysis did.
@@ -110,39 +97,11 @@ impl UnitAnalysis {
     pub const fn outside_profile(&self) -> u64 {
         self.outside_profile
     }
-
-    /// Return whether the unit was read under this context basis and
-    /// profile.
-    pub(crate) fn read_under(&self, basis: &AuthoringBasis, profile: &JsAuthoringProfile) -> bool {
-        self.basis == *basis && self.profile == *profile
-    }
 }
 
-/// The facts one unit established, each list in canonical occurrence order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UnitFacts {
-    declarations: Box<[DeclarationFacts]>,
-    references: Box<[ReferenceFacts]>,
-    exclusions: Box<[Exclusion]>,
-}
-
-impl UnitFacts {
-    /// Borrow the declarations.
-    #[must_use]
-    pub fn declarations(&self) -> &[DeclarationFacts] {
-        &self.declarations
-    }
-
-    /// Borrow the references.
-    #[must_use]
-    pub fn references(&self) -> &[ReferenceFacts] {
-        &self.references
-    }
-
-    /// Borrow the exclusions.
-    #[must_use]
-    pub fn exclusions(&self) -> &[Exclusion] {
-        &self.exclusions
+impl Analyzed for UnitAnalysis {
+    fn record(&self) -> &UnitRecord {
+        &self.record
     }
 }
 
@@ -164,7 +123,7 @@ pub struct UnitWork {
     /// Symbols an accepted unit declares.
     pub symbols: u64,
     /// Identifier references in an accepted unit.
-    pub references: u64,
+    pub identifier_references: u64,
     /// Steps spent proving DOM receiver evidence, every function's together.
     /// Nothing is proven, and so nothing counted, without a DOM global.
     pub proof_steps: u64,
@@ -173,11 +132,24 @@ pub struct UnitWork {
 /// Analyze one admitted unit.
 ///
 /// The unit is parsed once, under the grammar its snapshot names, and read
-/// for the explicit forms the profile registers. The probe is asked around
-/// parsing, after the semantic checks, while the tree is walked, and between
-/// declarations. How often it is asked is not part of the contract, so it has
-/// to be cheap and must not count on a number of calls.
-pub fn analyze_unit<C>(
+/// for the explicit forms the profile registers.
+pub fn analyze_unit(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    limits: &JsAuthoringLimits,
+    workspace: &mut JsAnalysisWorkspace,
+) -> Result<UnitAnalysis, ProducerFailure> {
+    analyze_unit_with_cancellation(context, profile, unit, limits, workspace, &|| false)
+}
+
+/// Analyze one admitted unit under a caller-owned cancellation probe.
+///
+/// The probe is asked around parsing, after the semantic checks, while the
+/// tree is walked, and between declarations. How often it is asked is not
+/// part of the contract, so it has to be cheap and must not count on a number
+/// of calls.
+pub fn analyze_unit_with_cancellation<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
@@ -211,14 +183,16 @@ where
         UnitOutcome::Checked
     };
     Ok(UnitAnalysis {
-        source: reporter.source().clone(),
-        outcome,
-        facts,
-        diagnostics: reporter.into_diagnostics(),
+        record: UnitRecord {
+            source: reporter.source().clone(),
+            outcome,
+            facts,
+            diagnostics: reporter.into_diagnostics(),
+            basis: context.basis().clone(),
+            profile: profile.clone(),
+        },
         work,
         outside_profile,
-        basis: context.basis().clone(),
-        profile: profile.clone(),
     })
 }
 
@@ -308,13 +282,13 @@ where
     work.ast_nodes = u64::from(parsed.stats.nodes);
     work.scopes = u64::from(parsed.stats.scopes);
     work.symbols = u64::from(parsed.stats.symbols);
-    work.references = u64::from(parsed.stats.references);
+    work.identifier_references = u64::from(parsed.stats.references);
 
     // With no intrinsic registered, no syntax is an authoring form, so there
     // is nothing to walk for.
     let bindings = profile.binding_set();
-    let mut recognized = if bindings.is_empty() {
-        Recognized::default()
+    let (mut recognized, intrinsics) = if bindings.is_empty() {
+        (Recognized::default(), IntrinsicSymbols::default())
     } else {
         explicit::recognize(&parsed, text, bindings, limits, &mut reporter, cancelled)?
     };
@@ -324,7 +298,7 @@ where
             &parsed,
             text,
             unit.grammar().is_script(),
-            &recognized.intrinsics,
+            &intrinsics,
             limits,
             &mut reporter,
             cancelled,
@@ -371,7 +345,7 @@ fn merge(
     recognized.declarations.extend(found.declarations);
     if recognized.declarations.len() as u64 > limits.authoring.declarations {
         return Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-            LimitKind::Declarations,
+            AuthoringLimitKind::Declarations,
         )));
     }
     recognized
@@ -383,7 +357,7 @@ fn merge(
     if recognized.uses.len() as u64 > limits.references {
         return Err(ProducerFailure::Limit(JsLimitKind::References));
     }
-    if explicit::overlapping(&recognized.declarations) {
+    if overlapping(&recognized.declarations) {
         return Err(ProducerFailure::DeclarationOverlap {
             unit: reporter.source().unit().clone(),
         });
@@ -401,147 +375,22 @@ fn failed(
 ) -> Result<Classification, ProducerFailure> {
     reporter.at_location(ReasonFamily::AuthoringInputInvalid, detail, location)?;
     Ok(Classification::Failed(UnitAnalysis {
-        source: reporter.source().clone(),
-        outcome: UnitOutcome::Failed,
-        facts: UnitFacts::default(),
-        diagnostics: reporter.into_diagnostics(),
+        record: UnitRecord {
+            source: reporter.source().clone(),
+            outcome: UnitOutcome::Failed,
+            facts: UnitFacts::default(),
+            diagnostics: reporter.into_diagnostics(),
+            basis,
+            profile,
+        },
         work,
         outside_profile: 0,
-        basis,
-        profile,
     }))
-}
-
-/// Hand the declarations to the shared crate and settle every use.
-///
-/// Returns the established facts and whether the shared crate blocked any
-/// declaration.
-fn hand_over<C>(
-    context: &dyn AuthoringContext,
-    recognized: Recognized,
-    limits: &JsAuthoringLimits,
-    shared: &mut intlify_authoring::AnalysisWorkspace,
-    reporter: &mut Reporter,
-    cancelled: &C,
-) -> Result<(UnitFacts, bool), ProducerFailure>
-where
-    C: Fn() -> bool + ?Sized,
-{
-    if recognized.declarations.is_empty()
-        && recognized.uses.is_empty()
-        && recognized.exclusions.is_empty()
-    {
-        return Ok((UnitFacts::default(), false));
-    }
-    let inputs: Vec<DeclarationInput<'_>> = recognized
-        .declarations
-        .iter()
-        // A declaration whose annotation was reported is not established:
-        // what the author wrote about it is not known.
-        .filter(|declared| declared.annotation != Annotation::Rejected)
-        .map(|declared| {
-            // Both `intent()` sources and `mf2` tags hold MF2, not displayed
-            // text, so they reach the same parser as the same kind of input.
-            // A literal at a proven sink is displayed text, and its braces
-            // stay characters; only it takes a usage from where it is.
-            let (message, usage) = match declared.source {
-                Source::Authored => (MessageInput::Mf2(&declared.text), None),
-                Source::Displayed => (
-                    MessageInput::Literal(&declared.text),
-                    Some(TEXT_CONTENT_USAGE),
-                ),
-            };
-            let metadata = match &declared.annotation {
-                Annotation::Valid(values) => DeclarationMetadata {
-                    source_locale: values.source_locale.as_deref(),
-                    surface_class: values.surface_class.as_deref(),
-                    description: values.description.as_deref(),
-                },
-                Annotation::Absent | Annotation::Rejected => DeclarationMetadata::default(),
-            };
-            DeclarationInput {
-                occurrence: declared.occurrence.clone(),
-                message,
-                input_map: Some(&declared.input_map),
-                metadata,
-                usage,
-                parameters: declared.parameters.as_deref(),
-            }
-        })
-        .collect();
-    let result = resolve_declarations_with_cancellation(
-        context,
-        &inputs,
-        &limits.authoring,
-        shared,
-        cancelled,
-    )?;
-    for diagnostic in result.diagnostics() {
-        reporter.push(diagnostic.clone())?;
-    }
-
-    // The established facts, found by declaration. Facts come back in
-    // canonical order, which is what makes the search valid.
-    let established = result.inspection_facts();
-    let facts_of = |index: usize| -> Option<&DeclarationFacts> {
-        let occurrence = &recognized.declarations[index].occurrence;
-        established
-            .binary_search_by(|facts| facts.occurrence().canonical_cmp(occurrence))
-            .ok()
-            .map(|found| &established[found])
-            .filter(|facts| facts.occurrence() == occurrence)
-    };
-
-    let mut references = Vec::new();
-    for used in recognized.uses {
-        if cancelled() {
-            return Err(ProducerFailure::Cancelled);
-        }
-        let Some(target) = facts_of(used.declaration) else {
-            continue;
-        };
-        if used.shared {
-            let mut overflow = None;
-            let matched = compare_parameters(
-                &target.projection().parameters,
-                &used.parameters,
-                &used.occurrence,
-                &mut |record| {
-                    if overflow.is_none() {
-                        overflow = reporter.push(record).err();
-                    }
-                },
-            );
-            if let Some(failure) = overflow {
-                return Err(failure);
-            }
-            if !matched {
-                continue;
-            }
-        }
-        references.push(ReferenceFacts::new(
-            used.occurrence,
-            vec![target.occurrence().clone()],
-            used.parameters,
-        ));
-    }
-    references.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
-    let mut exclusions = recognized.exclusions;
-    exclusions.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
-
-    Ok((
-        UnitFacts {
-            declarations: established.to_vec().into_boxed_slice(),
-            references: references.into_boxed_slice(),
-            exclusions: exclusions.into_boxed_slice(),
-        },
-        result.outcome() == Outcome::Blocked,
-    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, LimitKind};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
 
     use super::*;
     use crate::grammar::Grammar;
@@ -560,7 +409,6 @@ mod tests {
             &units[0],
             limits,
             &mut JsAnalysisWorkspace::new(),
-            &|| false,
         )
     }
 
@@ -643,7 +491,7 @@ mod tests {
         assert_eq!(work.scopes, 1);
         // The three imports are the only declared names.
         assert_eq!(work.symbols, 3);
-        assert_eq!(work.references, 3);
+        assert_eq!(work.identifier_references, 3);
     }
 
     #[test]
@@ -775,7 +623,7 @@ mod tests {
         assert_eq!(
             analyzed_with(&profile(), text.as_bytes(), &limits),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
     }

@@ -213,7 +213,12 @@ fn observe(grammar: Grammar, source: &str) -> Pinned {
     match analysis.outcome() {
         UnitOutcome::Checked => {
             let work = analysis.work();
-            Accepted(work.ast_nodes, work.scopes, work.symbols, work.references)
+            Accepted(
+                work.ast_nodes,
+                work.scopes,
+                work.symbols,
+                work.identifier_references,
+            )
         }
         UnitOutcome::Failed => Rejected(match analysis.diagnostics()[0].location() {
             Location::Region(region) => Some((region.range().start(), region.range().end())),

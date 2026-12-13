@@ -40,30 +40,31 @@ mod cooked;
 pub mod detail;
 mod dom;
 mod explicit;
-mod failure;
 mod grammar;
-mod inventory;
 mod limits;
 mod metadata;
 mod parameters;
 mod parse;
+mod producer;
 mod profile;
-mod report;
+mod scope;
+mod span;
 mod syntax;
 #[cfg(test)]
 mod test_support;
-mod unit;
 mod workspace;
 
-pub use analysis::{analyze_unit, UnitAnalysis, UnitFacts, UnitWork};
+pub use analysis::{analyze_unit, analyze_unit_with_cancellation, UnitAnalysis, UnitWork};
 pub use binding::{BindingError, Intrinsic, IntrinsicBinding};
-pub use failure::ProducerFailure;
 pub use grammar::{Grammar, GRAMMAR_REVISION};
-pub use inventory::{assemble_inventory, AssembledInventory, CheckedInventory};
 pub use limits::{JsAuthoringLimits, JsLimitKind, JsLimitsError};
+pub use producer::assembly::{AssembledInventory, CheckedInventory};
+pub use producer::failure::ProducerFailure;
+pub use producer::record::UnitFacts;
+pub use producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use profile::{
     DomGlobal, JsAuthoringProfile, AUTHORING_PROFILE_IDENTITY, AUTHORING_PROFILE_REVISION,
     TEXT_CONTENT_USAGE, USAGE_PROFILE_IDENTITY, USAGE_PROFILE_REVISION,
 };
-pub use unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
+pub use scope::{analyze_scope, assemble_inventory};
 pub use workspace::JsAnalysisWorkspace;

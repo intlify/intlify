@@ -32,8 +32,9 @@ use oxc_semantic::SymbolId;
 use oxc_span::GetSpan;
 
 use crate::detail;
-use crate::failure::ProducerFailure;
-use crate::report::Reporter;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 
 /// One of the three authoring intrinsics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -299,7 +300,7 @@ fn unsupported_import(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, Diagnostic, LimitKind, Location};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, Diagnostic, Location};
     use oxc_allocator::Allocator;
 
     use super::*;
@@ -523,7 +524,7 @@ mod tests {
         assert_eq!(
             scan(parsed.program, &bindings(), &mut full).map(|_| ()),
             Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
-                LimitKind::Diagnostics
+                AuthoringLimitKind::Diagnostics
             )))
         );
     }

@@ -1,0 +1,133 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Reporting at the host parser's spans.
+//!
+//! A span is the parser's claim about the source it read. One that is
+//! reversed or runs past the unit is the parser failing, not the author, so it
+//! stops the analysis.
+
+use intlify_authoring::{ByteRange, Detail, Occurrence, OccurrenceRole, ReasonFamily};
+use oxc_span::Span;
+
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+
+/// A reporter that takes the host parser's spans.
+pub(crate) trait SpanReporter {
+    /// Return the range a parser span addresses.
+    fn range(&self, span: Span) -> Result<ByteRange, ProducerFailure>;
+
+    /// Return the occurrence a span plays `role` at.
+    fn occurrence(&self, span: Span, role: OccurrenceRole) -> Result<Occurrence, ProducerFailure>;
+
+    /// Record one host diagnostic at the source a span addresses.
+    fn at(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        span: Span,
+    ) -> Result<(), ProducerFailure>;
+}
+
+impl SpanReporter for Reporter {
+    fn range(&self, span: Span) -> Result<ByteRange, ProducerFailure> {
+        ByteRange::new(u64::from(span.start), u64::from(span.end)).map_err(|_| self.invariant())
+    }
+
+    fn occurrence(&self, span: Span, role: OccurrenceRole) -> Result<Occurrence, ProducerFailure> {
+        Occurrence::new(self.source().clone(), self.range(span)?, role)
+            .map_err(|_| self.invariant())
+    }
+
+    fn at(
+        &mut self,
+        family: ReasonFamily,
+        detail: Detail,
+        span: Span,
+    ) -> Result<(), ProducerFailure> {
+        let range = self.range(span)?;
+        self.at_range(family, detail, range)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detail;
+    use crate::grammar::Grammar;
+    use crate::test_support::{snapshot, token, UNIT};
+
+    const TEXT: &str = "intent('Pay now')\n";
+
+    fn reporter(budget: u64) -> Reporter {
+        Reporter::new(snapshot(UNIT, Grammar::JsModule, TEXT.as_bytes()), budget)
+    }
+
+    fn span(start: u32, end: u32) -> Span {
+        Span::new(start, end)
+    }
+
+    #[test]
+    fn a_span_inside_the_unit_is_its_range_and_occurrence() {
+        let reporter = reporter(1);
+        assert_eq!(reporter.source().unit(), &token(UNIT));
+        let range = reporter.range(span(7, 16)).unwrap();
+        assert_eq!((range.start(), range.end()), (7, 16));
+        let occurrence = reporter
+            .occurrence(span(7, 16), OccurrenceRole::IntentLiteral)
+            .unwrap();
+        assert_eq!(occurrence.role(), OccurrenceRole::IntentLiteral);
+        assert_eq!(occurrence.range(), range);
+        assert_eq!(occurrence.source(), reporter.source());
+        // The whole unit, and an empty range at its end, are both inside it.
+        assert!(reporter.range(span(0, 18)).is_ok());
+        assert!(reporter
+            .occurrence(span(18, 18), OccurrenceRole::Reference)
+            .is_ok());
+    }
+
+    #[test]
+    fn a_span_the_unit_cannot_hold_is_the_parser_failing() {
+        let reporter = reporter(1);
+        let invariant = ProducerFailure::ParserInvariant { unit: token(UNIT) };
+        assert_eq!(reporter.range(span(9, 7)), Err(invariant.clone()));
+        assert_eq!(
+            reporter.occurrence(span(9, 7), OccurrenceRole::Reference),
+            Err(invariant.clone())
+        );
+        assert_eq!(
+            reporter.occurrence(span(7, 19), OccurrenceRole::Reference),
+            Err(invariant.clone()),
+            "one byte past the unit"
+        );
+        let mut reporter = reporter;
+        assert_eq!(
+            reporter.at(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::intent_arguments(),
+                span(17, 19)
+            ),
+            Err(invariant)
+        );
+        assert!(reporter.into_diagnostics().is_empty());
+    }
+
+    #[test]
+    fn a_record_at_a_span_is_a_record_at_its_range() {
+        let family = ReasonFamily::AuthoringSourceDynamic;
+        let mut by_span = reporter(1);
+        by_span
+            .at(family, detail::message_dynamic(), span(7, 16))
+            .unwrap();
+        let mut by_range = reporter(1);
+        by_range
+            .at_range(
+                family,
+                detail::message_dynamic(),
+                ByteRange::new(7, 16).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(by_span.into_diagnostics(), by_range.into_diagnostics());
+    }
+}

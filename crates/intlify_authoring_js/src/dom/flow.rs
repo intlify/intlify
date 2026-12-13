@@ -44,7 +44,7 @@ use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 
 use super::survey::{key, Key};
-use crate::failure::ProducerFailure;
+use crate::producer::failure::ProducerFailure;
 use crate::syntax::transparent;
 
 /// How many steps are taken between two cancellation probes.

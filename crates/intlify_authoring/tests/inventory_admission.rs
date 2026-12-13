@@ -742,7 +742,7 @@ fn admission_is_bounded_by_the_caller_limits() {
             &mut AnalysisWorkspace::new()
         )
         .unwrap_err(),
-        AdmissionFailure::Limit(intlify_authoring::LimitKind::Declarations)
+        AdmissionFailure::Limit(intlify_authoring::AuthoringLimitKind::Declarations)
     );
     tight.declarations = 2;
     assert!(admit_test(

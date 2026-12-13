@@ -19,9 +19,9 @@ use crate::binding::{Bindings, Intrinsic, IntrinsicBinding};
 use crate::grammar::Grammar;
 use crate::limits::tests::generous;
 use crate::parse::{self, Parsed, Reading};
+use crate::producer::report::Reporter;
+use crate::producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
-use crate::report::Reporter;
-use crate::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 
 /// The module the fixtures register their intrinsics under.
 pub(crate) const MODULE: &str = "fixture-authoring";

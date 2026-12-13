@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::owner::LABELS;
 use crate::analysis::{classify, Classification, UnitAnalysis, UnitWork};
-use crate::metadata::Annotation;
+use crate::producer::annotation::Annotation;
 use crate::{
     assemble_inventory, AdmittedUnit, AssembledInventory, CheckedInventory, JsAnalysisWorkspace,
     JsAuthoringLimits, JsAuthoringProfile, JsLimitKind, ProducerFailure, UnitMember,
@@ -199,7 +199,10 @@ fn parsed(work: UnitWork) -> [(&'static str, Count); 4] {
         ("ast_nodes", Count::exact(work.ast_nodes)),
         ("scopes", Count::exact(work.scopes)),
         ("symbols", Count::exact(work.symbols)),
-        ("identifier_references", Count::exact(work.references)),
+        (
+            "identifier_references",
+            Count::exact(work.identifier_references),
+        ),
     ]
 }
 
@@ -321,7 +324,10 @@ pub(super) fn observe_classify(output: &ClassifyOutput, input: ClassifyInput<'_>
             semantic.uint(recognized.declarations.len() as u64);
             for declared in &recognized.declarations {
                 semantic.text(declared.occurrence.role().as_str());
-                semantic.flag(matches!(declared.source, crate::explicit::Source::Authored));
+                semantic.flag(matches!(
+                    declared.source,
+                    crate::producer::candidate::Source::Authored
+                ));
                 semantic.text(&declared.text);
                 range(&mut positions, declared.occurrence.range());
                 segments += declared.input_map.len() as u64;

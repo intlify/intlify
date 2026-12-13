@@ -25,10 +25,10 @@ use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 use oxc_span::{GetSpan, Span};
 
 use crate::binding::{Intrinsic, IntrinsicSymbols};
-use crate::cooked::{cook_string, cook_template, CookFailure, Cooked};
+use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
 use crate::limits::JsAuthoringLimits;
-use crate::syntax::{static_string, transparent};
+use crate::syntax::{static_literal, static_string, transparent};
 
 /// A function-like scope, or the program, by its span.
 pub(super) type Key = (u32, u32);
@@ -330,22 +330,19 @@ impl Surveyor<'_> {
     }
 
     fn value(&self, expression: &Expression<'_>) -> Value {
-        match transparent(expression) {
-            Expression::StringLiteral(literal) => Value::Literal {
-                span: literal.span,
-                cooked: cook_string(self.text, literal, self.limits),
-            },
-            Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                match template.quasis.first() {
-                    Some(element) => Value::Literal {
-                        span: template.span,
-                        cooked: cook_template(self.text, element, self.limits),
-                    },
-                    None => Value::Dynamic(template.span),
-                }
-            }
-            other if self.is_descriptor(other) => Value::Descriptor(expression.span()),
-            _ => Value::Dynamic(expression.span()),
+        if let Some(literal) = static_literal(expression) {
+            return match cook_static(self.text, literal, self.limits) {
+                Some(cooked) => Value::Literal {
+                    span: literal.span(),
+                    cooked,
+                },
+                None => Value::Dynamic(literal.span()),
+            };
+        }
+        if self.is_descriptor(expression) {
+            Value::Descriptor(expression.span())
+        } else {
+            Value::Dynamic(expression.span())
         }
     }
 
@@ -437,12 +434,7 @@ impl Surveyor<'_> {
         }
         let compound = assignment.operator != AssignmentOperator::Assign;
         let Some(receiver) = self.receiver(&member.object) else {
-            let literal = matches!(transparent(&assignment.right), Expression::StringLiteral(_))
-                || matches!(
-                    transparent(&assignment.right),
-                    Expression::TemplateLiteral(template) if template.expressions.is_empty()
-                );
-            if literal && !compound {
+            if static_literal(&assignment.right).is_some() && !compound {
                 self.found.outside_profile += 1;
             }
             return;

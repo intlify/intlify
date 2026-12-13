@@ -784,7 +784,6 @@ fn prepare_inventory(
             &units[0],
             &roomy(),
             &mut JsAnalysisWorkspace::new(),
-            &|| false,
         )
         .map_err(|_| PreparationFailure::PriorStage)?;
         membership.push(member(unit)?);
@@ -948,7 +947,6 @@ mod tests {
                 &units[0],
                 &case.limits,
                 &mut JsAnalysisWorkspace::new(),
-                &|| false,
             );
             let outcome = analysis.as_ref().map(UnitAnalysis::outcome);
             match fixture.expected {
@@ -1138,7 +1136,6 @@ mod tests {
                     &admitted[0],
                     &roomy(),
                     &mut JsAnalysisWorkspace::new(),
-                    &|| false,
                 )
                 .unwrap(),
             );

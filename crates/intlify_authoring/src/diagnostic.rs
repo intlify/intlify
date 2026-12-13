@@ -14,7 +14,7 @@
 
 use intlify_shared_json::token::{valid_identity, IdentityFailure};
 
-use crate::limits::LimitKind;
+use crate::limits::AuthoringLimitKind;
 use crate::primitives::{ByteRange, Occurrence, PrimitiveError, SourceSnapshot};
 
 /// Reason families owned by design 016.
@@ -428,7 +428,7 @@ pub struct Diagnostic {
     location: Location,
     message_range: Option<MessageRange>,
     source_range: Option<ByteRange>,
-    limit: Option<LimitKind>,
+    limit: Option<AuthoringLimitKind>,
     related: Box<[Occurrence]>,
 }
 
@@ -497,7 +497,7 @@ impl Diagnostic {
 
     /// Name the exhausted bound for a resource-limit reason.
     #[must_use]
-    pub fn with_limit(mut self, limit: LimitKind) -> Self {
+    pub fn with_limit(mut self, limit: AuthoringLimitKind) -> Self {
         self.limit = Some(limit);
         self
     }
@@ -589,7 +589,7 @@ impl Diagnostic {
 
     /// Return the exhausted bound, when this is a resource-limit reason.
     #[must_use]
-    pub const fn limit(&self) -> Option<LimitKind> {
+    pub const fn limit(&self) -> Option<AuthoringLimitKind> {
         self.limit
     }
 
@@ -860,7 +860,7 @@ mod tests {
             Severity::Error,
             base.clone(),
         )
-        .with_limit(LimitKind::EmittedMf2Bytes);
+        .with_limit(AuthoringLimitKind::EmittedMf2Bytes);
         let warning = Diagnostic::new(
             Stage::MessageAnalysis,
             DiagnosticOrigin::Mf2Syntax("ambiguous-message-mode"),
@@ -868,7 +868,7 @@ mod tests {
             base,
         );
         assert!(error.is_blocking());
-        assert_eq!(error.limit(), Some(LimitKind::EmittedMf2Bytes));
+        assert_eq!(error.limit(), Some(AuthoringLimitKind::EmittedMf2Bytes));
         assert!(!warning.is_blocking());
         assert_eq!(warning.limit(), None);
     }

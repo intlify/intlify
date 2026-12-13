@@ -21,9 +21,10 @@ use oxc_span::GetSpan;
 
 use crate::cooked::{cook_string, settle};
 use crate::detail;
-use crate::failure::ProducerFailure;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
-use crate::report::Reporter;
+use crate::producer::failure::ProducerFailure;
+use crate::producer::report::Reporter;
+use crate::span::SpanReporter;
 use crate::syntax::transparent;
 
 /// Read one use site's parameter object.

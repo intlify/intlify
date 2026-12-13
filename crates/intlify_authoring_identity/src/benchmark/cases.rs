@@ -503,7 +503,7 @@ fn produce(
     let mut workspace = JsAnalysisWorkspace::new();
     let analyses = units
         .iter()
-        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace, &|| false))
+        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| PreparationFailure::PriorStage)?;
     let assembled = assemble_inventory(

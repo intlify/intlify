@@ -82,7 +82,7 @@ pub use inventory::{
     Exclusion, InventoryArtifact, InventoryBuilder, InventoryFailure, ReferenceFacts, SourceBytes,
     UnitOutcome, UnitResult,
 };
-pub use limits::{AuthoringLimits, LimitKind, LimitScope, LimitsError};
+pub use limits::{AuthoringLimitKind, AuthoringLimits, AuthoringLimitsError, LimitScope};
 pub use message::{
     analyze_message, compose_extraction_map, validate_input_map, ExtractionSegment, InputSegment,
     MappingError, MessageAnalysis, MessageFacts, MessageFailure, MessageInput,
@@ -101,4 +101,4 @@ pub use projection::{
     VariableTag, VariableValue, Variant, VariantKey, PROJECTION_IDENTITY, PROJECTION_REVISION,
 };
 pub use specification::{mf2_specification, MF2_SEMANTICS_IDENTITY, MF2_SEMANTICS_REVISION};
-pub use workspace::AnalysisWorkspace;
+pub use workspace::{AnalysisWorkspace, WorkspaceCapacities};

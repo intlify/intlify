@@ -356,7 +356,6 @@ fn a_context_has_to_register_the_usage_profile_this_producer_assigns_from() {
             &units[0],
             &limits(),
             &mut JsAnalysisWorkspace::new(),
-            &support::never,
         )
     };
     assert_eq!(

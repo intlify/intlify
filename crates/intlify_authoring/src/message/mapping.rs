@@ -21,7 +21,7 @@
 
 use super::literal::ExtractionSegment;
 use crate::diagnostic::MessageRange;
-use crate::limits::{AuthoringLimits, LimitKind};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 use crate::primitives::{ByteRange, Occurrence};
 
 /// One contiguous correspondence between decoded text and host source.
@@ -138,7 +138,7 @@ pub enum MappingError {
     /// An extraction segment addresses text the input map does not describe.
     Uncovered,
     /// The composed map needs more segments than the invocation allows.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
 }
 
 /// Compose an extraction map with the host's input map.
@@ -411,7 +411,7 @@ fn push(
     source: ByteRange,
 ) -> Result<(), MappingError> {
     if composed.len() as u64 >= limits.extraction_segments {
-        return Err(MappingError::Limit(LimitKind::ExtractionSegments));
+        return Err(MappingError::Limit(AuthoringLimitKind::ExtractionSegments));
     }
     composed.push(ExtractionSegment::new(extracted, source));
     Ok(())
@@ -762,7 +762,7 @@ mod tests {
         limits.extraction_segments = 4;
         assert_eq!(
             compose_extraction_map(&extraction, &map, "abc", &occurrence(10, 15), &limits),
-            Err(MappingError::Limit(LimitKind::ExtractionSegments)),
+            Err(MappingError::Limit(AuthoringLimitKind::ExtractionSegments)),
             "one segment short of what this map needs is a refusal, not a shorter map"
         );
     }

@@ -22,7 +22,7 @@ use crate::context::{AuthoringContext, ContextKind, LocaleFailure};
 use crate::diagnostic::{
     detail, Detail, Diagnostic, DiagnosticOrigin, MessageRange, ReasonFamily, Severity, Stage,
 };
-use crate::limits::{AuthoringLimits, LimitKind, LimitScope};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits, LimitScope};
 use crate::message::{
     analyze_message, compose_extraction_map, resolve_message_range, validate_input_map,
     ExtractionSegment, InputSegment, MappingError, MessageFailure, MessageInput,
@@ -250,7 +250,7 @@ pub enum AuthoringFailure {
     /// A bound on one declaration blocks that declaration with an
     /// `authoring-resource-limit` diagnostic instead, and the invocation
     /// still runs.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
     /// A message could not be analyzed.
     Message(MessageFailure),
     /// The canonicalization provider could not answer.
@@ -369,10 +369,12 @@ where
         return Err(AuthoringFailure::ProductionContextUnsupported(kind));
     }
     if inputs.len() as u64 > limits.declarations {
-        return Err(AuthoringFailure::Limit(LimitKind::Declarations));
+        return Err(AuthoringFailure::Limit(AuthoringLimitKind::Declarations));
     }
     if context.surface_vocabulary().members().len() as u64 > limits.vocabulary_members {
-        return Err(AuthoringFailure::Limit(LimitKind::VocabularyMembers));
+        return Err(AuthoringFailure::Limit(
+            AuthoringLimitKind::VocabularyMembers,
+        ));
     }
     reject_duplicate_occurrences(inputs)?;
 
@@ -389,7 +391,7 @@ where
             None => blocked = true,
         }
         if diagnostics.exhausted() {
-            return Err(AuthoringFailure::Limit(LimitKind::Diagnostics));
+            return Err(AuthoringFailure::Limit(AuthoringLimitKind::Diagnostics));
         }
     }
 
@@ -630,7 +632,7 @@ const fn input_map_failure(failure: MappingError) -> AuthoringFailure {
 ///
 /// The record names the bound, because meeting it means changing that
 /// message or raising that bound, not correcting what was written.
-fn exhausted(stage: Stage, input: &DeclarationInput<'_>, limit: LimitKind) -> Diagnostic {
+fn exhausted(stage: Stage, input: &DeclarationInput<'_>, limit: AuthoringLimitKind) -> Diagnostic {
     authoring(stage, ReasonFamily::AuthoringResourceLimit, input).with_limit(limit)
 }
 
@@ -795,7 +797,7 @@ impl Rejected {
             Self::Bound => exhausted(
                 Stage::ContextResolution,
                 input,
-                LimitKind::MetadataValueBytes,
+                AuthoringLimitKind::MetadataValueBytes,
             ),
             Self::Invalid => authoring(
                 Stage::ContextResolution,

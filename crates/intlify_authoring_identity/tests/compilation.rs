@@ -27,9 +27,8 @@ use intlify_authoring_identity::{
     ReconcileInputs, Reconciliation, RegistryArtifact, RetainedSources, SourceEdit,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_unit, assemble_inventory, CheckedInventory, DomGlobal, Grammar, Intrinsic,
-    IntrinsicBinding, JsAnalysisWorkspace, JsAuthoringLimits, JsAuthoringProfile, SourceUnit,
-    UnitMember,
+    analyze_scope, CheckedInventory, DomGlobal, Grammar, Intrinsic, IntrinsicBinding,
+    JsAuthoringLimits, JsAuthoringProfile, SourceUnit, UnitMember,
 };
 use intlify_shared_json::encoding::digest_bytes;
 use intlify_shared_json::token::IntegrityDigest;
@@ -147,33 +146,16 @@ fn produce(revision: &str, text: &str) -> InventoryArtifact {
     let (context, profile, limits) = (context(), profile(), js_limits());
     let membership = [UnitMember::new(UNIT, revision).unwrap()];
     let supplied = [SourceUnit::new(snapshot(revision, text), text.as_bytes())];
-    let units = admit_units(
-        &context,
-        &profile,
-        Completeness::Complete,
-        &membership,
-        &supplied,
-        &limits,
-    )
-    .expect("admitted units");
-    let mut workspace = JsAnalysisWorkspace::new();
-    let analyses: Vec<_> = units
-        .iter()
-        .map(|unit| {
-            analyze_unit(&context, &profile, unit, &limits, &mut workspace, &|| false)
-                .expect("the analysis runs")
-        })
-        .collect();
-    assemble_inventory(
+    analyze_scope(
         &context,
         &profile,
         SCOPE,
         Completeness::Complete,
         &membership,
-        &analyses,
+        &supplied,
         &limits,
     )
-    .expect("assembled")
+    .expect("the scope is read")
     .checked_inventory()
     .and_then(CheckedInventory::complete)
     .expect("one complete checked inventory")

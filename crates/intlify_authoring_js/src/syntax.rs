@@ -3,7 +3,8 @@
 
 //! How the recognizers read an expression.
 
-use oxc_ast::ast::Expression;
+use oxc_ast::ast::{Expression, StringLiteral, TemplateLiteral};
+use oxc_span::Span;
 
 /// Return the expression transparent wrappers enclose.
 ///
@@ -25,24 +26,54 @@ pub(crate) fn transparent<'x, 'a>(expression: &'x Expression<'a>) -> &'x Express
     }
 }
 
+/// A literal whose whole text is written in the source: a string literal, or
+/// a template without substitutions.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum StaticLiteral<'x, 'a> {
+    String(&'x StringLiteral<'a>),
+    Template(&'x TemplateLiteral<'a>),
+}
+
+impl StaticLiteral<'_, '_> {
+    /// The literal's own span, inside any wrapper around it.
+    pub(crate) fn span(self) -> Span {
+        match self {
+            Self::String(literal) => literal.span,
+            Self::Template(template) => template.span,
+        }
+    }
+}
+
+/// Return the static literal an expression is, seen through its transparent
+/// wrappers, when it is one.
+pub(crate) fn static_literal<'x, 'a>(
+    expression: &'x Expression<'a>,
+) -> Option<StaticLiteral<'x, 'a>> {
+    match transparent(expression) {
+        Expression::StringLiteral(literal) => Some(StaticLiteral::String(literal)),
+        Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
+            Some(StaticLiteral::Template(template))
+        }
+        _ => None,
+    }
+}
+
 /// Return the string an expression spells statically, when it spells one.
 ///
-/// A string literal and a template without substitutions spell their cooked
-/// value. This is for values where only the text matters, such as a module
-/// specifier; message text is decoded with its source positions instead.
+/// A static literal spells its cooked value. This is for values where only
+/// the text matters, such as a module specifier; message text is decoded with
+/// its source positions instead.
 pub(crate) fn static_string<'x>(expression: &'x Expression<'_>) -> Option<&'x str> {
-    match transparent(expression) {
-        Expression::StringLiteral(literal) if !literal.lone_surrogates => {
-            Some(literal.value.as_str())
-        }
-        Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
+    match static_literal(expression)? {
+        StaticLiteral::String(literal) if !literal.lone_surrogates => Some(literal.value.as_str()),
+        StaticLiteral::String(_) => None,
+        StaticLiteral::Template(template) => {
             let element = template.quasis.first()?;
             if element.lone_surrogates {
                 return None;
             }
             element.value.cooked.as_deref()
         }
-        _ => None,
     }
 }
 
@@ -72,6 +103,26 @@ mod tests {
             seen = text[span.start as usize..span.end as usize].to_owned();
         });
         seen
+    }
+
+    /// What `static_literal` reads `text` as: its kind and the source its
+    /// span covers.
+    fn literal(text: &str) -> Option<(&'static str, String)> {
+        let mut found = None;
+        with_expression(text, |expression| {
+            found = static_literal(expression).map(|literal| {
+                let kind = match literal {
+                    StaticLiteral::String(_) => "string",
+                    StaticLiteral::Template(_) => "template",
+                };
+                let span = literal.span();
+                (
+                    kind,
+                    text[span.start as usize..span.end as usize].to_owned(),
+                )
+            });
+        });
+        found
     }
 
     fn spelled(text: &str) -> Option<String> {
@@ -107,6 +158,37 @@ mod tests {
             "flag ? 'Pay' : 'Save'",
         ] {
             assert_eq!(seen_through(text), text);
+        }
+    }
+
+    #[test]
+    fn a_string_literal_is_a_static_literal_inside_its_wrappers() {
+        assert_eq!(literal("'Pay'"), Some(("string", "'Pay'".to_owned())));
+        assert_eq!(
+            literal("('Pay' as string)"),
+            Some(("string", "'Pay'".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_template_without_substitutions_is_a_static_literal() {
+        assert_eq!(literal("`Pay`"), Some(("template", "`Pay`".to_owned())));
+        assert_eq!(literal("(`Pay`)!"), Some(("template", "`Pay`".to_owned())));
+    }
+
+    #[test]
+    fn a_lone_surrogate_is_still_a_static_literal() {
+        // Whether its text is accepted is for the decoder to say.
+        assert_eq!(
+            literal("'\x5cuD800'"),
+            Some(("string", "'\x5cuD800'".to_owned()))
+        );
+    }
+
+    #[test]
+    fn anything_computed_is_not_a_static_literal() {
+        for text in ["`Pay ${amount}`", "mf2`Pay`", "name", "'Pay' + 'now'", "42"] {
+            assert_eq!(literal(text), None, "{text:?}");
         }
     }
 

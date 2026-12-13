@@ -56,7 +56,7 @@ One invocation produces one of three things, and they are deliberately not inter
 
 A blocked result keeps its facts because they support inspection, and puts them behind a differently named accessor because they are not the complete authoring input a build requires. An operational failure is separated from a diagnostic because the author wrote nothing wrong and cannot fix it by editing source.
 
-A bound is either on one declaration or on the invocation, and `LimitKind::scope` says which. A bound on one message — its text or emitted size, its extraction segments, its parameter names, a metadata value, or its projection — blocks that declaration with an `authoring-resource-limit` record whose `limit()` names the bound, and the other declarations are still resolved. A bound on the invocation — how many declarations, vocabulary members or diagnostics it may hold — fails it. Either way no result is built from work that stopped short.
+A bound is either on one declaration or on the invocation, and `AuthoringLimitKind::scope` says which. A bound on one message — its text or emitted size, its extraction segments, its parameter names, a metadata value, or its projection — blocks that declaration with an `authoring-resource-limit` record whose `limit()` names the bound, and the other declarations are still resolved. A bound on the invocation — how many declarations, vocabulary members or diagnostics it may hold — fails it. Either way no result is built from work that stopped short.
 
 ## Current status
 
@@ -80,7 +80,7 @@ A host Producer reads its own syntax and hands the rest here. [`intlify_authorin
 - `resolve_declarations(context, inputs, limits, workspace)` for a batch, or `resolve_declarations_with_cancellation` when the caller owns a probe;
 - `AuthoringResult`'s accessors for facts and diagnostics;
 - `compare_parameters` for a reference, whose declaration was analysed separately, reporting into the caller's own bounded collector;
-- `compose_extraction_map` to carry the extraction map back through the host's own decoding;
+- each `DeclarationInput`'s `input_map`, which carries the extraction map back through the host's own decoding;
 - `SourceSnapshot::verify` to turn supplied bytes into evidence before addressing ranges in them;
 - `AuthoringLimits` for the bounds, and `AnalysisWorkspace` for scratch reuse across declarations;
 - `InventoryBuilder` to assemble what one analysis found into the representation a later phase consumes, and `InventoryArtifact::seal` to seal it.
@@ -101,17 +101,17 @@ The envelope is shared with the other four kinds 017 registers. Each kind is its
 
 The ordinary entry admits nothing in this phase. It refuses the test context, which an ordinary build cannot construct, and it refuses the production kinds, which need checked 015 inputs and the 017/018 work later phases own. The test-owned entry is `test_context::admit_inventory`.
 
-## What Phase 3 adds
+## What Phase 3 added
 
 Phase 2 is complete. [`intlify_authoring_js`](../intlify_authoring_js/README.md) reads JavaScript and TypeScript units, recognises the explicit forms and bounded DOM text, reads `@intlify` metadata, and assembles the units into an inventory this crate admits. Its [fixture matrix](../intlify_authoring_js/fixtures/phase2/README.md) maps design 016's families to the tests on both sides.
 
-Phase 3 adds identity, and builds on these without changing their shape:
+Phase 3 added identity, and built on these without changing their shape:
 
 - a complete checked inventory, one for which `is_complete_checked()` holds, and its `AuthoringArtifactReference` from `InventoryArtifact::reference`, which a registry update cites. `ArtifactRelation` tells the same artifact from a conflicting one under one reference;
 - the declaration occurrence as the unit of identity. A reference names the occurrence it uses, equal text at two declarations is two occurrences, and no identifier is recorded;
 - `completeness()` and each unit's `outcome()`, which decide whether an inventory may support a retirement. A partial scope, or one with a blocked or failed unit, never does.
 
-What Phase 3 adds is allocating a `MessageIntentId` from operating-system randomness on the host that publishes an update; the `intent-registry`, `intent-registry-update`, `message-intent` and `message-reference` codecs and their schemas; continuity verification against an exact base registry and the snapshots before and after; reconciliation plans; and checking a read-only compilation against the registry. Its pure core is complete: [`intlify_authoring_identity`](../intlify_authoring_identity/README.md) holds all of these and never generates a value itself, and [`intlify_local_host`](../intlify_local_host/README.md) draws values from operating-system randomness and publishes against in-memory state. Writing a registry to disk, and publishing in production, come with a later plan.
+What Phase 3 added is allocating a `MessageIntentId` from operating-system randomness on the host that publishes an update; the `intent-registry`, `intent-registry-update`, `message-intent` and `message-reference` codecs and their schemas; continuity verification against an exact base registry and the snapshots before and after; reconciliation plans; and checking a read-only compilation against the registry. Its pure core is complete: [`intlify_authoring_identity`](../intlify_authoring_identity/README.md) holds all of these and never generates a value itself, and [`intlify_local_host`](../intlify_local_host/README.md) draws values from operating-system randomness, publishes against in-memory state, and keeps that state in one [directory](../intlify_local_host/README.md#state-directory-and-edit-evidence) between processes. `intlify_workflow` keeps a project's registry there, under `.intlify/registry`. Publishing in production comes with a later plan.
 
 Two questions remain open with designs 017 and 019. Whether scope membership is recorded where admission can check it: a unit removed from a sealed complete inventory is not detected today. And whether a host's binding configuration belongs in the basis: two configurations read the same source differently, and the basis records only the profile pin. Until they are answered, reconciliation takes the membership from the host and requires a complete inventory to match it, and a change of basis stops automatic newness and absence.
 

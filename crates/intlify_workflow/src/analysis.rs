@@ -170,7 +170,7 @@ pub fn analyze(
     let mut workspace = JsAnalysisWorkspace::new();
     let analyses = admitted
         .iter()
-        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace, &|| false))
+        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace))
         .collect::<Result<Vec<_>, _>>()
         .map_err(AnalysisFailure::Producer)?;
     let assembled = assemble_inventory(

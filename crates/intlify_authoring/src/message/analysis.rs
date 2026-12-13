@@ -8,13 +8,12 @@
 //! forms cannot acquire divergent message semantics.
 
 use ox_mf2_parser::{
-    build_semantic_model, parse_message, validate_semantics, DeclarationKind, DiagnosticSeverity,
-    SemanticModel,
+    build_semantic_model, parse_message, validate_semantics, DiagnosticSeverity, SemanticModel,
 };
 
 use super::literal::{self, ExtractionSegment, LiteralFailure};
 use crate::diagnostic::{Diagnostic, DiagnosticOrigin, MessageRange, Severity, Stage};
-use crate::limits::{AuthoringLimits, LimitKind};
+use crate::limits::{AuthoringLimitKind, AuthoringLimits};
 use crate::primitives::{ByteRange, Occurrence};
 use crate::projection::build::{Builder, ProjectionFailure};
 use crate::projection::MessageProjection;
@@ -51,7 +50,7 @@ impl<'a> MessageInput<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageFailure {
     /// A named bound was exhausted.
-    Limit(LimitKind),
+    Limit(AuthoringLimitKind),
     /// Displayed text contains a scalar MF2 pattern text cannot represent.
     UnrepresentableScalar { offset: u64 },
     /// The parser could not run within its own resources.
@@ -183,10 +182,10 @@ pub fn analyze_message(
         MessageInput::Literal(text) => literal::encode(text, limits, &mut workspace.segments)?,
         MessageInput::Mf2(text) => {
             if text.len() as u64 > limits.message_text_bytes {
-                return Err(MessageFailure::Limit(LimitKind::MessageTextBytes));
+                return Err(MessageFailure::Limit(AuthoringLimitKind::MessageTextBytes));
             }
             if text.len() as u64 > limits.emitted_mf2_bytes {
-                return Err(MessageFailure::Limit(LimitKind::EmittedMf2Bytes));
+                return Err(MessageFailure::Limit(AuthoringLimitKind::EmittedMf2Bytes));
             }
             // Authored MF2 is already its own extracted form, so the mapping
             // is one identity segment rather than an empty map. An empty map
@@ -194,7 +193,9 @@ pub fn analyze_message(
             // reader requires the segments to cover the emitted message.
             workspace.segments.clear();
             if limits.extraction_segments == 0 {
-                return Err(MessageFailure::Limit(LimitKind::ExtractionSegments));
+                return Err(MessageFailure::Limit(
+                    AuthoringLimitKind::ExtractionSegments,
+                ));
             }
             workspace
                 .segments
@@ -295,7 +296,7 @@ fn push_parser_diagnostic(
     span: ox_mf2_parser::Span,
 ) -> Result<(), MessageFailure> {
     if workspace.diagnostics.len() as u64 >= limits.diagnostics {
-        return Err(MessageFailure::Limit(LimitKind::Diagnostics));
+        return Err(MessageFailure::Limit(AuthoringLimitKind::Diagnostics));
     }
     let severity = match severity {
         DiagnosticSeverity::Error => Severity::Error,
@@ -310,39 +311,29 @@ fn push_parser_diagnostic(
     Ok(())
 }
 
-/// Collect the external parameter names one message requires.
+/// Collect the external parameter names one message requires, within the
+/// bounds, in byte order.
 ///
-/// A name is external when the message declares it with `.input`, or when a
-/// reference resolves to no declaration at all. A reference that resolves to an
-/// MF2-local declaration is not a caller parameter.
+/// The parser says which names are external: those `.input` declares, and
+/// those a reference uses without any declaration. A reference to an MF2-local
+/// declaration is not a caller parameter.
 fn collect_external_parameters(
     model: &SemanticModel,
     limits: &AuthoringLimits,
     workspace: &mut AnalysisWorkspace,
 ) -> Result<(), MessageFailure> {
     workspace.names.clear();
-    let push = |name: &str, workspace: &mut AnalysisWorkspace| -> Result<(), MessageFailure> {
+    for parameter in model.external_parameters() {
+        let name = parameter.name();
         if name.len() as u64 > limits.parameter_name_bytes {
-            return Err(MessageFailure::Limit(LimitKind::ParameterNameBytes));
+            return Err(MessageFailure::Limit(
+                AuthoringLimitKind::ParameterNameBytes,
+            ));
         }
-        if workspace.names.iter().all(|existing| existing != name) {
-            if workspace.names.len() as u64 >= limits.parameter_names {
-                return Err(MessageFailure::Limit(LimitKind::ParameterNames));
-            }
-            workspace.names.push(name.to_owned());
+        if workspace.names.len() as u64 >= limits.parameter_names {
+            return Err(MessageFailure::Limit(AuthoringLimitKind::ParameterNames));
         }
-        Ok(())
-    };
-
-    for declaration in model.semantic_declarations() {
-        if declaration.kind() == DeclarationKind::Input {
-            push(declaration.name(), workspace)?;
-        }
-    }
-    for reference in model.semantic_references() {
-        if reference.resolved_declaration().is_none() {
-            push(reference.name(), workspace)?;
-        }
+        workspace.names.push(name.to_owned());
     }
     workspace
         .names
@@ -606,7 +597,7 @@ mod tests {
                 &names,
                 &mut workspace
             ),
-            Err(MessageFailure::Limit(LimitKind::ParameterNames))
+            Err(MessageFailure::Limit(AuthoringLimitKind::ParameterNames))
         );
 
         let mut bytes = generous();
@@ -625,7 +616,9 @@ mod tests {
                 &bytes,
                 &mut workspace
             ),
-            Err(MessageFailure::Limit(LimitKind::ParameterNameBytes))
+            Err(MessageFailure::Limit(
+                AuthoringLimitKind::ParameterNameBytes
+            ))
         );
     }
 }

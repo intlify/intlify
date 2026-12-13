@@ -156,7 +156,7 @@ Who may confirm an explicit decision or publish a plan is evaluated by [`intlify
 
 ## What comes next
 
-Local persistence and production publication come with a later plan. Its starting point is what this crate already gives: a plan or an unresolved report from an admitted base and inventory, which the local host authorizes and publishes in memory. It needs, before it starts:
+The local host keeps its state in one [directory](../intlify_local_host/README.md#state-directory-and-edit-evidence) between processes, and `intlify_workflow` keeps a project's registry there, under `.intlify/registry`. Production publication comes with a later plan. Its starting point is what this crate already gives: a plan or an unresolved report from an admitted base and inventory, which the local host authorizes and publishes. It needs, before it starts:
 
 - checked design 015 inputs and policy bodies, in place of the test-owned context this phase admits;
 - a bootstrap format, which design 029 still lists as a prerequisite;

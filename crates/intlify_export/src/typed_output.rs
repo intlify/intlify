@@ -5,7 +5,7 @@
 
 use intlify_contract::CatalogKey;
 use intlify_linker::{LinkOutcome, MessageBundlePlan, TypedKeyModel};
-use ox_mf2_parser::{DeclarationKind, SemanticModel};
+use ox_mf2_parser::SemanticModel;
 
 /// Fully checked preparation input borrowed by platform exporters.
 #[derive(Debug)]
@@ -96,33 +96,17 @@ impl MessageArgumentSignature {
     }
 }
 
+/// The arguments a message takes, in name order, each with the annotation of
+/// the `.input` declaration that declares it.
 pub(crate) fn derive_arguments(model: &SemanticModel) -> Vec<MessageArgumentSignature> {
-    let mut arguments = std::collections::BTreeMap::<Box<str>, Option<Box<str>>>::new();
-
-    for declaration in model
-        .semantic_declarations()
+    let mut arguments: Vec<MessageArgumentSignature> = model
+        .external_parameters()
         .iter()
-        .filter(|declaration| declaration.kind() == DeclarationKind::Input)
-    {
-        arguments.insert(
-            declaration.name().into(),
-            declaration.input_annotation().map(Into::into),
-        );
-    }
-
-    for reference in model
-        .semantic_references()
-        .iter()
-        .filter(|reference| reference.resolved_declaration().is_none())
-    {
-        arguments.entry(reference.name().into()).or_insert(None);
-    }
-
-    arguments
-        .into_iter()
-        .map(|(name, input_annotation)| MessageArgumentSignature {
-            name,
-            input_annotation,
+        .map(|parameter| MessageArgumentSignature {
+            name: parameter.name().into(),
+            input_annotation: parameter.input_annotation().map(Into::into),
         })
-        .collect()
+        .collect();
+    arguments.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+    arguments
 }
