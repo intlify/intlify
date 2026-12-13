@@ -9,20 +9,11 @@
 mod support;
 
 use intlify_authoring::{OccurrenceRole, ReasonFamily};
-use intlify_authoring_js::{detail, Grammar, JsLimitKind, UnitAnalysis};
+use intlify_authoring_js::{detail, Grammar, JsLimitKind};
 use support::{
-    analyze_dom, analyze_dom_as, at, diagnostics, dom_profile, expect, limits, occurrence,
+    analyze_dom, analyze_dom_as, at, declared, diagnostics, dom_profile, expect, limits,
     try_analyze, Reported, PRELUDE,
 };
-
-fn declared(analysis: &UnitAnalysis) -> Vec<(OccurrenceRole, (u64, u64))> {
-    analysis
-        .inspection_facts()
-        .declarations()
-        .iter()
-        .map(|facts| occurrence(facts.occurrence()))
-        .collect()
-}
 
 fn invalidated(text: &str, sink: &str) -> Reported {
     expect(

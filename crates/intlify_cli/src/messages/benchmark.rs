@@ -849,24 +849,16 @@ const fn is_js_cache_child(stage: MessageBenchmarkStage) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use intlify_export::{
-        ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
-        ExportArtifactPath, ExportArtifactPayload, ExportMediaType,
-    };
+    use crate::test_support::export_artifact;
 
     use super::*;
 
     fn artifact_set(media_type: Option<&str>) -> ExportArtifactSet {
-        ExportArtifactSet::try_new(vec![ExportArtifact::new(
-            ExportArtifactPath::try_new(["messages.mjs"]).unwrap(),
-            ExportArtifactKind::try_new("dev.intlify/test-artifact").unwrap(),
-            ExportArtifactFormatVersion::DRAFT_V0_1,
-            ExportArtifactPayload::try_new(b"payload".to_vec()).unwrap(),
-            ExportArtifactMetadata::try_new(
-                media_type.map(|value| ExportMediaType::try_new(value).unwrap()),
-                Vec::new(),
-            )
-            .unwrap(),
+        ExportArtifactSet::try_new(vec![export_artifact(
+            &["messages.mjs"],
+            "dev.intlify/test-artifact",
+            media_type,
+            b"payload",
         )])
         .unwrap()
     }

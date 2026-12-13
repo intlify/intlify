@@ -1,14 +1,11 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
+use intlify_contract::fixtures;
 use intlify_contract::{
-    ArtifactNamespace, ArtifactVersion, CatalogKey, CatalogKeyDomain, CatalogScopeId,
-    CatalogScopeName, DeliveryUnitId, DeliveryUnitSegment, EntryReference, EntryStructuralPath,
-    FingerprintAlgorithm, FingerprintDigest, InputFingerprint, LinkLimits, Locale,
-    MessageDefinition, MessageDefinitionArtifact, MessagePayload, MessageReference,
-    MessageReferenceArtifact, MessageSelector, PortablePathSegment, PortableRelativePath,
-    ProducerId, ProducerIdentity, ProducerRevision, ReferenceArtifactIdentity,
-    ReferenceArtifactSegment, SourceDocumentIdentity,
+    ArtifactNamespace, CatalogKey, CatalogKeyDomain, CatalogScopeId, CatalogScopeName,
+    DeliveryUnitId, DeliveryUnitSegment, LinkLimits, Locale, MessageDefinition,
+    MessageDefinitionArtifact, MessageReferenceArtifact, ProducerIdentity,
 };
 #[cfg(feature = "benchmark")]
 use intlify_export::benchmark::{
@@ -50,10 +47,7 @@ fn domain_key(domain: CatalogKeyDomain, value: &str) -> CatalogKey {
 }
 
 fn producer() -> ProducerIdentity {
-    ProducerIdentity::new(
-        ProducerId::try_new("dev.intlify/esm-export-test").unwrap(),
-        ProducerRevision::try_new("test").unwrap(),
-    )
+    fixtures::producer("dev.intlify/esm-export-test", "test")
 }
 
 fn definition(
@@ -63,15 +57,15 @@ fn definition(
     message: &str,
     occurrence: u32,
 ) -> MessageDefinition {
-    MessageDefinition::try_new(
+    fixtures::definition(
         scope,
         DOMAIN,
         key(key_value),
-        locale(locale_value),
-        MessagePayload::try_new(message).unwrap(),
-        EntryReference::new(EntryStructuralPath::try_new("message").unwrap(), occurrence),
+        locale_value,
+        message,
+        "message",
+        occurrence,
     )
-    .unwrap()
 }
 
 fn definition_in_domain(
@@ -82,36 +76,22 @@ fn definition_in_domain(
     message: &str,
     occurrence: u32,
 ) -> MessageDefinition {
-    MessageDefinition::try_new(
+    fixtures::definition(
         scope,
         domain,
         domain_key(domain, key_value),
-        locale(locale_value),
-        MessagePayload::try_new(message).unwrap(),
-        EntryReference::new(EntryStructuralPath::try_new("message").unwrap(), occurrence),
+        locale_value,
+        message,
+        "message",
+        occurrence,
     )
-    .unwrap()
 }
 
 fn definition_artifact(
     source: &str,
     definitions: Vec<MessageDefinition>,
 ) -> MessageDefinitionArtifact {
-    let path =
-        PortableRelativePath::try_new(vec![PortablePathSegment::try_new(source).unwrap()]).unwrap();
-    MessageDefinitionArtifact::try_new(
-        ArtifactVersion::DRAFT_V0_1,
-        producer(),
-        SourceDocumentIdentity::new(ArtifactNamespace::Project, path),
-        Vec::new(),
-        InputFingerprint::new(
-            FingerprintAlgorithm::Blake3_256,
-            FingerprintDigest::new([0; 32]),
-        ),
-        definitions,
-        &LinkLimits::default(),
-    )
-    .unwrap()
+    fixtures::definition_artifact(producer(), &[source], definitions)
 }
 
 fn reference_artifact(
@@ -121,30 +101,9 @@ fn reference_artifact(
 ) -> MessageReferenceArtifact {
     let references = references
         .into_iter()
-        .map(|(scope, key_value)| {
-            MessageReference::try_new(
-                scope,
-                DOMAIN,
-                MessageSelector::Exact(key(key_value)),
-                None,
-                None,
-            )
-            .unwrap()
-        })
+        .map(|(scope, key_value)| fixtures::exact_reference(scope, DOMAIN, key(key_value)))
         .collect();
-    MessageReferenceArtifact::try_new(
-        ArtifactVersion::DRAFT_V0_1,
-        producer(),
-        ReferenceArtifactIdentity::try_new(
-            ArtifactNamespace::Project,
-            vec![ReferenceArtifactSegment::try_new(identity).unwrap()],
-        )
-        .unwrap(),
-        delivery_unit,
-        references,
-        &LinkLimits::default(),
-    )
-    .unwrap()
+    fixtures::reference_artifact(producer(), &[identity], delivery_unit, references)
 }
 
 fn reference_artifact_in_domains(
@@ -155,29 +114,10 @@ fn reference_artifact_in_domains(
     let references = references
         .into_iter()
         .map(|(scope, domain, key_value)| {
-            MessageReference::try_new(
-                scope,
-                domain,
-                MessageSelector::Exact(domain_key(domain, key_value)),
-                None,
-                None,
-            )
-            .unwrap()
+            fixtures::exact_reference(scope, domain, domain_key(domain, key_value))
         })
         .collect();
-    MessageReferenceArtifact::try_new(
-        ArtifactVersion::DRAFT_V0_1,
-        producer(),
-        ReferenceArtifactIdentity::try_new(
-            ArtifactNamespace::Project,
-            vec![ReferenceArtifactSegment::try_new(identity).unwrap()],
-        )
-        .unwrap(),
-        delivery_unit,
-        references,
-        &LinkLimits::default(),
-    )
-    .unwrap()
+    fixtures::reference_artifact(producer(), &[identity], delivery_unit, references)
 }
 
 fn policy(

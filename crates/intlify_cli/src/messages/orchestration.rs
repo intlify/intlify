@@ -491,9 +491,7 @@ const fn message_stage_for_link(stage: BenchmarkLinkStage) -> MessageBenchmarkSt
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::ops::Deref;
-    use std::path::{Path, PathBuf};
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::path::Path;
 
     use intlify_contract::{LinkLimits, MessageSelector};
     use intlify_linker::{DynamicReferenceMode, LinkFindingKind};
@@ -504,6 +502,7 @@ mod tests {
         link_project, MessageLinkCache, ProjectLinkError, ProjectLinkExecution, ProjectLinkStage,
     };
     use crate::messages::validate_messages_config;
+    use crate::test_support::TempRoot;
 
     const EXTERNAL_REFERENCES: &str = concat!(
         r#"{"kind":"message-reference","version":{"major":0,"minor":1},"#,
@@ -515,37 +514,6 @@ mod tests {
         r#"{"scope":{"namespace":{"kind":"project"},"name":"vendor"},"domain":"json-pointer","#,
         r#""selector":{"kind":"all-in-scope"}}]}"#
     );
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new(name: &str) -> Self {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("system clock should be after the epoch")
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "intlify-project-link-{name}-{}-{unique}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&path).expect("temporary project root should be created");
-            Self(path)
-        }
-    }
-
-    impl Deref for TempRoot {
-        type Target = Path;
-
-        fn deref(&self) -> &Self::Target {
-            &self.0
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     fn write(root: &Path, relative: &str, source: &str) {
         let path = root.join(relative);

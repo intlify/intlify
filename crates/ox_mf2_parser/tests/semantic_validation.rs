@@ -4,21 +4,15 @@
 //! Source-backed semantic construction and data-model validation fixtures.
 
 use ox_mf2_parser::{
-    build_semantic_model, parse_source, validate_semantics, AttributeOwnerKind, DeclarationKind,
-    DiagnosticCode, ParseOptions, ReferenceKind, SemanticDiagnostic, SemanticDiagnosticCode,
-    SemanticInvariantErrorKind, SemanticModel, SourceFileInput, SourceStore,
+    build_semantic_model, validate_semantics, AttributeOwnerKind, DeclarationKind, DiagnosticCode,
+    ReferenceKind, SemanticDiagnostic, SemanticDiagnosticCode, SemanticInvariantErrorKind,
+    SemanticModel, SourceFileInput, SourceStore,
 };
 use std::fmt::Write;
 
-fn parse(source: &str) -> (SourceStore, ox_mf2_parser::ParseResult) {
-    let mut sources = SourceStore::new();
-    let source_id = sources.add(SourceFileInput {
-        source,
-        ..Default::default()
-    });
-    let result = parse_source(&sources, source_id, ParseOptions::default()).unwrap();
-    (sources, result)
-}
+mod support;
+
+use support::parse;
 
 fn diagnostics(source: &str) -> Vec<SemanticDiagnosticCode> {
     semantic_diagnostics(source)

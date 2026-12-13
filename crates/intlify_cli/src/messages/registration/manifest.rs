@@ -901,6 +901,7 @@ impl CanonicalJsonWriter {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::esm_module;
     use intlify_export::{
         ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
         ExportArtifactPath, ExportArtifactPayload, ExportArtifactRelationship,
@@ -915,34 +916,11 @@ mod tests {
     use crate::messages::delivery::BuiltInExporterId;
 
     fn artifact_set(path: &str, payload: &[u8]) -> ExportArtifactSet {
-        ExportArtifactSet::try_new(vec![ExportArtifact::new(
-            ExportArtifactPath::try_new([path]).unwrap(),
-            ExportArtifactKind::try_new("dev.intlify/esm-module").unwrap(),
-            ExportArtifactFormatVersion::DRAFT_V0_1,
-            ExportArtifactPayload::try_new(payload.to_vec()).unwrap(),
-            ExportArtifactMetadata::try_new(
-                Some(ExportMediaType::try_new("text/javascript").unwrap()),
-                Vec::new(),
-            )
-            .unwrap(),
-        )])
-        .unwrap()
+        ExportArtifactSet::try_new(vec![esm_module(&[path], payload)]).unwrap()
     }
 
     fn related_artifact_set() -> ExportArtifactSet {
-        let module = |path: &str| {
-            ExportArtifact::new(
-                ExportArtifactPath::try_new([path]).unwrap(),
-                ExportArtifactKind::try_new("dev.intlify/esm-module").unwrap(),
-                ExportArtifactFormatVersion::DRAFT_V0_1,
-                ExportArtifactPayload::try_new([]).unwrap(),
-                ExportArtifactMetadata::try_new(
-                    Some(ExportMediaType::try_new("text/javascript").unwrap()),
-                    Vec::new(),
-                )
-                .unwrap(),
-            )
-        };
+        let module = |path: &str| esm_module(&[path], &[]);
         let first = ExportArtifactPath::try_new(["a.mjs"]).unwrap();
         let second = ExportArtifactPath::try_new(["b.mjs"]).unwrap();
         ExportArtifactSet::try_new(vec![

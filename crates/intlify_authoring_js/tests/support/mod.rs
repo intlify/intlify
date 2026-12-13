@@ -277,3 +277,18 @@ pub fn diagnostics(analysis: &UnitAnalysis) -> Vec<Reported> {
 pub fn expect(family: ReasonFamily, detail: Detail, range: (u64, u64)) -> Reported {
     (family.as_str().to_owned(), Some(detail), Some(range))
 }
+
+/// The fixture `body` after the [`PRELUDE`] imports.
+pub fn source(body: &str) -> String {
+    format!("{PRELUDE}{body}")
+}
+
+/// The role and byte range of each declaration an analysis found.
+pub fn declared(analysis: &UnitAnalysis) -> Vec<(OccurrenceRole, (u64, u64))> {
+    analysis
+        .inspection_facts()
+        .declarations()
+        .iter()
+        .map(|facts| occurrence(facts.occurrence()))
+        .collect()
+}

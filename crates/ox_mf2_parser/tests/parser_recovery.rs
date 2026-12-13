@@ -13,20 +13,11 @@
 //! 3. That a root CST is still produced.
 //! 4. That a CST traversal walks past the recovery point.
 
-use ox_mf2_parser::{
-    parse_source, CstChild, CstNodeView, CstView, DiagnosticCode, ParseOptions, SourceFileInput,
-    SourceStore, SyntaxKind,
-};
+use ox_mf2_parser::{CstChild, CstNodeView, CstView, DiagnosticCode, SyntaxKind};
 
-fn parse(source: &str) -> (SourceStore, ox_mf2_parser::ParseResult) {
-    let mut sources = SourceStore::new();
-    let id = sources.add(SourceFileInput {
-        source,
-        ..Default::default()
-    });
-    let result = parse_source(&sources, id, ParseOptions::default()).expect("parse succeeds");
-    (sources, result)
-}
+mod support;
+
+use support::parse;
 
 fn descendant_count(root: CstNodeView<'_>) -> usize {
     fn visit(node: CstNodeView<'_>, count: &mut usize) {

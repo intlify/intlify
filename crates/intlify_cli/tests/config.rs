@@ -2,8 +2,7 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
 
 use intlify_cli::config::{
     load_project_config, slash_normalize_path, ConfigSource, EmptyConfig, FormatterConfig,
@@ -15,18 +14,9 @@ use intlify_resource::{
     ProjectRelativeResourcePath, ResourcesConfig,
 };
 
-fn temp_root(name: &str) -> PathBuf {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock should be after unix epoch")
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "intlify-config-{name}-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&root).expect("temp root should be created");
-    root
-}
+mod common;
+
+use common::temp_root;
 
 fn write(path: &Path, source: &str) {
     fs::write(path, source).expect("fixture file should be written");
@@ -58,14 +48,13 @@ fn discovers_root_config_from_git_root() {
 
     let loaded = load_project_config(&root.join("nested"), None).expect("config should load");
 
-    assert_eq!(loaded.project_root, root);
+    assert_eq!(loaded.project_root, *root);
     assert_eq!(loaded.source, ConfigSource::Discovered);
     assert_eq!(
         loaded.config_path,
         Some(loaded.project_root.join("intlify.config.json"))
     );
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(loaded.project_root);
 }
 
 #[test]
@@ -77,7 +66,6 @@ fn uses_default_config_when_root_config_is_absent() {
     assert_eq!(loaded.source, ConfigSource::Default);
     assert!(loaded.config_path.is_none());
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -98,7 +86,6 @@ fn parses_json_config_and_ignores_schema_metadata() {
     assert_eq!(loaded.source, ConfigSource::Explicit);
     assert_eq!(loaded.config_path, Some(config_path));
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -120,7 +107,6 @@ fn parses_jsonc_comments_and_trailing_commas() {
 
     assert_eq!(loaded.source, ConfigSource::Discovered);
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -141,7 +127,6 @@ fn rejects_json5_only_syntax_in_jsonc() {
     assert!(error.details.expect("parse details")["line"]
         .as_u64()
         .is_some());
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -160,7 +145,6 @@ fn reports_root_json_jsonc_conflict() {
     let details = error.details.expect("conflict details");
     assert_eq!(details["paths"][0], "intlify.config.json");
     assert_eq!(details["paths"][1], "intlify.config.jsonc");
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -182,7 +166,6 @@ fn explicit_config_bypasses_root_conflict() {
     assert_eq!(loaded.source, ConfigSource::Explicit);
     assert_eq!(loaded.config_path, Some(root.join("fixture.json")));
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -193,13 +176,13 @@ fn explicit_missing_config_uses_not_found_before_extension_check() {
 
     assert_eq!(error.code, "config_not_found");
     assert_eq!(error.path.as_deref(), Some("missing.json5"));
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
 fn explicit_config_outside_project_root_uses_absolute_error_path() {
     let root = temp_root("outside-root");
-    let outside = temp_root("outside-config").join("missing.json");
+    let outside_root = temp_root("outside-config");
+    let outside = outside_root.join("missing.json");
     let outside_arg = outside.to_string_lossy().into_owned();
 
     let error = load_project_config(&root, Some(&outside_arg)).expect_err("missing should fail");
@@ -209,8 +192,6 @@ fn explicit_config_outside_project_root_uses_absolute_error_path() {
         error.path.as_deref(),
         Some(slash_normalize_path(&outside).as_str())
     );
-    let _ = fs::remove_dir_all(root);
-    let _ = fs::remove_dir_all(outside.parent().expect("outside parent"));
 }
 
 #[test]
@@ -227,7 +208,6 @@ fn existing_unsupported_extension_reports_supported_extensions() {
         error.details.expect("extension details")["supportedExtensions"][0],
         ".json"
     );
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -242,7 +222,6 @@ fn explicit_directory_path_reports_read_failed() {
     assert!(error.details.expect("read details")["ioKind"]
         .as_str()
         .is_some());
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -259,7 +238,6 @@ fn validates_unknown_root_field_with_json_pointer() {
     let details = error.details.expect("validation details");
     assert_eq!(details["pointer"], "/unknown");
     assert_eq!(details["reason"], "unknown_field");
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -278,7 +256,6 @@ fn validates_unknown_fmt_and_lint_fields() {
         assert_eq!(error.code, "config_validation_failed");
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], "unknown_field");
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -290,7 +267,6 @@ fn fmt_and_lint_sections_are_optional() {
     let loaded = load_project_config(&root, None).expect("empty config should use defaults");
 
     assert_default_config(&loaded);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -310,7 +286,6 @@ fn parses_formatter_config() {
             ignore_patterns: vec!["ignored/**".to_owned(), "!ignored/keep.mf2".to_owned()]
         }
     );
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -347,7 +322,6 @@ fn parses_resource_config_and_retains_one_resolved_policy() {
         assignment.classification(),
         HostFormatClassification::Shipped(HostFormat::Json)
     );
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -437,7 +411,6 @@ fn parses_messages_config_and_retains_checked_policy_and_producers() {
         "i18n.t"
     );
     assert_eq!(resolved.producers().artifacts().len(), 1);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -494,7 +467,6 @@ fn maps_messages_validation_evidence_into_the_existing_config_envelope() {
         assert_eq!(error.code, "config_validation_failed");
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
-        let _ = fs::remove_dir_all(root);
     }
 
     let root = temp_root("messages-duplicate-locale");
@@ -507,7 +479,6 @@ fn maps_messages_validation_evidence_into_the_existing_config_envelope() {
     assert_eq!(details["pointer"], "/messages/locales/2");
     assert_eq!(details["firstPointer"], "/messages/locales/0");
     assert!(details.get("value").is_none());
-    let _ = fs::remove_dir_all(root);
 
     let root = temp_root("messages-delivery-conflict");
     write(
@@ -538,7 +509,6 @@ fn maps_messages_validation_evidence_into_the_existing_config_envelope() {
         details["secondOutPointer"],
         "/messages/delivery/targets/1/out"
     );
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -564,7 +534,6 @@ fn validates_fixed_catalog_locale_membership_before_discovery() {
     assert_eq!(details["pointer"], "/resources/catalogs/0/locale/value");
     assert_eq!(details["scope"], "vendor");
     assert_eq!(details["locale"], "en");
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -599,7 +568,6 @@ fn distinguishes_absent_and_explicit_empty_resource_policy() {
             catalogs_present
         );
         assert_eq!(loaded.resolved_resources.policy_state(), policy);
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -662,7 +630,6 @@ fn maps_resource_validation_evidence_into_the_existing_config_envelope() {
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
         assert_eq!(details.get("value").is_some(), has_value);
-        let _ = fs::remove_dir_all(root);
     }
 
     let root = temp_root("resource-unknown-field");
@@ -675,7 +642,6 @@ fn maps_resource_validation_evidence_into_the_existing_config_envelope() {
     assert_eq!(details["pointer"], "/resources/alpha");
     assert_eq!(details["field"], "alpha");
     assert_eq!(details["value"], true);
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -722,7 +688,6 @@ fn validates_root_fmt_lint_resources_and_messages_in_fixed_order() {
 
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -741,7 +706,6 @@ fn validates_fmt_and_lint_section_shapes() {
         assert_eq!(error.code, "config_validation_failed");
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -778,7 +742,6 @@ fn validates_formatter_mode_and_ignore_patterns() {
         assert_eq!(error.code, "config_validation_failed");
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -804,7 +767,6 @@ fn validates_formatter_fields_in_fixed_order() {
 
         assert_eq!(details["pointer"], pointer);
         assert_eq!(details["reason"], reason);
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -941,7 +903,6 @@ fn rejects_duplicate_object_members_at_the_second_key_token() {
         assert_eq!(details["line"], line);
         assert_eq!(details["column"], column);
         assert!(details.get("pointer").is_none());
-        let _ = fs::remove_dir_all(root);
     }
 }
 
@@ -953,7 +914,6 @@ fn scopes_duplicate_members_by_decoded_case_sensitive_object_key() {
         r#"{"resources":{"catalogs":[{"include":["a"]},{"include":["b"]}]}}"#,
     );
     load_project_config(&root, None).expect("same key in separate objects should load");
-    let _ = fs::remove_dir_all(root);
 
     let root = temp_root("case-distinct-keys");
     write(&root.join("intlify.config.json"), r#"{"fmt":{},"FMT":{}}"#);
@@ -962,7 +922,6 @@ fn scopes_duplicate_members_by_decoded_case_sensitive_object_key() {
     assert_eq!(error.code, "config_validation_failed");
     assert_eq!(details["reason"], "unknown_field");
     assert_eq!(details["pointer"], "/FMT");
-    let _ = fs::remove_dir_all(root);
 
     let root = temp_root("unicode-normalization-distinct-keys");
     write(&root.join("intlify.config.json"), r#"{"é":1,"e\u0301":2}"#);
@@ -973,7 +932,6 @@ fn scopes_duplicate_members_by_decoded_case_sensitive_object_key() {
         error.details.expect("validation details")["reason"],
         "unknown_field"
     );
-    let _ = fs::remove_dir_all(root);
 
     let root = temp_root("syntax-before-duplicate");
     write(
@@ -987,7 +945,6 @@ fn scopes_duplicate_members_by_decoded_case_sensitive_object_key() {
     let details = error.details.expect("parse details");
     assert_eq!(error.code, "config_parse_failed");
     assert!(details.get("reason").is_none());
-    let _ = fs::remove_dir_all(root);
 }
 
 #[test]
@@ -1010,5 +967,4 @@ fn parse_error_reports_line_and_column() {
     assert_eq!(error.code, "config_parse_failed");
     assert_eq!(details["line"], 5);
     assert_eq!(details["column"], 4);
-    let _ = fs::remove_dir_all(root);
 }

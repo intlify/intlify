@@ -17,6 +17,8 @@ mod codec;
 mod definition;
 mod error;
 mod fingerprint;
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures;
 mod identity;
 mod key;
 mod limits;

@@ -19,6 +19,8 @@ mod output;
 mod paths;
 mod resource;
 pub mod schema;
+#[cfg(test)]
+mod test_support;
 pub mod version;
 
 use std::env;

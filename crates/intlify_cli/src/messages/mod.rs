@@ -44,24 +44,14 @@ pub use config::{
 
 #[cfg(test)]
 mod tests {
-    use intlify_contract::{LinkLimits, Locale};
-    use intlify_linker::{DynamicReferenceMode, LinkPolicy, PlacementPolicy};
+    use crate::test_support::link_policy;
 
     use super::delivery::{DeliveryTargetInput, ResolvedDeliveryTargets};
     use super::exporter_registry::BuiltInExporterRegistry;
 
     #[test]
     fn selected_targets_construct_exactly_one_fresh_exporter_each() {
-        let policy = LinkPolicy::try_new(
-            vec![Locale::try_new("en").unwrap()],
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-            DynamicReferenceMode::Compat,
-            PlacementPolicy::Duplicate,
-            &LinkLimits::default(),
-        )
-        .unwrap();
+        let policy = link_policy(&["en"], Vec::new());
         let eager = Vec::new();
         let resolved = ResolvedDeliveryTargets::try_new(
             &[

@@ -387,8 +387,7 @@ mod tests {
     use crate::{
         ArtifactContractError, ArtifactNamespace, ArtifactVersion, CatalogKey, CatalogKeyDomain,
         CatalogScopeId, CatalogScopeName, DeliveryUnitId, LinkLimitCounter, LinkLimits,
-        MessageSelector, ProducerId, ProducerIdentity, ProducerRevision, ReferenceArtifactIdentity,
-        ReferenceArtifactSegment,
+        MessageSelector, ProducerIdentity, ReferenceArtifactIdentity, ReferenceArtifactSegment,
     };
 
     fn identity() -> ReferenceArtifactIdentity {
@@ -400,10 +399,7 @@ mod tests {
     }
 
     fn producer() -> ProducerIdentity {
-        ProducerIdentity::new(
-            ProducerId::try_new("dev.intlify/test").unwrap(),
-            ProducerRevision::try_new("1").unwrap(),
-        )
+        crate::fixtures::producer("dev.intlify/test", "1")
     }
 
     fn reference() -> MessageReference {

@@ -248,6 +248,7 @@ impl DifferenceAccumulator {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::export_artifact;
     use std::collections::BTreeMap;
 
     use intlify_export::{
@@ -264,17 +265,7 @@ mod tests {
     use crate::messages::registration::manifest::CheckedOutputManifest;
 
     fn artifact(path: &str, kind: &str, media: &str, payload: &[u8]) -> ExportArtifact {
-        ExportArtifact::new(
-            ExportArtifactPath::try_new([path]).unwrap(),
-            ExportArtifactKind::try_new(kind).unwrap(),
-            ExportArtifactFormatVersion::DRAFT_V0_1,
-            ExportArtifactPayload::try_new(payload.to_vec()).unwrap(),
-            ExportArtifactMetadata::try_new(
-                Some(ExportMediaType::try_new(media).unwrap()),
-                Vec::new(),
-            )
-            .unwrap(),
-        )
+        export_artifact(&[path], kind, Some(media), payload)
     }
 
     fn manifest(artifacts: Vec<ExportArtifact>) -> CheckedOutputManifest {

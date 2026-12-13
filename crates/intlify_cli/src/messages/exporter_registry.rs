@@ -73,9 +73,10 @@ fn create_esm_exporter(
 
 #[cfg(test)]
 mod tests {
-    use intlify_contract::{LinkLimits, Locale};
+    use crate::test_support::link_policy;
+    use intlify_contract::Locale;
     use intlify_export::{EsmExporterOptionsError, PlatformExporter};
-    use intlify_linker::{DynamicReferenceMode, LinkPolicy, LocaleFallback, PlacementPolicy};
+    use intlify_linker::LocaleFallback;
 
     use super::{create_esm_exporter, BuiltInExporterFactoryError, BuiltInExporterRegistry};
     use crate::messages::delivery::{
@@ -84,19 +85,6 @@ mod tests {
 
     fn locale(value: &str) -> Locale {
         Locale::try_new(value).unwrap()
-    }
-
-    fn policy(locales: &[&str], fallbacks: Vec<LocaleFallback>) -> LinkPolicy {
-        LinkPolicy::try_new(
-            locales.iter().map(|value| locale(value)).collect(),
-            fallbacks,
-            Vec::new(),
-            Vec::new(),
-            DynamicReferenceMode::Compat,
-            PlacementPolicy::Duplicate,
-            &LinkLimits::default(),
-        )
-        .unwrap()
     }
 
     #[test]
@@ -108,7 +96,7 @@ mod tests {
 
     #[test]
     fn typed_factory_copies_exact_policy_and_checked_eager_locales() {
-        let policy = policy(
+        let policy = link_policy(
             &["ja", "en"],
             vec![LocaleFallback::new(locale("ja"), vec![locale("en")])],
         );
@@ -142,7 +130,7 @@ mod tests {
 
     #[test]
     fn factory_revalidates_target_options_against_the_supplied_policy() {
-        let configured_policy = policy(&["en", "fr"], Vec::new());
+        let configured_policy = link_policy(&["en", "fr"], Vec::new());
         let eager = vec!["fr".to_owned()];
         let targets = ResolvedDeliveryTargets::try_new(
             &[DeliveryTargetInput::new(
@@ -155,7 +143,7 @@ mod tests {
             &configured_policy,
         )
         .unwrap();
-        let different_policy = policy(&["en"], Vec::new());
+        let different_policy = link_policy(&["en"], Vec::new());
 
         assert!(matches!(
             BuiltInExporterRegistry::new().create(&targets.targets()[0], &different_policy),

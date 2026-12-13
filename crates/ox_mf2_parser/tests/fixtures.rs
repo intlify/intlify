@@ -19,9 +19,9 @@ use ox_mf2_parser::{
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn fixture_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures")
-}
+mod support;
+
+use support::{fixtures_dir, mf2_files};
 
 fn buckets() -> [&'static str; 3] {
     ["spec", "recovery", "implementation"]
@@ -30,16 +30,7 @@ fn buckets() -> [&'static str; 3] {
 fn discover_fixtures() -> Vec<PathBuf> {
     let mut out = Vec::new();
     for bucket in buckets() {
-        let dir = fixture_root().join(bucket);
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|ext| ext == "mf2") {
-                out.push(path);
-            }
-        }
+        out.extend(mf2_files(&fixtures_dir().join(bucket)).unwrap_or_default());
     }
     out.sort();
     out

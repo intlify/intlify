@@ -31,6 +31,7 @@ pub fn run(args: &[&str]) -> intlify_cli::CliRunResult {
     run_in(args, Path::new("."))
 }
 
+#[allow(dead_code)]
 pub fn run_in(args: &[&str], cwd: &Path) -> intlify_cli::CliRunResult {
     intlify_cli::run(args.iter().copied(), cwd)
 }
@@ -40,21 +41,38 @@ pub fn run_stdin(args: &[&str], cwd: &Path, stdin: &str) -> intlify_cli::CliRunR
     intlify_cli::run_with_stdin(args.iter().copied(), cwd, stdin.as_bytes())
 }
 
+#[allow(dead_code)]
 pub fn json_stdout(result: &intlify_cli::CliRunResult) -> Value {
     serde_json::from_str(result.stdout.trim_end()).expect("stdout should be JSON")
 }
 
+/// A temporary project root holding a `.git` marker, so discovery stops at
+/// it; removed when dropped.
+#[allow(dead_code)]
 pub fn temp_project_root(name: &str) -> TempProjectRoot {
+    let path = unique_temp_path(name);
+    fs::create_dir_all(path.join(".git")).expect("temp project git marker should be created");
+    TempProjectRoot { path }
+}
+
+/// An empty temporary directory without a `.git` marker; removed when
+/// dropped.
+#[allow(dead_code)]
+pub fn temp_root(name: &str) -> TempProjectRoot {
+    let path = unique_temp_path(name);
+    fs::create_dir_all(&path).expect("temp root should be created");
+    TempProjectRoot { path }
+}
+
+fn unique_temp_path(name: &str) -> PathBuf {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("system clock should be after unix epoch")
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
+    std::env::temp_dir().join(format!(
         "intlify-cli-{name}-{}-{unique}",
         std::process::id()
-    ));
-    fs::create_dir_all(path.join(".git")).expect("temp project git marker should be created");
-    TempProjectRoot { path }
+    ))
 }
 
 #[allow(dead_code)]
@@ -67,4 +85,40 @@ pub fn write(path: &Path, source: &str) {
 #[allow(dead_code)]
 pub fn read(path: &Path) -> String {
     fs::read_to_string(path).expect("fixture should be readable")
+}
+
+/// A copy of the example project's configuration, sources and kept
+/// `.intlify` state, in a directory removed when dropped.
+#[allow(dead_code)]
+pub fn example_project() -> tempfile::TempDir {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web-vanilla-ts");
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["intlify.config.json", "src", ".intlify"] {
+        let from = example.join(name);
+        if from.is_dir() {
+            copy_dir(&from, &dir.path().join(name));
+        } else {
+            fs::copy(from, dir.path().join(name)).unwrap();
+        }
+    }
+    dir
+}
+
+/// Copy a directory tree, leaving out `node_modules` and `dist`.
+#[allow(dead_code)]
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name == "node_modules" || name == "dist" {
+            continue;
+        }
+        let target = to.join(&name);
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

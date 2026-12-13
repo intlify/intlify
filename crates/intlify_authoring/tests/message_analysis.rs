@@ -7,49 +7,14 @@
 //! MF2 grammar rather than regenerated from this implementation, so a change in
 //! behaviour shows up as a failing case instead of a quietly updated snapshot.
 
-use intlify_authoring::{
-    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, MessageFailure, MessageInput,
-    Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind, SourceSnapshot, VersionedIdentity,
-};
+use intlify_authoring::{analyze_message, AnalysisWorkspace, MessageFailure, MessageInput};
 use serde_json::Value;
 
+mod support;
+
+use support::{limits, occurrence};
+
 const FIXTURE: &str = include_str!("../fixtures/phase1/message-analysis.json");
-
-fn limits() -> AuthoringLimits {
-    AuthoringLimits {
-        declarations: 1024,
-        message_text_bytes: 64 * 1024,
-        emitted_mf2_bytes: 128 * 1024,
-        extraction_segments: 4096,
-        parameter_names: 64,
-        parameter_name_bytes: 256,
-        metadata_value_bytes: 4096,
-        vocabulary_members: 256,
-        projection_nodes: 4096,
-        projection_depth: 32,
-        diagnostics: 256,
-    }
-    .validate()
-    .expect("satisfiable bounds")
-}
-
-fn occurrence() -> Occurrence {
-    let source = SourceSnapshot::new(
-        OwnerIdentity::new(OwnerKind::Application, "storefront").expect("checked project id"),
-        "checkout",
-        "1",
-        VersionedIdentity::literal("intlify-fixture-grammar", "0"),
-        4096,
-        &format!("sha256:{}", "0".repeat(64)),
-    )
-    .expect("checked snapshot");
-    Occurrence::new(
-        source,
-        ByteRange::new(0, 16).expect("forward range"),
-        OccurrenceRole::UiLiteral,
-    )
-    .expect("range inside the snapshot")
-}
 
 /// Read a case's input text.
 ///
