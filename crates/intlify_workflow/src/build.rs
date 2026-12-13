@@ -329,25 +329,36 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
     } = compile_project(config, &BTreeMap::new())?;
     let places = Places::new(&units);
     let intents = intents_in_id_order(&scope, analysis.inventory.inventory())?;
-    Ok(intents
+    intents
         .iter()
         .map(|(intent, declaration)| {
             let place = places.of(declaration.occurrence());
-            SourceMessage {
-                intent_id: intent.intent_id().value().as_str().to_owned(),
+            let intent_id = intent.intent_id().value().as_str().to_owned();
+            let projection = declaration.projection();
+            let kinds =
+                source_kinds(&projection.message, &projection.parameters).map_err(|reason| {
+                    BuildFailure::Unsupported(Box::new(UnsupportedMessage {
+                        intent_id: intent_id.clone(),
+                        place: Some(place.clone()),
+                        locale: config.default_source_locale.clone(),
+                        reason,
+                    }))
+                })?;
+            Ok(SourceMessage {
+                intent_id,
                 revision: intent.intent_revision().as_str().to_owned(),
                 mf2_source: declaration.mf2_source().to_owned(),
-                parameters: declaration.projection().parameters.to_vec(),
-                description: declaration
-                    .projection()
+                parameters: projection.parameters.to_vec(),
+                kinds,
+                description: projection
                     .description
                     .as_ref()
                     .map(|description| description.as_str().to_owned()),
                 place: place.location(),
                 text: place.text,
-            }
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// Each compiled Intent with the declaration it was compiled from, in Intent
@@ -690,6 +701,8 @@ impl Build {
 mod tests {
     use crate::test_support::CONFIG;
     use std::fs;
+
+    use intlify_execution::Kind;
 
     use super::*;
     use crate::config::read_config;
@@ -1034,6 +1047,38 @@ mod tests {
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
+    }
+
+    #[test]
+    fn a_source_message_carries_the_kinds_of_its_parameters() {
+        let app = APP
+            .replace("Hello {$name}!", "{$count :number} for {$name}")
+            .replace(
+                "first.textContent = intent(greeting, { name })",
+                "first.textContent = intent(greeting, { count: 2, name })",
+            );
+        let (_dir, config) = project(&app);
+        let messages = source_messages(&config).unwrap();
+        let counted = messages
+            .iter()
+            .find(|message| message.parameters.len() == 2)
+            .unwrap();
+        assert_eq!(counted.parameters, ["count", "name"]);
+        assert_eq!(counted.kinds, [Kind::Number, Kind::Text]);
+    }
+
+    #[test]
+    fn a_source_message_outside_the_profile_is_placed_where_it_is_declared() {
+        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let (_dir, config) = project(&app);
+        let failure = source_messages(&config).unwrap_err();
+        assert_eq!(failure.place().map(|place| place.line), Some(3));
+        assert!(
+            failure
+                .to_string()
+                .ends_with("in en: the function :string is not supported yet"),
+            "{failure}"
+        );
     }
 
     #[test]

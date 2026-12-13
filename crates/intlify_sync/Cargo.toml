@@ -12,6 +12,9 @@ workspace = true
 
 [dependencies]
 intlify_authoring = { path = "../intlify_authoring" }
+# A source message's parameters have the kinds the execution profile reads
+# from it.
+intlify_execution = { path = "../intlify_execution" }
 # Requirements are the planner's, and a selection is a Store record.
 intlify_planning = { path = "../intlify_planning" }
 intlify_store = { path = "../intlify_store" }
