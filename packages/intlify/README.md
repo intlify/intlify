@@ -21,3 +21,34 @@ inbox.textContent = intent(inboxCount, { count })
 ```
 
 The source message decides which parameters are numbers: pass a finite `number` to a placeholder the message formats with `:number` or `:integer`, and a string to any other. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message whose locale it would refuse.
+
+## Text chosen by state
+
+A conditional expression can choose the text an element shows, and every text it may show is translated:
+
+```ts
+import { intent, mf2, noIntent } from 'intlify'
+
+const syncing = mf2`Syncing…`
+const synced = mf2`All changes saved`
+
+badge.textContent = pending ? 'Busy' : 'Ready'
+status.textContent = intent(pending ? syncing : synced)
+hint.textContent = pending ? intent('Please wait') : ''
+note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'
+```
+
+Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()` or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the same module, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. An empty string clears the text and is not a message.
+
+## Attributes
+
+Text written to the `aria-label`, `title`, `placeholder` or `alt` of such an element is translated too, whether it is assigned to the property or passed to `setAttribute` after the attribute's name:
+
+```ts
+field.setAttribute('placeholder', 'Search messages')
+field.title = 'Search by sender or subject'
+clear.setAttribute('aria-label', 'Clear the search')
+logo.alt = 'Intlify logo'
+```
+
+Each text is listed for translation with its attribute, so the same wording as a placeholder and as a button's name is translated for each. A value known only at run time stops the build there, as it does for `textContent`; exclude it with `noIntent()` when it is not to be translated.
