@@ -130,7 +130,8 @@ impl BuildFailure {
     /// The place of the first declaration the failure names, when it names
     /// one in a source unit: a diagnostic that blocks the analysis, a
     /// declaration the registry does not establish, a message without a
-    /// definition, or a message outside the execution profile. A unit that
+    /// definition, a message that formats numbers for a locale `Intl` does
+    /// not accept, or a message outside the execution profile. A unit that
     /// cannot be lowered, or is stale, is the unit being lowered, and the
     /// other failures name no declaration.
     #[must_use]
