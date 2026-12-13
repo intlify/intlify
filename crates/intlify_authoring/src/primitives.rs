@@ -62,13 +62,7 @@ impl Opaque128 {
     /// read-only authoring.
     #[must_use]
     pub fn from_bytes(bytes: [u8; 16]) -> Self {
-        const DIGITS: &[u8; 16] = b"0123456789abcdef";
-        let mut text = String::with_capacity(32);
-        for byte in bytes {
-            text.push(char::from(DIGITS[usize::from(byte >> 4)]));
-            text.push(char::from(DIGITS[usize::from(byte & 15)]));
-        }
-        Self(text)
+        Self(intlify_shared_json::token::hex_bytes(&bytes))
     }
 }
 

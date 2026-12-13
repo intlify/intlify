@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 use intlify_export::ExportArtifactPath;
 use serde_json::{json, Value};
 
+use super::super::evidence::artifact_path_value;
+
 use super::error::OutputRegistrationError;
 use super::manifest::CheckedOutputManifest;
 
@@ -141,15 +143,6 @@ fn difference_value(difference: &CheckDifference) -> Value {
             "path": artifact_path_value(path),
         }),
     }
-}
-
-fn artifact_path_value(path: &ExportArtifactPath) -> Value {
-    Value::Array(
-        path.segments()
-            .iter()
-            .map(|segment| Value::String(segment.as_str().to_owned()))
-            .collect(),
-    )
 }
 
 /// One closed check difference record.

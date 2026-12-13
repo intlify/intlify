@@ -23,6 +23,7 @@ use crate::messages::{
     validate_messages_config, MessagesConfig, MessagesConfigError, MessagesConfigViolation,
     ResolvedMessagesConfig,
 };
+use crate::paths::normalize_path;
 
 const CONFIG_JSON: &str = "intlify.config.json";
 const CONFIG_JSONC: &str = "intlify.config.jsonc";
@@ -299,8 +300,8 @@ pub fn slash_normalize_path(path: &Path) -> String {
 }
 
 pub fn config_error_path(project_root: &Path, path: &Path) -> String {
-    let root = normalize_components(project_root);
-    let path = normalize_components(path);
+    let root = normalize_path(project_root);
+    let path = normalize_path(path);
 
     path.strip_prefix(&root)
         .ok()
@@ -313,9 +314,9 @@ pub fn resolve_explicit_config_path(cwd: &Path, config_path: &str) -> PathBuf {
     // Explicit config paths are resolved from process cwd but do not alter the
     // project root used in JSON envelopes.
     if path.is_absolute() {
-        normalize_components(path)
+        normalize_path(path)
     } else {
-        normalize_components(&cwd.join(path))
+        normalize_path(&cwd.join(path))
     }
 }
 
@@ -835,29 +836,11 @@ fn strip_jsonc_trailing_commas(source: &str) -> String {
 
 fn absolutize_path(path: &Path) -> PathBuf {
     if path.is_absolute() {
-        normalize_components(path)
+        normalize_path(path)
     } else {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        normalize_components(&cwd.join(path))
+        normalize_path(&cwd.join(path))
     }
-}
-
-fn normalize_components(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::Normal(part) => normalized.push(part),
-        }
-    }
-
-    normalized
 }
 
 fn component_to_slash_string(component: Component<'_>) -> Option<String> {

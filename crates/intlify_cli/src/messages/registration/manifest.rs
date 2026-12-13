@@ -537,6 +537,18 @@ fn usize_to_u64(value: usize) -> u64 {
     u64::try_from(value).unwrap_or(u64::MAX)
 }
 
+/// Decode one JSON value whose objects repeat no member. Any failure is an
+/// invalid manifest or control file; the callers check the size, the byte
+/// order mark and UTF-8 first.
+///
+/// Every JSON object stays an object here. With `arbitrary_precision`,
+/// `serde_json` hands a number the integer visitors cannot take to
+/// `visit_map` as a one-member object under its private
+/// `$serde_json::private::Number` key, and a document can spell that object
+/// itself. The shared reader in `intlify_shared_json` turns such an object
+/// back into a number, so a manifest spelling one would pass as a number;
+/// kept as an object, it fails the plain unsigned integer rule like any
+/// number that is not a plain integer.
 pub(super) fn parse_unique_json(source: &str) -> Result<Value, ManifestCodecError> {
     let mut deserializer = serde_json::Deserializer::from_str(source);
     UniqueJsonValueSeed
@@ -1125,6 +1137,17 @@ mod tests {
                 ManifestCodecErrorKind::Unsupported
             );
         }
+    }
+
+    #[test]
+    fn an_object_spelling_a_private_number_is_not_a_number() {
+        let source = br#"{"schemaVersion":{"major":{"$serde_json::private::Number":"0"},"minor":1},"exporter":"esm","artifacts":[]}"#;
+        assert_eq!(
+            CheckedOutputManifest::decode(source, BuiltInExporterId::Esm)
+                .unwrap_err()
+                .kind(),
+            ManifestCodecErrorKind::Invalid
+        );
     }
 
     #[test]

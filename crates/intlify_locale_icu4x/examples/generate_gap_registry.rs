@@ -6,10 +6,11 @@
 //! committed artifact in `data/`. The check fails when a case is blocking or
 //! the committed registry is stale.
 
-use std::env;
 use std::error::Error;
 use std::path::Path;
 use std::process::ExitCode;
+
+use intlify_dev_support::{settle, Comparison, Mode};
 
 use intlify_locale_icu4x::corpus::{GapRegistry, CORPUS_PATH};
 use intlify_locale_icu4x::{ConformanceLimits, ReadLimits, Role, VerifiedManifest};
@@ -31,8 +32,10 @@ const LIMITS: ReadLimits = ReadLimits {
     },
 };
 
-fn run() -> Result<(), Box<dyn Error>> {
-    let args = env::args_os().skip(1).collect::<Vec<_>>();
+fn run() -> Result<ExitCode, Box<dyn Error>> {
+    let Some(mode) = Mode::from_env("generate_gap_registry") else {
+        return Ok(ExitCode::FAILURE);
+    };
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let data = root.join("data");
     let manifest = VerifiedManifest::read(&std::fs::read(data.join("manifest.json"))?, &LIMITS)
@@ -59,29 +62,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         counts.blocking
     );
     let path = root.join("evidence").join("gap-registry.json");
-    match args.as_slice() {
-        [flag] if flag == "--check" => {
-            if std::fs::read_to_string(&path)? != registry.text() {
-                return Err(
-                    "evidence/gap-registry.json is stale; regenerate it with --write".into(),
-                );
-            }
-        }
-        [flag] if flag == "--write" => std::fs::write(&path, registry.text())?,
-        _ => return Err("usage: generate_gap_registry (--check | --write)".into()),
+    if !settle(mode, &path, registry.text().as_bytes(), Comparison::Bytes).is_settled() {
+        return Ok(ExitCode::FAILURE);
     }
     if !registry.admitted() {
         return Err("a blocking case refuses the adapter".into());
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("error: {error}");
-            ExitCode::FAILURE
-        }
-    }
+    run().unwrap_or_else(|error| {
+        eprintln!("error: {error}");
+        ExitCode::FAILURE
+    })
 }

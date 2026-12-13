@@ -6,7 +6,8 @@
 //! This crate implements the representation subset that several Intlify owners
 //! exchange: the exact token grammars, the `UInt64` decimal-string domain, the
 //! `intlify.shared-json.v0` value framing, the domain-separated digest
-//! function, and bounded strict decoding.
+//! function, bounded strict decoding, and the Draft 7 helpers for the JSON
+//! Schema files its owners commit.
 //!
 //! It deliberately owns no registry. Digest domains, record kinds, identity
 //! domains, and body schemas belong to the owning design and its implementing
@@ -22,5 +23,6 @@ pub mod encoding;
 pub mod json;
 pub mod location;
 pub mod quantity;
+pub mod schema;
 pub mod text;
 pub mod token;

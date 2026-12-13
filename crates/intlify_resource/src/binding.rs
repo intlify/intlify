@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde::ser::{Serialize, SerializeStruct, Serializer};
 
-use crate::glob::{matches_segment, parse_segment, GlobToken};
+use crate::glob::{is_rooted, matches_segment, parse_segment, GlobToken};
 use crate::ProjectRelativeResourcePath;
 
 const BINDING_VALUE_BYTES_LIMIT: u64 = 255;
@@ -167,11 +167,7 @@ enum CaptureSegmentToken {
 impl LocaleCapturePattern {
     /// Parse one resource-membership glob with exactly one locale capture.
     pub fn parse(source: &str) -> Result<Self, InvalidLocaleCapturePattern> {
-        if source.is_empty()
-            || source.starts_with('/')
-            || source.starts_with("\\\\")
-            || has_windows_drive_prefix(source)
-        {
+        if source.is_empty() || is_rooted(source) {
             return Err(InvalidLocaleCapturePattern);
         }
 
@@ -458,11 +454,6 @@ const fn capture_token_matches(token: CaptureSegmentToken, actual: char) -> bool
         CaptureSegmentToken::AnyOne => true,
         CaptureSegmentToken::Capture => false,
     }
-}
-
-fn has_windows_drive_prefix(source: &str) -> bool {
-    let bytes = source.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
 #[cfg(test)]

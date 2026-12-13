@@ -16,7 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use std::str;
 use std::sync::Arc;
 
-use glob::{MatchOptions, Pattern};
+use glob::Pattern;
 use intlify_format::{format_message, format_parsed, FormatOptions, FormatSuccess};
 use intlify_resource::{
     preflight_host_bytes, ExtractedCatalog, FormattedEntry, HostFormatRegistry, MessageEntry,
@@ -35,6 +35,7 @@ use crate::input::{
     self, CatalogSelection, ExecutionUnit, InputIgnore, StdinSelection, WorkflowClassification,
 };
 use crate::output::{render_operational_error, serialize_json_envelope, CliRunResult, Reporter};
+use crate::paths::{glob_match_options, has_glob_meta, normalize_path};
 use crate::resource::{entry_key_value, offset_map_error, resource_error, HostLineIndex};
 
 const COMMAND: &str = "fmt";
@@ -2298,10 +2299,6 @@ fn io_reason(error: &io::Error) -> &'static str {
     }
 }
 
-fn has_glob_meta(input: &str) -> bool {
-    input.contains('*') || input.contains('?') || input.contains('[')
-}
-
 fn display_path(project_root: &Path, path: &Path) -> String {
     config::config_error_path(project_root, path)
 }
@@ -2312,32 +2309,6 @@ fn resolve_ignore_path(project_root: &Path, ignore_path: &str) -> PathBuf {
         normalize_path(path)
     } else {
         normalize_path(&project_root.join(path))
-    }
-}
-
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::Normal(part) => normalized.push(part),
-        }
-    }
-
-    normalized
-}
-
-fn glob_match_options() -> MatchOptions {
-    MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
     }
 }
 

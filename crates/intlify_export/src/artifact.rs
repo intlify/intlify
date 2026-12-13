@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use intlify_contract::ProducerId;
+use intlify_contract::{is_reverse_dns_identifier, ProducerId};
 
 use crate::export_error::{invalid_output, OutputLimitAccumulator};
 use crate::{
@@ -196,7 +196,7 @@ impl ExportArtifactKind {
     /// Validate and retain an exact `<reverse-dns>/<kebab-slug>` identifier.
     pub fn try_new(value: impl Into<Box<str>>) -> Result<Self, ExportError> {
         let value = value.into();
-        if !valid_kind_shape(&value) {
+        if !is_reverse_dns_identifier(&value) {
             return Err(invalid_output(InvalidOutputViolation::ArtifactKind));
         }
         let mut limits = OutputLimitAccumulator::new();
@@ -466,44 +466,6 @@ fn is_bidirectional_control(character: char) -> bool {
     )
 }
 
-fn valid_kind_shape(value: &str) -> bool {
-    if !value.is_ascii() {
-        return false;
-    }
-    let Some((domain, slug)) = value.split_once('/') else {
-        return false;
-    };
-    if slug.contains('/') || !valid_slug(slug) {
-        return false;
-    }
-    let mut labels = domain.split('.');
-    let Some(first) = labels.next() else {
-        return false;
-    };
-    let Some(second) = labels.next() else {
-        return false;
-    };
-    valid_domain_label(first) && valid_domain_label(second) && labels.all(valid_domain_label)
-}
-
-fn valid_domain_label(label: &str) -> bool {
-    let bytes = label.as_bytes();
-    !bytes.is_empty()
-        && bytes.len() <= 63
-        && ascii_lowercase_or_digit(bytes[0])
-        && ascii_lowercase_or_digit(bytes[bytes.len() - 1])
-        && bytes
-            .iter()
-            .all(|byte| ascii_lowercase_or_digit(*byte) || *byte == b'-')
-}
-
-fn valid_slug(slug: &str) -> bool {
-    !slug.is_empty()
-        && slug
-            .split('-')
-            .all(|part| !part.is_empty() && part.bytes().all(ascii_lowercase_or_digit))
-}
-
 fn ascii_lowercase_or_digit(byte: u8) -> bool {
     byte.is_ascii_lowercase() || byte.is_ascii_digit()
 }
@@ -554,7 +516,7 @@ fn validate_output_limits(artifacts: &[ExportArtifact]) -> Result<(), ExportErro
             &mut limits,
             Some(&mut artifact_path_bytes),
         );
-        if valid_kind_shape(&artifact.kind.0) {
+        if is_reverse_dns_identifier(&artifact.kind.0) {
             limits.observe_usize(OutputLimitCounter::ArtifactKindBytes, artifact.kind.0.len());
         }
         if let Some(media_type) = &artifact.metadata.media_type {
@@ -676,7 +638,7 @@ fn validate_paths(artifacts: &[ExportArtifact]) -> Result<(), ExportError> {
 fn validate_kind_and_media(artifacts: &[ExportArtifact]) -> Result<(), ExportError> {
     if artifacts
         .iter()
-        .any(|artifact| !valid_kind_shape(&artifact.kind.0))
+        .any(|artifact| !is_reverse_dns_identifier(&artifact.kind.0))
     {
         return Err(invalid_output(InvalidOutputViolation::ArtifactKind));
     }
@@ -927,10 +889,10 @@ fn eager_components(adjacency: &[Vec<usize>]) -> (Vec<usize>, usize) {
 #[cfg(test)]
 mod tests {
     use super::{
-        eager_components, valid_kind_shape, valid_media_component, valid_path_segment,
-        validate_lazy_relationships, ExportArtifact, ExportArtifactFormatVersion,
-        ExportArtifactKind, ExportArtifactMetadata, ExportArtifactPath, ExportArtifactPathSegment,
-        ExportArtifactPayload, ExportArtifactRelationshipKind, ExportArtifactSet,
+        eager_components, valid_media_component, valid_path_segment, validate_lazy_relationships,
+        ExportArtifact, ExportArtifactFormatVersion, ExportArtifactKind, ExportArtifactMetadata,
+        ExportArtifactPath, ExportArtifactPathSegment, ExportArtifactPayload,
+        ExportArtifactRelationshipKind, ExportArtifactSet,
     };
     use crate::{ExportErrorEvidence, OutputLimitCounter, OutputLimitObservation};
 
@@ -947,9 +909,9 @@ mod tests {
         assert!(!valid_path_segment("a\u{202e}b"));
         assert!(!valid_path_segment("a\u{2066}b"));
 
-        assert!(valid_kind_shape("com.example/custom-bundle"));
-        assert!(!valid_kind_shape("example/custom-bundle"));
-        assert!(!valid_kind_shape("com.example/custom_bundle"));
+        assert!(ExportArtifactKind::try_new("com.example/custom-bundle").is_ok());
+        assert!(ExportArtifactKind::try_new("example/custom-bundle").is_err());
+        assert!(ExportArtifactKind::try_new("com.example/custom_bundle").is_err());
 
         assert!(valid_media_component("vnd.example+json"));
         assert!(!valid_media_component("Vnd.Example"));

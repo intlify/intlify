@@ -684,6 +684,7 @@ dependencies = [
 name = "intlify_authoring"
 version = "0.14.0-alpha.12"
 dependencies = [
+ "intlify_dev_support",
  "intlify_measurement",
  "intlify_shared_json",
  "jsonschema",
@@ -701,6 +702,7 @@ version = "0.14.0-alpha.12"
 dependencies = [
  "intlify_authoring",
  "intlify_authoring_js",
+ "intlify_dev_support",
  "intlify_measurement",
  "intlify_shared_json",
  "jsonschema",
@@ -763,6 +765,7 @@ version = "0.14.0-alpha.12"
 dependencies = [
  "blake3",
  "getrandom 0.4.3",
+ "intlify_dev_support",
  "intlify_locale_icu4x",
  "intlify_measurement",
  "intlify_shared_json",
@@ -789,6 +792,15 @@ version = "0.14.0-alpha.11"
 dependencies = [
  "jsonschema",
  "serde_json",
+]
+
+[[package]]
+name = "intlify_dev_support"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -862,6 +874,7 @@ dependencies = [
  "icu_locale_data",
  "icu_provider",
  "icu_provider_blob",
+ "intlify_dev_support",
  "intlify_shared_json",
  "jsonschema",
  "postcard",

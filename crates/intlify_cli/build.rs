@@ -23,6 +23,8 @@ fn main() {
         workspace_dir.join("Cargo.toml"),
         manifest_dir.join("Cargo.toml"),
         manifest_dir.join("build.rs"),
+        // The project inventory's path helpers live outside `src/messages`.
+        manifest_dir.join("src/paths.rs"),
         resource_dir.join("Cargo.toml"),
         contract_dir.join("Cargo.toml"),
     ];

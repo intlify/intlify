@@ -22,6 +22,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use intlify_dev_support::{pretty_json, settle, Comparison, Mode};
+
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
     intent_revision, AuthoringArtifact, AuthoringLimits, ByteRange, Completeness,
@@ -260,7 +262,9 @@ fn entry(id: &str, note: &str, artifact: &impl serde::Serialize) -> Value {
 }
 
 fn main() -> ExitCode {
-    let write = matches!(std::env::args().nth(1).as_deref(), Some("--write"));
+    let Some(mode) = Mode::from_env("generate_compile_vectors") else {
+        return ExitCode::FAILURE;
+    };
 
     // Revision 2 rewords the welcome inside its quotes; nothing else moves.
     let literal = APPLICATION.find("'Welcome'").expect("the welcome literal");
@@ -423,33 +427,12 @@ fn main() -> ExitCode {
         ],
         "artifacts": artifacts,
     });
-    let mut rendered = serde_json::to_string_pretty(&document).expect("serializable document");
-    rendered.push('\n');
-
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ARTIFACT);
-    let committed = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    if !write {
-        if committed.as_ref() == Some(&document) {
-            println!("{} is fresh", path.display());
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("{} is stale; rerun with --write", path.display());
-        return ExitCode::FAILURE;
-    }
-    if committed.as_ref() == Some(&document) {
-        println!("{} is already fresh", path.display());
-        return ExitCode::SUCCESS;
-    }
-    match std::fs::write(&path, rendered) {
-        Ok(()) => {
-            println!("wrote {}", path.display());
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            eprintln!("could not write {}: {error}", path.display());
-            ExitCode::FAILURE
-        }
-    }
+    settle(
+        mode,
+        &path,
+        pretty_json(&document).as_bytes(),
+        Comparison::Json,
+    )
+    .into()
 }

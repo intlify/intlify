@@ -55,31 +55,4 @@ pub(crate) fn token(value: &Value) -> Option<Token> {
     value.as_str().and_then(|text| Token::new(text).ok())
 }
 
-/// The deepest nesting of objects and arrays, counted outside strings without
-/// decoding anything, so a depth limit holds before any value is built.
-pub(crate) fn depth(bytes: &[u8]) -> u64 {
-    let (mut depth, mut deepest) = (0_u64, 0_u64);
-    let (mut quoted, mut escaped) = (false, false);
-    for &byte in bytes {
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => quoted = true,
-            b'{' | b'[' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-            }
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    deepest
-}
+pub(crate) use intlify_shared_json::decode::depth;

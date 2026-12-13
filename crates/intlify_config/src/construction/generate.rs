@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 
 use intlify_shared_json::encoding::digest_bytes;
-use intlify_shared_json::token::IntegrityDigest;
+use intlify_shared_json::token::{hex_bytes as hex, IntegrityDigest};
 
 use super::admission::{ComponentAdmission, ConstructionAdmission};
 use super::authority_set::{self, ConfigurationSchemaAuthoritySet, SubmittedSet};
@@ -298,21 +298,6 @@ pub fn pinned() -> Result<Pinned, serde_json::Error> {
             .as_str()
             .to_owned(),
     })
-}
-
-/// Hexadecimal digits of bytes.
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    bytes
-        .iter()
-        .flat_map(|&byte| {
-            [
-                DIGITS[usize::from(byte >> 4)],
-                DIGITS[usize::from(byte & 0x0f)],
-            ]
-        })
-        .map(char::from)
-        .collect()
 }
 
 /// The construction input of every authority and member this crate writes,

@@ -17,6 +17,7 @@ use intlify_export::{
 use serde_json::{json, Map, Value};
 
 use super::super::delivery::DeliveryOutputRoot;
+use super::super::evidence::artifact_path_value;
 use crate::error::OperationalError;
 
 const EVIDENCE_PATH_SEGMENTS_LIMIT: usize = 128;
@@ -497,15 +498,6 @@ fn insert_optional_path(
     if let Some(value) = value {
         object.insert(field.to_owned(), evidence_path_value(value));
     }
-}
-
-fn artifact_path_value(path: &ExportArtifactPath) -> Value {
-    Value::Array(
-        path.segments()
-            .iter()
-            .map(|segment| Value::String(segment.as_str().to_owned()))
-            .collect(),
-    )
 }
 
 fn evidence_path_value(path: &EvidencePath) -> Value {

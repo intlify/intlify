@@ -35,6 +35,7 @@ use intlify_producer_js::{
 };
 
 use super::config::{ResolvedJsProducerConfig, ResolvedMessageProducers};
+use super::evidence::{portable_path_label, source_path_label};
 #[cfg(test)]
 use super::observation::NoopMessageBenchmarkObserver;
 use super::observation::{observation_checksum, MessageBenchmarkObserver, MessageBenchmarkStage};
@@ -936,18 +937,6 @@ fn external_snapshot_observation(snapshots: &[ExternalArtifactSnapshot]) -> Vec<
         fields.push(snapshot.bytes.to_vec());
     }
     fields
-}
-
-fn portable_path_label(path: &PortableRelativePath) -> String {
-    path.segments()
-        .iter()
-        .map(intlify_contract::PortablePathSegment::as_str)
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn source_path_label(source: &SourceDocumentIdentity) -> String {
-    portable_path_label(source.path())
 }
 
 #[cfg(test)]

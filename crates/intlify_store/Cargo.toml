@@ -18,8 +18,8 @@ intlify_authoring = { path = "../intlify_authoring" }
 intlify_planning = { path = "../intlify_planning" }
 # Candidate text is named by digest, as a snapshot.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1.0.106"
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = { workspace = true }

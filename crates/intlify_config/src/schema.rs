@@ -6,7 +6,8 @@
 //! Owners normalize their own field semantics before formatting. This module
 //! never removes nullable fields or adds product-specific schema defaults.
 
-use schemars::{generate::SchemaSettings, JsonSchema};
+pub use intlify_shared_json::schema::draft7_schema;
+use intlify_shared_json::schema::sort_object_members;
 use serde_json::Value;
 
 /// Generate the complete configuration-version-0 structural schema.
@@ -59,18 +60,6 @@ pub fn measurement_run_evaluation_schema() -> Result<Value, serde_json::Error> {
 #[cfg(feature = "benchmark")]
 pub fn measurement_structured_report_schema() -> Result<Value, serde_json::Error> {
     crate::benchmark::report_schema()
-}
-
-/// Generate an owner model's Draft 7 schema without generator-only root `$id`.
-pub fn draft7_schema<T: JsonSchema>() -> Result<Value, serde_json::Error> {
-    let root = SchemaSettings::draft07()
-        .into_generator()
-        .into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(root)?;
-    if let Some(object) = value.as_object_mut() {
-        object.remove("$id");
-    }
-    Ok(value)
 }
 
 /// Each member path of `value` under `start`, and where it first occurs: the
@@ -158,25 +147,6 @@ pub fn format_schema(mut value: Value) -> Result<String, serde_json::Error> {
     Ok(output)
 }
 
-fn sort_object_members(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            for value in object.values_mut() {
-                sort_object_members(value);
-            }
-            let mut members = std::mem::take(object).into_iter().collect::<Vec<_>>();
-            members.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
-            object.extend(members);
-        }
-        Value::Array(values) => {
-            for value in values {
-                sort_object_members(value);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
-}
-
 fn compact_string_arrays(output: &str) -> String {
     let lines = output.lines().collect::<Vec<_>>();
     let mut compacted = Vec::with_capacity(lines.len());
@@ -243,6 +213,7 @@ fn compact_string_array_lines(lines: &[&str], start: usize) -> Option<(usize, St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use schemars::JsonSchema;
     use serde_json::json;
 
     #[derive(JsonSchema)]

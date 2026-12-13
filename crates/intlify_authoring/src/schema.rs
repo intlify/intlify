@@ -8,19 +8,11 @@
 //! the projection specification pins the same complete schema, so the generated
 //! artifact is committed and checked rather than inferred at decode time.
 
-use schemars::{generate::SchemaSettings, JsonSchema};
+pub use intlify_shared_json::schema::{draft7_schema, format_schema, CommittedSchema};
 use serde_json::Value;
 
 use crate::inventory::InventoryArtifact;
 use crate::projection::IntentProjection;
-
-/// One committed schema: its generator and where it lives in this crate.
-pub struct CommittedSchema {
-    /// The path of the committed artifact, relative to the crate root.
-    pub path: &'static str,
-    /// Generate the schema the committed artifact must equal.
-    pub generate: fn() -> Result<Value, serde_json::Error>,
-}
 
 /// Every schema this crate commits, in the order they are checked.
 pub const COMMITTED_SCHEMAS: [CommittedSchema; 2] = [
@@ -45,50 +37,6 @@ pub fn intent_projection_schema() -> Result<Value, serde_json::Error> {
 /// where the kind, schema revision and specification are pinned.
 pub fn authoring_inventory_schema() -> Result<Value, serde_json::Error> {
     draft7_schema::<InventoryArtifact>()
-}
-
-/// Generate one model's Draft 7 schema without the generator-only root `$id`.
-pub fn draft7_schema<T: JsonSchema>() -> Result<Value, serde_json::Error> {
-    let root = SchemaSettings::draft07()
-        .into_generator()
-        .into_root_schema_for::<T>();
-    let mut value = serde_json::to_value(root)?;
-    if let Some(object) = value.as_object_mut() {
-        object.remove("$id");
-    }
-    Ok(value)
-}
-
-/// Produce stable bytes for the committed artifact.
-///
-/// Members are sorted by unsigned UTF-8 bytes so regeneration is deterministic.
-/// Freshness is checked by comparing decoded values rather than bytes, because
-/// the repository formatter also owns the committed file's layout and the two
-/// must not fight over it.
-pub fn format_schema(mut value: Value) -> Result<String, serde_json::Error> {
-    sort_object_members(&mut value);
-    let mut output = serde_json::to_string_pretty(&value)?;
-    output.push('\n');
-    Ok(output)
-}
-
-fn sort_object_members(value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            for member in object.values_mut() {
-                sort_object_members(member);
-            }
-            let mut members = std::mem::take(object).into_iter().collect::<Vec<_>>();
-            members.sort_by(|(left, _), (right, _)| left.as_bytes().cmp(right.as_bytes()));
-            object.extend(members);
-        }
-        Value::Array(values) => {
-            for member in values {
-                sort_object_members(member);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
 }
 
 #[cfg(test)]

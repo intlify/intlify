@@ -8,15 +8,14 @@
 //! deduplication into deterministic execution units. It does not read source
 //! contents or run resource/message processors.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, DirEntry};
+use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use file_id::FileId;
-use glob::{glob_with, MatchOptions};
+use glob::glob_with;
 use intlify_resource::{
     CatalogAssignmentConflict, CatalogPolicyState, CatalogResolution, HostFormat,
     HostFormatRegistry, ProjectRelativeResourcePath, ResolvedHostFormat, ResolvedResources,
@@ -25,6 +24,10 @@ use intlify_resource::{
 use serde_json::{json, Value};
 
 use crate::error::OperationalError;
+use crate::paths::{
+    compare_directory_results, exact_slash_path, glob_match_options, has_glob_meta,
+    inspect_physical_identity, normalize_path, normalized_io_kind,
+};
 
 const STANDALONE_EXTENSION: &str = ".mf2";
 const DEFAULT_EXCLUDED_DIRS: [&str; 8] = [
@@ -790,17 +793,6 @@ fn group_physical_targets(
     )
 }
 
-fn inspect_physical_identity(path: &Path) -> io::Result<FileId> {
-    let metadata = fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::IsADirectory,
-            "selected input is not a file",
-        ));
-    }
-    file_id::get_file_id(path)
-}
-
 fn input_target_conflict_error(aliases: &[SelectedTarget]) -> OperationalError {
     OperationalError {
         kind: "input",
@@ -834,16 +826,6 @@ fn metadata_error(path_label: &str, error: &io::Error) -> OperationalError {
         message: format!("Input file metadata could not be inspected: {path_label}"),
         path: Some(path_label.to_owned()),
         details: Some(Box::new(Value::Object(details))),
-    }
-}
-
-fn normalized_io_kind(error: &io::Error) -> &'static str {
-    match error.kind() {
-        io::ErrorKind::NotFound => "not_found",
-        io::ErrorKind::PermissionDenied => "permission_denied",
-        io::ErrorKind::IsADirectory => "not_file",
-        io::ErrorKind::NotADirectory => "not_directory",
-        _ => "unknown",
     }
 }
 
@@ -971,10 +953,6 @@ fn project_relative_path(
     ProjectRelativeResourcePath::try_from(exact_slash_path(relative)?.as_str()).ok()
 }
 
-fn has_glob_meta(input: &str) -> bool {
-    input.contains('*') || input.contains('?') || input.contains('[')
-}
-
 fn should_skip_bulk_path(project_root: &Path, path: &Path) -> bool {
     let relative = path.strip_prefix(project_root).unwrap_or(path);
     relative.components().any(|component| match component {
@@ -996,37 +974,6 @@ fn exact_display_path(project_root: &Path, path: &Path) -> Option<String> {
         .map_or_else(|| exact_slash_path(path), exact_slash_path)
 }
 
-fn exact_slash_path(path: &Path) -> Option<String> {
-    let mut normalized = String::new();
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => {
-                let value = prefix.as_os_str().to_str()?.replace('\\', "/");
-                normalized.push_str(&value);
-            }
-            Component::RootDir => {
-                if !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-            }
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !normalized.is_empty() && !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-                normalized.push_str("..");
-            }
-            Component::Normal(part) => {
-                if !normalized.is_empty() && !normalized.ends_with('/') {
-                    normalized.push('/');
-                }
-                normalized.push_str(part.to_str()?);
-            }
-        }
-    }
-    Some(normalized)
-}
-
 fn resolve_operand_path(cwd: &Path, operand: &str) -> PathBuf {
     let path = Path::new(operand);
     if path.is_absolute() {
@@ -1044,61 +991,6 @@ fn resolve_operand_path(cwd: &Path, operand: &str) -> PathBuf {
 
 fn resolve_glob_pattern(cwd: &Path, operand: &str) -> Option<String> {
     exact_slash_path(&resolve_operand_path(cwd, operand))
-}
-
-fn normalize_path(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => normalized.push(component.as_os_str()),
-            Component::Normal(part) => normalized.push(part),
-        }
-    }
-    normalized
-}
-
-fn glob_match_options() -> MatchOptions {
-    MatchOptions {
-        case_sensitive: true,
-        require_literal_separator: true,
-        require_literal_leading_dot: false,
-    }
-}
-
-fn compare_directory_results(
-    left: &Result<DirEntry, io::Error>,
-    right: &Result<DirEntry, io::Error>,
-) -> Ordering {
-    match (left, right) {
-        (Ok(left), Ok(right)) => compare_native_os_str(&left.file_name(), &right.file_name()),
-        (Ok(_), Err(_)) => Ordering::Less,
-        (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => Ordering::Equal,
-    }
-}
-
-#[cfg(unix)]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    use std::os::unix::ffi::OsStrExt;
-
-    left.as_bytes().cmp(right.as_bytes())
-}
-
-#[cfg(windows)]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    use std::os::windows::ffi::OsStrExt;
-
-    left.encode_wide().cmp(right.encode_wide())
-}
-
-#[cfg(not(any(unix, windows)))]
-fn compare_native_os_str(left: &OsStr, right: &OsStr) -> Ordering {
-    left.as_encoded_bytes().cmp(right.as_encoded_bytes())
 }
 
 #[cfg(test)]

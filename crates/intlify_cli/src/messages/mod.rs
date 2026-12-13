@@ -18,6 +18,7 @@ mod completeness;
 mod config;
 mod delivery;
 pub(crate) mod emit;
+mod evidence;
 mod exporter_registry;
 mod inventory;
 mod link_error;

@@ -12,12 +12,12 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 intlify_format = { path = "../intlify_format" }
-napi = { version = "3", default-features = false }
-napi-derive = "3"
+napi = { workspace = true }
+napi-derive = { workspace = true }
 ox_mf2_parser = { path = "../ox_mf2_parser" }
 
 [build-dependencies]
-napi-build = "2"
+napi-build = { workspace = true }
 
 # `napi-derive` expands to N-API glue that contains unsafe internally.
 # The formatter core keeps the workspace `unsafe_code = forbid` policy; this

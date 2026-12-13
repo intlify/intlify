@@ -13,6 +13,7 @@
 //! strict, closed decoding (step 2). A failure here has one of 015's closed
 //! reasons, and nothing about the data has been looked at yet.
 
+use intlify_shared_json::decode::depth;
 use intlify_shared_json::encoding::{hash_with_excluded_member, Domain, EncodingFailure};
 use intlify_shared_json::json::decode_unique_json;
 use intlify_shared_json::quantity::Quantity;
@@ -302,35 +303,6 @@ pub(crate) fn decode(
         return Err(EnvelopeFailure::UnknownMember);
     }
     Ok(manifest)
-}
-
-/// The deepest nesting of objects and arrays, counted outside strings without
-/// decoding anything.
-fn depth(bytes: &[u8]) -> u64 {
-    let (mut depth, mut deepest) = (0_u64, 0_u64);
-    let (mut quoted, mut escaped) = (false, false);
-    for &byte in bytes {
-        if quoted {
-            if escaped {
-                escaped = false;
-            } else if byte == b'\\' {
-                escaped = true;
-            } else if byte == b'"' {
-                quoted = false;
-            }
-            continue;
-        }
-        match byte {
-            b'"' => quoted = true,
-            b'{' | b'[' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-            }
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    deepest
 }
 
 /// Select the exact `kind` and `schemaRevision` before the rest is decoded:

@@ -48,11 +48,7 @@ impl std::error::Error for InvalidResourceGlob {}
 impl ResourceGlob {
     /// Parse one exact resource-membership glob.
     pub fn parse(source: &str) -> Result<Self, InvalidResourceGlob> {
-        if source.is_empty()
-            || source.starts_with('/')
-            || source.starts_with("\\\\")
-            || has_windows_drive_prefix(source)
-        {
+        if source.is_empty() || is_rooted(source) {
             return Err(InvalidResourceGlob);
         }
 
@@ -119,9 +115,13 @@ impl Serialize for ResourceGlob {
     }
 }
 
-fn has_windows_drive_prefix(source: &str) -> bool {
+/// Whether `source` starts at a root rather than inside the project: a `/`, a
+/// `\\` share prefix, or a Windows drive letter and `:`.
+pub(crate) fn is_rooted(source: &str) -> bool {
     let bytes = source.as_bytes();
-    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+    source.starts_with('/')
+        || source.starts_with("\\\\")
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
 }
 
 pub(crate) fn parse_segment(segment: &str) -> Result<Arc<[GlobToken]>, InvalidResourceGlob> {
@@ -271,6 +271,29 @@ mod tests {
                 expected,
                 "pattern={pattern}, path={path}"
             );
+        }
+    }
+
+    #[test]
+    fn only_a_root_slash_share_or_drive_makes_a_path_rooted() {
+        for rooted in [
+            "/locales",
+            "\\\\server\\share",
+            "C:",
+            "c:/locales",
+            "Z:locales",
+        ] {
+            assert!(super::is_rooted(rooted), "{rooted}");
+        }
+        for relative in [
+            "locales/en.json",
+            "",
+            "\\locales",
+            "1:locales",
+            "é:",
+            "locales/C:",
+        ] {
+            assert!(!super::is_rooted(relative), "{relative}");
         }
     }
 }
