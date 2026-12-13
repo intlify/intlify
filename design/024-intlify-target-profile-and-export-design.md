@@ -66,7 +66,7 @@ The minimum Web text profile has exactly two execution modes: `runtime-backed` a
 
 | Dimension | Initial supported value or obligation |
 | --- | --- |
-| Host | One admitted JavaScript ESM application under the bounded module profile below; standard DOM `textContent` |
+| Host | One admitted JavaScript ESM application under the bounded module profile below; standard DOM `textContent` and 016's four attribute sinks |
 | Execution | 023's exact minimum text-interpolation profile, or for `aot` mode its number/plural profile; strict primitive admission and plain-text output |
 | Specifications | Exact MF2/parser-semantic, 023 execution, 024 target/binding/payload, host-lowering, and source-map codec revisions |
 | Physical mode | Runtime-backed selected MF2 data, or generated AOT message functions; no automatic mode fallback |
@@ -210,9 +210,9 @@ Generated helper bindings use deterministic fresh lexical names checked against 
 
 | Checked source form | Minimum lowering |
 | --- | --- |
-| Ordinary static DOM literal | Replace only the checked right-hand message expression with the bound formatting call for its existing declaration/use |
+| Ordinary static DOM literal | Replace only the checked message expression, an assignment's right-hand side or `setAttribute`'s value argument, with the bound formatting call for its existing declaration/use; in a conditional value, replace each literal branch in place and keep the condition |
 | Inline `intent(source, parameters?)` | Replace the intrinsic call with the generated entry and its checked message/use references; retain the original parameter-object expression |
-| `intent(localDeclaration, parameters?)` | Keep a read of that local binding as the handle operand and preserve its lexical scope and initialization behavior |
+| `intent(localDeclaration, parameters?)` | Keep a read of that local binding, or the conditional expression choosing among such bindings, as the handle operand and preserve its lexical scope and initialization behavior |
 | Immutable `mf2` declaration | Replace the tag expression with its bound handle at the original declaration position; keep the declaration where its reads require it |
 | `noIntent(value, reason)` | Replace the marker with the parenthesized original value expression; retain exclusion/reason evidence separately |
 | Intrinsic import | Remove only the accounted-for intrinsic-only import under the admitted side-effect-free fixture mapping |
@@ -459,6 +459,7 @@ These are adoption dependencies, not a claim that their implementations or the b
 | 024-011 | Declare hydration roles in the Target Profile body as a closed set that 015 checks, while the minimum export refuses any role | 015's hydration validation needs checked roles without making this exporter produce SSR or hydration-coupled output |
 | 024-012 | Decide static compatibility by equal `mf2Specification`, `execution`, and `locale.services`, never by physical dimensions | Logical text depends on those three, while engines, outputs, and delivery may differ by design |
 | 024-013 | Admit 023's number/plural profile for `aot` targets only, with finite-number admission and service objects built from the definition locale and validated options | Adds counts and plural selection to generated code while keeping message text inert and leaving the Runtime-backed adapter at the minimum profile |
+| 024-014 | Lower attribute sinks and conditional values in place, keeping each condition and each declaration read | Choosing text by state stays application code, evaluated once in its original order |
 
 ## Deferred Follow-Up Notes
 

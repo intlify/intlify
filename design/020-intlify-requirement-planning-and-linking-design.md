@@ -117,7 +117,7 @@ Each selected target uses its checked supported requested-locale subset and effe
 
 The first host profile supports the direct root-to-use relation of 028's single-module `render` fixture. It is not a general JavaScript call-graph algorithm. Every reference in the declared scope must have accounted-for applicability or checked non-applicability to the selected roots/targets. Missing evidence, unbounded reference escape, or an unsupported intervening host relation blocks the complete result; omission is not proof of unreachability. Merely spelling a function name `render` grants no root semantics.
 
-The core follows the admitted use-to-Intent relations and retains the exact current ID/revision associations. The initial inline and reusable-local authoring forms resolve each use to one checked declaration; a larger target array does not admit 016's deferred conditional forms. Potentially executable uses remain included without evaluating their arguments or relying on one observed runtime branch.
+The core follows the admitted use-to-Intent relations and retains the exact current ID/revision associations. Inline and reusable-local authoring forms resolve each use to one checked declaration. A conditional use admitted by 016-046 resolves to its finite set of same-unit declarations, each of which becomes a requirement wherever the use applies; the build never picks the alternative a runtime branch will take. Potentially executable uses remain included without evaluating their arguments or relying on one observed runtime branch.
 
 Checked declarations with no reachable use remain in the 019 inventory but create no localization requirement or placement. `noIntent` exclusions remain exclusion evidence, not requirements. Neither case retires an ID, removes source code, deletes Store history, or suppresses an upstream source error. A failed complete authoring result cannot be made acceptable by pruning its failed members.
 
@@ -326,6 +326,7 @@ The existing 016 Phase 1–2 semantics/Producer work does not wait for Store-bac
 | 020-008 | Return immutable complete plans or explicit blocked/failure results | Prevents partial or historical success from becoming generated output authority |
 | 020-009 | Register full dependencies and use a no-cache reference under 026 | Permits bounded reuse without stale evidence, hidden work, or premature low-level optimization |
 | 020-010 | Leave missing codecs, policy bodies, target admission, and publication with their owners | The local algorithm is not an alternate artifact, Store, or Runtime architecture |
+| 020-011 | Make every alternative of a conditional use a requirement where the use applies | A runtime branch is not evaluated at build time, and each alternative must be translated before any can render |
 
 ## Deferred Follow-Up Notes
 
@@ -341,7 +342,7 @@ The following owner-specification adoption and implementation tasks remain neces
 ### Broader extensions
 
 - Ordered message-locale fallback, source-locale fallback candidates, fallback-allowed coverage and debt, and exact expanded-probe evidence under 015.
-- Multiple Delivery Units, broader static root/use relations, library/package composition, bounded conditional references after 016 adoption, and target-specific static program analysis.
+- Multiple Delivery Units, broader static root/use relations, library/package composition, conditional references beyond same-unit declarations, and target-specific static program analysis.
 - Compatible multi-plan synchronization, broader Store satisfaction/refresh scenarios, historical audit and revocation-impact queries, and localization-only Release workflows.
 - Persistent/distributed caches, narrower incremental dependency facets, parallel orchestration, richer execution capabilities, and production tooling/package surfaces.
 

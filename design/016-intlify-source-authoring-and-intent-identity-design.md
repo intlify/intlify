@@ -221,7 +221,11 @@ An authoring tag contains no JavaScript `${...}` substitutions. Runtime values b
 
 ### Bounded automatic DOM recognition
 
-The accepted minimum automatic surface is static literal assignment to `textContent` of a proven DOM receiver originating from standard `document.querySelector()` or `document.createElement()`. These are the only admitted receiver origins in the initial profile. Additional DOM APIs and `setAttribute('aria-label', literal)` require explicit profile extensions and fixtures, as do other setters, HTML parsing, JSX text, template whitespace, and framework-specific surfaces. Non-DOM host output such as `console.log()` and the other console methods is likewise outside the initial profile; its open points are recorded in [Deferred Follow-Up Notes](#deferred-follow-up-notes).
+The accepted minimum automatic surface is static literal assignment to `textContent` of a proven DOM receiver originating from standard `document.querySelector()` or `document.createElement()`. These are the only admitted receiver origins in the initial profile. Additional DOM APIs require explicit profile extensions and fixtures, as do other setters, HTML parsing, JSX text, template whitespace, and framework-specific surfaces. Non-DOM host output such as `console.log()` and the other console methods is likewise outside the initial profile; its open points are recorded in [Deferred Follow-Up Notes](#deferred-follow-up-notes).
+
+The first profile extension adds four attribute sinks on the same proven receivers: `aria-label`, `title`, `placeholder`, and `alt`. A sink is an assignment to the corresponding property (`ariaLabel`, `title`, `placeholder`, `alt`) or a `setAttribute` call whose first argument is that attribute name as a static string. The value follows the `textContent` rules below: a static literal, or a conditional expression of the admitted branch forms, is recognized; an explicit `intent()` or `noIntent()` keeps its marker's meaning; and any other value is a blocking diagnostic rather than silently left unlocalized. Other attributes, other spellings of these names, and other properties remain outside the profile.
+
+The semantic usage recognized at a sink is its attribute name, or `text-content` for `textContent`. Usage participates in revision, so equal wording at two different sinks has two revisions and is translated for each purpose.
 
 Receiver evidence must start from the admitted standard DOM bindings for these two APIs, not from their spelling alone. A shadowed or user-defined `document` does not establish a standard DOM origin. The accepted alias rule follows only simple `const` initializations within the same function or at module level: a locally named receiver starts from an admitted DOM call, and each additional alias directly names an already established receiver binding. The chain remains bounded by the invocation's analysis limits.
 
@@ -279,6 +283,16 @@ button.textContent = 'Pay now' // Error: one reaching path invalidates the evide
 Loop analysis must account for invalidation carried from earlier iterations, not just the first iteration or textual statement order. If the analysis cannot establish the all-path requirement, the affected automatic candidate is blocked with a diagnostic. Exhausted analysis limits use the resource-limit outcome rather than treating incomplete proof as success. These rules do not authorize evaluating application code or changing its branches, iteration count, or exceptions.
 
 The first automatic profile accepts static literals only. A runtime string, interpolated JavaScript template, or arbitrary string-producing call at a known UI destination requires explicit MF2 authoring or explicit exclusion. The Producer does not evaluate application code to recover message source.
+
+A conditional expression at a proven sink is read branch by branch. When every branch is a static literal, an `intent()` call, a `noIntent()` call, or another conditional expression of these forms, each literal branch is an ordinary UI declaration with its own reference, and each explicit branch keeps its explicit meaning. The condition remains runtime code and is never evaluated. A branch of any other form, or a logical expression such as `a || 'Default'`, keeps the whole value blocked as before; excluding a dynamic branch with `noIntent()` makes the expression supported.
+
+```js
+status.textContent = pending ? 'Loading' : 'Done' // Two declarations.
+status.textContent = pending ? intent('Loading') : noIntent(detail, 'Server text')
+status.textContent = failed ? error.message : 'Done' // Error: a branch is a runtime value.
+```
+
+An empty static literal assigned to `textContent` or an admitted attribute, an empty string or a substitution-free template without characters, clears the displayed text rather than displaying a message. It creates no declaration, reference, or exclusion evidence, and no diagnostic even where the receiver is not proven, since no text can escape localization through it; its host code is left unchanged. An empty conditional branch is treated the same way. A literal of only whitespace remains an ordinary UI declaration, because the Producer does not guess intent from content, and an explicit `intent('')` keeps its explicit meaning.
 
 ### Explicit non-localizable values
 
@@ -363,7 +377,7 @@ Parameter-expression source text, variable renames in surrounding host code, and
 
 ## Static References and Finite Selection
 
-The accepted first conditional-selection design uses a conditional expression whose alternatives are admitted immutable message declarations. Its implementation is deferred beyond the [first Phase 1–2 minimum](#first-minimum-implementation-phases-12); accepting the design does not admit this form into that initial implementation:
+The accepted first conditional-selection design uses a conditional expression whose alternatives are admitted immutable message declarations. The [first Phase 1–2 minimum](#first-minimum-implementation-phases-12) did not admit it; the bounded JavaScript/TypeScript extension below does:
 
 ```js
 const loading = mf2`Loading`
@@ -373,9 +387,11 @@ intent(pending ? loading : done)
 
 When this form is adopted, both declarations remain possible references even when a compiler cannot predict `pending`. The condition remains runtime code. An implementation may add finite arrays, maps, enums, switches, aliases, and module edges only under explicit bounded profile rules; user-provided labels claiming completeness are not proof.
 
-The first Phase 1–2 minimum accepts static inline message source and direct references to one local immutable `mf2` declaration. It reports conditional declaration selection as `authoring-form-unsupported`, without evaluating the condition or choosing one alternative. This restriction concerns host-side declaration selection, not MF2 match syntax or the host control flow that the accepted DOM receiver analysis must account for.
+The first Phase 1–2 minimum accepted static inline message source and direct references to one local immutable `mf2` declaration, and reported conditional declaration selection as `authoring-form-unsupported`, without evaluating the condition or choosing one alternative. That restriction concerned host-side declaration selection, not MF2 match syntax or the host control flow that the accepted DOM receiver analysis must account for.
 
-The initial rule for one shared parameter object requires compatible external-name and symbolic-requirement shapes across every alternative. Otherwise authors put separate `intent()` calls in the branches. Richer discriminated bindings require a later explicit extension, not an unbounded runtime source path.
+The bounded JavaScript/TypeScript extension admits the form when every alternative is a direct reference to an immutable `mf2` declaration of the same unit, or a further conditional expression of such references. The use retains every alternative as a possible declaration. An alternative of another form, such as an inline string, a call, or a declaration of another module, keeps the selection `authoring-form-unsupported`, and an alternative whose value is known only at run time is dynamic.
+
+The initial rule for one shared parameter object requires compatible external-name and symbolic-requirement shapes across every alternative: equal external-name sets, and equal parameter kinds where the execution profile derives them. Otherwise authors put separate `intent()` calls in the branches. Richer discriminated bindings require a later explicit extension, not an unbounded runtime source path.
 
 Every member of the conservative finite set is retained for 020. The Producer does not prune an alternative based on translation availability, current locale, Store state, or guessed runtime values. Build-provided applicability and delivery evidence are recorded separately; 020 owns final reachability and target/group partitioning.
 
@@ -678,7 +694,7 @@ The implementing subset must provide independent expected logical results, not o
 | Fixture family | Required examples |
 | --- | --- |
 | Binding identity | Named import, alias, shadowing, unrelated `intent`, unsupported wrapper/member access, and conflicting binding configuration |
-| Automatic UI | Static `textContent` assignments from each admitted `document.querySelector`/`document.createElement` origin, shadowed/custom `document`, other DOM APIs outside the initial profile, immutable receiver alias, non-DOM `textContent`, type assertion without receiver proof, null-guarded use, unknown value at known sink, and explicit authoring inside a known sink without double extraction |
+| Automatic UI | Static `textContent` assignments and the four attribute sinks, by property and by static `setAttribute` name, from each admitted `document.querySelector`/`document.createElement` origin; conditional values with literal, explicit, excluded, nested, empty, and dynamic branches; empty literals; shadowed/custom `document`, other DOM APIs outside the initial profile, immutable receiver alias, non-DOM `textContent`, type assertion without receiver proof, null-guarded use, unknown value at known sink, and explicit authoring inside a known sink without double extraction |
 | DOM receiver aliases | Simple local `const` chains within one function or at module level; unsupported `let`/`var`, object/array-mediated references, argument/return flows, and references crossing into another function |
 | Receiver escape | Unanalyzed call receiving a tracked DOM value, invalidation across its tracked aliases, blocking diagnostics at later automatic assignments, no localization error from the call alone, and explicit `intent()` authoring without restoring automatic receiver evidence |
 | Non-call receiver effects | `textContent` redefinition, prototype changes, object/array storage, exposure outside the tracked scope, consecutive supported `textContent` updates, and valid `const` aliases that preserve but never restore invalidated evidence |
@@ -729,7 +745,7 @@ Neither these fixture inputs nor PR #205's minimum configuration/locale-core res
 
 Before production use of persistent IDs or shared artifacts, implement and adopt the necessary checked 015 inputs and 017 representation/admission specifications for that supported subset. Phase 3 additionally requires actual supported continuity verifiers and, for production publication, the applicable 018 authorization and 029 host exact-base/atomicity checks. Valid encodings or test doubles do not satisfy these requirements. This does not require every feature of 015 or 017 to be finished. Phase 4–5 claims additionally require the adopted 017 Web localization representations, any cross-owner/library extensions they claim, 019 graph/diagnostic interfaces, and applicable 020/023/024/028 integration. End-to-end localization is not established by a checked Producer result alone.
 
-Decisions 016-010 and 016-011 are accepted logical rules. Conditional declaration selection remains follow-up implementation work, and retirement/history handling remains Phase 3 work. Neither acceptance nor 017's representable target arrays expands the first Phase 1–2 profile or the separately adopted 020/028 integration scope.
+Decisions 016-010 and 016-011 are accepted logical rules. Conditional declaration selection among same-unit declarations is admitted by the bounded JavaScript/TypeScript extension (016-046); broader alternatives remain follow-up work, and retirement/history handling remains Phase 3 work. Neither acceptance nor 017's representable target arrays expands the first Phase 1–2 profile or the separately adopted 020/028 integration scope.
 
 The existing `intlify_producer_js` offers reusable host parsing, bounded static analysis, source grouping, and scheduling/cache foundations, but its current configured-callee/key-reference model is not the source-first Intent specification. Reuse code selectively without making that format authoritative. The PR #183 implementation remains behavioral evidence, not a migration protocol or stable public API.
 
@@ -800,6 +816,10 @@ Implement or reuse only the shared 026 capabilities required by these operations
 | 016-042 | Let a verified edit continue an ID when exactly one prior and one current declaration correspond at the same place across it and have equal semantic projections | Accepted | Quote spelling and punctuation beside a literal keep its ID without an explicit choice, while equal wording without the edit's place correspondence still establishes nothing |
 | 016-043 | Show neither newness nor absence where one replacement falls on both a prior and a current declaration, or where one update removes a prior declaration and adds one with an equal semantic projection; present the prior ID as a candidate | Accepted | A rewritten or moved message is never silently given a new ID; the developer continues the prior ID or allocates a new one explicitly |
 | 016-044 | Withhold under 016-043 only what the update leaves open: newness while the prior declaration is neither continued nor restored, and absence while the current declaration takes no identity from another continuation, a restore, or an explicit allocation | Accepted | A declaration carried from elsewhere cannot be what the prior declaration became, so it never keeps open an absence that no offered choice could settle |
+| 016-045 | Read a conditional value at a proven sink branch by branch when every branch is a static literal, an explicit marker, or such a conditional, and keep any other branch form and logical expressions blocked | Accepted | Authors choose displayed text by state without hiding any text from localization, and templates can reuse the rule |
+| 016-046 | Admit 016-010 in the JavaScript/TypeScript profile for alternatives that are immutable `mf2` declarations of the same unit, retaining every alternative | Accepted | Shared declarations can be chosen by state with the finite set proven locally; module and container alternatives stay later extensions |
+| 016-047 | Add the `aria-label`, `title`, `placeholder`, and `alt` sinks, by property and by static `setAttribute` name, with the attribute name as usage and the `textContent` value rules | Accepted | Accessible names and hints are UI text; a runtime value there is reported rather than silently left unlocalized |
+| 016-048 | Treat an empty static literal assigned to a display property, including an empty conditional branch, as clearing the text, with no declaration or diagnostic | Accepted | Clearing displayed text is not a message, so it creates no identity or translation work and nothing that could escape localization |
 
 ## Resolved Questions
 
@@ -811,7 +831,7 @@ The associated minimum representation dependency is also resolved by [017's Mini
 
 ## Deferred Follow-Up Notes
 
-- Implement accepted conditional declaration selection under 016-010 after the first Phase 1–2 minimum, with its actual bounded recognition, compatible-parameter checks, complete alternative retention, and applicable consumer integration. Design acceptance alone does not enable it in an existing Producer, planner, or Web profile.
+- Extend conditional declaration selection under 016-010 beyond same-unit `mf2` declarations, to module references and finite containers, with its bounded recognition, compatible-parameter checks, complete alternative retention, and applicable consumer integration.
 - Vue/template, JSX/TSX UI, mobile, and native authoring profiles should refine the same declaration, exclusion, context, and identity semantics in their owning integration documents.
 - Console output (`console.log()`, `console.info()`, `console.warn()`, `console.error()`, and the other console methods) is another candidate automatic surface beyond the DOM. Until a profile extension admits it, its literal arguments are source outside the selected recognition profile, not proven non-localizable values. That extension must decide the admitted `console` binding (an unresolved standard global, as with `document`, so a shadowed or user-defined `console` proves nothing), which methods and argument positions are sinks, how format specifiers such as `%s`, `%d`, `%o`, and `%c` relate to literal-message semantics and MF2 parameters, the semantic usage acquired from a console sink, whether developer-facing diagnostics are distinguished from end-user output, and the fixtures that pin these rules.
 - Rich structured semantic context, more ergonomic source annotations, message specialization, parameter-object inference, and finite container selection need separate versioned profile extensions.
