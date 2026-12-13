@@ -441,13 +441,14 @@ fn locale_modules(
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         let mut entries = Vec::with_capacity(definitions.len());
         for (message, definition) in messages.iter().zip(definitions) {
-            let segments = check_message(definition, &message.parameters).map_err(|reason| {
-                BuildFailure::Unsupported {
-                    intent_id: message.intent_id.clone(),
-                    locale: locale.clone(),
-                    reason,
-                }
-            })?;
+            let segments =
+                check_message(&definition.message, &message.parameters).map_err(|reason| {
+                    BuildFailure::Unsupported {
+                        intent_id: message.intent_id.clone(),
+                        locale: locale.clone(),
+                        reason,
+                    }
+                })?;
             entries.push(LocaleMessage {
                 segments,
                 parameters: message.parameters.clone(),

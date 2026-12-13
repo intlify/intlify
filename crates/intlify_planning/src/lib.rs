@@ -10,6 +10,10 @@
 //! a definition selected for exactly that Intent ID, revision and locale;
 //! there is no fallback to another locale or revision, and a requirement
 //! without one fails the link, listed with every other.
+//!
+//! Each linked definition keeps the locale it is written in, which locale
+//! services format and select it with: the source locale for a source
+//! definition, even where a development link shows it for another locale.
 
 use std::fmt;
 
@@ -65,13 +69,22 @@ impl Selections for NoSelections {
     }
 }
 
+/// One linked definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Definition {
+    /// The definition.
+    pub message: MessageProjection,
+    /// The locale it is written in.
+    pub locale: String,
+}
+
 /// Every requirement linked: one definition per locale and message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Linked {
     /// The requested locales, in the order given.
     pub locales: Vec<String>,
     /// For each locale, each message's definition, in message order.
-    pub definitions: Vec<Vec<MessageProjection>>,
+    pub definitions: Vec<Vec<Definition>>,
 }
 
 /// Why a link failed.
@@ -117,7 +130,7 @@ pub fn link(
         let mut linked = Vec::with_capacity(messages.len());
         for message in messages {
             if locale == source_locale {
-                linked.push(message.source.clone());
+                linked.push(source_definition(message, source_locale));
                 continue;
             }
             let requirement = Requirement {
@@ -127,7 +140,10 @@ pub fn link(
             };
             match selections.selected(&requirement) {
                 Some(selection) if selection.parameters == message.parameters => {
-                    linked.push(selection.message);
+                    linked.push(Definition {
+                        message: selection.message,
+                        locale: locale.clone(),
+                    });
                 }
                 _ => missing.push(requirement),
             }
@@ -163,7 +179,7 @@ pub fn link_for_development(
         let mut linked = Vec::with_capacity(messages.len());
         for message in messages {
             if locale == source_locale {
-                linked.push(message.source.clone());
+                linked.push(source_definition(message, source_locale));
                 continue;
             }
             let requirement = Requirement {
@@ -173,10 +189,13 @@ pub fn link_for_development(
             };
             match selections.selected(&requirement) {
                 Some(selection) if selection.parameters == message.parameters => {
-                    linked.push(selection.message);
+                    linked.push(Definition {
+                        message: selection.message,
+                        locale: locale.clone(),
+                    });
                 }
                 _ => {
-                    linked.push(message.source.clone());
+                    linked.push(source_definition(message, source_locale));
                     missing.push(requirement);
                 }
             }
@@ -193,6 +212,14 @@ pub fn link_for_development(
     )
 }
 
+/// The definition `message`'s source declares, in the source locale.
+fn source_definition(message: &Message, source_locale: &str) -> Definition {
+    Definition {
+        message: message.source.clone(),
+        locale: source_locale.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -207,6 +234,13 @@ mod tests {
             "body": { "kind": "pattern", "parts": [{ "kind": "text", "value": value }] }
         }))
         .unwrap()
+    }
+
+    fn defined(value: &str, locale: &str) -> Definition {
+        Definition {
+            message: text(value),
+            locale: locale.to_owned(),
+        }
     }
 
     fn message(id: &str, source: &str) -> Message {
@@ -248,7 +282,10 @@ mod tests {
         let messages = [message("a", "Save"), message("b", "Welcome")];
         let linked = link(&messages, &locales(&["en"]), "en", &NoSelections).unwrap();
         assert_eq!(linked.locales, ["en"]);
-        assert_eq!(linked.definitions, [vec![text("Save"), text("Welcome")]]);
+        assert_eq!(
+            linked.definitions,
+            [vec![defined("Save", "en"), defined("Welcome", "en")]]
+        );
     }
 
     #[test]
@@ -284,7 +321,10 @@ mod tests {
             ),
         ]));
         let linked = link(&messages, &locales(&["en", "ja"]), "en", &table).unwrap();
-        assert_eq!(linked.definitions[1], [text("保存"), text("ようこそ")]);
+        assert_eq!(
+            linked.definitions[1],
+            [defined("保存", "ja"), defined("ようこそ", "ja")]
+        );
     }
 
     #[test]
@@ -325,7 +365,12 @@ mod tests {
         )]));
         let (linked, missing) =
             link_for_development(&messages, &locales(&["en", "ja"]), "en", &table);
-        assert_eq!(linked.definitions[1], [text("保存"), text("Welcome")]);
+        // The source definition keeps its locale, so it is formatted as
+        // English inside the Japanese module.
+        assert_eq!(
+            linked.definitions[1],
+            [defined("保存", "ja"), defined("Welcome", "en")]
+        );
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0].intent_id, "b");
     }
