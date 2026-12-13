@@ -24,12 +24,12 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
     MessageIntentBody, PreviousUpdate, RetainedSources,
 };
+use intlify_execution::{prepare as prepare_message, source_kinds, Unsupported};
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    check_message, emit_locale_module, imports_values_from, lower_module, LocaleMessage,
-    LoweringFailure, Site, Unsupported,
+    emit_locale_module, imports_values_from, lower_module, LocaleMessage, LoweringFailure, Site,
 };
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
@@ -79,19 +79,25 @@ pub enum BuildFailure {
     /// Some requested locale has no definition for some message; the places
     /// of the messages' declarations, by Intent ID, name them.
     Link(LinkFailure, BTreeMap<String, Place>),
-    /// A message is outside the first execution profile.
-    Unsupported {
-        /// Its Intent ID.
-        intent_id: String,
-        /// The locale of the definition.
-        locale: String,
-        /// Why.
-        reason: Unsupported,
-    },
+    /// A message is outside the execution profile.
+    Unsupported(Box<UnsupportedMessage>),
     /// A module could not be lowered.
     Lowering(String, LoweringFailure),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
+}
+
+/// A message outside the execution profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedMessage {
+    /// Its Intent ID.
+    pub intent_id: String,
+    /// Where it is declared, when the build knows.
+    pub place: Option<Place>,
+    /// The requested locale whose definition is outside it.
+    pub locale: String,
+    /// Why.
+    pub reason: Unsupported,
 }
 
 /// A declaration the registry does not establish.
@@ -106,9 +112,10 @@ pub struct Uncovered {
 impl BuildFailure {
     /// The place of the first declaration the failure names, when it names
     /// one in a source unit: a diagnostic that blocks the analysis, a
-    /// declaration the registry does not establish, or a message without a
-    /// definition. A unit that cannot be lowered, or is stale, is the unit
-    /// being lowered, and the other failures name no declaration.
+    /// declaration the registry does not establish, a message without a
+    /// definition, or a message outside the execution profile. A unit that
+    /// cannot be lowered, or is stale, is the unit being lowered, and the
+    /// other failures name no declaration.
     #[must_use]
     pub fn place(&self) -> Option<&Place> {
         // A place at line 0 names only a unit.
@@ -122,6 +129,7 @@ impl BuildFailure {
                 .iter()
                 .filter_map(|requirement| places.get(&requirement.intent_id))
                 .find(in_unit),
+            Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             _ => None,
         }
     }
@@ -167,11 +175,18 @@ impl fmt::Display for BuildFailure {
                 }
                 Ok(())
             }
-            Self::Unsupported {
-                intent_id,
-                locale,
-                reason,
-            } => write!(f, "message {intent_id} in {locale}: {reason}"),
+            Self::Unsupported(message) => match &message.place {
+                Some(place) => write!(
+                    f,
+                    "a message cannot be built:\n  {place}  in {}: {}",
+                    message.locale, message.reason
+                ),
+                None => write!(
+                    f,
+                    "a message cannot be built:\n  {}  in {}: {}",
+                    message.intent_id, message.locale, message.reason
+                ),
+            },
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
         }
@@ -390,7 +405,7 @@ pub fn prepare_for(
             .collect()
     };
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
-    let modules = locale_modules(&linked, &messages)?;
+    let modules = locale_modules(&linked, &messages, &config.default_source_locale, &places)?;
     let units = sites_by_unit(&units, inventory, &handles)?;
     Ok(Build {
         units,
@@ -431,27 +446,40 @@ fn link_in(
     })
 }
 
-/// The generated module of each locale, after every definition is checked
-/// against the first execution profile.
+/// The generated module of each locale. Each message's source fixes the
+/// kinds of its parameters, and every definition, the source's and each
+/// selected translation, is checked under the execution profile with them.
 fn locale_modules(
     linked: &Linked,
     messages: &[Message],
+    source_locale: &str,
+    places: &BTreeMap<String, Place>,
 ) -> Result<BTreeMap<String, String>, BuildFailure> {
+    let outside = |message: &Message, locale: &str, reason: Unsupported| {
+        BuildFailure::Unsupported(Box::new(UnsupportedMessage {
+            intent_id: message.intent_id.clone(),
+            place: places.get(&message.intent_id).cloned(),
+            locale: locale.to_owned(),
+            reason,
+        }))
+    };
+    let kinds = messages
+        .iter()
+        .map(|message| {
+            source_kinds(&message.source, &message.parameters)
+                .map_err(|reason| outside(message, source_locale, reason))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         let mut entries = Vec::with_capacity(definitions.len());
-        for (message, definition) in messages.iter().zip(definitions) {
-            let segments =
-                check_message(&definition.message, &message.parameters).map_err(|reason| {
-                    BuildFailure::Unsupported {
-                        intent_id: message.intent_id.clone(),
-                        locale: locale.clone(),
-                        reason,
-                    }
-                })?;
+        for ((message, definition), kinds) in messages.iter().zip(definitions).zip(&kinds) {
+            let prepared = prepare_message(&definition.message, &message.parameters, kinds)
+                .map_err(|reason| outside(message, locale, reason))?;
             entries.push(LocaleMessage {
-                segments,
+                prepared,
                 parameters: message.parameters.clone(),
+                locale: definition.locale.clone(),
             });
         }
         modules.insert(locale.clone(), emit_locale_module(locale, &entries));
@@ -932,8 +960,107 @@ mod tests {
         let (_dir, config) = project(&app);
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unsupported { reason: Unsupported::Function(name), .. }) if name == "string"
+            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("string".to_owned())
         ));
+    }
+
+    #[test]
+    fn a_message_outside_the_profile_is_placed_and_named() {
+        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let (_dir, config) = project(&app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
+        let text = failure.to_string();
+        assert!(
+            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :string}!`  in en: "),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("in en: the function :string is not supported yet"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_translation_is_checked_under_the_kinds_its_source_fixes() {
+        let (dir, _config) = project(APP);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let translations: Vec<serde_json::Value> = source_messages(&config)
+            .unwrap()
+            .into_iter()
+            .map(|message| {
+                // The greeting's name is text in the source; the translation
+                // formats it as a number.
+                let mf2 = if message.parameters.is_empty() {
+                    "訳".to_owned()
+                } else {
+                    "{$name :number} さん".to_owned()
+                };
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": "ja",
+                    "mf2Source": mf2,
+                })
+            })
+            .collect();
+        fs::create_dir_all(dir.path().join(".intlify/store")).unwrap();
+        fs::write(
+            dir.path().join(".intlify/store/ja.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "format": "intlify-local-store",
+                "revision": "0",
+                "locale": "ja",
+                "translations": translations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the translation is not refused: {failure}");
+        };
+        assert_eq!(message.locale, "ja");
+        assert_eq!(
+            message.reason,
+            Unsupported::TextParameter("name".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_number_message_is_formatted_in_the_locale_its_definition_is_written_in() {
+        let app = APP
+            .replace(
+                "export function render(name: string): void {",
+                "export function render(name: string, count: number): void {",
+            )
+            .replace(
+                "  save.textContent = 'Save'\n",
+                "  save.textContent = 'Save'\n  save.title = intent('{$count :number} saved', { count })\n",
+            );
+        let (dir, _config) = project(&app);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        // Untranslated, the Japanese module formats the English source with
+        // English rules.
+        let ja = build.locale_module("ja").unwrap();
+        assert!(
+            ja.contains("const number0 = new Intl.NumberFormat(\"en\", {}).format\n"),
+            "{ja}"
+        );
+        assert!(ja.contains("number0(slots[0])"), "{ja}");
+        assert!(ja.contains("export const kinds = "), "{ja}");
+        assert!(ja.contains("[\"number\"]"), "{ja}");
+        let en = build.locale_module("en").unwrap();
+        assert!(
+            en.contains("new Intl.NumberFormat(\"en\", {}).format"),
+            "{en}"
+        );
     }
 
     #[test]

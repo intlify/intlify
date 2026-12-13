@@ -1,26 +1,22 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental Web target: what one selected message may
-//! contain, and the ahead-of-time module that formats it.
+//! The experimental Web target: the ahead-of-time module that formats each
+//! locale's messages, and the lowering of the application module.
 //!
-//! A message is supported when its body is one pattern of literal text and
-//! unannotated variable placeholders, such as `Hello {$name}!`. Everything
-//! else, declarations, a matcher, functions, attributes, literal operands or
-//! markup, is refused before anything is generated, never rewritten into
-//! another placeholder language.
+//! A message reaches the generator already prepared under the number and
+//! plural profile, so anything outside that profile was refused before
+//! anything is generated, never rewritten into another placeholder language.
 //!
-//! The generated locale module holds one straight-line function per message
-//! over its text slots. Each placeholder writes its value between U+2068
-//! FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, so a value never
-//! reorders the text around it. The functions receive values that the
+//! The generated locale module holds one function per message over its
+//! slots. Each placeholder writes its value, or its formatted number, between
+//! U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, so a value
+//! never reorders the text around it. The functions receive values that the
 //! runtime has already checked; they do not parse, look anything up, or
 //! convert a value.
 
 pub mod aot;
-pub mod capability;
 pub mod lower;
 
 pub use aot::{emit_locale_module, LocaleMessage};
-pub use capability::{check_message, Segment, Unsupported};
 pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};

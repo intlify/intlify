@@ -28,7 +28,9 @@ intlify_planning = { path = "../intlify_planning" }
 # explicit synchronization.
 intlify_store = { path = "../intlify_store" }
 intlify_sync = { path = "../intlify_sync" }
-# A build generates the Web target's modules and lowers the application.
+# A build checks each definition under the execution profile, then
+# generates the Web target's modules and lowers the application.
+intlify_execution = { path = "../intlify_execution" }
 intlify_target_web = { path = "../intlify_target_web" }
 # Source snapshots name their bytes by digest.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }

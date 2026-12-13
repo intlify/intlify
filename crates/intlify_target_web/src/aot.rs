@@ -2,30 +2,54 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The ahead-of-time module of one locale.
+//!
+//! Each message becomes one function over the values the runtime has already
+//! checked, in slot order. A pattern is one concatenation; a message with
+//! variants first chooses its variant and then returns that variant's
+//! concatenation. Literal text, keys, and names are written as JSON strings,
+//! so no message content becomes code.
+//!
+//! Numbers are formatted and plural categories found with the engine's
+//! `Intl.NumberFormat` and `Intl.PluralRules`, created once when the module
+//! loads, for the locale each definition is written in and with options from
+//! the profile's closed set. The module also takes, when it loads, the few
+//! built-in functions it calls later, so application code that changes them
+//! afterwards cannot change how a message formats.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use crate::capability::Segment;
+use intlify_execution::{
+    Body, Function, Grouping, Key, NumberFormat, Part, Prepared, Select, Selector, Variant,
+};
 
-/// One message of a locale module: its segments and its canonical parameter
-/// names, in slot order.
+/// One message of a locale module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocaleMessage {
-    /// What the message formats to, piece by piece.
-    pub segments: Vec<Segment>,
+    /// The message, prepared under the number and plural profile.
+    pub prepared: Prepared,
     /// The parameter names its slots stand for.
     pub parameters: Vec<String>,
+    /// The locale its definition is written in, which formats its numbers
+    /// and selects its variants.
+    pub locale: String,
 }
 
 /// Emit the ECMAScript module that formats `messages` for `locale`.
 ///
-/// The module exports `locale`, `parameters` (each message's names, which
-/// the runtime checks the supplied values against before calling), and
-/// `messages`, one function per message in handle order. Each function takes
-/// the checked values as an array in slot order and returns the text. Literal
-/// text and names are written as JSON strings, so no message content becomes
-/// code.
+/// The module exports `locale`, `parameters` and `kinds` (each message's
+/// parameter names and their kinds, which the runtime checks the supplied
+/// values against before calling), and `messages`, one function per message
+/// in handle order. Each function takes the checked values as an array in
+/// slot order and returns the text.
 pub fn emit_locale_module(locale: &str, messages: &[LocaleMessage]) -> String {
+    let mut services = Services::default();
+    let functions: Vec<String> = messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| function(index, message, &mut services))
+        .collect();
+
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -33,27 +57,26 @@ pub fn emit_locale_module(locale: &str, messages: &[LocaleMessage]) -> String {
         quote(locale)
     );
     let _ = writeln!(out, "export const locale = {}", quote(locale));
-    out.push_str("export const parameters = [");
-    for (index, message) in messages.iter().enumerate() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        out.push('[');
-        for (position, name) in message.parameters.iter().enumerate() {
-            if position > 0 {
-                out.push_str(", ");
-            }
-            out.push_str(&quote(name));
-        }
-        out.push(']');
-    }
-    out.push_str("]\n");
-    for (index, message) in messages.iter().enumerate() {
-        let _ = writeln!(
-            out,
-            "function message{index}(slots) {{\n  return {}\n}}",
-            body(&message.segments)
-        );
+    let _ = writeln!(
+        out,
+        "export const parameters = {}",
+        lists(messages.iter().map(|message| &message.parameters[..]))
+    );
+    let _ = writeln!(
+        out,
+        "export const kinds = {}",
+        lists(messages.iter().map(|message| {
+            message
+                .prepared
+                .kinds
+                .iter()
+                .map(|kind| kind.as_str())
+                .collect::<Vec<_>>()
+        }))
+    );
+    out.push_str(&services.declarations());
+    for function in functions {
+        out.push_str(&function);
     }
     out.push_str("export const messages = [");
     for index in 0..messages.len() {
@@ -66,19 +89,359 @@ pub fn emit_locale_module(locale: &str, messages: &[LocaleMessage]) -> String {
     out
 }
 
-/// The expression concatenating a message's segments.
-fn body(segments: &[Segment]) -> String {
-    if segments.is_empty() {
-        return "\"\"".to_owned();
-    }
-    let mut parts = Vec::with_capacity(segments.len());
-    for segment in segments {
-        match segment {
-            Segment::Text(text) => parts.push(quote(text)),
-            Segment::Slot(slot) => parts.push(format!("\"\\u2068\" + slots[{slot}] + \"\\u2069\"")),
+/// The function of message `index`, with the tables it chooses from.
+fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> String {
+    let mut out = String::new();
+    match &message.prepared.body {
+        Body::Pattern(parts) => {
+            let _ = writeln!(
+                out,
+                "function message{index}(slots) {{\n  return {}\n}}",
+                concatenation(parts, &message.locale, services)
+            );
+        }
+        Body::Match {
+            selectors,
+            variants,
+        } => {
+            services.chooses = true;
+            let _ = writeln!(
+                out,
+                "const variants{index} = {}",
+                keys(variants.iter().map(|variant| &variant.keys[..]))
+            );
+            let _ = writeln!(out, "function message{index}(slots) {{");
+            let mut integers = Vec::with_capacity(selectors.len());
+            let mut categories = Vec::with_capacity(selectors.len());
+            for (position, selector) in selectors.iter().enumerate() {
+                let _ = writeln!(
+                    out,
+                    "  const selected{position} = {}",
+                    value(selector.slot, &selector.format, services)
+                );
+                integers.push(if selector.format.integer_keys_apply() {
+                    services.integer_keys = true;
+                    format!("integerKey(selected{position})")
+                } else {
+                    "null".to_owned()
+                });
+                categories.push(category(position, selector, &message.locale, services));
+            }
+            let _ = writeln!(
+                out,
+                "  switch (choose(variants{index}, [{}], [{}])) {{",
+                integers.join(", "),
+                categories.join(", ")
+            );
+            let last = variants.len().saturating_sub(1);
+            for (position, Variant { parts, .. }) in variants.iter().enumerate() {
+                if position == last {
+                    out.push_str("    default:\n");
+                } else {
+                    let _ = writeln!(out, "    case {position}:");
+                }
+                let _ = writeln!(
+                    out,
+                    "      return {}",
+                    concatenation(parts, &message.locale, services)
+                );
+            }
+            out.push_str("  }\n}\n");
         }
     }
-    parts.join(" + ")
+    out
+}
+
+/// The expression concatenating `parts`, each placeholder between U+2068 and
+/// U+2069.
+fn concatenation(parts: &[Part], locale: &str, services: &mut Services) -> String {
+    if parts.is_empty() {
+        return "\"\"".to_owned();
+    }
+    parts
+        .iter()
+        .map(|part| match part {
+            Part::Text(text) => quote(text),
+            Part::Value(slot) => format!("\"\\u2068\" + slots[{slot}] + \"\\u2069\""),
+            Part::Number { slot, format } => {
+                let formatter = services.number_format(locale, format);
+                format!(
+                    "\"\\u2068\" + {formatter}({}) + \"\\u2069\"",
+                    value(*slot, format, services)
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+/// The value of `slot` as `format` sees it: `:integer` truncates it.
+fn value(slot: usize, format: &NumberFormat, services: &mut Services) -> String {
+    match format.function {
+        Function::Number => format!("slots[{slot}]"),
+        Function::Integer => {
+            services.integers = true;
+            format!("integerOf(slots[{slot}])")
+        }
+    }
+}
+
+/// The plural category of selector `position`, or `null` when it selects
+/// exactly.
+fn category(position: usize, selector: &Selector, locale: &str, services: &mut Services) -> String {
+    if selector.format.options.select == Select::Exact {
+        return "null".to_owned();
+    }
+    let rules = services.plural_rules(locale, &selector.format);
+    format!("category({rules}, selected{position})")
+}
+
+/// The locale services and helpers a module declares once.
+#[derive(Default)]
+struct Services {
+    /// Each `Intl.NumberFormat` by its arguments, numbered in first use.
+    number_formats: BTreeMap<String, usize>,
+    /// Each `Intl.PluralRules` by its arguments, numbered in first use.
+    plural_rules: BTreeMap<String, usize>,
+    /// Whether a message truncates a value for `:integer`.
+    integers: bool,
+    /// Whether a selector matches integer keys.
+    integer_keys: bool,
+    /// Whether a message chooses among variants.
+    chooses: bool,
+}
+
+impl Services {
+    /// The name of the bound `format` of the number format for `locale`
+    /// and `format`.
+    fn number_format(&mut self, locale: &str, format: &NumberFormat) -> String {
+        let arguments = arguments(locale, &number_format_options(format));
+        let next = self.number_formats.len();
+        let index = *self.number_formats.entry(arguments).or_insert(next);
+        format!("number{index}")
+    }
+
+    /// The name of the plural rules for `locale` and `format`.
+    fn plural_rules(&mut self, locale: &str, format: &NumberFormat) -> String {
+        let arguments = arguments(locale, &plural_rules_options(format));
+        let next = self.plural_rules.len();
+        let index = *self.plural_rules.entry(arguments).or_insert(next);
+        format!("plural{index}")
+    }
+
+    /// The declarations of every service and helper used, in a fixed order.
+    fn declarations(&self) -> String {
+        let mut out = String::new();
+        if !self.plural_rules.is_empty() {
+            out.push_str("const { apply } = Reflect\nconst pluralSelect = Intl.PluralRules.prototype.select\n");
+        }
+        if self.integers {
+            out.push_str("const { trunc } = Math\n");
+        }
+        if self.integer_keys {
+            out.push_str("const { isInteger } = Number\nconst toBigInt = BigInt\n");
+        }
+        for (arguments, index) in by_index(&self.number_formats) {
+            let _ = writeln!(
+                out,
+                "const number{index} = new Intl.NumberFormat({arguments}).format"
+            );
+        }
+        for (arguments, index) in by_index(&self.plural_rules) {
+            let _ = writeln!(
+                out,
+                "const plural{index} = new Intl.PluralRules({arguments})"
+            );
+        }
+        if self.integers {
+            out.push_str(INTEGER_OF);
+        }
+        if self.integer_keys {
+            out.push_str(INTEGER_KEY);
+        }
+        if !self.plural_rules.is_empty() {
+            out.push_str(CATEGORY);
+        }
+        if self.chooses {
+            out.push_str(CHOOSE);
+        }
+        out
+    }
+}
+
+/// The value `:integer` formats and selects: truncated toward zero, with a
+/// negative zero as zero.
+const INTEGER_OF: &str = "function integerOf(value) {
+  const integer = trunc(value)
+  return integer === 0 ? 0 : integer
+}
+";
+
+/// The key an integer value matches, written as MF2 writes an integer, or
+/// `null` for a value with a fraction.
+const INTEGER_KEY: &str = "function integerKey(value) {
+  return isInteger(value) ? `${toBigInt(value)}` : null
+}
+";
+
+/// The plural category of `value` under `rules`.
+const CATEGORY: &str = "function category(rules, value) {
+  return apply(pluralSelect, rules, [value])
+}
+";
+
+/// The index of the variant MF2 selects: among the variants every key of
+/// which matches, the first in source order unless a later one is preferred
+/// at the first selector where their keys differ. An integer key that
+/// matches is preferred to a category, and a category to the catch-all
+/// `null`. Some variant has only catch-all keys, so one always matches.
+const CHOOSE: &str = "function choose(variants, integers, categories) {
+  let chosen = -1
+  let chosenRanks = []
+  for (let index = 0; index < variants.length; index += 1) {
+    const keys = variants[index]
+    const ranks = []
+    for (let selector = 0; selector < keys.length; selector += 1) {
+      const key = keys[selector]
+      if (key === null) {
+        ranks.push(2)
+      } else if (key === integers[selector]) {
+        ranks.push(0)
+      } else if (key === categories[selector]) {
+        ranks.push(1)
+      } else {
+        break
+      }
+    }
+    if (ranks.length === keys.length && (chosen < 0 || preferred(ranks, chosenRanks))) {
+      chosen = index
+      chosenRanks = ranks
+    }
+  }
+  return chosen
+}
+function preferred(ranks, than) {
+  for (let selector = 0; selector < ranks.length; selector += 1) {
+    if (ranks[selector] !== than[selector]) {
+      return ranks[selector] < than[selector]
+    }
+  }
+  return false
+}
+";
+
+/// The entries of `map` in the order of their numbers.
+fn by_index(map: &BTreeMap<String, usize>) -> Vec<(&String, usize)> {
+    let mut entries: Vec<_> = map.iter().map(|(key, index)| (key, *index)).collect();
+    entries.sort_by_key(|(_, index)| *index);
+    entries
+}
+
+/// The arguments of a locale service's constructor: the locale and the
+/// options object.
+fn arguments(locale: &str, options: &[(&str, String)]) -> String {
+    let members: Vec<String> = options
+        .iter()
+        .map(|(name, value)| format!("{}: {value}", quote(name)))
+        .collect();
+    format!("{}, {{{}}}", quote(locale), members.join(", "))
+}
+
+/// The digit options shared by formatting and plural rules. `:integer`
+/// formats no fraction digits.
+fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
+    let options = &format.options;
+    let mut out = Vec::new();
+    let mut digits = |name: &'static str, value: Option<u8>| {
+        if let Some(value) = value {
+            out.push((name, value.to_string()));
+        }
+    };
+    digits("minimumIntegerDigits", options.minimum_integer_digits);
+    digits("minimumFractionDigits", options.minimum_fraction_digits);
+    digits(
+        "maximumFractionDigits",
+        match format.function {
+            Function::Number => options.maximum_fraction_digits,
+            Function::Integer => Some(0),
+        },
+    );
+    digits(
+        "minimumSignificantDigits",
+        options.minimum_significant_digits,
+    );
+    digits(
+        "maximumSignificantDigits",
+        options.maximum_significant_digits,
+    );
+    out
+}
+
+/// The options of `Intl.NumberFormat` for `format`.
+fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
+    let mut out = digit_options(format);
+    if let Some(grouping) = format.options.use_grouping {
+        let value = match grouping {
+            Grouping::Never => "false".to_owned(),
+            other => quote(other.as_str()),
+        };
+        out.push(("useGrouping", value));
+    }
+    if let Some(sign) = format.options.sign_display {
+        out.push(("signDisplay", quote(sign.as_str())));
+    }
+    out
+}
+
+/// The options of `Intl.PluralRules` for a selector through `format`.
+fn plural_rules_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
+    let kind = match format.options.select {
+        Select::Ordinal => "ordinal",
+        Select::Plural | Select::Exact => "cardinal",
+    };
+    let mut out = vec![("type", quote(kind))];
+    out.extend(digit_options(format));
+    out
+}
+
+/// A JavaScript array of arrays of strings.
+fn lists<I, L, S>(lists: I) -> String
+where
+    I: IntoIterator<Item = L>,
+    L: AsRef<[S]>,
+    S: AsRef<str>,
+{
+    let inner: Vec<String> = lists
+        .into_iter()
+        .map(|list| {
+            let items: Vec<String> = list
+                .as_ref()
+                .iter()
+                .map(|item| quote(item.as_ref()))
+                .collect();
+            format!("[{}]", items.join(", "))
+        })
+        .collect();
+    format!("[{}]", inner.join(", "))
+}
+
+/// A JavaScript array of each variant's keys: a key as its string, and the
+/// catch-all as `null`.
+fn keys<'a>(variants: impl Iterator<Item = &'a [Key]>) -> String {
+    let inner: Vec<String> = variants
+        .map(|keys| {
+            let items: Vec<String> = keys
+                .iter()
+                .map(|key| match key {
+                    Key::Integer(value) => quote(value),
+                    Key::Category(category) => quote(category.as_str()),
+                    Key::CatchAll => "null".to_owned(),
+                })
+                .collect();
+            format!("[{}]", items.join(", "))
+        })
+        .collect();
+    format!("[{}]", inner.join(", "))
 }
 
 /// A JavaScript string literal for `text`.
@@ -88,30 +451,83 @@ fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use intlify_execution::{Category, Kind, NumberOptions, SignDisplay};
+
     use super::*;
 
-    fn message(segments: Vec<Segment>, parameters: &[&str]) -> LocaleMessage {
+    fn pattern(parts: Vec<Part>, parameters: &[&str], kinds: &[Kind]) -> LocaleMessage {
         LocaleMessage {
-            segments,
+            prepared: Prepared {
+                kinds: kinds.to_vec(),
+                body: Body::Pattern(parts),
+            },
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
+            locale: "en".to_owned(),
+        }
+    }
+
+    fn text(value: &str) -> Part {
+        Part::Text(value.to_owned())
+    }
+
+    fn number(options: NumberOptions) -> NumberFormat {
+        NumberFormat {
+            function: Function::Number,
+            options,
+        }
+    }
+
+    fn integer(options: NumberOptions) -> NumberFormat {
+        NumberFormat {
+            function: Function::Integer,
+            options,
+        }
+    }
+
+    /// The `count` message of the example: `0`, `one`, and the catch-all.
+    fn inbox(locale: &str, format: NumberFormat) -> LocaleMessage {
+        let count = Part::Number {
+            slot: 0,
+            format: format.clone(),
+        };
+        LocaleMessage {
+            prepared: Prepared {
+                kinds: vec![Kind::Number],
+                body: Body::Match {
+                    selectors: vec![Selector { slot: 0, format }],
+                    variants: vec![
+                        Variant {
+                            keys: vec![Key::Integer("0".to_owned())],
+                            parts: vec![text("No messages")],
+                        },
+                        Variant {
+                            keys: vec![Key::Category(Category::One)],
+                            parts: vec![count.clone(), text(" message")],
+                        },
+                        Variant {
+                            keys: vec![Key::CatchAll],
+                            parts: vec![count, text(" messages")],
+                        },
+                    ],
+                },
+            },
+            parameters: vec!["count".to_owned()],
+            locale: locale.to_owned(),
         }
     }
 
     #[test]
-    fn each_message_is_a_straight_line_function_over_its_slots() {
+    fn each_pattern_is_a_straight_line_function_over_its_slots() {
         let module = emit_locale_module(
             "ja",
             &[
-                message(vec![Segment::Text("保存".to_owned())], &[]),
-                message(
-                    vec![
-                        Segment::Text("こんにちは、".to_owned()),
-                        Segment::Slot(0),
-                        Segment::Text("！".to_owned()),
-                    ],
+                pattern(vec![text("保存")], &[], &[]),
+                pattern(
+                    vec![text("こんにちは、"), Part::Value(0), text("！")],
                     &["name"],
+                    &[Kind::Text],
                 ),
-                message(vec![], &[]),
+                pattern(vec![], &[], &[]),
             ],
         );
         assert_eq!(
@@ -120,6 +536,7 @@ mod tests {
                 "// Generated by intlify for the locale \"ja\". Do not edit.\n",
                 "export const locale = \"ja\"\n",
                 "export const parameters = [[], [\"name\"], []]\n",
+                "export const kinds = [[], [\"text\"], []]\n",
                 "function message0(slots) {\n  return \"保存\"\n}\n",
                 "function message1(slots) {\n  return \"こんにちは、\" + \"\\u2068\" + slots[0] + \"\\u2069\" + \"！\"\n}\n",
                 "function message2(slots) {\n  return \"\"\n}\n",
@@ -131,8 +548,10 @@ mod tests {
     #[test]
     fn message_text_never_becomes_code() {
         let text = "\" + alert(1) + \"\\\n</script>\u{2028}";
-        let module =
-            emit_locale_module("en", &[message(vec![Segment::Text(text.to_owned())], &[])]);
+        let module = emit_locale_module(
+            "en",
+            &[pattern(vec![Part::Text(text.to_owned())], &[], &[])],
+        );
         // The whole return value is one string literal that reads back as
         // the text.
         let line = module
@@ -147,10 +566,224 @@ mod tests {
     fn repeated_placeholders_each_isolate_their_value() {
         let module = emit_locale_module(
             "en",
-            &[message(vec![Segment::Slot(0), Segment::Slot(0)], &["name"])],
+            &[pattern(
+                vec![Part::Value(0), Part::Value(0)],
+                &["name"],
+                &[Kind::Text],
+            )],
         );
         assert!(module.contains(
             "return \"\\u2068\" + slots[0] + \"\\u2069\" + \"\\u2068\" + slots[0] + \"\\u2069\""
         ));
+    }
+
+    #[test]
+    fn a_number_is_formatted_by_a_format_created_when_the_module_loads() {
+        let module = emit_locale_module(
+            "ru",
+            &[pattern(
+                vec![
+                    Part::Number {
+                        slot: 0,
+                        format: number(NumberOptions {
+                            minimum_fraction_digits: Some(2),
+                            maximum_fraction_digits: Some(2),
+                            ..NumberOptions::default()
+                        }),
+                    },
+                    text(" MB"),
+                ],
+                &["size"],
+                &[Kind::Number],
+            )],
+        );
+        assert!(module.contains("export const kinds = [[\"number\"]]\n"));
+        assert!(module.contains(
+            "const number0 = new Intl.NumberFormat(\"en\", {\"minimumFractionDigits\": 2, \"maximumFractionDigits\": 2}).format\n"
+        ));
+        assert!(
+            module.contains("  return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" MB\"\n")
+        );
+        // Nothing a pattern of numbers does not use is declared.
+        for absent in [
+            "choose",
+            "integerKey",
+            "integerOf",
+            "PluralRules",
+            "Reflect",
+        ] {
+            assert!(!module.contains(absent), "{absent}");
+        }
+    }
+
+    #[test]
+    fn equal_formats_share_one_service_and_other_locales_have_their_own() {
+        let format = number(NumberOptions::default());
+        let mut english = pattern(
+            vec![
+                Part::Number {
+                    slot: 0,
+                    format: format.clone(),
+                },
+                Part::Number {
+                    slot: 0,
+                    format: format.clone(),
+                },
+            ],
+            &["count"],
+            &[Kind::Number],
+        );
+        let mut russian = english.clone();
+        russian.locale = "ru".to_owned();
+        english.locale = "en".to_owned();
+        let module = emit_locale_module("ru", &[russian, english]);
+        assert_eq!(module.matches("new Intl.NumberFormat").count(), 2);
+        assert!(module.contains("const number0 = new Intl.NumberFormat(\"ru\", {}).format\n"));
+        assert!(module.contains("const number1 = new Intl.NumberFormat(\"en\", {}).format\n"));
+    }
+
+    #[test]
+    fn each_option_reaches_the_number_format_in_its_engine_spelling() {
+        let format = number(NumberOptions {
+            select: Select::Ordinal,
+            minimum_integer_digits: Some(3),
+            minimum_fraction_digits: Some(1),
+            maximum_fraction_digits: Some(4),
+            minimum_significant_digits: Some(2),
+            maximum_significant_digits: Some(5),
+            use_grouping: Some(Grouping::Min2),
+            sign_display: Some(SignDisplay::ExceptZero),
+        });
+        assert_eq!(
+            arguments("en", &number_format_options(&format)),
+            "\"en\", {\"minimumIntegerDigits\": 3, \"minimumFractionDigits\": 1, \"maximumFractionDigits\": 4, \"minimumSignificantDigits\": 2, \"maximumSignificantDigits\": 5, \"useGrouping\": \"min2\", \"signDisplay\": \"exceptZero\"}"
+        );
+        for (grouping, spelled) in [
+            (Grouping::Auto, "\"auto\""),
+            (Grouping::Always, "\"always\""),
+            (Grouping::Never, "false"),
+            (Grouping::Min2, "\"min2\""),
+        ] {
+            let format = number(NumberOptions {
+                use_grouping: Some(grouping),
+                ..NumberOptions::default()
+            });
+            assert_eq!(
+                number_format_options(&format),
+                vec![("useGrouping", spelled.to_owned())]
+            );
+        }
+    }
+
+    #[test]
+    fn integer_formats_no_fraction_digits_from_a_truncated_value() {
+        let module = emit_locale_module(
+            "en",
+            &[pattern(
+                vec![Part::Number {
+                    slot: 0,
+                    format: integer(NumberOptions::default()),
+                }],
+                &["count"],
+                &[Kind::Number],
+            )],
+        );
+        assert!(module.contains(
+            "const number0 = new Intl.NumberFormat(\"en\", {\"maximumFractionDigits\": 0}).format\n"
+        ));
+        assert!(module.contains("number0(integerOf(slots[0]))"));
+        assert!(module.contains("const { trunc } = Math\n"));
+        assert!(module.contains("function integerOf(value) {"));
+    }
+
+    #[test]
+    fn a_match_chooses_its_variant_from_a_table_of_keys() {
+        let module = emit_locale_module("ru", &[inbox("ru", number(NumberOptions::default()))]);
+        assert!(module.contains("const variants0 = [[\"0\"], [\"one\"], [null]]\n"));
+        assert!(module
+            .contains("const plural0 = new Intl.PluralRules(\"ru\", {\"type\": \"cardinal\"})\n"));
+        assert!(module.contains("  const selected0 = slots[0]\n"));
+        assert!(module.contains(
+            "  switch (choose(variants0, [integerKey(selected0)], [category(plural0, selected0)])) {\n"
+        ));
+        assert!(module.contains("    case 0:\n      return \"No messages\"\n"));
+        assert!(module.contains(
+            "    case 1:\n      return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" message\"\n"
+        ));
+        assert!(module.contains(
+            "    default:\n      return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" messages\"\n"
+        ));
+        for helper in [
+            "function choose(",
+            "function preferred(",
+            "function category(",
+            "function integerKey(",
+            "const { apply } = Reflect\n",
+            "const pluralSelect = Intl.PluralRules.prototype.select\n",
+            "const { isInteger } = Number\n",
+            "const toBigInt = BigInt\n",
+        ] {
+            assert!(module.contains(helper), "{helper}");
+        }
+    }
+
+    #[test]
+    fn exact_selection_has_no_category_and_digit_options_no_integer_keys() {
+        let exact = emit_locale_module(
+            "en",
+            &[inbox(
+                "en",
+                number(NumberOptions {
+                    select: Select::Exact,
+                    ..NumberOptions::default()
+                }),
+            )],
+        );
+        assert!(exact.contains("[integerKey(selected0)], [null]"));
+        assert!(!exact.contains("PluralRules"));
+        let digits = emit_locale_module(
+            "en",
+            &[inbox(
+                "en",
+                number(NumberOptions {
+                    minimum_fraction_digits: Some(1),
+                    ..NumberOptions::default()
+                }),
+            )],
+        );
+        assert!(digits.contains("[null], [category(plural0, selected0)]"));
+        assert!(!digits.contains("integerKey"));
+        // The rules count the same digits the number is written with.
+        assert!(digits.contains(
+            "new Intl.PluralRules(\"en\", {\"type\": \"cardinal\", \"minimumFractionDigits\": 1})"
+        ));
+    }
+
+    #[test]
+    fn ordinal_and_integer_selectors_use_their_rules_and_value() {
+        let module = emit_locale_module(
+            "en",
+            &[inbox(
+                "en",
+                integer(NumberOptions {
+                    select: Select::Ordinal,
+                    ..NumberOptions::default()
+                }),
+            )],
+        );
+        assert!(module.contains(
+            "new Intl.PluralRules(\"en\", {\"type\": \"ordinal\", \"maximumFractionDigits\": 0})"
+        ));
+        assert!(module.contains("  const selected0 = integerOf(slots[0])\n"));
+    }
+
+    #[test]
+    fn keys_are_data() {
+        let mut message = inbox("en", number(NumberOptions::default()));
+        if let Body::Match { variants, .. } = &mut message.prepared.body {
+            variants[0].keys = vec![Key::Integer("-12".to_owned())];
+        }
+        let module = emit_locale_module("en", &[message]);
+        assert!(module.contains("const variants0 = [[\"-12\"], [\"one\"], [null]]\n"));
     }
 }
