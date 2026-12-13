@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { escapeRegExp } from './lib/escape-regexp.mjs'
+import { firstNonEmpty } from './lib/inputs.mjs'
 import { releaseCargoLockPackages, releaseCargoTomlFiles } from './lib/release-crates.mjs'
 
 const rootDir = process.env.INTLIFY_RELEASE_ROOT
@@ -143,10 +145,6 @@ function assertEqual(label, actual, expected) {
   }
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function assertSemverAtLeast(label, actual, minimum) {
   if (compareSemver(actual, minimum) < 0) {
     throw new Error(`${label} must be at least ${minimum}, got ${actual}`)
@@ -170,8 +168,4 @@ function semverCore(version) {
     throw new Error(`invalid semver version: ${version}`)
   }
   return match.slice(1).map(Number)
-}
-
-function firstNonEmpty(...values) {
-  return values.find(value => value != null && value !== '')
 }

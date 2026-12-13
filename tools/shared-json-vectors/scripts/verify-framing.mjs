@@ -14,34 +14,13 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { frame, u64 } from './framing.mjs'
+
 const here = dirname(fileURLToPath(import.meta.url))
 const vectorsPath = resolve(here, '../../../crates/intlify_config/fixtures/framing/vectors.json')
 
 /** The unpadded base64url alphabet of RFC 4648, section 5: letters, digits, `_`, and `-`. */
 const BASE64URL = /^[\w-]*$/
-
-/**
- * Encode an unsigned 64-bit length, big-endian.
- *
- * @param value - Length or item count to encode.
- * @returns The eight-byte big-endian encoding.
- */
-function u64(value) {
-  const bytes = Buffer.alloc(8)
-  bytes.writeBigUInt64BE(BigInt(value))
-  return bytes
-}
-
-/**
- * Frame one field as its tag, its payload's byte length, and its payload.
- *
- * @param tag - The record-local tag.
- * @param payload - The field's payload.
- * @returns The field frame.
- */
-function frame(tag, payload) {
-  return Buffer.concat([Buffer.from([tag]), u64(payload.length), payload])
-}
 
 /**
  * Frame a record's fields with the tags 0x01, 0x02, and so on; a record is

@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { escapeRegExp } from './lib/escape-regexp.mjs'
+import { firstNonEmpty } from './lib/inputs.mjs'
 import { isDirectRun } from './lib/is-direct-run.mjs'
 
 const defaultRootDir = fileURLToPath(new URL('..', import.meta.url))
@@ -118,12 +120,4 @@ function isStrictNumericIdentifier(identifier) {
 
 function isAsciiIdentifier(identifier) {
   return /^[0-9A-Z-]+$/i.test(identifier)
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function firstNonEmpty(...values) {
-  return values.find(value => value != null && value !== '')
 }

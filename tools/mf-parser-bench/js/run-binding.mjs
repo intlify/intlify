@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 import { getBindingOperation, getBindingRuntime } from '../binding-targets.mjs'
+import { parseArgs, requiredArg } from './args.mjs'
 
 const args = parseArgs(process.argv.slice(2))
 const runtime = getBindingRuntime(requiredArg(args, 'runtime'))
@@ -79,31 +80,4 @@ async function loadApi(runtimeName) {
   }
 
   throw new Error(`unsupported binding runtime: ${runtimeName}`)
-}
-
-function requiredArg(values, name) {
-  const value = values[name]
-  if (!value) {
-    throw new Error(`Missing required option --${name}`)
-  }
-  return value
-}
-
-function parseArgs(values) {
-  const args = {}
-  for (let index = 0; index < values.length; index++) {
-    const value = values[index]
-    if (!value.startsWith('--')) {
-      throw new Error(`Unexpected argument: ${value}`)
-    }
-    const key = value.slice(2)
-    const next = values[index + 1]
-    if (!next || next.startsWith('--')) {
-      args[key] = 'true'
-    } else {
-      args[key] = next
-      index++
-    }
-  }
-  return args
 }

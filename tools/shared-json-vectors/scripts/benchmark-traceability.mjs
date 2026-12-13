@@ -11,6 +11,8 @@
  * module gives with its evidence, beside what is wrong with the document.
  */
 
+import { compareText } from './compare-text.mjs'
+
 /** Where the document is committed below the suite root. */
 export const BENCHMARK_DOCUMENT = 'benchmark-traceability-v0.json'
 
@@ -33,17 +35,6 @@ const BOUNDARY_ID = /^[a-z][a-z0-9-]*\/\d+$/
 const CASE_ID = /^[a-z0-9-]+(?:\/[a-z0-9-]+)+$/
 const TEST_PATH = /^[a-z][a-z0-9_]*(?:::[a-z_][a-z0-9_]*)+$/
 const COMMAND = /^(?:cargo|vp) [\x20-\x7E]+$/
-
-/**
- * Compares two strings by their UTF-8 bytes.
- *
- * @param left - One string.
- * @param right - The other.
- * @returns Their order.
- */
-function byBytes(left, right) {
-  return Buffer.compare(Buffer.from(left), Buffer.from(right))
-}
 
 /**
  * Whether a value is an object with exactly these members.
@@ -102,7 +93,7 @@ function smokeOf(pairs, smoke) {
   const commands = pairs.map(pair =>
     pair.endsWith('_peak_live_memory') ? smoke.memory : smoke.duration
   )
-  return [...new Set(commands)].sort(byBytes)
+  return [...new Set(commands)].sort(compareText)
 }
 
 /**
@@ -118,7 +109,7 @@ function evidenceProblem(evidence, measuring) {
   if (!isList(evidence, item => TEST_PATH.test(item) || COMMAND.test(item))) {
     return 'is no list of distinct test paths and commands'
   }
-  if (!evidence.every((item, index) => index === 0 || byBytes(evidence[index - 1], item) < 0)) {
+  if (!evidence.every((item, index) => index === 0 || compareText(evidence[index - 1], item) < 0)) {
     return 'is not in byte order'
   }
   const commands = evidence.filter(item => COMMAND.test(item))

@@ -15,12 +15,12 @@
  * source. It does not read the design document.
  */
 
-import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
+import { fileDigest, pinned } from './digests.mjs'
 import { digest as semanticDigest } from './framing.mjs'
 import { BOOTSTRAP_GROUPS, POLICY_GROUPS } from './resolution-bounds.mjs'
 
@@ -110,30 +110,6 @@ const MARKER_REASONS = [
 
 const failures = []
 const fail = message => failures.push(message)
-
-/**
- * Hash bytes and present the digest as the repository writes digests.
- *
- * @param bytes - The bytes.
- * @returns `sha256:` and 64 lowercase hexadecimal digits.
- */
-function fileDigest(bytes) {
-  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`
-}
-
-/**
- * Read one digest the crate pins out of a module's source.
- *
- * @param source - The module's source text.
- * @param name - The constant's name.
- * @returns The digest, or undefined when it is not there.
- */
-function pinned(source, name) {
-  const match = source.match(
-    new RegExp(`pub\\(crate\\) const ${name}: &str =\\s*"(sha256:[0-9a-f]{64})";`)
-  )
-  return match?.[1]
-}
 
 /**
  * Pin a specification or an authority at revision `"0"`.

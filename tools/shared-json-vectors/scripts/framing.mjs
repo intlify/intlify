@@ -24,7 +24,7 @@ const TAG = {
  * @param value - Length or element count to encode.
  * @returns The eight-byte big-endian encoding.
  */
-function u64(value) {
+export function u64(value) {
   const bytes = Buffer.alloc(8)
   bytes.writeBigUInt64BE(BigInt(value))
   return bytes
@@ -37,7 +37,7 @@ function u64(value) {
  * @param payload - The already encoded payload bytes.
  * @returns The complete frame.
  */
-function frame(tag, payload) {
+export function frame(tag, payload) {
   return Buffer.concat([Buffer.from([tag]), u64(payload.length), payload])
 }
 

@@ -15,6 +15,7 @@ import {
   NATIVE_TARGETS,
   resolveNativeTarget
 } from '../packages/cli/bin/intlify.mjs'
+import { assertEqual } from './lib/assert-equal.mjs'
 
 const workspaceRoot = fileURLToPath(new URL('..', import.meta.url))
 const cliPackageRoot = join(workspaceRoot, 'packages', 'cli')
@@ -790,14 +791,6 @@ async function run(commandName, args, options = {}) {
 function assertStdoutEquals(result, expectedVersion) {
   assertEqual(result.stdout, `${expectedVersion}\n`, 'CLI version output')
   assertEqual(result.stderr, '', 'CLI stderr')
-}
-
-function assertEqual(actual, expected, label) {
-  if (actual !== expected) {
-    throw new Error(
-      `${label} mismatch: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
-    )
-  }
 }
 
 function assertJsonEqual(actual, expected, label) {

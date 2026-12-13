@@ -1,3 +1,4 @@
+import { assertArray, assertObject, assertString } from '../bench-assert.mjs'
 import { RESOURCE_BENCHMARK_PHASES } from './benchmark-phases.mjs'
 
 export const RESOURCE_BENCH_RESULT_SCHEMA_VERSION = '0'
@@ -214,24 +215,6 @@ function assertMemoryGrowthChecks(checks, measuredSamples) {
     if (!observed.has(key)) {
       throw new Error(`/memoryGrowthChecks is missing ${key.replace('\0', '/')}`)
     }
-  }
-}
-
-function assertObject(value, pointer) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${pointer} must be an object`)
-  }
-}
-
-function assertArray(value, pointer) {
-  if (!Array.isArray(value)) {
-    throw new Error(`${pointer} must be an array`)
-  }
-}
-
-function assertString(value, pointer) {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`${pointer} must be a non-empty string`)
   }
 }
 

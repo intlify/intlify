@@ -17,6 +17,9 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { frame, u64 } from './framing.mjs'
+import { repeatedMember } from './strict-json.mjs'
+
 const here = dirname(fileURLToPath(import.meta.url))
 const vectorsPath = resolve(here, '../../../crates/intlify_config/fixtures/snapshot/vectors.json')
 
@@ -59,18 +62,6 @@ const LARGEST = 9007199254740991
 const TAG = { null: 1, false: 2, true: 3, string: 4, array: 5, object: 6, number: 7, marker: 8 }
 
 /**
- * Encode an unsigned 64-bit integer, big-endian.
- *
- * @param value - Length, count, or witness to encode.
- * @returns The eight-byte big-endian encoding.
- */
-function u64(value) {
-  const bytes = Buffer.alloc(8)
-  bytes.writeBigUInt64BE(BigInt(value))
-  return bytes
-}
-
-/**
  * The shortest decimal that reads back as a binary64 value, without an
  * exponent, as the Rust crate writes a number.
  *
@@ -85,57 +76,6 @@ function decimal(number) {
   }
   const [, sign, lead, rest = '', power] = small
   return `${sign}0.${'0'.repeat(Number(power) - 1)}${lead}${rest}`
-}
-
-/**
- * Refuse a member named twice in one object of a JSON text, whose earlier
- * value JSON.parse would drop unseen.
- *
- * @param text - A JSON text that JSON.parse accepts.
- */
-function rejectRepeatedMembers(text) {
-  // The names of each open object, and null for each open array.
-  const open = []
-  let name = false
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (char === '"') {
-      let end = index + 1
-      while (text[end] !== '"') {
-        end += text[end] === '\\' ? 2 : 1
-      }
-      const names = open.at(-1)
-      if (names instanceof Set && name) {
-        const member = JSON.parse(text.slice(index, end + 1))
-        if (names.has(member)) {
-          throw new Error(`a member is named twice in one object: ${JSON.stringify(member)}`)
-        }
-        names.add(member)
-        name = false
-      }
-      index = end
-    } else if (char === '{') {
-      open.push(new Set())
-      name = true
-    } else if (char === '[') {
-      open.push(null)
-    } else if (char === '}' || char === ']') {
-      open.pop()
-    } else if (char === ',') {
-      name = open.at(-1) instanceof Set
-    }
-  }
-}
-
-/**
- * Frame one payload as its tag, its byte length, and its bytes.
- *
- * @param tag - The one-byte tag.
- * @param payload - The payload bytes.
- * @returns The frame.
- */
-function frame(tag, payload) {
-  return Buffer.concat([Buffer.from([tag]), u64(payload.length), payload])
 }
 
 /**
@@ -282,7 +222,10 @@ const vectors = JSON.parse(text)
 const failures = []
 const fail = message => failures.push(message)
 try {
-  rejectRepeatedMembers(text)
+  const repeated = repeatedMember(text)
+  if (repeated !== undefined) {
+    throw new Error(`a member is named twice in one object: ${JSON.stringify(repeated)}`)
+  }
 } catch (error) {
   fail(error.message)
 }

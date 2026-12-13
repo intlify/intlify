@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { firstNonEmpty, readPositiveIntegerEnv } from './lib/inputs.mjs'
+import { run } from './lib/run.mjs'
+
 const { packageNames: selectedPackageNames, tag: explicitTag } = parseCliArgs(process.argv.slice(2))
 const tag = firstNonEmpty(explicitTag, process.env.TAG, process.env.GITHUB_REF_NAME)
 if (!tag?.startsWith('v')) {
@@ -166,32 +169,4 @@ async function waitForPackage(packageName, packageVersion) {
     await new Promise(resolve => setTimeout(resolve, npmAvailabilityDelayMs))
   }
   throw new Error(`${packageName}@${packageVersion} is not available on npm`)
-}
-
-function run(commandName, commandArgs, options) {
-  const result = spawnSync(commandName, commandArgs, {
-    ...options,
-    stdio: 'inherit',
-    shell: process.platform === 'win32'
-  })
-  if (result.status !== 0) {
-    throw new Error(`${commandName} ${commandArgs.join(' ')} failed`)
-  }
-}
-
-function readPositiveIntegerEnv(name, fallback) {
-  const rawValue = process.env[name]
-  if (rawValue == null || rawValue === '') {
-    return fallback
-  }
-
-  const value = Number(rawValue)
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`${name} must be a positive integer`)
-  }
-  return value
-}
-
-function firstNonEmpty(...values) {
-  return values.find(value => value != null && value !== '')
 }

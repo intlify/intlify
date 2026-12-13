@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { JsonNumber, parseJson, readNumber } from './json-number.mjs'
 import {
   evaluate,
   normalizeReference,
@@ -130,31 +131,6 @@ const problems = []
  */
 function problem(message) {
   problems.push(message)
-}
-
-/**
- * Read a JSON number as `sign * digits * 10^exponent`, the digits without a
- * leading or trailing zero.
- *
- * @param text - The number's text.
- * @returns The number, or null when the text is not a JSON number.
- */
-function readNumber(text) {
-  const match = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(text)
-  if (match === null) {
-    return null
-  }
-  const [, minus, whole, fraction = '', written = '0'] = match
-  const significant = (whole + fraction).replace(/^0+/, '')
-  if (significant === '') {
-    return { sign: 0, digits: '', exponent: 0n }
-  }
-  const digits = significant.replace(/0+$/, '')
-  return {
-    sign: minus === '-' ? -1 : 1,
-    digits,
-    exponent: BigInt(written) - BigInt(fraction.length) + BigInt(significant.length - digits.length)
-  }
 }
 
 /**
@@ -299,36 +275,6 @@ function isMultiple(number, divisor) {
     return false
   }
   return digits % (by * 10n ** -shift) === 0n
-}
-
-/** A JSON number as its text spelled it. */
-class JsonNumber {
-  /**
-   * Read a number's text.
-   *
-   * @param source - The number's text.
-   */
-  constructor(source) {
-    this.number = readNumber(source)
-  }
-}
-
-/**
- * Parse JSON text, keeping each number's text.
- *
- * @param text - The JSON text.
- * @returns The value, with each number a `JsonNumber`.
- */
-function parseJson(text) {
-  return JSON.parse(text, (_name, value, context) => {
-    if (typeof value !== 'number') {
-      return value
-    }
-    if (context?.source === undefined) {
-      throw new Error('JSON.parse does not give the source text of numbers')
-    }
-    return new JsonNumber(context.source)
-  })
 }
 
 /**
