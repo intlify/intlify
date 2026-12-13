@@ -15,7 +15,7 @@
 //! bytes, and a validation whose schema or instance cannot be decoded counts
 //! no pairs.
 //!
-//! What 015 leaves open is read as plan 025 records it: a bound without
+//! What 015 leaves open is read this way: a bound without
 //! `Single` in its name is a total over the input; a declared tuple is not an
 //! artifact, so it counts only as the instance of its envelope schema's
 //! validation; bytes supplied for a `schemaVersion` the set does not map are a
@@ -570,9 +570,9 @@ mod tests {
         assert_eq!(first_exceeded(&totals, &root().admission().bounds), None);
     }
 
-    /// Bytes the set is given for a `schemaVersion` it does not map count as
-    /// a submitted schema artifact, which no validation reads (plan 025's
-    /// #125), and a declared tuple counts only as its validation's instance.
+    /// Bytes the set is given for a `schemaVersion` it does not map count as a
+    /// submitted schema artifact, which no validation reads, and a declared
+    /// tuple counts only as its validation's instance.
     #[test]
     fn each_scope_counts_what_construction_is_given_for_it() {
         let before = totals(root(), &committed());

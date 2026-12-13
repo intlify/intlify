@@ -15,22 +15,15 @@
 //! group's owner is a unit of Phase 2, which [`super::structural_admission`]
 //! records.
 //!
-//! The semantic phases start from the declaration Phase 3 provisionally
-//! selected once structural admission admitted its boundary and its
-//! `resourceLimits` reference, whatever else of it or of the root it rejected
-//! (plan 025 interpretation #218), and read each of its
-//! fields on its own ([`super::declaration_fields`]), from what each
-//! candidate left at its value ([`super::value_admissions`]): a value
-//! structural admission did not admit, whether a field, a map entry, an array
-//! element, or a `policies` slot, holds back only the checks that read it,
-//! with its Findings as their causes, and its siblings continue.
-//! Without a selection, each check that reads the declaration, or the Policy
-//! its reference selects, is not evaluated with what held the selection back,
-//! while Phase 4 still checks the collection under the capability.
-//! Profile projection waits on the whole root. What the entry
-//! returns is crate-private semantic state, not a `LocalizationProjectProfile`,
-//! a checked or blocked outcome, or Resolution Evidence. The profile
-//! projection is 015's Implementation Phase 5.
+//! The semantic phases start from the declaration Phase 3 provisionally selected once structural admission admitted its
+//! boundary and its `resourceLimits` reference, whatever else of it or of the root it rejected, and read each of its fields on
+//! its own ([`super::declaration_fields`]), from what each candidate left at its value ([`super::value_admissions`]): a value
+//! structural admission did not admit, whether a field, a map entry, an array element, or a `policies` slot, holds back only
+//! the checks that read it, with its Findings as their causes, and its siblings continue. Without a selection, each check that
+//! reads the declaration, or the Policy its reference selects, is not evaluated with what held the selection back, while Phase
+//! 4 still checks the collection under the capability. Profile projection waits on the whole root. What the entry returns is
+//! crate-private semantic state, not a `LocalizationProjectProfile`, a checked or blocked outcome, or Resolution Evidence. The
+//! profile projection is 015's Implementation Phase 5.
 //!
 //! [`invoke_file`] runs one file entry's invocation from Phase 0: Phase 1 over
 //! the file, Phases 2 and 3 over the value it admits, and these phases over
@@ -715,17 +708,16 @@ pub(crate) struct Invoked<'s, Id> {
 }
 
 /// One file entry's invocation over `evaluation`: Phase 0, then Phase 1 over
-/// `file` under `limits` and under the capability's path bounds, the ones
-/// path admission applies (plan 025 decision #299), Phase 2 over the value
-/// Phase 1 admits with `schema` under `structural`, Phase 3 selecting
-/// `selector`'s declaration, and the semantic phases over the configuration,
-/// or, without a declaration Phase 3 selected, over the causes of its
-/// absence. Without a value there is no Shared projection and so
-/// no semantic state. The selector's final projection authority is
-/// the one Phase 4 fixed, or the capability's without a value, and the
-/// Profile IDs it may name are those the root's `profiles` object declares,
-/// none without a value. `value` receives the canonical
-/// tree of the value Phase 1 admits, and stays as it was without one.
+/// `file` under `limits` and under the capability's path bounds, the ones path
+/// admission applies, Phase 2 over the value Phase 1 admits with `schema` under
+/// `structural`, Phase 3 selecting `selector`'s declaration, and the semantic
+/// phases over the configuration, or, without a declaration Phase 3 selected,
+/// over the causes of its absence. Without a value there is no Shared
+/// projection and so no semantic state. The selector's final projection
+/// authority is the one Phase 4 fixed, or the capability's without a value, and
+/// the Profile IDs it may name are those the root's `profiles` object declares,
+/// none without a value. `value` receives the canonical tree of the value Phase
+/// 1 admits, and stays as it was without one.
 ///
 /// # Errors
 ///
@@ -915,11 +907,11 @@ where
         held(project_profile.as_ref()),
     )?;
     // Phase 3 records its checks whatever Phase 2 admitted, with its causes
-    // where it admitted nothing. The semantic phases read the
-    // declaration it selects once structural admission admitted its boundary
-    // and its `resourceLimits` reference, whatever else of it or of the root
-    // it rejected (plan 025 interpretation #218), and without one each check
-    // that reads the declaration waits on the causes.
+    // where it admitted nothing. The semantic phases read the declaration it
+    // selects once structural admission admitted its boundary and its
+    // `resourceLimits` reference, whatever else of it or of the root it
+    // rejected, and without one each check that reads the declaration waits on
+    // the causes.
     let selection = select_profile(
         evaluation,
         entry,
@@ -5682,12 +5674,12 @@ pub(super) mod tests {
         }
     }
 
-    /// An edit that breaks the structure of a declaration the selector does
-    /// not select gives a new outcome, blocked on that declaration's one
-    /// structural Finding with a complete bundle, and composes nothing of it
-    /// into the selected declaration: every Shared record of the checks after
-    /// structural admission is the one the configuration gives while the
-    /// other declaration is valid (plan 025 decision #212).
+    /// An edit that breaks the structure of a declaration the selector does not
+    /// select gives a new outcome, blocked on that declaration's one structural
+    /// Finding with a complete bundle, and composes nothing of it into the
+    /// selected declaration: every Shared record of the checks after structural
+    /// admission is the one the configuration gives while the other declaration
+    /// is valid.
     #[test]
     fn breaking_an_unselected_declaration_blocks_without_composing_it() {
         use crate::resolver::outcome::tests::{identity, reporting, shown, Owned};
@@ -5728,12 +5720,10 @@ pub(super) mod tests {
         assert_eq!(broken, valid);
     }
 
-    /// A structural failure inside the selected declaration holds back only
-    /// the checks that read its field, with its Finding as their cause, while
-    /// the semantic phases read the declaration's other fields (plan 025
-    /// interpretation #218).
-    /// Profile projection still waits on
-    /// the whole root.
+    /// A structural failure inside the selected declaration holds back only the
+    /// checks that read its field, with its Finding as their cause, while the
+    /// semantic phases read the declaration's other fields. Profile projection
+    /// still waits on the whole root.
     #[test]
     fn a_failure_inside_the_selected_declaration_holds_back_only_what_reads_it() {
         let mut inputs = Inputs::complete();
@@ -5821,7 +5811,7 @@ pub(super) mod tests {
 
     /// One policy slot that fails, or is missing, has no canonical bytes: its
     /// byte checks wait on its Finding, an independent slot's are evaluated,
-    /// and the selection is confirmed (plan 025 decision #342).
+    /// and the selection is confirmed.
     #[test]
     fn a_policy_slot_that_fails_leaves_the_selection_confirmed() {
         let (trust, approval) = (slot(PolicySlot::Trust), slot(PolicySlot::Approval));
@@ -5841,7 +5831,7 @@ pub(super) mod tests {
 
     /// A failure in a target's field other than `profile` is no failure of a
     /// reference, and one target's `profile` that fails leaves the other's
-    /// checked (plan 025 decision #342).
+    /// checked.
     #[test]
     fn a_target_that_fails_leaves_the_selection_confirmed() {
         confirmed_beside(
@@ -5978,7 +5968,7 @@ pub(super) mod tests {
 
     /// A missing project default holds back only what needs it: the target
     /// locale Phase 7 finds invalid is a Finding beside it, and the default's
-    /// own checks are named and wait on it (plan 025 interpretation #252).
+    /// own checks are named and wait on it.
     #[test]
     fn a_missing_default_leaves_an_invalid_target_locale_found() {
         use crate::resolver::locales::fixtures::rejected;
@@ -7459,11 +7449,11 @@ pub(super) mod tests {
         }
     }
 
-    /// Either entry's Phase 1 reads the path bounds of the capability that
-    /// path admission reads: under a tight `maxLogicalPathSegments`, a string
-    /// past a tight single-string bound too deep for it keeps no projected
-    /// path, and path admission leaves each candidate's primary Evidence as
-    /// it would have left the projected one (plan 025 decision #299).
+    /// Either entry's Phase 1 reads the path bounds of the capability that path
+    /// admission reads: under a tight `maxLogicalPathSegments`, a string past a
+    /// tight single-string bound too deep for it keeps no projected path, and
+    /// path admission leaves each candidate's primary Evidence as it would have
+    /// left the projected one.
     #[test]
     fn phase_1_reads_the_path_bounds_path_admission_applies() {
         let single = BoundId {
@@ -7560,10 +7550,9 @@ pub(super) mod tests {
         }
     }
 
-    /// A member `policies` does not declare is in no slot, so every reference
-    /// is still resolved, while both groups of the object wait on its Finding,
-    /// as the groups of `localeNegotiation` and `coverage` do (plan 025 interpretations #346,
-    /// #347).
+    /// A member `policies` does not declare is in no slot, so every reference is still
+    /// resolved, while both groups of the object wait on its Finding, as the groups of
+    /// `localeNegotiation` and `coverage` do.
     #[test]
     fn an_undeclared_policies_member_holds_back_no_reference() {
         let mut inputs = Inputs::complete();
@@ -7585,9 +7574,9 @@ pub(super) mod tests {
         });
     }
 
-    /// Without a selection each `policies` slot still names its reference's
-    /// units, which wait on what held the selection back, while no unit is
-    /// made up for a target, whose key only the declaration holds (plan 025 interpretation #220).
+    /// Without a selection each `policies` slot still names its reference's units, which wait on
+    /// what held the selection back, while no unit is made up for a target, whose key only the
+    /// declaration holds.
     #[test]
     fn without_a_selection_each_slot_records_its_reference_units() {
         let mut inputs = Inputs::complete();
@@ -7971,8 +7960,8 @@ pub(super) mod tests {
                 );
             }
         }
-        // Structural admission has units only where a value occurs (plan 025
-        // interpretation #207), so an edit moves those of its own value.
+        // Structural admission has units only where a value occurs, so an edit
+        // moves those of its own value.
         let semantic = complete
             .keys()
             .filter(|unit| unit.phase > Phase::ProfileSelection);

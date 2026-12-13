@@ -293,9 +293,9 @@ pub(crate) struct RedactedToken {
 }
 
 impl RedactedToken {
-    /// A token as long as every token without a collision ordinal, which
-    /// measures a path before tokens are assigned: path admission comes before
-    /// token generation, so a path's bytes never count an ordinal (plan 025 interpretation #234).
+    /// A token as long as every token without a collision ordinal, which measures a path before
+    /// tokens are assigned: path admission comes before token generation, so a path's bytes never
+    /// count an ordinal.
     pub(crate) const fn measuring() -> Self {
         Self {
             digest: [0; 32],
@@ -1883,8 +1883,7 @@ mod tests {
         }
     }
 
-    /// Subjects with one record build one token record (plan 025
-    /// interpretation #239).
+    /// Subjects with one record build one token record.
     #[test]
     fn subjects_with_one_record_build_one_token_record() {
         let subjects = [

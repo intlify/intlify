@@ -16,10 +16,10 @@
 //! A stale set or a resolver defect is a benchmark failure.
 //!
 //! The semantic checksum covers the Shared projection, and the profile view
-//! with each binding's tuple and `C(member)` when the replay has them, in
-//! the shared domain: never the Resolver Construction Identity, which Shared
+//! with each binding's tuple and `C(member)` when the replay has them, in the
+//! shared domain: never the Resolver Construction Identity, which Shared
 //! Resolution Evidence does not hold, nor Entry evidence, which a replay has
-//! none of (plan 025 decision #316).
+//! none of.
 
 use crate::construction::resolver::ConstructedResolver;
 use crate::construction::root::ConstructionRoot;
@@ -192,8 +192,7 @@ impl ReplayCounts {
     }
 }
 
-/// The replay result's shared domain, and no entry domain (plan 025
-/// decision #316).
+/// The replay result's shared domain, and no entry domain.
 pub(in crate::benchmark) fn observe(resolved: &Resolved) -> Result<Observation, OutputFailure> {
     let retained = resolved
         .result
@@ -274,10 +273,9 @@ mod tests {
         }
     }
 
-    /// plan 025 decision #316: a replay holds and frames
-    /// what the invocation whose set it replays predicts of it: that
-    /// outcome's Shared projection and its profile view and bindings, with
-    /// no entry domain.
+    /// A replay holds and frames what the invocation whose set it replays
+    /// predicts of it: that outcome's Shared projection and its profile view
+    /// and bindings, with no entry domain.
     #[test]
     fn a_replay_frames_what_the_invocation_of_its_set_predicts() {
         for (recipe, _) in RECIPES {
@@ -334,12 +332,11 @@ mod tests {
         prepared
     }
 
-    /// plan 025 decision #316: each declared replay
-    /// frames what the invocation whose set it replays predicts of it: that
-    /// outcome's Shared projection, and the profile view and bindings of the
-    /// checked invocation of the example, the outcome's own but when an
-    /// Entry-domain bound withheld them. That invocation is blocked, yet its
-    /// replay has them, and frames what the example's does.
+    /// Each declared replay frames what the invocation whose set it replays
+    /// predicts of it: that outcome's Shared projection, and the profile view
+    /// and bindings of the checked invocation of the example, the outcome's own
+    /// but when an Entry-domain bound withheld them. That invocation is
+    /// blocked, yet its replay has them, and frames what the example's does.
     #[test]
     fn each_declared_replay_frames_what_the_invocation_of_its_set_predicts() {
         let checked = declared(ReplayRecipe::Storefront);
@@ -437,10 +434,10 @@ mod tests {
         assert!(!input.contains("Submitted") && !input.contains("RawInvocation"));
     }
 
-    /// plan 025 decision #316: the codec frames, under its own
-    /// name, the Shared projection, then the profile view and each binding's
-    /// tuple and body behind their flag, and no Resolver Construction
-    /// Identity; a replay without the profile frames the flag alone.
+    /// The codec frames, under its own name, the Shared projection, then the
+    /// profile view and each binding's tuple and body behind their flag, and no
+    /// Resolver Construction Identity; a replay without the profile frames the
+    /// flag alone.
     #[test]
     fn a_replay_is_framed_as_the_codec_spells_it() {
         let resolved = file(R::Storefront).resolve();
@@ -478,8 +475,8 @@ mod tests {
         assert_eq!(observe(&resolved), Ok(framed));
     }
 
-    /// Plan 025 decision #316: the shared domain tells apart the Shared
-    /// projection, the profile, each binding, and its body.
+    /// The shared domain tells apart the Shared projection, the profile, each
+    /// binding, and its body.
     #[test]
     fn every_part_of_the_result_is_observed() {
         let resolved = file(R::Storefront).resolve();

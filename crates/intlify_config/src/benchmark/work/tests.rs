@@ -1124,10 +1124,9 @@ fn entry_candidate(
 }
 
 /// Each fact of the Entry projection stage's work, counted again from what
-/// `output`'s Entry domain committed and what the complete invocation
-/// counted, each in its bound's unit: `None` for
-/// the four counts over what path admission leaves when a path past its bound
-/// ended the count before them (plan 025 decisions #232 and #265).
+/// `output`'s Entry domain committed and what the complete invocation counted,
+/// each in its bound's unit: `None` for the four counts over what path
+/// admission leaves when a path past its bound ended the count before them.
 fn recounted(output: &Output) -> Vec<(WorkKind, Option<u64>)> {
     use crate::construction::registry::check::RecordKind;
 
@@ -1286,12 +1285,11 @@ fn the_entry_evidence_work_counts_what_the_stage_committed() {
     }
 }
 
-/// Only a path a record cannot do without ends the complete invocation's
-/// count before what path admission leaves; a path a record can do without
-/// is left absent instead (plan 025 decisions #232, #265, and #296).
-/// In each path bound's first-over case the four counts over what path
-/// admission leaves are unavailable for that reason, the largest path is
-/// still the input's, and the Entry domain's counts are what the run
+/// Only a path a record cannot do without ends the complete invocation's count
+/// before what path admission leaves; a path a record can do without is left
+/// absent instead. In each path bound's first-over case the four counts over
+/// what path admission leaves are unavailable for that reason, the largest path
+/// is still the input's, and the Entry domain's counts are what the run
 /// committed: nothing, as the domain exhausts at its first unit. The file
 /// without a value carries only Logical input paths, so one under its largest
 /// leaves its Entry domain whole and all four counts exact.

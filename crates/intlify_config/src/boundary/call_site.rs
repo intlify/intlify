@@ -290,13 +290,13 @@ impl AdmittedCallSite {
     }
 }
 
-/// Two sidecars are equal by value, as invocation staleness compares them:
-/// the pair, the mark, the locator, the source, and the same
-/// mappings, in canonical order, to the same candidates. A candidate keeps
-/// the numbers the binding read, so its coordinates compare as numbers: `-0`
-/// equals `+0`, as Portable JSON Numbers have it, and NaN equals NaN, so a
-/// sidecar equals itself (plan 025 decision #306). The pattern names every
-/// field, so a part added to the sidecar fails to compile here.
+/// Two sidecars are equal by value, as invocation staleness compares them: the
+/// pair, the mark, the locator, the source, and the same mappings, in canonical
+/// order, to the same candidates. A candidate keeps the numbers the binding
+/// read, so its coordinates compare as numbers: `-0` equals `+0`, as Portable
+/// JSON Numbers have it, and NaN equals NaN, so a sidecar equals itself. The
+/// pattern names every field, so a part added to the sidecar fails to compile
+/// here.
 impl PartialEq for AdmittedCallSite {
     fn eq(&self, other: &Self) -> bool {
         let Self {

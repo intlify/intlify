@@ -6,18 +6,16 @@
 //!
 //! Finalization only orders. Every record keeps the owner and bytes its slice
 //! committed it with, and no record is added, dropped, or moved to the other
-//! domain. A projection holds its records record kind by
-//! record kind, in 015's order of record kinds, and each kind's
-//! records in canonical order. The slices commit unit by unit in canonical
-//! unit order, so their order is already canonical for every kind but the
-//! evidence index: Findings in their total order and occurrences in theirs,
-//! Shared-unavailability causes by the Finding Keys they
-//! name, statuses and semantic dependencies by their owners, and
-//! the decision table's records and the dependency records of one owner in
-//! the order their slice holds them (plan 025 interpretation #244).
-//! A slice holds an index
-//! record for each Evidence it is the first to refer to, so the domain's
-//! index is reordered by the Evidence comparisons (plan 025 interpretation #250).
+//! domain. A projection holds its records record kind by record kind, in 015's
+//! order of record kinds, and each kind's records in canonical order. The slices
+//! commit unit by unit in canonical unit order, so their order is already
+//! canonical for every kind but the evidence index: Findings in their total order
+//! and occurrences in theirs, Shared-unavailability causes by the Finding Keys
+//! they name, statuses and semantic dependencies by their owners, and the
+//! decision table's records and the dependency records of one owner in the order
+//! their slice holds them. A slice holds an index record for each Evidence it is
+//! the first to refer to, so the domain's index is reordered by the Evidence
+//! comparisons.
 //!
 //! A domain that a bound exhausted also holds its terminal Finding and terminal
 //! state, which take its reserved slots rather than being records of a slice,
@@ -423,9 +421,9 @@ mod tests {
         }
     }
 
-    /// The index takes the Evidence comparisons, not the order of the slices
-    /// that first referred to each Evidence, which differ for at least one of
-    /// the invocations; each Evidence has one index record (plan 025 interpretation #250).
+    /// The index takes the Evidence comparisons, not the order of the slices that first
+    /// referred to each Evidence, which differ for at least one of the invocations; each
+    /// Evidence has one index record.
     #[test]
     fn the_evidence_index_takes_the_evidence_order() {
         let mut reordered = false;
@@ -447,7 +445,7 @@ mod tests {
     /// several units own: Findings in their total order, occurrences by
     /// Finding, primary Evidence, and ordinal, and statuses, causes, and
     /// semantic dependencies by their owners, with every kind's order checked
-    /// over at least two records (plan 025 interpretation #244).
+    /// over at least two records.
     #[test]
     fn the_kinds_several_units_own_come_in_their_canonical_order() {
         let mut checked = BTreeSet::new();

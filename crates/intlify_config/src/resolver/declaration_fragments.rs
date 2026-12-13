@@ -31,12 +31,11 @@ use super::value_admissions::ValueAdmissions;
 /// The members of an object, by name.
 type Members = BTreeMap<String, ObjectMember>;
 
-/// The `policies` object slot by slot: each slot's reference or why it has
-/// none, so that one that failed holds back no other, with no entry for an
-/// admitted `null`, the explicit absence of a reference; and
-/// whether the object itself passed apart from its slots. An undeclared
-/// member is a failure of the object and in no slot, so it stops no
-/// reference, while both semantic groups of the object wait on it (plan 025 interpretation #346).
+/// The `policies` object slot by slot: each slot's reference or why it has none, so that one that
+/// failed holds back no other, with no entry for an admitted `null`, the explicit absence of a
+/// reference; and whether the object itself passed apart from its slots. An undeclared member is
+/// a failure of the object and in no slot, so it stops no reference, while both semantic groups
+/// of the object wait on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PolicySlots<Policy> {
     pub(crate) slots: Vec<(PolicySlot, Admitted<Policy>)>,

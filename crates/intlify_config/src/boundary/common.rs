@@ -10,18 +10,17 @@
 //! Capability. A binding submits each in its typed input slot, which fixes one
 //! Safe Origin Kind, with its candidate for that kind beside the value.
 //!
-//! The capability is admitted first, because every other value's boundary
-//! reads its `inputBoundary` bounds. When it is refused, those
-//! boundaries are not evaluated, and their values yield no result. Every
-//! origin is admitted whatever happens to the values, since its boundary reads
-//! no bound, and every value is admitted whatever happens to its origin. The
-//! step yields the complete admitted set, or every failure, each the typed
-//! result of one boundary: in the rank of the Safe Origin Kind its slot fixes,
-//! and within one slot an origin failure before a value failure. A refused
-//! set still yields the capability when its own boundary admitted it, since
-//! the entry step's bound-reading boundaries go unevaluated only when the
-//! capability is refused (plan 025 decision #304). The
-//! construction-identity reference and the Entry Admission Input Set are
+//! The capability is admitted first, because every other value's boundary reads
+//! its `inputBoundary` bounds. When it is refused, those boundaries are not
+//! evaluated, and their values yield no result. Every origin is admitted
+//! whatever happens to the values, since its boundary reads no bound, and every
+//! value is admitted whatever happens to its origin. The step yields the
+//! complete admitted set, or every failure, each the typed result of one
+//! boundary: in the rank of the Safe Origin Kind its slot fixes, and within one
+//! slot an origin failure before a value failure. A refused set still yields
+//! the capability when its own boundary admitted it, since the entry step's
+//! bound-reading boundaries go unevaluated only when the capability is refused.
+//! The construction-identity reference and the Entry Admission Input Set are
 //! admitted outside this step, and the Verification Input assertion is the
 //! trusted setup path's parameter beside the set, not one of its components.
 

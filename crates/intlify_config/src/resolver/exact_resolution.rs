@@ -14,10 +14,10 @@
 //! Target ID map's `maxTargetProfiles` and the key's `maxTargetIdBytes`.
 //!
 //! When every present reference names its artifact, the resolution also makes
-//! the Resolved Profile Artifact Bindings, kept as Phase 3's internal sidecar
-//! (plan 022 #13). 015 derives them in profile projection (Phase 14) from the
-//! checked profile's references; until that phase exists they come from this
-//! resolution, and nothing projects them to a consumer.
+//! the Resolved Profile Artifact Bindings, kept as Phase 3's internal sidecar.
+//! 015 derives them in profile projection (Phase 14) from the checked profile's
+//! references; until that phase exists they come from this resolution, and
+//! nothing projects them to a consumer.
 //!
 //! A reference that names nothing is observed at the reference in the
 //! declaration, beside what it was compared with: nothing when it

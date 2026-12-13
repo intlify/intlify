@@ -2467,7 +2467,7 @@
         },
         {
           "const": "blocked",
-          "description": "The example without its project default and with an invalid target\nlocale: blocking Findings after materialization, neither of which\nholds the other back (plan 025 interpretation #252).",
+          "description": "The example without its project default and with an invalid target\nlocale: blocking Findings after materialization, neither of which holds\nthe other back.",
           "type": "string"
         },
         {
@@ -2477,17 +2477,17 @@
         },
         {
           "const": "malformed",
-          "description": "The example's file without its last byte, which is no JSON: no value,\nso no unit reports into the Shared domain (plan 025 decision #260).",
+          "description": "The example's file without its last byte, which is no JSON: no value, so\nno unit reports into the Shared domain.",
           "type": "string"
         },
         {
           "const": "truncated",
-          "description": "The example under a Shared `maxRecords` its Shared records outgrow:\nthe Shared domain is exhausted, so the bundle is incomplete and the\noutcome blocked (plan 025 decision #262).",
+          "description": "The example under a Shared `maxRecords` its Shared records outgrow: the\nShared domain is exhausted, so the bundle is incomplete and the outcome\nblocked.",
           "type": "string"
         },
         {
           "const": "inadmissible",
-          "description": "The example's file with its project default three times and a locale\nstring a lone surrogate: two Entry Findings, one of the duplicate\nmembers, whose two occurrences each relate the other two, and one of\nthe string that is no JSON-compatible value, and the statuses that\nwait on both name both as causes; no value (plan 025 decision #264).",
+          "description": "The example's file with its project default three times and a locale\nstring a lone surrogate: two Entry Findings, one of the duplicate\nmembers, whose two occurrences each relate the other two, and one of the\nstring that is no JSON-compatible value, and the statuses that wait on\nboth name both as causes; no value.",
           "type": "string"
         },
         {
@@ -4550,7 +4550,7 @@
       ]
     },
     "ReplayRecipe": {
-      "description": "A replay's recipes (plan 025 decisions #34 and #316): the set of the\nexample, whose replay has the profile; the Blocked recipe's, semantically\nblocked after materialization, whose replay has the Shared projection\nalone; and the example's under a capability whose `maxTokenInputs` the\nEntry scope's token inputs exceed and the Shared scope's are within,\nwhich withholds the invocation's profile but not the replay's.",
+      "description": "A replay's recipes: the set of the example, whose replay has the profile;\nthe Blocked recipe's, semantically blocked after materialization, whose\nreplay has the Shared projection alone; and the example's under a capability\nwhose `maxTokenInputs` the Entry scope's token inputs exceed and the Shared\nscope's are within, which withholds the invocation's profile but not the\nreplay's.",
       "enum": ["storefront", "blocked", "entry-withheld"],
       "type": "string"
     },

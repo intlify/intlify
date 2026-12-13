@@ -24,51 +24,44 @@
 //! because classifying invalid content as non-secret would expose arbitrary
 //! values; every other kind uses `none`.
 //!
-//! A row's prerequisites are the checks its units wait on: a
-//! unit waits on a check whose result it needs, and is not evaluated without
-//! it, or whose result alone names its subjects, and is then not recorded. A
-//! row lists, in row order, the checks it waits on that none of the others it
-//! lists already waits on: earlier rows, and rows of its own kind, whose units
-//! an earlier subject may run at any check rank, such as the path that contains
-//! a field; a row whose units wait on the same check of an earlier subject
-//! lists itself. A check under the admitted
-//! Resource Limit Policy waits on every Policy recheck. Entry
-//! admission's complete input waits along the stages of strict file entry: the
-//! parser's tokens on the file's bytes, strict JSON on the tokens, duplicate
-//! members and the JSON-compatible domain on strict JSON, and the five
-//! root-value bounds on both. Structural admission's schema selection waits
-//! along its checks, a `schemaVersion` member on an object root, its string on
-//! the member, and a supported schema on the string, and the analysis's measure
-//! on the supported schema. A check of a scope level's fields
-//! waits on the type check of the value that holds the field, or of the field's
-//! own value, and an identity map's key on its map's type check; an entry's
-//! value is typed under its map's type check, and the root under the analysis's
-//! measure. Profile selection counts the declarations once
-//! structural admission admitted the `profiles` object, and checks a declared
-//! Profile ID once it admitted the key, which alone names the ID's subject.
-//! The selector's bound waits on nothing; comparing the
-//! selector with the declarations waits on their count and on `profiles`
-//! holding one, its Profile ID admission on the bound, and its declaration on
-//! that admission. The kinds declared only list no
-//! prerequisite until their units exist. No row of a Shared phase lists a check of entry
-//! admission: without a value from entry admission there is no Shared
-//! projection, whose absence the entry's Findings explain, and the phase's
-//! first unit requires no check. Profile selection selects a
-//! declaration once structural admission admitted its boundary and its
-//! `resourceLimits` reference, and the later phases read its other fields one
-//! by one (plan 025 interpretation #218): a row of a
-//! later phase lists the structural checks of the fields its units read
-//! unless a check it lists already waits on them. The checks of the
-//! declaration's reference counts list those of `policies` and of the Target
-//! ID entries, which every check under the admitted Policy then waits on, and
-//! the group checks those of the Group ID entries. Without a selection, each
-//! check that reads the declaration or the Policy its reference selects waits
-//! on what held the selection back: the reference counts and the
-//! Resource Limit Policy's metadata scan list the selected Profile ID's bound,
-//! the selector naming a declaration, and the structural checks of the
-//! boundary and the reference fragment, which no check of profile selection
-//! reports, and every later check reaches them through these. Phase 4's checks
-//! of the collection under the capability read neither and list none.
+//! A row's prerequisites are the checks its units wait on: a unit waits on a check whose
+//! result it needs, and is not evaluated without it, or whose result alone names its
+//! subjects, and is then not recorded. A row lists, in row order, the checks it waits on
+//! that none of the others it lists already waits on: earlier rows, and rows of its own
+//! kind, whose units an earlier subject may run at any check rank, such as the path that
+//! contains a field; a row whose units wait on the same check of an earlier subject
+//! lists itself. A check under the admitted Resource Limit Policy waits on every Policy
+//! recheck. Entry admission's complete input waits along the stages of strict file
+//! entry: the parser's tokens on the file's bytes, strict JSON on the tokens, duplicate
+//! members and the JSON-compatible domain on strict JSON, and the five root-value bounds
+//! on both. Structural admission's schema selection waits along its checks, a
+//! `schemaVersion` member on an object root, its string on the member, and a supported
+//! schema on the string, and the analysis's measure on the supported schema. A check of
+//! a scope level's fields waits on the type check of the value that holds the field, or
+//! of the field's own value, and an identity map's key on its map's type check; an
+//! entry's value is typed under its map's type check, and the root under the analysis's
+//! measure. Profile selection counts the declarations once structural admission admitted
+//! the `profiles` object, and checks a declared Profile ID once it admitted the key,
+//! which alone names the ID's subject. The selector's bound waits on nothing; comparing
+//! the selector with the declarations waits on their count and on `profiles` holding
+//! one, its Profile ID admission on the bound, and its declaration on that admission.
+//! The kinds declared only list no prerequisite until their units exist. No row of a
+//! Shared phase lists a check of entry admission: without a value from entry admission
+//! there is no Shared projection, whose absence the entry's Findings explain, and the
+//! phase's first unit requires no check. Profile selection selects a declaration once
+//! structural admission admitted its boundary and its `resourceLimits` reference, and
+//! the later phases read its other fields one by one: a row of a later phase lists the
+//! structural checks of the fields its units read unless a check it lists already waits
+//! on them. The checks of the declaration's reference counts list those of `policies`
+//! and of the Target ID entries, which every check under the admitted Policy then waits
+//! on, and the group checks those of the Group ID entries. Without a selection, each
+//! check that reads the declaration or the Policy its reference selects waits on what
+//! held the selection back: the reference counts and the Resource Limit Policy's
+//! metadata scan list the selected Profile ID's bound, the selector naming a
+//! declaration, and the structural checks of the boundary and the reference fragment,
+//! which no check of profile selection reports, and every later check reaches them
+//! through these. Phase 4's checks of the collection under the capability read neither
+//! and list none.
 //!
 //! A row's Finding codes are those its units may report, a notice included,
 //! in 015's table order: what the resolver's checks report, and for the kinds
@@ -1323,13 +1316,11 @@ const fn prerequisite_ids(kind: SubjectKind) -> &'static [&'static [&'static str
         ],
         // The parser's tokens wait on the file's bytes and strict JSON on the
         // tokens; duplicate members need a syntactically parsed file, the
-        // JSON-compatible domain a parsed file or a Snapshot within its
-        // bounds, which read the admitted Snapshot alone, and the root-value
-        // bounds measure the root that entry materializes, so they wait on
-        // both. A unit waits only on the
-        // checks its entry path records, and the
-        // JSON-compatible domain's pass alone needs the Snapshot's bounds
-        // (plan 025 decision #266).
+        // JSON-compatible domain a parsed file or a Snapshot within its bounds,
+        // which read the admitted Snapshot alone, and the root-value bounds
+        // measure the root that entry materializes, so they wait on both. A
+        // unit waits only on the checks its entry path records, and the
+        // JSON-compatible domain's pass alone needs the Snapshot's bounds.
         K::CompleteInput => &[
             NONE,
             &["entry.input.within-file-bytes"],

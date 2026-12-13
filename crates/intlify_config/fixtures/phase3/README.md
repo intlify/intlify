@@ -2,7 +2,7 @@
 
 # Phase 3 fixtures
 
-Design 015's Phase 3, the Semantic Profile Resolver, defines profile scope, named-profile selection, identity, the inline locale-policy inputs, the admission of the Intent Surface-Class Vocabulary Artifact, typed Policy and Target Profile references, the typed Profile Resolution Specification Input, Bootstrap Resource Policy Candidate Admission, the admission of the Submitted Profile Resolution Artifact Collection and its duplicate-free Set, Resolved Profile Artifact Bindings, delivery and placement resolution, and deterministic semantic resolution. Plan 022 implements it as crate-private semantic state, and plan 024 completes it with 018's bodies and Verification Input. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
+Design 015's Phase 3, the Semantic Profile Resolver, defines profile scope, named-profile selection, identity, the inline locale-policy inputs, the admission of the Intent Surface-Class Vocabulary Artifact, typed Policy and Target Profile references, the typed Profile Resolution Specification Input, Bootstrap Resource Policy Candidate Admission, the admission of the Submitted Profile Resolution Artifact Collection and its duplicate-free Set, Resolved Profile Artifact Bindings, delivery and placement resolution, and deterministic semantic resolution. This crate implements it as crate-private semantic state, with 018's bodies and Verification Input. This file maps the phase's coverage to the tests that check it, and names what other phases and designs own.
 
 Phase 3 produces no public `LocalizationProjectProfile`, outcome, Finding, Evidence, or Resolver Construction Identity; Phase 5 builds those from this state. Where a row says a check is blocking, the resolver records a blocking result with 015's code and reason on the unit that found it, and the units that need its value are not evaluated, with that result as their cause.
 
@@ -34,7 +34,7 @@ vp run bench:config:smoke
 
 ## Completion conditions
 
-Plan 017 lists five exit criteria for Phase 3.
+Phase 3 has five exit criteria.
 
 | Condition | Checked by |
 | --- | --- |
@@ -44,11 +44,11 @@ Plan 017 lists five exit criteria for Phase 3.
 | The resolver acquires no artifact and makes no network, credential, or Store query | `no_resolver_module_reads_files_the_network_the_environment_or_processes`, `a_selected_declaration_the_analysis_lacks_is_a_resolver_bug` |
 | The locale-policy and artifact measurements record their logical work and semantic checksum reproducibly, project them as 026 adopts them, and keep accounting, diagnostics, order, and the checked or blocked result under reuse | `every_declared_case_is_admitted_against_fixed_input_result_and_work_expectations`, `fresh_and_reused_engines_agree_on_phases_7_and_8_for_every_input`, `planning_work_is_complete_and_checked_before_fixture_preparation`, and `vp run bench:config:smoke` |
 
-Design 018 defines the Resource Limit Policy common body, the Trust Policy body, and the exact-pin Resource Limit Policy Verification Input, with 017's shapes (plan 024). The resolver reads both bodies as closed contents and admits the bootstrap candidate only when the input pins its exact reference, so Phase 3 is complete. Tests construct the input until Phase 5 reads it at the pre-invocation boundary.
+Design 018 defines the Resource Limit Policy common body, the Trust Policy body, and the exact-pin Resource Limit Policy Verification Input, with 017's shapes. The resolver reads both bodies as closed contents and admits the bootstrap candidate only when the input pins its exact reference, so Phase 3 is complete. Tests construct the input until Phase 5 reads it at the pre-invocation boundary.
 
 ## Acceptance examples
 
-Plan 022 fixes nine examples of the integrated path.
+Nine examples cover the integrated path.
 
 | Input | Result | Checked by |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Plan 022 fixes nine examples of the integrated path.
 | A `trust` reference without its artifact | Not found; the other references resolve | `a_trust_reference_without_its_artifact_is_not_found_and_the_rest_resolve` |
 | Locale sets, objects, and the collection reordered | An equal semantic state, compared by value; its byte projection is Phase 5's profile projection | `reordering_sets_objects_and_the_collection_changes_no_semantic_state` |
 
-Plan 024 adds six examples of 018's rules.
+Six more examples cover 018's rules.
 
 | Input | Result | Checked by |
 | --- | --- | --- |
@@ -228,7 +228,7 @@ The rows come from design 015's Coverage inventory, grouped by the resolution ph
 | Target locale subsets, effective defaults, Target and Group IDs, the group partition, and hydration relations | [Phase 4](../phase4/README.md) (Algo 11 to 13, and the target bounds Algo 7 checks, which Algo 9's Target Profile references wait on). Phase 3 canonicalizes and counts every target locale occurrence |
 | Construction, the Root Package, the capability as a constructed input, origins, tokens, locators, Findings, Evidence, outcomes, profile equality and digests, replay, and reporting bounds | Phase 5 |
 | Reading the Resource Limit Policy Verification Input from 017's shape at the pre-invocation boundary, with its ten boundary reasons | Phase 5. Design 029's lock supplies the input |
-| `bootstrapOnly.artifactBootstrap`'s four bounds on the bootstrap's own work: `maxEnvelopeDepth`, `maxDecodedAllocationBytes`, `maxMetadataScanUnits`, and `maxValidationWorkUnits` | Phase 5, whose Capability Specification closes their units (plan 022 decision #119). Until then the bootstrap counts none of them and reports no `project-profile-bootstrap-limit-exceeded`; the collection's limits still bound every member |
+| `bootstrapOnly.artifactBootstrap`'s four bounds on the bootstrap's own work: `maxEnvelopeDepth`, `maxDecodedAllocationBytes`, `maxMetadataScanUnits`, and `maxValidationWorkUnits` | Phase 5, whose Capability Specification closes their units. Until then the bootstrap counts none of them and reports no `project-profile-bootstrap-limit-exceeded`; the collection's limits still bound every member |
 | The Suite Index, case manifests, and traceability | Phase 6 |
 | Compatibility conversion, the CLI, and product inputs | Phase 7 and design 029 |
 | The negotiation invocation: the portable lookup over a target's supported subset and effective default | Design 027's runtime, over Phase 4's target facts, with design 023 bounding each invocation. Phase 3 resolves the alias map it reads |
@@ -239,5 +239,5 @@ The rows come from design 015's Coverage inventory, grouped by the resolution ph
 
 ## Deliberately not covered in Phase 3
 
-- **The Verification Input's acquisition** — tests construct the exact-pin input. Its codec and boundary are Phase 5's, and its lock is design 029's (plan 024 interpretation #5).
+- **The Verification Input's acquisition** — tests construct the exact-pin input. Its codec and boundary are Phase 5's, and its lock is design 029's.
 - **The Admitted Implementation Capability** — test-owned values. Phase 5 constructs it.

@@ -1,7 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Reconciliation against real source: plan 021's acceptance examples.
+//! Reconciliation against real source: the continuity phase's acceptance
+//! examples.
 //!
 //! Every case builds its inventories from source text the way a Producer
 //! does, gives reconciliation only what a host would have, and publishes a

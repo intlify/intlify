@@ -1,15 +1,14 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's outcome finalization stage over one file entry's complete
-//! invocation. It takes what the Entry projection stage
-//! left, so before the interval the invocation's evaluation phases and both
-//! projection stages run on an evaluation of their own; the interval runs
-//! outcome finalization: each domain's projection in canonical order,
-//! reporting finalization's verification, the profile Phase 14 projects for
-//! a checked outcome, and the mandatory reserve (plan 025 decisions #253 and
-//! #262). The outcome borrows the evaluation, so after the end read it is
-//! copied out. Neither the result nor its observation is a Profile or a
+//! 015's outcome finalization stage over one file entry's complete invocation.
+//! It takes what the Entry projection stage left, so before the interval the
+//! invocation's evaluation phases and both projection stages run on an
+//! evaluation of their own; the interval runs outcome finalization: each
+//! domain's projection in canonical order, reporting finalization's
+//! verification, the profile Phase 14 projects for a checked outcome, and the
+//! mandatory reserve. The outcome borrows the evaluation, so after the end read
+//! it is copied out. Neither the result nor its observation is a Profile or a
 //! shared artifact.
 
 use serde_json::Value;
@@ -162,12 +161,12 @@ pub(in crate::benchmark) fn require_observable(
         .map_err(|_| OutputFailure::EvidenceMaterializationInvariant)
 }
 
-/// The outcome, its Shared semantic output and its entry-specific Evidence
-/// framed in separate checksum domains: the Resolver Construction Identity,
-/// the Shared projection or its absence, and a checked outcome's profile view
-/// and bindings in the shared domain, the Entry projection in the entry
-/// domain. Whether the outcome is checked and whether its bundle is complete
-/// follow from the profile and the terminal states (plan 025 interpretation #261).
+/// The outcome, its Shared semantic output and its entry-specific Evidence framed
+/// in separate checksum domains: the Resolver Construction Identity, the Shared
+/// projection or its absence, and a checked outcome's profile view and bindings in
+/// the shared domain, the Entry projection in the entry domain. Whether the
+/// outcome is checked and whether its bundle is complete follow from the profile
+/// and the terminal states.
 pub(in crate::benchmark) fn observe(resolved: &Resolved) -> Result<Observation, OutputFailure> {
     let outcome = require_observable(resolved)?;
     let specification = resolved.specification;

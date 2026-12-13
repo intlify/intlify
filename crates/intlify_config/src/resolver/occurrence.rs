@@ -1001,9 +1001,9 @@ mod tests {
         .unwrap()
     }
 
-    /// Path admission reaches the primary and every related Evidence: a
-    /// Logical input path past a bound is absent wherever it is, and a value
-    /// locator past one among the related refuses the candidate (plan 025 decisions #232 and #236).
+    /// Path admission reaches the primary and every related Evidence: a Logical input path past a
+    /// bound is absent wherever it is, and a value locator past one among the related refuses the
+    /// candidate.
     #[test]
     fn path_admission_reaches_the_primary_and_every_related_evidence() {
         let mut evaluation = Evaluation::default();

@@ -1,15 +1,14 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's Entry projection stage over one file entry's complete invocation.
-//! The stage takes what the Shared projection stage left,
-//! so before the interval the invocation's evaluation phases and the Shared
-//! projection stage run on an evaluation of their own; the interval runs the
-//! Entry projection stage: path admission, the complete invocation's Evidence
-//! metadata work, and the Entry domain's slices (plan 025 decisions #253 and
-//! #260). The slices borrow the evaluation, so after the end read they are
-//! copied out. Neither the result nor its observation is a Profile or a
-//! shared artifact.
+//! 015's Entry projection stage over one file entry's complete invocation. The
+//! stage takes what the Shared projection stage left, so before the interval
+//! the invocation's evaluation phases and the Shared projection stage run on an
+//! evaluation of their own; the interval runs the Entry projection stage: path
+//! admission, the complete invocation's Evidence metadata work, and the Entry
+//! domain's slices. The slices borrow the evaluation, so after the end read
+//! they are copied out. Neither the result nor its observation is a Profile or
+//! a shared artifact.
 
 use std::iter::once;
 
@@ -51,8 +50,7 @@ pub(in crate::benchmark) struct InvocationWork {
     pub(in crate::benchmark) path_segments: u64,
     pub(in crate::benchmark) path_bytes: u64,
     /// `None` when a path a record cannot do without exceeds a path bound,
-    /// which ends the count before what path admission leaves (plan 025
-    /// decision #232).
+    /// which ends the count before what path admission leaves.
     pub(in crate::benchmark) admitted: Option<AdmittedWork>,
 }
 
@@ -186,9 +184,9 @@ pub(in crate::benchmark) fn require_observable(
     observable(&resolved.result)
 }
 
-/// The Entry projection, all of it entry-specific Evidence, framed in the
-/// entry checksum domain. The stage has no Shared semantic output, so its
-/// shared domain frames nothing (plan 025 interpretation #259).
+/// The Entry projection, all of it entry-specific Evidence, framed in the entry
+/// checksum domain. The stage has no Shared semantic output, so its shared
+/// domain frames nothing.
 pub(in crate::benchmark) fn observe(resolved: &Resolved) -> Result<Observation, OutputFailure> {
     let retained = require_observable(resolved)?;
     let mut entry = Frame::new("entry-evidence");
@@ -345,10 +343,10 @@ mod tests {
         assert_ne!(observe(&absent).unwrap(), observe(&resolved).unwrap());
     }
 
-    /// Phase 1 projects the duplicate's Logical input path only within the
-    /// path bounds, yet the path is still measured past them: one under
-    /// either size, the largest path the complete invocation counts is the
-    /// same as without the bound (plan 025 decision #299).
+    /// Phase 1 projects the duplicate's Logical input path only within the path
+    /// bounds, yet the path is still measured past them: one under either size,
+    /// the largest path the complete invocation counts is the same as without
+    /// the bound.
     #[test]
     fn a_logical_input_path_past_its_bound_is_still_measured() {
         let work = duplicate(unbounded()).invocation;
@@ -441,10 +439,9 @@ mod tests {
     }
 
     /// A path a record cannot do without past a path bound, a Finding
-    /// occurrence's or Coverage Decision Evidence's, exhausts the Entry
-    /// domain and ends the complete invocation's count before what path
-    /// admission leaves, while the largest path is still the input's (plan
-    /// 025 decision #232).
+    /// occurrence's or Coverage Decision Evidence's, exhausts the Entry domain
+    /// and ends the complete invocation's count before what path admission
+    /// leaves, while the largest path is still the input's.
     #[test]
     fn a_required_path_past_its_bound_ends_the_invocation_count() {
         // The example's required paths are its Coverage Decision Evidence's,
@@ -491,9 +488,9 @@ mod tests {
         );
     }
 
-    /// Each recipe's Entry projection has its own checksum, the same each
-    /// time it is observed, and the shared domain frames nothing, the same
-    /// for every recipe (plan 025 interpretation #259).
+    /// Each recipe's Entry projection has its own checksum, the same each time
+    /// it is observed, and the shared domain frames nothing, the same for every
+    /// recipe.
     #[test]
     fn every_recipe_has_its_own_entry_observation_and_an_empty_shared_domain() {
         let empty = Frame::new("entry-evidence-shared").finish();

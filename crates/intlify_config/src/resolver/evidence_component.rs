@@ -304,10 +304,9 @@ impl ComponentPath {
         })
     }
 
-    /// What the path bounds count of the path: its segments and its view,
-    /// the array of their views, each redacted key written as a
-    /// token without a collision ordinal (plan 025 interpretations #234 and
-    /// #238).
+    /// What the path bounds count of the path: its segments and its view, the
+    /// array of their views, each redacted key written as a token without a
+    /// collision ordinal.
     pub(crate) fn size(&self) -> PathSize {
         let measured = ResolverInputComponentPath(
             self.segments
@@ -757,8 +756,8 @@ mod tests {
     }
 
     /// A component path's size is its segments and the length of `C` of its
-    /// retained view, a redacted key's token written as one without a
-    /// collision ordinal is (plan 025 interpretations #234 and #238).
+    /// retained view, a redacted key's token written as one without a collision
+    /// ordinal is.
     #[test]
     fn a_component_path_is_measured_as_evidence_retains_it() {
         let paths = [

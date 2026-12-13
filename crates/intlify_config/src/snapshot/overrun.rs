@@ -33,11 +33,10 @@ pub(crate) fn overrun(root: Node, bound: SnapshotBound, limit: Bound) -> Option<
     place(root, &path, marker)
 }
 
-/// The tree at `root` with `node` at `path` and no node after it in
-/// traversal order: of each container on the way, the members after the one
-/// on the way are dropped, and so is all the node it replaces held. Followed
-/// down in a loop, and what is dropped is released without recursion (plan
-/// 025 decision #298).
+/// The tree at `root` with `node` at `path` and no node after it in traversal
+/// order: of each container on the way, the members after the one on the way
+/// are dropped, and so is all the node it replaces held. Followed down in a
+/// loop, and what is dropped is released without recursion.
 pub(crate) fn place(mut root: Node, path: &[Slot], node: Node) -> Option<Node> {
     let mut at = &mut root;
     for slot in path {
@@ -60,12 +59,11 @@ pub(crate) fn place(mut root: Node, path: &[Slot], node: Node) -> Option<Node> {
 
 /// The path to where a binding inspecting the tree at `root` in traversal
 /// order, each edge before the node it holds, finds the first overrun of
-/// `bound` at `limit`, each unit counted as the bound's row counts it:
-/// the node that overruns it, the edge for a
-/// collection entry or traversal unit, and for a key the object that owns
-/// it, as no Snapshot key can be a marker. `None` when the tree
-/// fits. Walked without recursion, each visited node's place kept to read a
-/// path back (plan 025 decision #298).
+/// `bound` at `limit`, each unit counted as the bound's row counts it: the node
+/// that overruns it, the edge for a collection entry or traversal unit, and for
+/// a key the object that owns it, as no Snapshot key can be a marker. `None`
+/// when the tree fits. Walked without recursion, each visited node's place kept
+/// to read a path back.
 fn first_overrun(root: &Node, bound: SnapshotBound, limit: u64) -> Option<Vec<Slot>> {
     let over = |counts: &SnapshotCounts| {
         counts
@@ -153,10 +151,9 @@ fn string(counts: &mut SnapshotCounts, text: &str) -> u64 {
     bytes
 }
 
-/// The submitted form of a canonical tree, each object's members in key
-/// order. Built without recursion, each node after the nodes it holds,
-/// which a preorder walk that takes the last member first lists after it
-/// (plan 025 decision #298).
+/// The submitted form of a canonical tree, each object's members in key order.
+/// Built without recursion, each node after the nodes it holds, which a
+/// preorder walk that takes the last member first lists after it.
 pub(crate) fn submit(root: &Node) -> Option<SubmittedNode> {
     let mut preorder = Vec::new();
     let mut pending = vec![root];
@@ -337,9 +334,9 @@ mod tests {
         assert!(built.is_some_and(|built| built == single));
     }
 
-    /// Plan 025 decision #298: a value far deeper than any recipe's has its
-    /// first overrun found, the marker put in its place, and its Snapshot
-    /// submitted with no recursion over its depth.
+    /// A value far deeper than any recipe's has its first overrun found, the
+    /// marker put in its place, and its Snapshot submitted with no recursion
+    /// over its depth.
     #[test]
     fn a_deep_values_first_over_is_built_without_recursion() {
         const LEVELS: u64 = 100_000;

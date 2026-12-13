@@ -186,7 +186,7 @@ pub(crate) enum Subject {
     SemanticDependency(SemanticGroup),
     /// The diagnostic domain, a singleton: the subject of the terminal
     /// reporting-limit Finding of an exhausted domain, whose reason names the
-    /// domain. No unit is recorded over it (plan 025 decision #227).
+    /// domain. No unit is recorded over it.
     DiagnosticDomain,
 }
 
@@ -1845,9 +1845,9 @@ impl Evaluation {
     }
 
     /// Records each cell's Coverage Decision Basis `basis` and the Coverage
-    /// Decision Evidence `decisions` of the decision table `table`, which
-    /// owns them, once the table was established: a table that was not
-    /// evaluated keeps neither (plan 025 decision #225).
+    /// Decision Evidence `decisions` of the decision table `table`, which owns
+    /// them, once the table was established: a table that was not evaluated
+    /// keeps neither.
     ///
     /// # Errors
     ///

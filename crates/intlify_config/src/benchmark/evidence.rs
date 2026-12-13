@@ -1,20 +1,19 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! 015's Evidence materialization stages over one entry's complete
-//! invocation: a file's, or a programmatic entry's whose
-//! admitted Snapshot is the value the file spells. Before the
-//! interval, the invocation's
-//! evaluation phases run on an evaluation of their own over 015's example and
-//! every artifact it names, under fixture-owned inputs: the finite fixture
-//! provider and the specifications the resolver supports for it, a capability
-//! whose `evidenceMetadata` bounds the resolver's own work fits, the
-//! Verification Input pinning the selected policy, and a sealed vocabulary.
-//! The interval runs one stage: the Shared projection stage counts the Shared
-//! scope's Evidence metadata work and plans the Shared domain's slices (plan
-//! 025 decision #253), and the Entry projection stage is [`entry`]'s. The
-//! slices borrow the evaluation, so after the end read they are copied out.
-//! Neither the result nor its observation is a Profile or a shared artifact.
+//! 015's Evidence materialization stages over one entry's complete invocation:
+//! a file's, or a programmatic entry's whose admitted Snapshot is the value the
+//! file spells. Before the interval, the invocation's evaluation phases run on
+//! an evaluation of their own over 015's example and every artifact it names,
+//! under fixture-owned inputs: the finite fixture provider and the
+//! specifications the resolver supports for it, a capability whose
+//! `evidenceMetadata` bounds the resolver's own work fits, the Verification
+//! Input pinning the selected policy, and a sealed vocabulary. The interval
+//! runs one stage: the Shared projection stage counts the Shared scope's
+//! Evidence metadata work and plans the Shared domain's slices, and the Entry
+//! projection stage is [`entry`]'s. The slices borrow the evaluation, so after
+//! the end read they are copied out. Neither the result nor its observation is
+//! a Profile or a shared artifact.
 
 use std::sync::Arc;
 
@@ -1003,12 +1002,11 @@ mod tests {
         assert_eq!(members, SURFACES);
     }
 
-    /// plan 025 decision #255: each Evidence stage over
-    /// a programmatic entry's invocation, whose Snapshot is the value its
-    /// file case's file spells, frames the Shared domain that file case
-    /// does and an Entry domain of its own, and its facts name the entry
-    /// kind. The example's value holding a marker has no value, so its
-    /// outcome frames another Shared domain.
+    /// Each Evidence stage over a programmatic entry's invocation, whose
+    /// Snapshot is the value its file case's file spells, frames the Shared
+    /// domain that file case does and an Entry domain of its own, and its facts
+    /// name the entry kind. The example's value holding a marker has no value,
+    /// so its outcome frames another Shared domain.
     #[test]
     fn each_programmatic_stage_shares_the_shared_domain_of_its_files_case() {
         use crate::benchmark::cases::{EntryKind, ProgrammaticRecipe as P};

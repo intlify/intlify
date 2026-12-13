@@ -128,12 +128,11 @@ pub(crate) const fn body_reason(failure: &BodyFailure) -> Reason {
     }
 }
 
-/// What 017's reader found, as the candidates of the artifact's own check:
-/// each member that is not an `IdentityToken` at the member,
-/// a string under a key that keeps only its JSON type (plan 025
-/// interpretation #200); each occurrence of a repeated member at the member,
-/// under its canonical vocabulary identity; and a failure of the integrity or
-/// the order at the artifact's root.
+/// What 017's reader found, as the candidates of the artifact's own check: each
+/// member that is not an `IdentityToken` at the member, a string under a key
+/// that keeps only its JSON type; each occurrence of a repeated member at the
+/// member, under its canonical vocabulary identity; and a failure of the
+/// integrity or the order at the artifact's root.
 ///
 /// # Errors
 ///
@@ -379,10 +378,10 @@ mod tests {
         (found, string)
     }
 
-    /// What the reader found is observed where it is: each invalid member at
-    /// the member, a string under a key that keeps only its JSON type; each
-    /// occurrence of a repeated member at the member, under its identity; and
-    /// a broken integrity or order at the artifact's root (plan 025 interpretation #200).
+    /// What the reader found is observed where it is: each invalid member at the member,
+    /// a string under a key that keeps only its JSON type; each occurrence of a repeated
+    /// member at the member, under its identity; and a broken integrity or order at the
+    /// artifact's root.
     #[test]
     fn what_the_reader_found_is_observed_where_it_is() {
         use crate::resolver::evidence_source::hex;

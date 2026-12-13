@@ -8,41 +8,31 @@
 //! four counts of the resolver's own Evidence metadata work, which no adapter
 //! applies.
 //!
-//! Both come once after the last evaluation phase, in two scopes, each before
-//! its domain plans any reporting slice: first the Shared scope, the
-//! candidates and subjects of the units that report into the Shared domain,
-//! which the construction context and Materialized Resolution Input Set alone
-//! determine, in the Shared projection stage ([`shared_scope`]), and then the
-//! complete invocation, whose paths are checked before evidence token
-//! generation, in the Entry projection stage ([`invocation`]) (plan 025 decisions #230 and #253).
-//! A Logical
-//! input path past either path bound is absent, as path absence is.
-//! A value locator or component path past one leaves its Evidence invalid,
-//! and the Finding Registry fixes each check's evidence kinds, so
-//! no other form replaces it: the Entry domain, the only one whose records
-//! carry Evidence, is exhausted instead (plan 025 decisions #232 and #236). So
-//! it is when only a count of the complete invocation exceeds its bound, while
-//! the Shared domain reports as it would within every bound, so that paired
-//! entries keep equal Shared projections (plan 025 decision #247).
-//! A count of the Shared scope past its bound exhausts every domain
-//! (#229). Each domain's terminal Finding names the first bound in the table's
-//! order that its scope exceeds, which is also the order the work is checked
-//! in: the path bounds, then subject occurrences, token inputs, collision
-//! comparisons, and metadata work units, so no token of a scope is generated
-//! past its token inputs' bound.
+//! Both come once after the last evaluation phase, in two scopes, each before its domain plans
+//! any reporting slice: first the Shared scope, the candidates and subjects of the units that
+//! report into the Shared domain, which the construction context and Materialized Resolution
+//! Input Set alone determine, in the Shared projection stage ([`shared_scope`]), and then the
+//! complete invocation, whose paths are checked before evidence token generation, in the Entry
+//! projection stage ([`invocation`]). A Logical input path past either path bound is absent, as
+//! path absence is. A value locator or component path past one leaves its Evidence invalid, and
+//! the Finding Registry fixes each check's evidence kinds, so no other form replaces it: the
+//! Entry domain, the only one whose records carry Evidence, is exhausted instead. So it is when
+//! only a count of the complete invocation exceeds its bound, while the Shared domain reports as
+//! it would within every bound, so that paired entries keep equal Shared projections. A count of
+//! the Shared scope past its bound exhausts every domain (#229). Each domain's terminal Finding
+//! names the first bound in the table's order that its scope exceeds, which is also the order the
+//! work is checked in: the path bounds, then subject occurrences, token inputs, collision
+//! comparisons, and metadata work units, so no token of a scope is generated past its token
+//! inputs' bound.
 //!
-//! A subject occurrence is a raw candidate the evaluation recorded, before its
-//! logical subject is deduplicated. A token input is the subject of a recorded
-//! unit, one for each unit, or a redacted component of an admitted candidate's
-//! Evidence or of an entry dependency record, whose tokens share Evidence's
-//! colliding sets (plan 025 interpretation #245). A collision
-//! comparison is one pair of a colliding set of subject or evidence token
-//! records. A metadata work unit is one source identity, locator, Logical
-//! input path or value locator, selector, or component path that an admitted
-//! candidate's Evidence or an entry dependency record carries, or one token
-//! record (plan 025 interpretation #239). The diagnostic domain's
-//! subject token, which only the reserved terminal records name, is outside
-//! the counts (plan 025 interpretation #237).
+//! A subject occurrence is a raw candidate the evaluation recorded, before its logical subject is
+//! deduplicated. A token input is the subject of a recorded unit, one for each unit, or a
+//! redacted component of an admitted candidate's Evidence or of an entry dependency record, whose
+//! tokens share Evidence's colliding sets. A collision comparison is one pair of a colliding set
+//! of subject or evidence token records. A metadata work unit is one source identity, locator,
+//! Logical input path or value locator, selector, or component path that an admitted candidate's
+//! Evidence or an entry dependency record carries, or one token record. The diagnostic domain's
+//! subject token, which only the reserved terminal records name, is outside the counts.
 
 use std::iter::once;
 
@@ -72,8 +62,8 @@ pub(crate) enum MetadataBound {
 }
 
 impl MetadataBound {
-    /// Where the bound sits in `bootstrapOnly`, whose path the terminal
-    /// Finding names (plan 025 decision #231).
+    /// Where the bound sits in `bootstrapOnly`, whose path the terminal Finding
+    /// names.
     pub(crate) const fn id(self) -> BootstrapBoundId {
         let name = match self {
             Self::LogicalPathSegments => "maxLogicalPathSegments",
@@ -164,8 +154,8 @@ pub(crate) struct Admitted {
     pub(crate) evidence: EvidenceTokens,
 }
 
-/// The first bound in the table's order that each domain's scope exceeds,
-/// if one does (plan 025 decision #247).
+/// The first bound in the table's order that each domain's scope exceeds, if
+/// one does.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Exceeded {
     pub(crate) entry: Option<MetadataBound>,
@@ -261,7 +251,7 @@ fn reports_into_shared(unit: &Unit) -> bool {
 /// against the four counts of `limits` in the table's order, assigning under
 /// `digest` the scope's subject tokens only once its token inputs are within
 /// their bound. Those subjects have colliding sets of their own, so their
-/// tokens are the invocation's (plan 025 decisions #171, #247, and #253).
+/// tokens are the invocation's.
 pub(crate) fn shared_scope(
     evaluation: &Evaluation,
     specification: Specification<'_>,
@@ -309,13 +299,11 @@ pub(crate) fn shared_scope(
     }
 }
 
-/// Admits the Evidence of `evaluation`'s candidates under the path bounds of
-/// `limits`, and checks the Evidence metadata work of the complete invocation,
-/// which holds that of its Shared scope, `scope`, and of the entry dependency
-/// records `entry` names, against the four counts, assigning under `digest`
-/// the tokens of the other units' subjects and of the admitted Evidence only
-/// once the invocation's token inputs are within their bound (plan 025 decisions #247 and #253,
-/// interpretation #245).
+/// Admits the Evidence of `evaluation`'s candidates under the path bounds of `limits`, and
+/// checks the Evidence metadata work of the complete invocation, which holds that of its Shared
+/// scope, `scope`, and of the entry dependency records `entry` names, against the four counts,
+/// assigning under `digest` the tokens of the other units' subjects and of the admitted
+/// Evidence only once the invocation's token inputs are within their bound.
 pub(crate) fn invocation(
     evaluation: &Evaluation,
     entry: &EntryInputs,
@@ -652,10 +640,10 @@ mod tests {
         .map(|(occurrences, decisions)| (occurrences.len(), decisions.len()))
     }
 
-    /// The value locators and component paths that the candidates' Evidence
-    /// needs pass at the largest segments and bytes among them, and one below
-    /// names that path bound, the segments first, while a Logical input path
-    /// past a bound only leaves its Evidence without it (plan 025 decisions #232 and #236).
+    /// The value locators and component paths that the candidates' Evidence needs pass at
+    /// the largest segments and bytes among them, and one below names that path bound, the
+    /// segments first, while a Logical input path past a bound only leaves its Evidence
+    /// without it.
     fn required_paths_pass_at_their_largest_size_and_name_it_one_below(evaluation: &Evaluation) {
         let sizes: Vec<PathSize> = projections(evaluation)
             .into_iter()
@@ -686,8 +674,7 @@ mod tests {
                 .exceeded(),
                 Exceeded::default()
             );
-            // Only the Entry domain's records carry Evidence (plan 025
-            // decision #247).
+            // Only the Entry domain's records carry Evidence.
             assert_eq!(
                 admit(
                     evaluation,
@@ -800,12 +787,11 @@ mod tests {
     }
 
     /// Each count passes at exactly what the complete invocation counts, and
-    /// one below exhausts the Entry domain, naming the bound. Down to what
-    /// the Shared scope counts only the Entry domain is exhausted, and one
-    /// below that every domain is, both naming the bound, the counts checked
-    /// after admission and in the table's order, under a digest that makes
-    /// every record of a kind collide so the comparisons count too
-    /// (plan 025 decision #247, interpretation #239).
+    /// one below exhausts the Entry domain, naming the bound. Down to what the
+    /// Shared scope counts only the Entry domain is exhausted, and one below
+    /// that every domain is, both naming the bound, the counts checked after
+    /// admission and in the table's order, under a digest that makes every
+    /// record of a kind collide so the comparisons count too.
     fn each_count_passes_exactly_and_names_itself_one_over(evaluation: &Evaluation) {
         let redacted = redacted_entry();
         assert_eq!(
@@ -874,7 +860,7 @@ mod tests {
     /// scope exceeds: past a value locator's path bound and a Shared-scope
     /// count, the Entry domain names the path bound and the Shared domain the
     /// count, whether the Shared scope exceeds its inputs or the work its
-    /// tokens take (plan 025 decision #247).
+    /// tokens take.
     #[test]
     fn each_domain_names_the_first_bound_its_scope_exceeds() {
         failing().resolve(|evaluation, _| {
@@ -909,11 +895,11 @@ mod tests {
     }
 
     /// The Shared projection stage counts the Shared scope alone, its inputs
-    /// before any token: within every bound it keeps the tokens of the
-    /// scope's subjects, past an input count it keeps none, since none were
-    /// assigned, and past a count of its tokens it keeps them for the counts
-    /// of the complete invocation, under a digest that makes every record of
-    /// a kind collide so the comparisons count too (plan 025 decision #253).
+    /// before any token: within every bound it keeps the tokens of the scope's
+    /// subjects, past an input count it keeps none, since none were assigned,
+    /// and past a count of its tokens it keeps them for the counts of the
+    /// complete invocation, under a digest that makes every record of a kind
+    /// collide so the comparisons count too.
     #[test]
     fn the_shared_scope_keeps_its_tokens_once_its_inputs_are_within_their_bound() {
         failing().resolve(|evaluation, _| {
@@ -1037,8 +1023,8 @@ mod tests {
     }
 
     /// Evidence that redacts a source identity and a member counts each
-    /// component as a token input and each record as work, and the one pair
-    /// of records when they collide (plan 025 interpretation #239).
+    /// component as a token input and each record as work, and the one pair of
+    /// records when they collide.
     #[test]
     fn each_count_of_redacted_evidence_passes_exactly_and_names_itself_one_over() {
         let evaluation = redacting();
@@ -1051,9 +1037,9 @@ mod tests {
 
     /// A file entry's redacted source identity and selector are two token
     /// inputs, and their projections, the locator among them, and their two
-    /// token records are work, whatever the rest of the invocation counts.
-    /// They are Entry records, so past a bound only for them only the Entry
-    /// domain is exhausted (plan 025 decision #247, interpretation #245).
+    /// token records are work, whatever the rest of the invocation counts. They
+    /// are Entry records, so past a bound only for them only the Entry domain
+    /// is exhausted.
     #[test]
     fn the_entry_dependencies_count_as_token_inputs_and_work() {
         let entry = redacted_entry();

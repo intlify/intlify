@@ -1569,10 +1569,9 @@ fn select_config(config: &Value, selector: Selector) -> Result<SelectedConfig, P
 
 /// One file entry's complete invocation under fixture-owned inputs, whose
 /// evaluation phases run before each interval, and one of 015's Evidence
-/// materialization stages over it once. An edge of a bound
-/// a projection stage counts sits at the count an unbounded baseline run of
-/// that stage reports in its logical work, or one under it (plan 025
-/// decisions #263 and #264).
+/// materialization stages over it once. An edge of a bound a projection stage
+/// counts sits at the count an unbounded baseline run of that stage reports in
+/// its logical work, or one under it.
 fn prepare_evidence(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {
     use super::evidence_inputs::EvidenceBound;
     use crate::benchmark::evidence::outcome::PreparedOutcome;
@@ -1826,13 +1825,12 @@ fn prepare_replay(declaration: &Declaration) -> Result<Candidate, PreparationFai
     })
 }
 
-/// The formal Snapshot a binding built for a recipe before the case, as a
-/// file of the recipe's value spells it, admitted once under the case's
-/// bounds through the document of its value. An edge of a
-/// `bootstrapOnly.snapshot` bound sits at the count an unbounded baseline
-/// admission of the recipe's Snapshot reports in its work, with that
-/// Snapshot, or one under it, with the terminal marker at the first overrun
-/// (plan 025 decision #263). It is admitted with a document,
+/// The formal Snapshot a binding built for a recipe before the case, as a file
+/// of the recipe's value spells it, admitted once under the case's bounds
+/// through the document of its value. An edge of a `bootstrapOnly.snapshot`
+/// bound sits at the count an unbounded baseline admission of the recipe's
+/// Snapshot reports in its work, with that Snapshot, or one under it, with the
+/// terminal marker at the first overrun. It is admitted with a document,
 /// holding a marker without one, or ending with the marker of its bound, as
 /// declared; a refused report fails the preparation.
 fn prepare_snapshot(declaration: &Declaration) -> Result<Candidate, PreparationFailure> {

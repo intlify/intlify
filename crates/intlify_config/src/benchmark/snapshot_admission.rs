@@ -3,17 +3,16 @@
 
 //! Design 015's `programmatic_snapshot_admission`, the programmatic half of
 //! `profile_entry_materialize`: from an already constructed inert Snapshot
-//! through the document of its value (plan 025 decision #316).
+//! through the document of its value.
 //!
 //! A case holds the formal Snapshot a binding submits, built before any
-//! interval as live-host inspection is. The interval admits it at
-//! the `programmatic-entry-snapshot` boundary under the case's
+//! interval as live-host inspection is. The interval admits it at the
+//! `programmatic-entry-snapshot` boundary under the case's
 //! `bootstrapOnly.snapshot` bounds and builds the document of the admitted
-//! tree, so it ends with a document, as `file_decode_and_source_map` does.
-//! The boundary borrows the report, so the interval releases nothing built
-//! before it (plan 025 decision #323). A tree with a marker is
-//! admitted with no document, which Phase 1 blocks; a
-//! refused report is no case's result.
+//! tree, so it ends with a document, as `file_decode_and_source_map` does. The
+//! boundary borrows the report, so the interval releases nothing built before
+//! it. A tree with a marker is admitted with no document, which Phase 1 blocks;
+//! a refused report is no case's result.
 //!
 //! The Shared domain frames the document's value as a file document's is
 //! framed, so a file and a Snapshot of one value observe equal Shared
@@ -54,7 +53,7 @@ pub(super) fn admit((report, limits): (&SnapshotReport, SnapshotLimits)) -> Reso
 }
 
 /// The markers of the tree at `root` in canonical preorder, found without
-/// recursion (plan 025 decision #298).
+/// recursion.
 pub(super) fn markers(root: &Node) -> Vec<Marker> {
     let mut found = Vec::new();
     let mut pending = vec![root];

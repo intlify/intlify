@@ -5,39 +5,38 @@
 //! bounds over the slices its units report, in canonical unit order.
 //!
 //! Each domain plans its slices on its own, unit by unit, and neither domain
-//! consumes or reduces the other's capacity. A slice's
-//! candidate stage is preflighted first, against the bounds that count each
-//! candidate occurrence, each single item, and what comes before
-//! deduplication; only then does the record stage build the slice's records
-//! and preflight the bounds that count them after deduplication, with the
-//! domain-wide `maxRecords` and `maxTotalCanonicalBytes`. A slice
-//! that passes both commits whole. The first that does not fixes the domain's
-//! terminal cursor at its unit, and no later slice of that domain is planned,
-//! while the other domain goes on. `maxEvaluationStatusEntries`
-//! counts retained statuses, none of the candidate stage's kinds, so the
-//! record stage checks it; the bound the terminal Finding names is the first,
-//! in the domain's declaration order, that the refused slice exceeds at the
-//! stage that refused it (plan 025 interpretation #226).
+//! consumes or reduces the other's capacity. A slice's candidate stage is
+//! preflighted first, against the bounds that count each candidate occurrence,
+//! each single item, and what comes before deduplication; only then does the
+//! record stage build the slice's records and preflight the bounds that count
+//! them after deduplication, with the domain-wide `maxRecords` and
+//! `maxTotalCanonicalBytes`. A slice that passes both commits whole. The first
+//! that does not fixes the domain's terminal cursor at its unit, and no later
+//! slice of that domain is planned, while the other domain goes on.
+//! `maxEvaluationStatusEntries` counts retained statuses, none of the candidate
+//! stage's kinds, so the record stage checks it; the bound the terminal Finding
+//! names is the first, in the domain's declaration order, that the refused
+//! slice exceeds at the stage that refused it.
 //!
 //! Until a Resource Limit Policy is admitted, the capability's
 //! `policyComparable` values are the sole authority. Phase 4 admits the Policy
 //! once it is compatible with the capability, whatever its rechecks find, and
 //! each domain then recounts the slices it committed before, from zero and in
 //! canonical unit order, under the Policy's values, and goes on from the
-//! recounted counts under them. The admitting unit's own
-//! slice is planned after its check admitted the Policy, so under it. A domain
-//! the capability exhausted before the admission keeps its terminal cursor and
-//! bound unless the recount of what it committed refuses an earlier slice, and
-//! a domain with no slice at or after the admitting unit recounts once it has
-//! planned them all (plan 025 interpretation #228).
+//! recounted counts under them. The admitting unit's own slice is planned after
+//! its check admitted the Policy, so under it. A domain the capability
+//! exhausted before the admission keeps its terminal cursor and bound unless
+//! the recount of what it committed refuses an earlier slice, and a domain with
+//! no slice at or after the admitting unit recounts once it has planned them
+//! all.
 //!
 //! When the resolver's own Evidence metadata work exceeded an
-//! `evidenceMetadata` bound of a domain's scope, that domain plans no slice:
-//! it is exhausted at the first unit that reports into it, and its terminal
-//! Finding names that bound by its capability path. A bound of the Shared
-//! scope exhausts both domains; one that only the complete invocation exceeds
-//! exhausts only the Entry domain, and the Shared domain plans its slices as
-//! it would within every bound (plan 025 decisions #229, #231, and #247).
+//! `evidenceMetadata` bound of a domain's scope, that domain plans no slice: it
+//! is exhausted at the first unit that reports into it, and its terminal
+//! Finding names that bound by its capability path. A bound of the Shared scope
+//! exhausts both domains; one that only the complete invocation exceeds
+//! exhausts only the Entry domain, and the Shared domain plans its slices as it
+//! would within every bound.
 //!
 //! Counts are checked: a count past `u64` is past every bound. The terminal
 //! Finding and state occupy the domain's reserved slots, not its ordinary
@@ -103,11 +102,10 @@ pub(crate) fn report_domain<'e>(
     )
 }
 
-/// The slices of `domain`: none when the resolver's own Evidence metadata
-/// work exceeded a bound of the domain's scope, the domain then exhausted at
-/// the first unit that reports into it, its terminal Finding naming that
-/// bound, if any unit does (plan 025 decisions #229 and #247);
-/// otherwise those `commit` plans.
+/// The slices of `domain`: none when the resolver's own Evidence metadata work
+/// exceeded a bound of the domain's scope, the domain then exhausted at the
+/// first unit that reports into it, its terminal Finding naming that bound, if
+/// any unit does; otherwise those `commit` plans.
 fn plan<'e>(
     reporting: &Reporting<'e, '_>,
     domain: ReportingDomain,
@@ -827,10 +825,10 @@ pub(crate) mod tests {
         });
     }
 
-    /// A slice that exceeds bounds of both stages is refused at its
-    /// candidate stage, whose bound the Finding names even when a record-stage
-    /// bound comes first in declaration order; of two bounds of one stage, the
-    /// first in declaration order (plan 025 interpretation #226).
+    /// A slice that exceeds bounds of both stages is refused at its candidate
+    /// stage, whose bound the Finding names even when a record-stage bound
+    /// comes first in declaration order; of two bounds of one stage, the first
+    /// in declaration order.
     #[test]
     fn a_refused_slice_names_the_first_bound_of_the_stage_that_refused_it() {
         let (evaluation, causes) = entered();
@@ -1065,11 +1063,10 @@ pub(crate) mod tests {
         assert_eq!(found, BTreeSet::from(NOT_FINDINGS));
     }
 
-    /// Past a bound of the Shared scope, no slice is planned: each domain is
-    /// exhausted at the first unit that reports into it, its terminal Finding
-    /// naming the bound by its capability path and its terminal state the
-    /// cursor that a complete assignment of the subject tokens gives (plan 025 decisions #229,
-    /// #231, and #247, interpretation #237).
+    /// Past a bound of the Shared scope, no slice is planned: each domain is exhausted at the
+    /// first unit that reports into it, its terminal Finding naming the bound by its
+    /// capability path and its terminal state the cursor that a complete assignment of the
+    /// subject tokens gives.
     #[test]
     fn past_a_shared_scope_bound_every_domain_is_exhausted_at_its_first_unit() {
         failing().resolve(|evaluation, _| {
@@ -1114,8 +1111,7 @@ pub(crate) mod tests {
                     assert_eq!(state["nextUnitCursor"], views.unit(cursor).unwrap());
                 }
                 // Only the subject tokens the terminal records name are
-                // assigned, so a unit of another subject kind has no view
-                // (plan 025 interpretation #237).
+                // assigned, so a unit of another subject kind has no view.
                 let kinds: Vec<_> = [ReportingDomain::Entry, ReportingDomain::Shared]
                     .into_iter()
                     .map(|domain| reporting.first(domain).unwrap().subject.kind())
@@ -1158,13 +1154,12 @@ pub(crate) mod tests {
         ]
     }
 
-    /// Past a bound that only the complete invocation exceeds, a count down
-    /// to what the Shared scope counts or a value locator past a path bound,
-    /// only the Entry domain is exhausted, at its first unit and naming the
-    /// bound, while the Shared domain commits exactly what it would within
-    /// every bound, so that paired entries keep equal Shared projections
-    /// (plan 025 decision #247). Under this digest no
-    /// record collides, so the comparisons are not counted here.
+    /// Past a bound that only the complete invocation exceeds, a count down to
+    /// what the Shared scope counts or a value locator past a path bound, only
+    /// the Entry domain is exhausted, at its first unit and naming the bound,
+    /// while the Shared domain commits exactly what it would within every
+    /// bound, so that paired entries keep equal Shared projections. Under this
+    /// digest no record collides, so the comparisons are not counted here.
     #[test]
     fn past_only_an_invocation_bound_only_the_entry_domain_is_exhausted() {
         failing().resolve(|evaluation, _| {
@@ -1221,12 +1216,11 @@ pub(crate) mod tests {
         });
     }
 
-    /// The Shared projection stage plans the Shared domain before the Entry
-    /// projection stage counts the complete invocation, under the subject
-    /// tokens of the Shared scope and those the Entry domain's reserved
-    /// terminal records name, and commits what it would under every unit's,
-    /// a Phase 0 Finding that a Shared status names among them (plan 025 decision #253,
-    /// interpretation #257).
+    /// The Shared projection stage plans the Shared domain before the Entry projection
+    /// stage counts the complete invocation, under the subject tokens of the Shared
+    /// scope and those the Entry domain's reserved terminal records name, and commits
+    /// what it would under every unit's, a Phase 0 Finding that a Shared status names
+    /// among them.
     #[test]
     fn the_shared_domain_commits_alike_under_its_own_scopes_tokens() {
         let alike = |evaluation: Evaluation| {
@@ -1281,8 +1275,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// A Logical input path past a path bound is absent from every record
-    /// that would carry it, and reporting goes on (plan 025 interpretation #234).
+    /// A Logical input path past a path bound is absent from every record that
+    /// would carry it, and reporting goes on.
     #[test]
     fn a_logical_input_path_past_a_path_bound_is_absent_and_reporting_goes_on() {
         let (evaluation, causes) = entered();
@@ -1386,9 +1380,9 @@ pub(crate) mod tests {
     }
 
     /// The admitting unit's own slice is planned after its check admitted the
-    /// Policy, so under it: when the capability would refuse the slice for
-    /// one bound and the Policy for one declared before it, the terminal
-    /// Finding names the Policy's (plan 025 interpretation #228).
+    /// Policy, so under it: when the capability would refuse the slice for one
+    /// bound and the Policy for one declared before it, the terminal Finding
+    /// names the Policy's.
     #[test]
     fn the_admitting_units_own_slice_is_planned_under_the_policy() {
         failing().resolve(|evaluation, _| {
@@ -1434,10 +1428,9 @@ pub(crate) mod tests {
     }
 
     /// A domain the capability exhausted before the admission keeps its
-    /// terminal cursor and bound when the Policy's recount of what it
-    /// committed passes, even when the Policy would have refused the slice
-    /// for another bound, and ends earlier where the recount refuses
-    /// (plan 025 interpretation #228).
+    /// terminal cursor and bound when the Policy's recount of what it committed
+    /// passes, even when the Policy would have refused the slice for another
+    /// bound, and ends earlier where the recount refuses.
     #[test]
     fn a_domain_exhausted_before_the_admission_ends_no_later_after_the_recount() {
         failing().resolve(|evaluation, _| {
@@ -1488,9 +1481,8 @@ pub(crate) mod tests {
         });
     }
 
-    /// A domain with no slice at or after the admitting unit recounts under
-    /// the Policy once it has planned every slice (plan 025 interpretation
-    /// #228).
+    /// A domain with no slice at or after the admitting unit recounts under the
+    /// Policy once it has planned every slice.
     #[test]
     fn a_domain_with_no_slice_after_the_admission_recounts_at_its_end() {
         let (evaluation, causes) = entered();

@@ -226,11 +226,10 @@ fn open(tag: u8, entries: usize, output: &mut Vec<u8>) -> usize {
 }
 
 impl Node {
-    /// `S` of this node appended to `output`, without
-    /// recursion: a container's frame opens with its payload length left to
-    /// fill in, its members follow in place, and the length is written when
-    /// it closes, so neither a deep tree nor a long payload is copied once
-    /// per level (plan 025 decision #298).
+    /// `S` of this node appended to `output`, without recursion: a container's
+    /// frame opens with its payload length left to fill in, its members follow
+    /// in place, and the length is written when it closes, so neither a deep
+    /// tree nor a long payload is copied once per level.
     fn frame_into(&self, output: &mut Vec<u8>) {
         let mut steps = vec![Step::Node(self)];
         while let Some(step) = steps.pop() {
@@ -291,8 +290,8 @@ impl Node {
     }
 }
 
-/// A tree is released without recursion, so dropping a deep one cannot
-/// exhaust the stack (plan 025 decision #298).
+/// A tree is released without recursion, so dropping a deep one cannot exhaust
+/// the stack.
 impl Drop for Node {
     fn drop(&mut self) {
         let mut pending = Vec::new();
@@ -304,9 +303,8 @@ impl Drop for Node {
 }
 
 /// Two trees are equal node for node: the same variant and value, arrays
-/// element for element, and objects key for key. Compared without
-/// recursion, so comparing deep trees cannot exhaust the stack (plan 025
-/// decision #298).
+/// element for element, and objects key for key. Compared without recursion, so
+/// comparing deep trees cannot exhaust the stack.
 impl PartialEq for Node {
     fn eq(&self, other: &Self) -> bool {
         let mut pending = vec![(self, other)];
@@ -361,8 +359,7 @@ fn wide(value: usize) -> u64 {
 impl SnapshotCounts {
     /// The counts of the tree rooted at `root`, without recursion and without
     /// framing it: `S(root)` is as long as every node's frame header and own
-    /// payload together, an object's key frames included (plan 025 decision
-    /// #298).
+    /// payload together, an object's key frames included.
     pub(crate) fn of(root: &Node) -> Self {
         let mut counts = Self::default();
         let mut pending = vec![(root, 1)];
@@ -694,7 +691,7 @@ mod tests {
 
     /// A tree far deeper than a stack holds frames, digests, counts, and drops
     /// without recursion. Each level is written once, a frame header and a
-    /// count, so `S` grows by 17 bytes a level (plan 025 decision #298).
+    /// count, so `S` grows by 17 bytes a level.
     #[test]
     fn a_deep_tree_frames_counts_and_drops_without_recursion() {
         const LEVELS: u64 = 100_000;
@@ -729,8 +726,7 @@ mod tests {
     }
 
     /// Two trees are equal only node for node, whichever is compared with
-    /// which, and deep ones are compared without recursion (plan 025
-    /// decision #298).
+    /// which, and deep ones are compared without recursion.
     #[test]
     fn trees_are_equal_node_for_node_without_recursion() {
         const LEVELS: u64 = 100_000;
