@@ -7,6 +7,7 @@ import { createLocalizer } from 'intlify/runtime'
 
 import * as app from './app'
 import * as inbox from './inbox'
+import * as search from './search'
 import * as status from './status'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
@@ -38,6 +39,7 @@ async function show(locale: string): Promise<void> {
   localizer.instantiate(app).render('Ada')
   localizer.instantiate(inbox).render(messages(), 12.3)
   localizer.instantiate(status).render(pending.checked, DETAIL)
+  localizer.instantiate(search).render()
   document.documentElement.lang = localizer.locale
   current = locale
 }

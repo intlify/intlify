@@ -46,10 +46,22 @@
       "mf2Source": "Готово"
     },
     {
+      "intentId": "9d8f8ba57c30586cd3841782399f513e",
+      "intentRevision": "sha256:20280272d933a93d2b047be906f2632be0273c77ae6a7c2400754b256c7334f3",
+      "definitionLocale": "ru",
+      "mf2Source": "Поиск сообщений"
+    },
+    {
       "intentId": "a8464019acef5440da937d1c06a1c1d9",
       "intentRevision": "sha256:9e2315e1c77593bda49d0d0e901972bea4af61229bf983988adea38de5032461",
       "definitionLocale": "ru",
       "mf2Source": "Занято"
+    },
+    {
+      "intentId": "c205190e7c03036914b5d1cdcf3be20d",
+      "intentRevision": "sha256:bda101cc566bf20c105854b36c0f422ace0d918c3b5b01185495d53a03bfbde8",
+      "definitionLocale": "ru",
+      "mf2Source": "Поиск по отправителю или теме"
     },
     {
       "intentId": "c68971d20c5c86d5fa5c25b4aeb568af",
@@ -62,6 +74,12 @@
       "intentRevision": "sha256:ab84a661702b7af6b724641edda5e10212916b7df3c7bf1f00220ee46f1ab55f",
       "definitionLocale": "ru",
       "mf2Source": "Все изменения сохранены"
+    },
+    {
+      "intentId": "d6c4c0519d73668eb6a3d59649b4d818",
+      "intentRevision": "sha256:736c8b41a80fa63cf27fdcdbef492db5b4dad70c3c9a6c74ca2f67f248dc8307",
+      "definitionLocale": "ru",
+      "mf2Source": "Очистить поиск"
     },
     {
       "intentId": "d70993cd5b0745964bfb12a692bb9c38",
@@ -80,6 +98,12 @@
       "intentRevision": "sha256:027208082ea7ee1ad0408eefd2fd54e6b000aaf2aa3dec9fa983590f60ef0305",
       "definitionLocale": "ru",
       "mf2Source": "Выполнено"
+    },
+    {
+      "intentId": "fd169315614ff3ef30687fadc95fa778",
+      "intentRevision": "sha256:80685d7ded15d7b4f2cd29ca8b181bc64ffa3d461f3e0bb327833768f2dcf73d",
+      "definitionLocale": "ru",
+      "mf2Source": "Логотип Intlify"
     }
   ]
 }

@@ -80,13 +80,30 @@
             "identity": "web-vanilla-ts"
           },
           "unit": "src.main.ts",
-          "revision": "39830445a8037263",
+          "revision": "51b278be864c9c44",
           "grammar": {
             "identity": "intlify-grammar-ts-module",
             "revision": "0"
           },
-          "byteLength": "1603",
-          "utf8Digest": "sha256:39830445a803726333204adf59618bbdb1ca05860e77599d18691e594f3d9b64"
+          "byteLength": "1679",
+          "utf8Digest": "sha256:51b278be864c9c4433d9be9aeca153a0b58a4ef7f54afd7bf505327b6b3b49e4"
+        },
+        "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "unit": "src.search.ts",
+          "revision": "0a552aa52ad2502d",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "687",
+          "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
         },
         "outcome": "checked"
       },
@@ -620,6 +637,346 @@
             "source": {
               "start": "868",
               "end": "939"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "537",
+            "end": "554"
+          },
+          "role": "ui-literal"
+        },
+        "mf2Source": "{{Search messages}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Search messages"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [],
+          "usage": {
+            "profile": {
+              "identity": "intlify-web-dom-usage",
+              "revision": "0"
+            },
+            "value": "placeholder"
+          }
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "2"
+            },
+            "source": {
+              "start": "538",
+              "end": "538"
+            }
+          },
+          {
+            "extracted": {
+              "start": "2",
+              "end": "17"
+            },
+            "source": {
+              "start": "538",
+              "end": "553"
+            }
+          },
+          {
+            "extracted": {
+              "start": "17",
+              "end": "19"
+            },
+            "source": {
+              "start": "553",
+              "end": "553"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "572",
+            "end": "601"
+          },
+          "role": "ui-literal"
+        },
+        "mf2Source": "{{Search by sender or subject}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Search by sender or subject"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [],
+          "usage": {
+            "profile": {
+              "identity": "intlify-web-dom-usage",
+              "revision": "0"
+            },
+            "value": "title"
+          }
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "2"
+            },
+            "source": {
+              "start": "573",
+              "end": "573"
+            }
+          },
+          {
+            "extracted": {
+              "start": "2",
+              "end": "29"
+            },
+            "source": {
+              "start": "573",
+              "end": "600"
+            }
+          },
+          {
+            "extracted": {
+              "start": "29",
+              "end": "31"
+            },
+            "source": {
+              "start": "600",
+              "end": "600"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "637",
+            "end": "655"
+          },
+          "role": "ui-literal"
+        },
+        "mf2Source": "{{Clear the search}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Clear the search"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [],
+          "usage": {
+            "profile": {
+              "identity": "intlify-web-dom-usage",
+              "revision": "0"
+            },
+            "value": "aria-label"
+          }
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "2"
+            },
+            "source": {
+              "start": "638",
+              "end": "638"
+            }
+          },
+          {
+            "extracted": {
+              "start": "2",
+              "end": "18"
+            },
+            "source": {
+              "start": "638",
+              "end": "654"
+            }
+          },
+          {
+            "extracted": {
+              "start": "18",
+              "end": "20"
+            },
+            "source": {
+              "start": "654",
+              "end": "654"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "670",
+            "end": "684"
+          },
+          "role": "ui-literal"
+        },
+        "mf2Source": "{{Intlify logo}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Intlify logo"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [],
+          "usage": {
+            "profile": {
+              "identity": "intlify-web-dom-usage",
+              "revision": "0"
+            },
+            "value": "alt"
+          }
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "2"
+            },
+            "source": {
+              "start": "671",
+              "end": "671"
+            }
+          },
+          {
+            "extracted": {
+              "start": "2",
+              "end": "14"
+            },
+            "source": {
+              "start": "671",
+              "end": "683"
+            }
+          },
+          {
+            "extracted": {
+              "start": "14",
+              "end": "16"
+            },
+            "source": {
+              "start": "683",
+              "end": "683"
             }
           }
         ]
@@ -1576,6 +1933,194 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "503",
+            "end": "555"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.search.ts",
+              "revision": "0a552aa52ad2502d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "687",
+              "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+            },
+            "range": {
+              "start": "537",
+              "end": "554"
+            },
+            "role": "ui-literal"
+          }
+        ],
+        "parameters": []
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "558",
+            "end": "601"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.search.ts",
+              "revision": "0a552aa52ad2502d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "687",
+              "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+            },
+            "range": {
+              "start": "572",
+              "end": "601"
+            },
+            "role": "ui-literal"
+          }
+        ],
+        "parameters": []
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "604",
+            "end": "656"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.search.ts",
+              "revision": "0a552aa52ad2502d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "687",
+              "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+            },
+            "range": {
+              "start": "637",
+              "end": "655"
+            },
+            "role": "ui-literal"
+          }
+        ],
+        "parameters": []
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.search.ts",
+            "revision": "0a552aa52ad2502d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "687",
+            "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+          },
+          "range": {
+            "start": "659",
+            "end": "684"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.search.ts",
+              "revision": "0a552aa52ad2502d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "687",
+              "utf8Digest": "sha256:0a552aa52ad2502df753726faf2c9662e84632c14e83e63f91ca10aa7c0c3d19"
+            },
+            "range": {
+              "start": "670",
+              "end": "684"
+            },
+            "role": "ui-literal"
+          }
+        ],
+        "parameters": []
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
             "unit": "src.status.ts",
             "revision": "9d3cf1d7547daf3a",
             "grammar": {
@@ -1924,5 +2469,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:38ccb0f25014865c873d7afe25f52490c953c439985d185d301b23fba7886792"
+  "integrityDigest": "sha256:2592563b81439946d8b372236dbea09e046daf7b3adf1e3a1f11092153bce16e"
 }
