@@ -4,6 +4,12 @@
   "locale": "ja",
   "translations": [
     {
+      "intentId": "3f7b5f6aca3b7830382a1ffcaaa3b92e",
+      "intentRevision": "sha256:c9fd35b425f94092930251b43f4bf03f1b7845d30345fd874b7efa44fa2e58be",
+      "definitionLocale": "ja",
+      "mf2Source": ".input {$count :number}\n.match $count\n0 {{メッセージはありません}}\n* {{{$count} 件のメッセージ}}"
+    },
+    {
       "intentId": "54ed5b0e312db4d6e5bb671188e7a42b",
       "intentRevision": "sha256:9ee114f61ae860ecbc4ce106cdebe29a7b69b06921bd0ce35c9ed388217f8bae",
       "definitionLocale": "ja",
@@ -20,6 +26,12 @@
       "intentRevision": "sha256:822eed5987c9330f8242d5227881722ffcf79ead674b52a370fb088ff982ff92",
       "definitionLocale": "ja",
       "mf2Source": "保存"
+    },
+    {
+      "intentId": "e42ecef1d4db773034e74470d03aa6de",
+      "intentRevision": "sha256:82ab685c74fa66a6147860b54e23fd7f905e226b7b3ff7ef642ddfc15435df4b",
+      "definitionLocale": "ja",
+      "mf2Source": "{$size :number minimumFractionDigits=1 maximumFractionDigits=1} MB 使用中"
     }
   ]
 }

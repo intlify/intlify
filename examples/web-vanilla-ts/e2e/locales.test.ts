@@ -1,8 +1,11 @@
-import { expect, test } from 'vite-plus/test'
+import { describe, expect, test } from 'vite-plus/test'
 import { page } from 'vite-plus/test/browser'
 
 // The page is the example's index.html, which renders itself; an error it
 // throws fails the run.
+
+/** How Russian writes 1234 in this browser, which its locale data decides. */
+const RU_1234 = new Intl.NumberFormat('ru').format(1234)
 
 /** The text of each element, exactly, with the isolating controls around each value. */
 const EN = {
@@ -10,7 +13,9 @@ const EN = {
   heading: 'Welcome',
   first: 'Hello \u2068Ada\u2069!',
   second: 'Hello \u2068Ada\u2069!',
-  brand: 'Intlify'
+  brand: 'Intlify',
+  inbox: '\u20683\u2069 messages',
+  usage: '\u206812.3\u2069 MB used'
 }
 
 /** The same elements in Japanese. */
@@ -19,7 +24,9 @@ const JA = {
   heading: 'ようこそ',
   first: 'こんにちは、\u2068Ada\u2069さん！',
   second: 'こんにちは、\u2068Ada\u2069さん！',
-  brand: 'Intlify'
+  brand: 'Intlify',
+  inbox: '\u20683\u2069 件のメッセージ',
+  usage: '\u206812.3\u2069 MB 使用中'
 }
 
 /** The same elements in Russian. */
@@ -28,7 +35,9 @@ const RU = {
   heading: 'Добро пожаловать',
   first: 'Привет, \u2068Ada\u2069!',
   second: 'Привет, \u2068Ada\u2069!',
-  brand: 'Intlify'
+  brand: 'Intlify',
+  inbox: '\u20683\u2069 сообщения',
+  usage: 'Использовано \u206812,3\u2069 МБ'
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -39,6 +48,21 @@ function shown(): Record<string, string | null | undefined> {
 
 function lang(): string {
   return document.documentElement.lang
+}
+
+/**
+ * Enters `count` in the count input, as a visitor does.
+ *
+ * @param count - The count to enter.
+ */
+function enter(count: number): void {
+  const input = document.querySelector<HTMLInputElement>('#count')!
+  input.value = String(count)
+  input.dispatchEvent(new Event('input'))
+}
+
+function inbox(): string | null | undefined {
+  return document.getElementById('inbox')?.textContent
 }
 
 /** Waits until the page has rendered itself. */
@@ -79,4 +103,27 @@ test('switching back to en renders the English text again', async () => {
   await switchTo('日本語', 'ja')
   await switchTo('English', 'en')
   expect(shown()).toEqual(EN)
+})
+
+describe('the inbox shows the plural form its count needs', () => {
+  test.each<{ locale: string; button: string; count: number; text: string }>([
+    { locale: 'en', button: 'English', count: 0, text: 'No messages' },
+    { locale: 'en', button: 'English', count: 1, text: '\u20681\u2069 message' },
+    { locale: 'en', button: 'English', count: 21, text: '\u206821\u2069 messages' },
+    { locale: 'en', button: 'English', count: 1234, text: '\u20681,234\u2069 messages' },
+    { locale: 'ja', button: '日本語', count: 0, text: 'メッセージはありません' },
+    { locale: 'ja', button: '日本語', count: 1, text: '\u20681\u2069 件のメッセージ' },
+    { locale: 'ja', button: '日本語', count: 1234, text: '\u20681,234\u2069 件のメッセージ' },
+    { locale: 'ru', button: 'Русский', count: 0, text: 'Нет сообщений' },
+    { locale: 'ru', button: 'Русский', count: 1, text: '\u20681\u2069 сообщение' },
+    { locale: 'ru', button: 'Русский', count: 3, text: '\u20683\u2069 сообщения' },
+    { locale: 'ru', button: 'Русский', count: 5, text: '\u20685\u2069 сообщений' },
+    { locale: 'ru', button: 'Русский', count: 21, text: '\u206821\u2069 сообщение' },
+    { locale: 'ru', button: 'Русский', count: 1234, text: `\u2068${RU_1234}\u2069 сообщения` }
+  ])('$count in $locale', async ({ locale, button, count, text }) => {
+    await rendered()
+    await switchTo(button, locale)
+    enter(count)
+    await expect.poll(inbox).toBe(text)
+  })
 })

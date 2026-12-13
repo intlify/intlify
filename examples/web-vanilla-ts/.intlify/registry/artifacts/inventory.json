@@ -55,6 +55,40 @@
           "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
         },
         "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "unit": "src.inbox.ts",
+          "revision": "e8906a2393c22a6f",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "822",
+          "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+        },
+        "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "unit": "src.main.ts",
+          "revision": "418096535b3c03d9",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "1251",
+          "utf8Digest": "sha256:418096535b3c03d953d4f93ba77da5b4f2622dff6085b25df797a15bcddeb02c"
+        },
+        "outcome": "checked"
       }
     ],
     "declarations": [
@@ -270,6 +304,220 @@
             "source": {
               "start": "702",
               "end": "709"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "e8906a2393c22a6f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "822",
+            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+          },
+          "range": {
+            "start": "198",
+            "end": "307"
+          },
+          "role": "mf2-declaration"
+        },
+        "mf2Source": ".input {$count :number}\n.match $count\n0 {{No messages}}\none {{{$count} message}}\n* {{{$count} messages}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [
+              {
+                "kind": "input",
+                "name": "count",
+                "function": {
+                  "name": "number",
+                  "options": []
+                },
+                "attributes": []
+              }
+            ],
+            "body": {
+              "kind": "match",
+              "selectors": [
+                "count"
+              ],
+              "variants": [
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "0"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "text",
+                      "value": "No messages"
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "one"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "count"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " message"
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "catch-all"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "count"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " messages"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "count"
+          ],
+          "description": "How many messages the inbox holds"
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "104"
+            },
+            "source": {
+              "start": "202",
+              "end": "306"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "e8906a2393c22a6f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "822",
+            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+          },
+          "range": {
+            "start": "728",
+            "end": "801"
+          },
+          "role": "intent-literal"
+        },
+        "mf2Source": "{$size :number minimumFractionDigits=1 maximumFractionDigits=1} MB used",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "expression",
+                  "operand": {
+                    "kind": "variable",
+                    "name": "size"
+                  },
+                  "function": {
+                    "name": "number",
+                    "options": [
+                      {
+                        "name": "minimumFractionDigits",
+                        "value": {
+                          "kind": "literal",
+                          "value": "1"
+                        }
+                      },
+                      {
+                        "name": "maximumFractionDigits",
+                        "value": {
+                          "kind": "literal",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  },
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": " MB used"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "size"
+          ]
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "71"
+            },
+            "source": {
+              "start": "729",
+              "end": "800"
             }
           }
         ]
@@ -513,6 +761,150 @@
             }
           }
         ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "e8906a2393c22a6f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "822",
+            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+          },
+          "range": {
+            "start": "664",
+            "end": "693"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.inbox.ts",
+              "revision": "e8906a2393c22a6f",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "822",
+              "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+            },
+            "range": {
+              "start": "198",
+              "end": "307"
+            },
+            "role": "mf2-declaration"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "count",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "e8906a2393c22a6f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "822",
+                "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+              },
+              "range": {
+                "start": "685",
+                "end": "690"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "e8906a2393c22a6f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "822",
+            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+          },
+          "range": {
+            "start": "716",
+            "end": "819"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.inbox.ts",
+              "revision": "e8906a2393c22a6f",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "822",
+              "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+            },
+            "range": {
+              "start": "728",
+              "end": "801"
+            },
+            "role": "intent-literal"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "size",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "e8906a2393c22a6f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "822",
+                "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+              },
+              "range": {
+                "start": "809",
+                "end": "813"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
       }
     ],
     "exclusions": [
@@ -542,5 +934,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:8a84bb6e21591495b2d8c51375f705e0b0c1a71e1aa3020fbc700e20c0335ffc"
+  "integrityDigest": "sha256:d92962b0ae1f544fa99752c293d13ca536cd63277e8a134a55341da1caba22ed"
 }
