@@ -19,7 +19,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:02582088b04eee1711fcf634eba0556b0e43a656a6b24e6459862063f7adbc0d"
+      "integrityDigest": "sha256:30e901a40e555fd18f677eb489ff7ca1e6051c23d8e9d593cf570b8193a1b74c"
     },
     "update": {
       "kind": "intent-registry-update",
@@ -28,7 +28,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:0483f0f3797e607a7f0e21e91f4df517b77a636f06c6fbb5740ccf3b4c77f6b7"
+      "integrityDigest": "sha256:b51f328aa974ec9a9d1a3b88cc722ae0f353c696d4de3bf914ee9c0dbebe2d7d"
     },
     "entries": [
       {
@@ -47,13 +47,13 @@
               "identity": "web-vanilla-ts"
             },
             "unit": "src.inbox.ts",
-            "revision": "e8906a2393c22a6f",
+            "revision": "b17526d75073c5f3",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "822",
-            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
           },
           "range": {
             "start": "198",
@@ -91,6 +91,37 @@
             "end": "710"
           },
           "role": "intent-literal"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "6007be519b57ef32107f7babb4a71f70"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "b17526d75073c5f3",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+          },
+          "range": {
+            "start": "764",
+            "end": "779"
+          },
+          "role": "ui-literal"
         }
       },
       {
@@ -171,22 +202,22 @@
               "identity": "web-vanilla-ts"
             },
             "unit": "src.inbox.ts",
-            "revision": "e8906a2393c22a6f",
+            "revision": "b17526d75073c5f3",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "822",
-            "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
           },
           "range": {
-            "start": "728",
-            "end": "801"
+            "start": "867",
+            "end": "940"
           },
           "role": "intent-literal"
         }
       }
     ]
   },
-  "integrityDigest": "sha256:30e901a40e555fd18f677eb489ff7ca1e6051c23d8e9d593cf570b8193a1b74c"
+  "integrityDigest": "sha256:b6493f17e9f84f716a168fddbab34213876de10fe2bef9e2dbded11cee3b0a87"
 }

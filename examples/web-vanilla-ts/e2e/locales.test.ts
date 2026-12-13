@@ -15,7 +15,8 @@ const EN = {
   second: 'Hello \u2068Ada\u2069!',
   brand: 'Intlify',
   inbox: '\u20683\u2069 messages',
-  usage: '\u206812.3\u2069 MB used'
+  usage: '\u206812.3\u2069 MB used',
+  'count-label': 'Message count'
 }
 
 /** The same elements in Japanese. */
@@ -26,7 +27,8 @@ const JA = {
   second: 'こんにちは、\u2068Ada\u2069さん！',
   brand: 'Intlify',
   inbox: '\u20683\u2069 件のメッセージ',
-  usage: '\u206812.3\u2069 MB 使用中'
+  usage: '\u206812.3\u2069 MB 使用中',
+  'count-label': 'メッセージ数'
 }
 
 /** The same elements in Russian. */
@@ -37,7 +39,8 @@ const RU = {
   second: 'Привет, \u2068Ada\u2069!',
   brand: 'Intlify',
   inbox: '\u20683\u2069 сообщения',
-  usage: 'Использовано \u206812,3\u2069 МБ'
+  usage: 'Использовано \u206812,3\u2069 МБ',
+  'count-label': 'Количество сообщений'
 }
 
 function shown(): Record<string, string | null | undefined> {

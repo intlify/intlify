@@ -17,7 +17,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:02582088b04eee1711fcf634eba0556b0e43a656a6b24e6459862063f7adbc0d"
+      "integrityDigest": "sha256:30e901a40e555fd18f677eb489ff7ca1e6051c23d8e9d593cf570b8193a1b74c"
     },
     "inventory": {
       "kind": "authoring-inventory",
@@ -26,11 +26,11 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:d92962b0ae1f544fa99752c293d13ca536cd63277e8a134a55341da1caba22ed"
+      "integrityDigest": "sha256:d16b458410abbbc06ed30e8f97ba1f1a234e74c575216158fa67768b31c787d7"
     },
     "decisions": [
       {
-        "kind": "allocate",
+        "kind": "continue",
         "intentId": {
           "owner": {
             "kind": "application",
@@ -38,7 +38,7 @@
           },
           "value": "3f7b5f6aca3b7830382a1ffcaaa3b92e"
         },
-        "to": {
+        "from": {
           "source": {
             "owner": {
               "kind": "application",
@@ -59,8 +59,88 @@
           },
           "role": "mf2-declaration"
         },
+        "to": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "b17526d75073c5f3",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+          },
+          "range": {
+            "start": "198",
+            "end": "307"
+          },
+          "role": "mf2-declaration"
+        },
         "basis": {
-          "kind": "confirmed-new"
+          "kind": "verified-edit",
+          "profile": {
+            "identity": "intlify-continuity-edit-replay",
+            "revision": "0"
+          },
+          "changes": [
+            {
+              "before": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "e8906a2393c22a6f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "822",
+                "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+              },
+              "after": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "b17526d75073c5f3",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "961",
+                "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+              },
+              "replacements": [
+                {
+                  "range": {
+                    "start": "383",
+                    "end": "383"
+                  },
+                  "text": ", and\n * name the input the count comes from"
+                },
+                {
+                  "range": {
+                    "start": "541",
+                    "end": "541"
+                  },
+                  "text": "  const label = document.querySelector('#count-label')!\n"
+                },
+                {
+                  "range": {
+                    "start": "641",
+                    "end": "641"
+                  },
+                  "text": "\n  label.textContent = 'Message count'\n"
+                }
+              ]
+            }
+          ]
         }
       },
       {
@@ -70,9 +150,43 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "e42ecef1d4db773034e74470d03aa6de"
+          "value": "6007be519b57ef32107f7babb4a71f70"
         },
         "to": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "b17526d75073c5f3",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+          },
+          "range": {
+            "start": "764",
+            "end": "779"
+          },
+          "role": "ui-literal"
+        },
+        "basis": {
+          "kind": "confirmed-new"
+        }
+      },
+      {
+        "kind": "continue",
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "e42ecef1d4db773034e74470d03aa6de"
+        },
+        "from": {
           "source": {
             "owner": {
               "kind": "application",
@@ -93,12 +207,92 @@
           },
           "role": "intent-literal"
         },
+        "to": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.inbox.ts",
+            "revision": "b17526d75073c5f3",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "961",
+            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+          },
+          "range": {
+            "start": "867",
+            "end": "940"
+          },
+          "role": "intent-literal"
+        },
         "basis": {
-          "kind": "confirmed-new"
+          "kind": "verified-edit",
+          "profile": {
+            "identity": "intlify-continuity-edit-replay",
+            "revision": "0"
+          },
+          "changes": [
+            {
+              "before": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "e8906a2393c22a6f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "822",
+                "utf8Digest": "sha256:e8906a2393c22a6fb7122199b350cb4ba9db8b660afc603d179ebef585ff88be"
+              },
+              "after": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.inbox.ts",
+                "revision": "b17526d75073c5f3",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "961",
+                "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+              },
+              "replacements": [
+                {
+                  "range": {
+                    "start": "383",
+                    "end": "383"
+                  },
+                  "text": ", and\n * name the input the count comes from"
+                },
+                {
+                  "range": {
+                    "start": "541",
+                    "end": "541"
+                  },
+                  "text": "  const label = document.querySelector('#count-label')!\n"
+                },
+                {
+                  "range": {
+                    "start": "641",
+                    "end": "641"
+                  },
+                  "text": "\n  label.textContent = 'Message count'\n"
+                }
+              ]
+            }
+          ]
         }
       }
     ],
     "lineageLinks": []
   },
-  "integrityDigest": "sha256:0483f0f3797e607a7f0e21e91f4df517b77a636f06c6fbb5740ccf3b4c77f6b7"
+  "integrityDigest": "sha256:b51f328aa974ec9a9d1a3b88cc722ae0f353c696d4de3bf914ee9c0dbebe2d7d"
 }
