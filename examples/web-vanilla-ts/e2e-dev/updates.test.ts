@@ -203,7 +203,7 @@ describe('after an edit to a source unit', () => {
 
   test('the dev server names the message shown as source by place and text', () => {
     expect(warnings.join('\n')).toContain(
-      "1 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja"
+      "2 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja\n  src/app.ts:23:22  'Save now'  in ru"
     )
   })
 })

@@ -22,6 +22,15 @@ const JA = {
   brand: 'Intlify'
 }
 
+/** The same elements in Russian. */
+const RU = {
+  save: 'Сохранить',
+  heading: 'Добро пожаловать',
+  first: 'Привет, \u2068Ada\u2069!',
+  second: 'Привет, \u2068Ada\u2069!',
+  brand: 'Intlify'
+}
+
 function shown(): Record<string, string | null | undefined> {
   return Object.fromEntries(
     Object.keys(EN).map(id => [id, document.getElementById(id)?.textContent])
@@ -57,6 +66,12 @@ test('switching to ja renders the same elements in Japanese', async () => {
   await rendered()
   await switchTo('日本語', 'ja')
   expect(shown()).toEqual(JA)
+})
+
+test('switching to ru renders the same elements in Russian', async () => {
+  await rendered()
+  await switchTo('Русский', 'ru')
+  expect(shown()).toEqual(RU)
 })
 
 test('switching back to en renders the English text again', async () => {

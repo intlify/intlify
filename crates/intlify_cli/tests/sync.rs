@@ -40,18 +40,18 @@ fn work_set(dir: &Path) -> Value {
     serde_json::from_slice(&fs::read(dir.join(WORK_SET)).unwrap()).unwrap()
 }
 
-fn ja_module(dir: &Path) -> String {
+fn locale_module(dir: &Path, locale: &str) -> String {
     let config = read_config(&dir.join("intlify.config.json"), None).unwrap();
     prepare(&config, &BTreeMap::new())
         .unwrap()
-        .locale_module("ja")
+        .locale_module(locale)
         .unwrap()
         .to_owned()
 }
 
-/// S2: a new string, once the identity is updated and synchronized, is in
-/// the work set with its registry ID and an empty ja candidate; filled and
-/// imported, it links in ja.
+/// A new string, once the identity is updated and synchronized, is in the
+/// work set with its registry ID and an empty candidate for each requested
+/// locale but the source's; filled and imported, it links in each of them.
 #[test]
 fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     let dir = example_project();
@@ -88,28 +88,31 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
         .unwrap()
         .to_owned();
 
-    // Now it links in en, and ja is missing exactly it.
+    // Now it links in en, and ja and ru are missing exactly it.
     assert!(prepare(&config, &BTreeMap::new()).is_err());
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
-    assert!(sync.stdout.starts_with("Wrote 1 untranslated message(s)"));
+    assert!(sync.stdout.starts_with("Wrote 2 untranslated message(s)"));
     let mut set = work_set(dir.path());
     let items = set["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["intentId"], allocated.as_str());
-    assert_eq!(items[0]["locale"], "ja");
-    assert_eq!(items[0]["source"], "Saved");
     let (line, column) = fs::read_to_string(&path)
         .unwrap()
         .lines()
         .enumerate()
         .find_map(|(index, line)| line.find("'Saved'").map(|at| (index + 1, at + 1)))
         .unwrap();
-    assert_eq!(items[0]["place"], format!("src/app.ts:{line}:{column}"));
-    assert_eq!(items[0]["text"], "'Saved'");
-    assert_eq!(items[0]["candidate"], "");
+    assert_eq!(items.len(), 2);
+    for (item, locale) in items.iter().zip(["ja", "ru"]) {
+        assert_eq!(item["intentId"], allocated.as_str());
+        assert_eq!(item["locale"], locale);
+        assert_eq!(item["source"], "Saved");
+        assert_eq!(item["place"], format!("src/app.ts:{line}:{column}"));
+        assert_eq!(item["text"], "'Saved'");
+        assert_eq!(item["candidate"], "");
+    }
 
     set["items"][0]["candidate"] = Value::from("保存しました");
+    set["items"][1]["candidate"] = Value::from("Сохранено");
     fs::write(
         dir.path().join(WORK_SET),
         serde_json::to_vec_pretty(&set).unwrap(),
@@ -119,12 +122,15 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     assert_eq!(import.exit_code, 0, "{}", import.stderr);
     assert_eq!(
         import.stdout,
-        "Imported 1 translation(s) into .intlify/store.\n"
+        "Imported 2 translation(s) into .intlify/store.\n"
     );
     assert!(!dir.path().join(WORK_SET).exists());
-    let module = ja_module(dir.path());
-    assert!(module.contains("\"保存しました\""));
-    assert!(module.contains("\"保存\""));
+    let ja = locale_module(dir.path(), "ja");
+    assert!(ja.contains("\"保存しました\""));
+    assert!(ja.contains("\"保存\""));
+    let ru = locale_module(dir.path(), "ru");
+    assert!(ru.contains("\"Сохранено\""));
+    assert!(ru.contains("\"Сохранить\""));
 }
 
 #[test]
@@ -171,7 +177,10 @@ fn a_partly_filled_or_wrong_work_set_imports_nothing() {
         .find(|line| line.ends_with(": the candidate is empty"))
         .unwrap();
     assert!(
-        empty.starts_with("  src/app.ts:") && empty.contains("  in ja: "),
+        empty.starts_with("  src/app.ts:")
+            && ["  in ja: ", "  in ru: "]
+                .iter()
+                .any(|locale| empty.contains(locale)),
         "{empty}"
     );
 
