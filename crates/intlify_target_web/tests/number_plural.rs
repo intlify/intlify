@@ -80,13 +80,24 @@ fn message(source: &str, translation: Option<&str>, locale: &str) -> LocaleMessa
 /// What the message of `source` formats to in `locale` for each slot list,
 /// run by Node from a generated module.
 fn formats(source: &str, translation: Option<&str>, locale: &str, slots: &[Value]) -> Vec<String> {
+    formats_after(source, translation, locale, slots, "")
+}
+
+/// What `formats` gives when `after_load` runs once the module has loaded.
+fn formats_after(
+    source: &str,
+    translation: Option<&str>,
+    locale: &str,
+    slots: &[Value],
+    after_load: &str,
+) -> Vec<String> {
     let module = emit_locale_module(locale, &[message(source, translation, locale)]);
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("module.mjs"), module).unwrap();
     fs::write(
         dir.path().join("run.mjs"),
         format!(
-            "import {{ messages }} from './module.mjs'\nconst calls = {}\nconsole.log(JSON.stringify(calls.map(slots => messages[0](slots))))\n",
+            "import {{ messages }} from './module.mjs'\n{after_load}\nconst calls = {}\nconsole.log(JSON.stringify(calls.map(slots => messages[0](slots))))\n",
             Value::from(slots.to_vec())
         ),
     )
@@ -107,6 +118,31 @@ fn formats(source: &str, translation: Option<&str>, locale: &str, slots: &[Value
 /// `value` between the isolating controls.
 fn isolated(value: &str) -> String {
     format!("\u{2068}{value}\u{2069}")
+}
+
+#[test]
+fn built_ins_replaced_after_the_module_loads_change_nothing() {
+    let source = ".input {$count :integer}\n.match $count\n1 {{exactly one}}\none {{one}}\n* {{other {$count}}}";
+    let slots = [json!([1.5]), json!([21]), json!([-0.5])];
+    let expected = [
+        "exactly one".to_owned(),
+        format!("other {}", isolated("21")),
+        format!("other {}", isolated("0")),
+    ];
+    assert_eq!(formats(source, None, "en", &slots), expected);
+    let replaced = "Array.prototype.push = function () { return 0 }\n\
+                    Number.isInteger = () => false\n\
+                    globalThis.BigInt = () => 0n\n\
+                    Math.trunc = () => 7\n\
+                    Reflect.apply = () => 'one'\n\
+                    Intl.PluralRules.prototype.select = () => 'one'\n\
+                    Object.defineProperty(Intl.NumberFormat.prototype, 'format', {\n\
+                      get: () => () => 'seven'\n\
+                    })\n";
+    assert_eq!(
+        formats_after(source, None, "en", &slots, replaced),
+        expected
+    );
 }
 
 #[test]

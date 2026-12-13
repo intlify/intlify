@@ -295,35 +295,44 @@ const CATEGORY: &str = "function category(rules, value) {
 /// at the first selector where their keys differ. An integer key that
 /// matches is preferred to a category, and a category to the catch-all
 /// `null`. Some variant has only catch-all keys, so one always matches.
+///
+/// Ranks are compared as they are found rather than collected, so choosing
+/// calls no method an application could replace after the module loads.
 const CHOOSE: &str = "function choose(variants, integers, categories) {
   let chosen = -1
-  let chosenRanks = []
   for (let index = 0; index < variants.length; index += 1) {
-    const keys = variants[index]
-    const ranks = []
-    for (let selector = 0; selector < keys.length; selector += 1) {
-      const key = keys[selector]
-      if (key === null) {
-        ranks.push(2)
-      } else if (key === integers[selector]) {
-        ranks.push(0)
-      } else if (key === categories[selector]) {
-        ranks.push(1)
-      } else {
-        break
-      }
-    }
-    if (ranks.length === keys.length && (chosen < 0 || preferred(ranks, chosenRanks))) {
+    if (
+      matches(variants[index], integers, categories) &&
+      (chosen < 0 || preferred(variants[index], variants[chosen], integers, categories))
+    ) {
       chosen = index
-      chosenRanks = ranks
     }
   }
   return chosen
 }
-function preferred(ranks, than) {
-  for (let selector = 0; selector < ranks.length; selector += 1) {
-    if (ranks[selector] !== than[selector]) {
-      return ranks[selector] < than[selector]
+function rank(key, integer, category) {
+  if (key === null) {
+    return 2
+  }
+  if (key === integer) {
+    return 0
+  }
+  return key === category ? 1 : -1
+}
+function matches(keys, integers, categories) {
+  for (let selector = 0; selector < keys.length; selector += 1) {
+    if (rank(keys[selector], integers[selector], categories[selector]) < 0) {
+      return false
+    }
+  }
+  return true
+}
+function preferred(keys, than, integers, categories) {
+  for (let selector = 0; selector < keys.length; selector += 1) {
+    const ours = rank(keys[selector], integers[selector], categories[selector])
+    const theirs = rank(than[selector], integers[selector], categories[selector])
+    if (ours !== theirs) {
+      return ours < theirs
     }
   }
   return false
