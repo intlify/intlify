@@ -289,27 +289,51 @@ fn a_source_computed_at_run_time_is_dynamic() {
 }
 
 #[test]
-fn a_conditional_selection_is_reported_and_neither_alternative_is_chosen() {
+fn a_conditional_selection_among_local_declarations_uses_every_alternative() {
     let text = source(
         "const loading = mf2`Loading`\nconst done = mf2`Done`\nintent(pending ? loading : done)\n",
     );
     let analysis = analyze(&text);
+    assert_eq!(diagnostics(&analysis), []);
+    // The condition is not evaluated: the use names both declarations, so
+    // both have to be translated before either can be shown.
     assert_eq!(
-        diagnostics(&analysis),
-        [expect(
-            ReasonFamily::AuthoringFormUnsupported,
-            detail::conditional_selection(),
-            at(&text, "pending ? loading : done")
+        references(&analysis),
+        [(
+            at(&text, "intent(pending ? loading : done)"),
+            vec![at(&text, "mf2`Loading`"), at(&text, "mf2`Done`")]
         )]
     );
-    // Both declarations stand, and neither is used: the condition is not
-    // evaluated to pick one.
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+}
+
+#[test]
+fn a_conditional_selection_of_another_form_is_reported_and_no_alternative_is_chosen() {
+    let text = source(
+        "import { shared } from './messages'\nconst loading = mf2`Loading`\n\
+         intent(pending ? loading : 'Done')\nintent(pending ? loading : shared)\n",
+    );
+    let analysis = analyze(&text);
+    assert_eq!(
+        diagnostics(&analysis),
+        [
+            expect(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::conditional_selection(),
+                at(&text, "'Done'")
+            ),
+            expect(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::module_reference(),
+                nth(&text, "shared", 1)
+            ),
+        ]
+    );
+    // The declaration stands, and no use is made of it: neither the inline
+    // alternative nor the imported one is something a use can name here.
     assert_eq!(
         declarations(&analysis),
-        [
-            (OccurrenceRole::Mf2Declaration, at(&text, "mf2`Loading`")),
-            (OccurrenceRole::Mf2Declaration, at(&text, "mf2`Done`")),
-        ]
+        [(OccurrenceRole::Mf2Declaration, at(&text, "mf2`Loading`"))]
     );
     assert_eq!(references(&analysis), []);
     assert_eq!(analysis.outcome(), UnitOutcome::Blocked);

@@ -48,11 +48,9 @@ pub fn intent_arguments() -> Detail {
     Detail::literal("intent-arguments")
 }
 
-/// `intent()` chooses its declaration with a condition.
-///
-/// Design 016 accepts conditional declaration selection but defers it past the
-/// first minimum, so the condition is not evaluated and neither alternative
-/// is chosen.
+/// `intent()` chooses with a condition or a logical expression among
+/// something other than local `mf2` declarations. The condition is not
+/// evaluated, and no alternative is chosen.
 #[must_use]
 pub fn conditional_selection() -> Detail {
     Detail::literal("conditional-selection")

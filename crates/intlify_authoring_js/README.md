@@ -68,12 +68,13 @@ The first argument of `intent()` is classified by its syntax, seen through paren
 | an `mf2` tagged template | an `mf2-declaration` used at the call |
 | a `const` binding initialized with an `mf2` tag | a use of that shared declaration |
 | an alias of such a binding, or an imported binding | unsupported |
-| a conditional or logical expression | unsupported; neither alternative is chosen |
+| a conditional each alternative of which is such a binding, or such a conditional | a use of every alternative |
+| another conditional, or a logical expression | unsupported; no alternative is chosen |
 | anything else, or a template with substitutions | dynamic |
 
-An `mf2` tag not used anywhere is still a declaration. Every use of a shared declaration names the same declaration occurrence, and equal text at two declarations is two declarations.
+An `mf2` tag not used anywhere is still a declaration. Every use of a shared declaration names the same declaration occurrence, and equal text at two declarations is two declarations. A conditional is not evaluated: its use names every declaration it may choose, in source order, so each one has to be translated before any is shown.
 
-The second argument is read only as a plain object literal: static keys, plain values and shorthand properties, in source order. Values are kept by position and never evaluated. Spreads, computed or numeric keys, accessors, methods, `__proto__: value`, and anything that is not an object literal are reported, because the names they supply could change at run time. Whether the names match what the message requires is decided by `intlify_authoring`. A mismatch at a declaration's own use site blocks the declaration; a mismatch at a use of a shared declaration blocks only that use.
+The second argument is read only as a plain object literal: static keys, plain values and shorthand properties, in source order. Values are kept by position and never evaluated. Spreads, computed or numeric keys, accessors, methods, `__proto__: value`, and anything that is not an object literal are reported, because the names they supply could change at run time. Whether the names match what the message requires is decided by `intlify_authoring`. A mismatch at a declaration's own use site blocks the declaration; a mismatch at a use of a shared declaration blocks only that use. A use that chooses among declarations has to fit every one of them, and a mismatch with any one blocks the use.
 
 `noIntent(value, reason)` needs a nonempty static reason. The value is not read. An exclusion whose value is itself `intent(...)` or an `mf2` tag, or an `intent()` whose source is `noIntent(...)`, is a contradiction and is reported without making either a fact.
 

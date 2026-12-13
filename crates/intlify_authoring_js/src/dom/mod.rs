@@ -231,7 +231,7 @@ fn display(
     let used = reporter.occurrence(used, OccurrenceRole::Reference)?;
     found.uses.push(Used {
         occurrence: used,
-        declaration: found.declarations.len() - 1,
+        declarations: vec![found.declarations.len() - 1],
         shared: false,
         parameters: Vec::new(),
     });
@@ -470,7 +470,7 @@ mod tests {
         let [used] = &found.uses[..] else {
             panic!("one use");
         };
-        assert_eq!(used.declaration, 0);
+        assert_eq!(used.declarations, [0]);
         assert!(!used.shared && used.parameters.is_empty());
         let range = used.occurrence.range();
         assert_eq!(
@@ -518,9 +518,9 @@ mod tests {
             found
                 .uses
                 .iter()
-                .map(|used| used.declaration)
+                .map(|used| used.declarations.clone())
                 .collect::<Vec<_>>(),
-            [0, 1]
+            [vec![0], vec![1]]
         );
     }
 

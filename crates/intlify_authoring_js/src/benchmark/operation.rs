@@ -366,7 +366,10 @@ pub(super) fn observe_classify(output: &ClassifyOutput, input: ClassifyInput<'_>
             }
             semantic.uint(recognized.uses.len() as u64);
             for used in &recognized.uses {
-                semantic.uint(used.declaration as u64);
+                semantic.uint(used.declarations.len() as u64);
+                for declaration in &used.declarations {
+                    semantic.uint(*declaration as u64);
+                }
                 semantic.flag(used.shared);
                 range(&mut positions, used.occurrence.range());
                 for binding in &used.parameters {

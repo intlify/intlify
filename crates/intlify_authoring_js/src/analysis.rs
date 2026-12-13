@@ -351,7 +351,9 @@ fn merge(
     recognized
         .uses
         .extend(found.uses.into_iter().map(|mut used| {
-            used.declaration += offset;
+            for declaration in &mut used.declarations {
+                *declaration += offset;
+            }
             used
         }));
     if recognized.uses.len() as u64 > limits.references {

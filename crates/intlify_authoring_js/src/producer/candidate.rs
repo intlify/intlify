@@ -36,8 +36,9 @@ pub(crate) struct Declared {
 #[derive(Debug)]
 pub(crate) struct Used {
     pub(crate) occurrence: Occurrence,
-    /// Index of the declaration it uses.
-    pub(crate) declaration: usize,
+    /// Indexes of the declarations it may use: one, or each alternative a
+    /// condition chooses among.
+    pub(crate) declarations: Vec<usize>,
     /// Whether the declaration is shared, so this use site's parameters are
     /// compared on their own rather than as the declaration's.
     pub(crate) shared: bool,
