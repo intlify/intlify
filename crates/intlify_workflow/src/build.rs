@@ -959,6 +959,26 @@ mod tests {
     }
 
     #[test]
+    fn attribute_literals_are_lowered_where_they_are_written() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.textContent = 'Save'\n  save.title = 'Save the draft'\n  \
+             save.setAttribute('aria-label', 'Save now')\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let title = handle_of(module, "return \"Save the draft\"");
+        let label = handle_of(module, "return \"Save now\"");
+
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered.contains(&format!("save.title = format(handles[{title}], 1)")));
+        assert!(lowered.contains(&format!(
+            "save.setAttribute('aria-label', format(handles[{label}], 2))"
+        )));
+    }
+
+    #[test]
     fn a_choice_among_messages_that_take_a_parameter_differently_stops_the_build() {
         let app = APP
             .replace(
