@@ -24,7 +24,7 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
     MessageIntentBody, PreviousUpdate, RetainedSources,
 };
-use intlify_execution::{prepare as prepare_message, source_kinds, Unsupported};
+use intlify_execution::{prepare as prepare_message, source_kinds, Kind, Unsupported};
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
@@ -95,6 +95,9 @@ pub enum BuildFailure {
     Locale(Box<UnusableLocale>),
     /// A message is outside the execution profile.
     Unsupported(Box<UnsupportedMessage>),
+    /// A use chooses among messages that take one of its parameters as
+    /// different kinds, so no value it passes fits every one of them.
+    MixedKinds(Box<MixedKinds>),
     /// A module could not be lowered.
     Lowering(String, LoweringFailure),
     /// The code to transform is not the code the build was prepared from.
@@ -128,6 +131,15 @@ pub struct UnsupportedMessage {
     pub reason: Unsupported,
 }
 
+/// A use whose messages take one parameter as different kinds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MixedKinds {
+    /// Where the use is.
+    pub place: Place,
+    /// The parameter.
+    pub parameter: String,
+}
+
 /// A declaration the registry does not establish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Uncovered {
@@ -142,9 +154,10 @@ impl BuildFailure {
     /// one in a source unit: a diagnostic that blocks the analysis, a
     /// declaration the registry does not establish, a message without a
     /// definition, a message that formats numbers for a locale `Intl` does
-    /// not accept, or a message outside the execution profile. A unit that
-    /// cannot be lowered, or is stale, is the unit being lowered, and the
-    /// other failures name no declaration.
+    /// not accept, a message outside the execution profile, or a use whose
+    /// messages take a parameter as different kinds. A unit that cannot be
+    /// lowered, or is stale, is the unit being lowered, and the other
+    /// failures name no declaration.
     #[must_use]
     pub fn place(&self) -> Option<&Place> {
         // A place at line 0 names only a unit.
@@ -160,6 +173,7 @@ impl BuildFailure {
                 .find(in_unit),
             Self::Locale(message) => message.place.as_ref().filter(in_unit),
             Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
+            Self::MixedKinds(mixed) => Some(&mixed.place).filter(in_unit),
             _ => None,
         }
     }
@@ -228,6 +242,11 @@ impl fmt::Display for BuildFailure {
                     message.intent_id, message.locale, message.reason
                 ),
             },
+            Self::MixedKinds(mixed) => write!(
+                f,
+                "a use cannot be built:\n  {}: ${} is a number in one message it may show and text in another; annotate it alike in each",
+                mixed.place, mixed.parameter
+            ),
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
         }
@@ -444,20 +463,21 @@ pub fn prepare_for(
         .collect();
     let store = read_store(config).map_err(BuildFailure::Store)?;
     // Where each message is declared, to name it for a reader.
-    let places: BTreeMap<String, Place> = {
-        let places = Places::new(&units);
-        intents
-            .iter()
-            .map(|(intent, _)| {
-                (
-                    intent.intent_id().value().as_str().to_owned(),
-                    places.of(intent.declaration()),
-                )
-            })
-            .collect()
-    };
+    let located = Places::new(&units);
+    let places: BTreeMap<String, Place> = intents
+        .iter()
+        .map(|(intent, _)| {
+            (
+                intent.intent_id().value().as_str().to_owned(),
+                located.of(intent.declaration()),
+            )
+        })
+        .collect();
+    // What the sources say is settled before what the Store lacks.
+    let kinds = message_kinds(&messages, &config.default_source_locale, &places)?;
+    alternatives_agree(inventory, &handles, &messages, &kinds, &located)?;
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
-    let modules = locale_modules(&linked, &messages, &config.default_source_locale, &places)?;
+    let modules = locale_modules(&linked, &messages, &kinds, &places)?;
     let units = sites_by_unit(&units, inventory, &handles)?;
     Ok(Build {
         units,
@@ -498,36 +518,99 @@ fn link_in(
     })
 }
 
-/// The generated module of each locale. Each message's source fixes the
-/// kinds of its parameters, and every definition, the source's and each
-/// selected translation, is checked under the execution profile with them.
-fn locale_modules(
-    linked: &Linked,
+/// A message outside the execution profile, placed where it is declared.
+fn outside(
+    places: &BTreeMap<String, Place>,
+    message: &Message,
+    locale: &str,
+    reason: Unsupported,
+) -> BuildFailure {
+    BuildFailure::Unsupported(Box::new(UnsupportedMessage {
+        intent_id: message.intent_id.clone(),
+        place: places.get(&message.intent_id).cloned(),
+        locale: locale.to_owned(),
+        reason,
+    }))
+}
+
+/// The kinds of each message's parameters, which its source fixes, in the
+/// order of its parameters.
+fn message_kinds(
     messages: &[Message],
     source_locale: &str,
     places: &BTreeMap<String, Place>,
-) -> Result<BTreeMap<String, String>, BuildFailure> {
-    let outside = |message: &Message, locale: &str, reason: Unsupported| {
-        BuildFailure::Unsupported(Box::new(UnsupportedMessage {
-            intent_id: message.intent_id.clone(),
-            place: places.get(&message.intent_id).cloned(),
-            locale: locale.to_owned(),
-            reason,
-        }))
-    };
-    let kinds = messages
+) -> Result<Vec<Vec<Kind>>, BuildFailure> {
+    messages
         .iter()
         .map(|message| {
             source_kinds(&message.source, &message.parameters)
-                .map_err(|reason| outside(message, source_locale, reason))
+                .map_err(|reason| outside(places, message, source_locale, reason))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+/// Check that every use choosing among messages can pass the same values
+/// to each of them. A use already supplies the names each one requires;
+/// a parameter one message formats as a number and another shows as text
+/// would still fail in one of them, whichever the condition picks.
+fn alternatives_agree(
+    inventory: &AuthoringInventory,
+    handles: &BTreeMap<&Occurrence, usize>,
+    messages: &[Message],
+    kinds: &[Vec<Kind>],
+    places: &Places<'_>,
+) -> Result<(), BuildFailure> {
+    let kinds_of = |declaration: &Occurrence| -> Option<BTreeMap<&str, Kind>> {
+        let handle = *handles.get(declaration)?;
+        Some(
+            messages[handle]
+                .parameters
+                .iter()
+                .map(String::as_str)
+                .zip(kinds[handle].iter().copied())
+                .collect(),
+        )
+    };
+    for facts in inventory.references() {
+        let [first, rest @ ..] = facts.declarations() else {
+            continue;
+        };
+        let Some(expected) = kinds_of(first) else {
+            continue;
+        };
+        for alternative in rest {
+            let Some(found) = kinds_of(alternative) else {
+                continue;
+            };
+            let differs = expected
+                .iter()
+                .find(|(name, kind)| found.get(*name).is_some_and(|other| other != *kind));
+            if let Some((name, _)) = differs {
+                return Err(BuildFailure::MixedKinds(Box::new(MixedKinds {
+                    place: places.of(facts.occurrence()),
+                    parameter: (*name).to_owned(),
+                })));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The generated module of each locale. Every definition, the source's and
+/// each selected translation, is checked under the execution profile with
+/// the kinds its message's source fixes.
+fn locale_modules(
+    linked: &Linked,
+    messages: &[Message],
+    kinds: &[Vec<Kind>],
+    places: &BTreeMap<String, Place>,
+) -> Result<BTreeMap<String, String>, BuildFailure> {
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         let mut entries = Vec::with_capacity(definitions.len());
-        for ((message, definition), kinds) in messages.iter().zip(definitions).zip(&kinds) {
+        for ((message, definition), kinds) in messages.iter().zip(definitions).zip(kinds) {
             let prepared = prepare_message(&definition.message, &message.parameters, kinds)
-                .map_err(|reason| outside(message, locale, reason))?;
+                .map_err(|reason| outside(places, message, locale, reason))?;
             entries.push(LocaleMessage {
                 prepared,
                 parameters: message.parameters.clone(),
@@ -596,10 +679,33 @@ fn sites_by_unit(
         )
     });
     for (use_index, facts) in references.into_iter().enumerate() {
-        let [declaration] = facts.declarations() else {
-            return Err(BuildFailure::Compile(
-                "a use with other than one declaration".to_owned(),
-            ));
+        let declaration = match facts.declarations() {
+            [declaration] => declaration,
+            [] => {
+                return Err(BuildFailure::Compile(
+                    "a use without a declaration".to_owned(),
+                ))
+            }
+            alternatives => {
+                // A use choosing among declarations reads local `mf2`
+                // declarations, and its call keeps the choice.
+                if !alternatives.iter().all(|alternative| {
+                    alternative.role() == OccurrenceRole::Mf2Declaration
+                        && handles.contains_key(alternative)
+                }) {
+                    return Err(BuildFailure::Compile(
+                        "a use choosing among other than known mf2 declarations".to_owned(),
+                    ));
+                }
+                push(
+                    facts.occurrence(),
+                    Site::DeclarationUse {
+                        call: range(facts.occurrence()),
+                        use_index,
+                    },
+                );
+                continue;
+            }
         };
         let handle = *handles
             .get(declaration)
@@ -789,6 +895,89 @@ mod tests {
             .contains("\"en\": () => import(\"virtual:intlify/locale/en\")"));
         // Nothing was written.
         assert!(dir.path().join(".intlify/registry/current.json").exists());
+    }
+
+    #[test]
+    fn a_choice_by_state_is_lowered_with_its_condition_kept() {
+        let app = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name}!`\nconst farewell = mf2`Bye {$name}!`\n",
+            )
+            .replace(
+                "export function render(name: string): void {\n",
+                "export function render(name: string, pending = false): void {\n",
+            )
+            .replace(
+                "  save.textContent = 'Save'\n",
+                "  save.textContent = pending ? 'Saving' : 'Save'\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(pending ? greeting : farewell, { name })",
+            );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let saving = handle_of(module, "return \"Saving\"");
+        let save = handle_of(module, "return \"Save\"");
+        let farewell = handle_of(module, "return \"Bye \"");
+
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        // Each literal branch is replaced where it is written.
+        assert!(lowered.contains(&format!(
+            "save.textContent = pending ? format(handles[{saving}], 0) : format(handles[{save}], 1)"
+        )));
+        assert!(lowered.contains(&format!("const farewell = handles[{farewell}]")));
+        // The choice stays application code, read when the call runs.
+        assert!(lowered
+            .contains("first.textContent = format(pending ? greeting : farewell, 3, { name })"));
+    }
+
+    #[test]
+    fn a_problem_in_the_sources_is_reported_before_missing_translations() {
+        let with_ja = |app: &str| {
+            let (dir, _config) = project(app);
+            let path = dir.path().join("intlify.config.json");
+            fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+            let config = read_config(&path, None).unwrap();
+            (dir, config)
+        };
+        // Nothing is translated into ja.
+        let (_dir, config) = with_ja(APP);
+        assert!(matches!(
+            prepare(&config, &BTreeMap::new()),
+            Err(BuildFailure::Link(..))
+        ));
+        // When the greeting is outside the profile as well, that comes first:
+        // translating it now would only have to be done again.
+        let (_dir, config) = with_ja(&APP.replace("Hello {$name}!", "Hello {$name :string}!"));
+        assert!(matches!(
+            prepare(&config, &BTreeMap::new()),
+            Err(BuildFailure::Unsupported(message)) if message.locale == "en"
+        ));
+    }
+
+    #[test]
+    fn a_choice_among_messages_that_take_a_parameter_differently_stops_the_build() {
+        let app = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name}!`\nconst count = mf2`{$name :number} left`\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(name ? greeting : count, { name })",
+            );
+        let (_dir, config) = project(&app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 13));
+        assert_eq!(
+            failure.to_string(),
+            "a use cannot be built:\n  src/app.ts:13:23  intent(name ? greeting : count, { name }): \
+             $name is a number in one message it may show and text in another; annotate it alike in each"
+        );
     }
 
     #[test]
