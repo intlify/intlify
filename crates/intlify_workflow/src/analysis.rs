@@ -13,16 +13,16 @@ use std::fmt;
 
 use intlify_authoring::test_context::{admit_inventory, TestContext};
 use intlify_authoring::{
-    AdmissionFailure, AdmittedInventory, AnalysisWorkspace, AuthoringLimits, Completeness,
-    Diagnostic, SourceBytes, SurfaceVocabulary,
+    AdmissionFailure, AdmittedInventory, AnalysisWorkspace, Completeness, Diagnostic, SourceBytes,
+    SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    admit_units, analyze_unit, assemble_inventory, DomGlobal, Intrinsic, IntrinsicBinding,
-    JsAnalysisWorkspace, JsAuthoringLimits, JsAuthoringProfile, ProducerFailure, SourceUnit,
-    UnitMember,
+    analyze_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, ProducerFailure,
+    SourceUnit, UnitMember,
 };
 
 use crate::config::ProjectConfig;
+use crate::limits::{analysis_limits, authoring_limits};
 use crate::sources::CapturedUnit;
 
 /// The package whose root entry exports the authoring intrinsics.
@@ -99,43 +99,6 @@ pub fn profile() -> JsAuthoringProfile {
         .with_dom_globals([DomGlobal::Document])
 }
 
-/// The bounds analysis works within.
-pub fn limits() -> JsAuthoringLimits {
-    JsAuthoringLimits {
-        units: 256,
-        unit_bytes: 1024 * 1024,
-        total_bytes: 16 * 1024 * 1024,
-        ast_nodes: 1 << 20,
-        input_segments: 1 << 16,
-        references: 1 << 14,
-        exclusions: 1 << 14,
-        parameter_bindings: 256,
-        alias_chain: 16,
-        tracked_origins: 1024,
-        proof_steps: 1 << 22,
-        annotation_bytes: 16 * 1024,
-        authoring: authoring_limits(),
-    }
-    .validate()
-    .expect("satisfiable bounds")
-}
-
-fn authoring_limits() -> AuthoringLimits {
-    AuthoringLimits {
-        declarations: 1 << 14,
-        message_text_bytes: 64 * 1024,
-        emitted_mf2_bytes: 128 * 1024,
-        extraction_segments: 1 << 16,
-        parameter_names: 64,
-        parameter_name_bytes: 256,
-        metadata_value_bytes: 16 * 1024,
-        vocabulary_members: 256,
-        projection_nodes: 1 << 16,
-        projection_depth: 64,
-        diagnostics: 1 << 12,
-    }
-}
-
 /// Analyze every unit of the complete scope into one admitted inventory.
 pub fn analyze(
     config: &ProjectConfig,
@@ -143,7 +106,7 @@ pub fn analyze(
     units: &[CapturedUnit],
 ) -> Result<Analysis, AnalysisFailure> {
     let profile = profile();
-    let limits = limits();
+    let limits = analysis_limits();
     let membership: Vec<UnitMember> = units
         .iter()
         .map(|unit| {
@@ -158,28 +121,13 @@ pub fn analyze(
         .iter()
         .map(|unit| SourceUnit::new(unit.snapshot.clone(), &unit.bytes))
         .collect();
-    let admitted = admit_units(
-        context,
-        &profile,
-        Completeness::Complete,
-        &membership,
-        &supplied,
-        &limits,
-    )
-    .map_err(AnalysisFailure::Producer)?;
-    let mut workspace = JsAnalysisWorkspace::new();
-    let analyses = admitted
-        .iter()
-        .map(|unit| analyze_unit(context, &profile, unit, &limits, &mut workspace))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(AnalysisFailure::Producer)?;
-    let assembled = assemble_inventory(
+    let assembled = analyze_scope(
         context,
         &profile,
         config.scope.as_str(),
         Completeness::Complete,
         &membership,
-        &analyses,
+        &supplied,
         &limits,
     )
     .map_err(AnalysisFailure::Producer)?;
@@ -231,7 +179,7 @@ mod tests {
     use intlify_authoring_js::Grammar;
 
     use super::*;
-    use crate::sources::{snapshot_of, unit_of};
+    use crate::sources::{snapshot_of, unit_of, UnitKind};
 
     fn config() -> ProjectConfig {
         ProjectConfig {
@@ -249,7 +197,7 @@ mod tests {
         let config = config();
         CapturedUnit {
             path: path.to_owned(),
-            grammar: Grammar::TsModule,
+            kind: UnitKind::Script(Grammar::TsModule),
             bytes: text.as_bytes().to_vec(),
             snapshot: snapshot_of(
                 &config.owner,

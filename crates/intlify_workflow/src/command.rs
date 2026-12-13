@@ -18,7 +18,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
-use crate::identity::{self, Choice, ChoiceKind, IdentityFailure, UpdateReport, STATE_DIR};
+use crate::identity::{self, Choice, ChoiceKind, IdentityFailure, UpdateReport};
+use crate::project::STATE_DIR;
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.

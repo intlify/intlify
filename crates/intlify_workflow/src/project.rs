@@ -1,0 +1,228 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Reading a project's kept identity state and its current sources.
+//!
+//! Updating the registry and preparing a build read the same inputs in the
+//! same order: the state kept in `.intlify/registry`, the analysis context,
+//! the generation the state restores, the captured and analyzed sources,
+//! and the edits since the sources kept with the registry. Each step here
+//! fails with the identity failure that says why, and each caller reports it
+//! in its own terms.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use intlify_authoring::test_context::TestContext;
+use intlify_authoring::{AdmissionFailure, SourceBytes, SourceSnapshot, Token};
+use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
+use intlify_local_host::host::{
+    derive_edit, read_state, RestoredGeneration, StateRead, StoredSource, StoredState,
+};
+
+use crate::analysis::{self, Analysis};
+use crate::config::ProjectConfig;
+use crate::identity::IdentityFailure;
+use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
+
+/// Where the registry state is kept, below the project root.
+pub const STATE_DIR: &str = ".intlify/registry";
+
+/// The most lines one derived edit may change.
+const MAX_CHANGED_LINES: usize = 4096;
+
+/// The directory the registry state of a project rooted at `root` is kept in.
+pub fn state_dir(root: &Path) -> PathBuf {
+    root.join(STATE_DIR)
+}
+
+/// The state kept for the project whose registry is kept in `dir`.
+pub(crate) fn read_kept(dir: &Path) -> Result<StoredState, IdentityFailure> {
+    match read_state(dir, &STATE_LIMITS).map_err(IdentityFailure::State)? {
+        StateRead::Absent => Err(IdentityFailure::Uninitialized(dir.to_path_buf())),
+        StateRead::Present(kept) => Ok(kept),
+    }
+}
+
+/// Capture the project's sources, with `overrides` replacing the captured
+/// bytes of units by their path below the project root, and analyze them
+/// under `context`.
+pub(crate) fn capture_and_analyze(
+    config: &ProjectConfig,
+    context: &TestContext,
+    overrides: &BTreeMap<String, Vec<u8>>,
+) -> Result<(Vec<CapturedUnit>, Analysis), IdentityFailure> {
+    let mut units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
+        .map_err(IdentityFailure::Capture)?;
+    for unit in &mut units {
+        if let Some(bytes) = overrides.get(&unit.path) {
+            let token = unit_of(&unit.path).expect("a captured unit has a name");
+            unit.snapshot = snapshot_of(&config.owner, &token, unit.kind.grammar(), bytes);
+            unit.bytes.clone_from(bytes);
+        }
+    }
+    let analysis = analysis::analyze(config, context, &units).map_err(IdentityFailure::Analysis)?;
+    Ok((units, analysis))
+}
+
+/// The edits since the kept sources, and the bytes of every snapshot they
+/// name.
+pub(crate) type KeptEdits<'a> = (Vec<SourceEdit>, Vec<(SourceSnapshot, &'a [u8])>);
+
+/// The edit of each unit whose snapshot changed, was added or was removed
+/// since `kept`, and the bytes of every snapshot they name.
+pub(crate) fn edits_from_kept<'a>(
+    kept: &'a StoredState,
+    units: &'a [CapturedUnit],
+) -> Result<KeptEdits<'a>, IdentityFailure> {
+    let mut sides: BTreeMap<&Token, (Option<&StoredSource>, Option<&CapturedUnit>)> =
+        BTreeMap::new();
+    for source in &kept.sources {
+        sides.entry(source.snapshot.unit()).or_default().0 = Some(source);
+    }
+    for unit in units {
+        sides.entry(unit.snapshot.unit()).or_default().1 = Some(unit);
+    }
+    let mut edits = Vec::new();
+    let mut retained: Vec<(SourceSnapshot, &[u8])> = Vec::new();
+    for (unit, (before, after)) in &sides {
+        let before = before.map(|source| (&source.snapshot, source.bytes.as_slice()));
+        let after = after.map(|unit| (&unit.snapshot, unit.bytes.as_slice()));
+        if let (Some(before), Some(after)) = (before, after) {
+            if before.0 == after.0 {
+                retained.push((after.0.clone(), after.1));
+                continue;
+            }
+        }
+        edits.push(
+            derive_edit(before, after, MAX_CHANGED_LINES)
+                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
+        );
+        retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
+        retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
+    }
+    Ok((edits, retained))
+}
+
+/// Admit the kept artifacts into the generation to resume from.
+pub(crate) fn restored(
+    context: &TestContext,
+    kept: &StoredState,
+) -> Result<RestoredGeneration, IdentityFailure> {
+    let registry = admit_registry(&kept.registry, &identity_limits())
+        .map_err(|failure| IdentityFailure::Unadmissible(format!("registry: {failure:?}")))?;
+    let step = match &kept.step {
+        None => None,
+        Some(step) => {
+            let update = admit_update(&step.update, &identity_limits())
+                .map_err(|failure| IdentityFailure::Unadmissible(format!("update: {failure:?}")))?;
+            let sources: Vec<SourceBytes<'_>> = kept
+                .sources
+                .iter()
+                .map(|source| SourceBytes {
+                    unit: source.snapshot.unit().as_str(),
+                    bytes: &source.bytes,
+                })
+                .collect();
+            let inventory = analysis::admit_kept(context, &step.inventory, &sources).map_err(
+                |failure: AdmissionFailure| {
+                    IdentityFailure::Unadmissible(format!("inventory: {failure:?}"))
+                },
+            )?;
+            Some((update, inventory))
+        }
+    };
+    Ok(RestoredGeneration { registry, step })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::config::read_config;
+    use crate::identity::{init, update};
+    use crate::test_support::CONFIG;
+
+    const APP: &str = "import { intent } from 'intlify'\nexport const save = intent('Save')\n";
+    const EDITED: &str =
+        "import { intent } from 'intlify'\nexport const save = intent('Save now')\n";
+
+    /// A project with one unit and no kept state.
+    fn project() -> (tempfile::TempDir, ProjectConfig) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        (dir, config)
+    }
+
+    fn edited() -> BTreeMap<String, Vec<u8>> {
+        BTreeMap::from([("src/app.ts".to_owned(), EDITED.as_bytes().to_vec())])
+    }
+
+    #[test]
+    fn the_state_is_kept_below_the_project_root() {
+        assert_eq!(
+            state_dir(Path::new("/project")),
+            Path::new("/project/.intlify/registry")
+        );
+    }
+
+    #[test]
+    fn a_project_without_kept_state_is_uninitialized() {
+        let (_dir, config) = project();
+        let state = state_dir(&config.root);
+        assert_eq!(
+            read_kept(&state),
+            Err(IdentityFailure::Uninitialized(state.clone()))
+        );
+    }
+
+    #[test]
+    fn an_initialized_project_keeps_a_registry_and_no_step() {
+        let (_dir, config) = project();
+        init(&config).unwrap();
+        let kept = read_kept(&state_dir(&config.root)).unwrap();
+        assert!(kept.step.is_none());
+        assert!(kept.sources.is_empty());
+        let context = analysis::context_for(&config).unwrap();
+        assert!(restored(&context, &kept).unwrap().step.is_none());
+    }
+
+    #[test]
+    fn an_override_is_what_is_captured_and_analyzed() {
+        let (_dir, config) = project();
+        let context = analysis::context_for(&config).unwrap();
+        let (units, analysis) = capture_and_analyze(&config, &context, &edited()).unwrap();
+        let [unit] = &units[..] else {
+            panic!("one unit");
+        };
+        assert_eq!(unit.bytes, EDITED.as_bytes());
+        assert_eq!(unit.snapshot.byte_length(), EDITED.len() as u64);
+        assert!(String::from_utf8_lossy(&analysis.artifact).contains("Save now"));
+    }
+
+    #[test]
+    fn an_unchanged_unit_is_retained_and_a_changed_one_is_an_edit() {
+        let (_dir, config) = project();
+        init(&config).unwrap();
+        update(&config).unwrap();
+        let kept = read_kept(&state_dir(&config.root)).unwrap();
+        let context = analysis::context_for(&config).unwrap();
+        assert!(restored(&context, &kept).unwrap().step.is_some());
+
+        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
+        assert!(edits.is_empty());
+        assert_eq!(retained.len(), 1);
+
+        let (units, _) = capture_and_analyze(&config, &context, &edited()).unwrap();
+        let (edits, retained) = edits_from_kept(&kept, &units).unwrap();
+        assert_eq!(edits.len(), 1);
+        // The kept snapshot and the captured one, which the edit joins.
+        assert_eq!(retained.len(), 2);
+    }
+}

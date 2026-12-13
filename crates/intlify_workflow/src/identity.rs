@@ -30,79 +30,35 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic,
-    MessageIntentId, Occurrence, SourceBytes, SourceSnapshot, Token,
+    AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic, MessageIntentId,
+    Occurrence, Token,
 };
 use intlify_authoring_identity::{
-    admit_registry, admit_update, detail, AdmittedRegistry, AllocationBasis, BasisGap,
-    ContinuationBasis, DeclarationClass, EntryClass, EntryState, ExplicitBasis, ExplicitDecision,
-    IdentityDecision, IdentityLimits, RegistryEntry, RetainedSources, SourceEdit, Unresolved,
+    detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis, DeclarationClass,
+    EntryClass, EntryState, ExplicitBasis, ExplicitDecision, IdentityDecision, RegistryEntry,
+    RetainedSources, SourceEdit, Unresolved,
 };
 use intlify_local_host::host::{
-    create_state, derive_edit, read_state, write_state, Acquisition, DeriveFailure, HostFailure,
-    HostLimits, HostSetup, MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure,
-    RestoredGeneration, StateFailure, StateLimits, StateRead, StoredSource, StoredState,
-    StoredStep,
+    create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
+    MemoryHost, OsRandomness, Preparation, PrepareInputs, RestoreFailure, StateFailure, StateRead,
+    StoredSource, StoredState, StoredStep,
 };
 use intlify_local_host::test_authority::TestAuthority;
-use intlify_local_host::{Action, AuthorityLimits, Principal, UpdateMode};
+use intlify_local_host::{Action, Principal, UpdateMode};
 
 use crate::analysis::{self, AnalysisFailure};
 use crate::config::ProjectConfig;
-use crate::sources::{capture_sources, CaptureFailure, CaptureLimits, CapturedUnit};
-
-/// Where the registry state is kept, below the project root.
-pub const STATE_DIR: &str = ".intlify/registry";
+use crate::limits::CONFIRMATIONS;
+use crate::limits::{host_limits, STATE_LIMITS};
+use crate::place::{place_in, Place, Places};
+use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
+use crate::sources::{CaptureFailure, CapturedUnit};
 
 /// The host's identity for the project's registry destination.
 const BINDING: &str = "intlify-local-registry";
 
 /// The one principal the local host establishes.
 const PRINCIPAL: &str = "local-developer";
-
-/// The most explicit choices one invocation confirms.
-const CONFIRMATIONS: usize = 256;
-
-/// The most lines one derived edit may change.
-const MAX_CHANGED_LINES: usize = 4096;
-
-pub(crate) const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
-    units: 256,
-    unit_bytes: 1024 * 1024,
-    total_bytes: 16 * 1024 * 1024,
-};
-
-pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
-    file_bytes: 64 * 1024 * 1024,
-    sources: 256,
-};
-
-/// Where a declaration is, for a reader.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Place {
-    /// The file below the project root.
-    pub path: String,
-    /// The line, from 1.
-    pub line: usize,
-    /// The column in characters, from 1.
-    pub column: usize,
-    /// The declaration's source text, shortened.
-    pub text: String,
-}
-
-impl Place {
-    /// The place without its text, as `path:line:column`.
-    #[must_use]
-    pub fn location(&self) -> String {
-        format!("{}:{}:{}", self.path, self.line, self.column)
-    }
-}
-
-impl fmt::Display for Place {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}  {}", self.location(), self.text)
-    }
-}
 
 /// What one update did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -507,11 +463,6 @@ fn shell_word(word: &str) -> Cow<'_, str> {
     }
 }
 
-/// The directory the registry state of a project rooted at `root` is kept in.
-pub fn state_dir(root: &Path) -> PathBuf {
-    root.join(STATE_DIR)
-}
-
 /// Create an empty registry for the project, where none is kept.
 pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     let dir = state_dir(&config.root);
@@ -576,10 +527,7 @@ fn update_in(
     choices: &[Choice],
 ) -> Result<UpdateReport, IdentityFailure> {
     let dir = state_dir(&config.root);
-    let kept = match read_state(&dir, &STATE_LIMITS).map_err(IdentityFailure::State)? {
-        StateRead::Absent => return Err(IdentityFailure::Uninitialized(dir)),
-        StateRead::Present(kept) => kept,
-    };
+    let kept = read_kept(&dir)?;
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
     let host = MemoryHost::restore(
         setup(config, &context),
@@ -593,10 +541,7 @@ fn update_in(
     }
     grant(&host)?;
 
-    let units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
-        .map_err(IdentityFailure::Capture)?;
-    let analysis =
-        analysis::analyze(config, &context, &units).map_err(IdentityFailure::Analysis)?;
+    let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(|failure| {
@@ -1053,76 +998,6 @@ const fn falls_on(start: u64, end: u64, declaration: ByteRange) -> bool {
     start <= declaration.end() && declaration.start() <= end
 }
 
-/// The edits since the kept sources, and the bytes of every snapshot they
-/// name.
-pub(crate) type KeptEdits<'a> = (Vec<SourceEdit>, Vec<(SourceSnapshot, &'a [u8])>);
-
-/// The edit of each unit whose snapshot changed, was added or was removed
-/// since `kept`, and the bytes of every snapshot they name.
-pub(crate) fn edits_from_kept<'a>(
-    kept: &'a StoredState,
-    units: &'a [CapturedUnit],
-) -> Result<KeptEdits<'a>, IdentityFailure> {
-    let mut sides: BTreeMap<&Token, (Option<&StoredSource>, Option<&CapturedUnit>)> =
-        BTreeMap::new();
-    for source in &kept.sources {
-        sides.entry(source.snapshot.unit()).or_default().0 = Some(source);
-    }
-    for unit in units {
-        sides.entry(unit.snapshot.unit()).or_default().1 = Some(unit);
-    }
-    let mut edits = Vec::new();
-    let mut retained: Vec<(SourceSnapshot, &[u8])> = Vec::new();
-    for (unit, (before, after)) in &sides {
-        let before = before.map(|source| (&source.snapshot, source.bytes.as_slice()));
-        let after = after.map(|unit| (&unit.snapshot, unit.bytes.as_slice()));
-        if let (Some(before), Some(after)) = (before, after) {
-            if before.0 == after.0 {
-                retained.push((after.0.clone(), after.1));
-                continue;
-            }
-        }
-        edits.push(
-            derive_edit(before, after, MAX_CHANGED_LINES)
-                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
-        );
-        retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
-        retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
-    }
-    Ok((edits, retained))
-}
-
-/// Admit the kept artifacts into the generation to resume from.
-pub(crate) fn restored(
-    context: &TestContext,
-    kept: &StoredState,
-) -> Result<RestoredGeneration, IdentityFailure> {
-    let registry = admit_registry(&kept.registry, &identity_limits())
-        .map_err(|failure| IdentityFailure::Unadmissible(format!("registry: {failure:?}")))?;
-    let step = match &kept.step {
-        None => None,
-        Some(step) => {
-            let update = admit_update(&step.update, &identity_limits())
-                .map_err(|failure| IdentityFailure::Unadmissible(format!("update: {failure:?}")))?;
-            let sources: Vec<SourceBytes<'_>> = kept
-                .sources
-                .iter()
-                .map(|source| SourceBytes {
-                    unit: source.snapshot.unit().as_str(),
-                    bytes: &source.bytes,
-                })
-                .collect();
-            let inventory = analysis::admit_kept(context, &step.inventory, &sources).map_err(
-                |failure: AdmissionFailure| {
-                    IdentityFailure::Unadmissible(format!("inventory: {failure:?}"))
-                },
-            )?;
-            Some((update, inventory))
-        }
-    };
-    Ok(RestoredGeneration { registry, step })
-}
-
 /// The sealed bytes of the host's current registry.
 fn current_registry(host: &MemoryHost<OsRandomness>) -> Result<Vec<u8>, IdentityFailure> {
     let session = host
@@ -1138,17 +1013,7 @@ fn setup<'a>(config: &'a ProjectConfig, context: &TestContext) -> HostSetup<'a> 
         owner: config.owner.clone(),
         scope: config.scope.as_str(),
         context: context.basis().clone(),
-        limits: HostLimits {
-            identity: identity_limits(),
-            authority: AuthorityLimits {
-                principals: 1,
-                sources: 256,
-                anchors: 4,
-                // One for each explicit choice an invocation names.
-                confirmations: CONFIRMATIONS as u64,
-            },
-            generations: 4,
-        },
+        limits: host_limits(),
     }
 }
 
@@ -1159,22 +1024,6 @@ fn grant(host: &MemoryHost<OsRandomness>) -> Result<(), IdentityFailure> {
 
 fn principal() -> Principal {
     TestAuthority::principal(PRINCIPAL).expect("the principal is a token")
-}
-
-pub(crate) fn identity_limits() -> IdentityLimits {
-    IdentityLimits {
-        entries: 1 << 14,
-        decisions: 1 << 14,
-        lineage_links: 256,
-        lineage_members: 1024,
-        source_edits: 256,
-        replacements: 1 << 14,
-        replacement_bytes: 16 * 1024 * 1024,
-        history_steps: 64,
-        candidates: 1 << 14,
-        diagnostics: 1 << 12,
-        targets: 1 << 14,
-    }
 }
 
 /// Why the evidence does not establish an identity, for a reader.
@@ -1202,75 +1051,9 @@ fn gap_reason(gap: BasisGap) -> &'static str {
     }
 }
 
-/// Turns occurrences into places, from the captured bytes.
-pub(crate) struct Places<'a> {
-    units: BTreeMap<&'a str, &'a CapturedUnit>,
-}
-
-impl<'a> Places<'a> {
-    pub(crate) fn new(units: &'a [CapturedUnit]) -> Self {
-        Self {
-            units: units
-                .iter()
-                .map(|unit| (unit.snapshot.unit().as_str(), unit))
-                .collect(),
-        }
-    }
-
-    pub(crate) fn of(&self, occurrence: &Occurrence) -> Place {
-        self.at(occurrence.source(), Some(occurrence.range()))
-    }
-
-    /// The captured path of the unit named `unit`.
-    fn path(&self, unit: &str) -> Option<&'a str> {
-        self.units.get(unit).map(|captured| captured.path.as_str())
-    }
-
-    /// The place of `range` in the unit `source` names, when that unit is
-    /// captured as it is; otherwise, or without a range, only the unit's
-    /// name, at line 0.
-    pub(crate) fn at(&self, source: &SourceSnapshot, range: Option<ByteRange>) -> Place {
-        let unit = source.unit().as_str();
-        match (self.units.get(unit), range) {
-            (Some(captured), Some(range)) if source == &captured.snapshot => {
-                place_in(&captured.path, &captured.bytes, range)
-            }
-            _ => Place {
-                path: unit.to_owned(),
-                line: 0,
-                column: 0,
-                text: String::new(),
-            },
-        }
-    }
-}
-
-fn place_in(path: &str, bytes: &[u8], range: ByteRange) -> Place {
-    let text = String::from_utf8_lossy(bytes);
-    let start = (range.start() as usize).min(text.len());
-    let end = (range.end() as usize).min(text.len()).max(start);
-    let before = &text[..start];
-    let line = before.matches('\n').count() + 1;
-    let column = before
-        .rsplit_once('\n')
-        .map_or(before, |(_, last)| last)
-        .chars()
-        .count()
-        + 1;
-    let mut excerpt: String = text[start..end].chars().take(48).collect();
-    if text[start..end].chars().count() > 48 {
-        excerpt.push('…');
-    }
-    Place {
-        path: path.to_owned(),
-        line,
-        column,
-        text: excerpt.replace('\n', "\\n"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::project::STATE_DIR;
     use crate::test_support::CONFIG;
     use intlify_authoring_identity::Replacement;
 
@@ -1278,33 +1061,6 @@ mod tests {
 
     fn range(start: u64, end: u64) -> ByteRange {
         ByteRange::new(start, end).unwrap()
-    }
-
-    #[test]
-    fn a_place_counts_lines_and_characters_from_one() {
-        let text = "a\nsave.textContent = '保存'\n";
-        let start = text.find('\'').unwrap() as u64;
-        let place = place_in("src/app.ts", text.as_bytes(), range(start, start + 8));
-        assert_eq!(
-            place,
-            Place {
-                path: "src/app.ts".to_owned(),
-                line: 2,
-                column: 20,
-                text: "'保存'".to_owned(),
-            }
-        );
-        assert_eq!(place.to_string(), "src/app.ts:2:20  '保存'");
-        assert_eq!(place_in("x", b"abc", range(0, 0)).column, 1);
-    }
-
-    #[test]
-    fn a_long_declaration_is_shortened_on_one_line() {
-        let text = format!("x = `{}\nmore`", "a".repeat(60));
-        let place = place_in("src/app.ts", text.as_bytes(), range(4, text.len() as u64));
-        assert_eq!(place.text.chars().count(), 49);
-        assert!(place.text.ends_with('…'));
-        assert!(!place.text.contains('\n'));
     }
 
     fn place(line: usize, column: usize, text: &str) -> Place {

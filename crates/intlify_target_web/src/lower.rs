@@ -18,19 +18,22 @@
 //! they evaluate once and in their original order. Anything else is refused
 //! rather than rewritten.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Declaration, ImportDeclaration, ImportDeclarationSpecifier, Statement,
+    CallExpression, Declaration, ImportDeclaration, ImportDeclarationSpecifier, Program, Statement,
     VariableDeclarationKind,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
+
+use self::edit::{apply, check_nesting, Edit, Part};
+
+mod edit;
 
 /// One recognized site of the module, by byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,12 +96,45 @@ impl fmt::Display for LoweringFailure {
 /// Lower `source`, whose intrinsics come from `module`.
 pub fn lower_module(
     source: &str,
-    typescript: bool,
+    source_type: SourceType,
     module: &str,
     sites: &[Site],
 ) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type(typescript)).parse();
+    let program = parse(&allocator, source, source_type)?;
+    let TopLevel {
+        mut edits,
+        insert_at,
+    } = top_level(source, &program, module, sites)?;
+    let mut calls = Calls::default();
+    calls.visit_program(&program);
+    let names = Names::new(source);
+    let (binding, format, handles) = (
+        names.fresh("binding"),
+        names.fresh("format"),
+        names.fresh("handles"),
+    );
+    for site in sites {
+        edits.push(site_edit(site, &calls, &format, &handles)?);
+    }
+    // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
+    // but two sites never cross.
+    check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
+    write(
+        source,
+        &edits,
+        insert_at,
+        &prologue(&binding, &format, &handles),
+    )
+}
+
+/// Parse `source`, which has to parse without a diagnostic.
+fn parse<'a>(
+    allocator: &'a Allocator,
+    source: &'a str,
+    source_type: SourceType,
+) -> Result<Program<'a>, LoweringFailure> {
+    let parsed = Parser::new(allocator, source, source_type).parse();
     if parsed.panicked || !parsed.diagnostics.is_empty() {
         let at = parsed
             .diagnostics
@@ -107,8 +143,28 @@ pub fn lower_module(
             .map_or(0, oxc_diagnostics::LabeledSpan::offset);
         return Err(failure(at, "the module does not parse"));
     }
-    let program = parsed.program;
+    Ok(parsed.program)
+}
 
+/// What the top level of a module in the bounded shape gives the lowering.
+struct TopLevel {
+    /// The intrinsic imports removed, and the `export` dropped from
+    /// `render`.
+    edits: Vec<Edit>,
+    /// Where the factory opens: after the intrinsic imports that start the
+    /// module, or else at its first other statement, so a later import moves
+    /// nothing out.
+    insert_at: usize,
+}
+
+/// Check that the module's top level is in the bounded shape, and find what
+/// the lowering removes from it and where the factory opens.
+fn top_level(
+    source: &str,
+    program: &Program<'_>,
+    module: &str,
+    sites: &[Site],
+) -> Result<TopLevel, LoweringFailure> {
     let mf2_ranges: BTreeSet<(usize, usize)> = sites
         .iter()
         .filter_map(|site| match site {
@@ -117,8 +173,6 @@ pub fn lower_module(
         })
         .collect();
     let mut edits: Vec<Edit> = Vec::new();
-    // The factory opens after the intrinsic imports that start the module, or
-    // else at its first other statement, so a later import moves nothing out.
     let mut opening_imports_end = None;
     let mut first_statement = None;
     let mut render = false;
@@ -189,138 +243,104 @@ pub fn lower_module(
     if !render {
         return Err(failure(0, "the module has no `export function render`"));
     }
+    Ok(TopLevel {
+        edits,
+        insert_at: opening_imports_end.or(first_statement).unwrap_or(0),
+    })
+}
 
-    let mut calls = Calls::default();
-    calls.visit_program(&program);
-    let names = Names::new(source);
-    let (binding, format, handles) = (
-        names.fresh("binding"),
-        names.fresh("format"),
-        names.fresh("handles"),
-    );
-    for site in sites {
-        edits.push(match site {
-            Site::UiLiteral {
-                range,
-                handle,
-                use_index,
-            } => Edit {
-                range: range.clone(),
-                parts: vec![Part::Text(format!(
-                    "{format}({handles}[{handle}], {use_index})"
-                ))],
-            },
-            Site::InlineIntent {
-                call,
-                handle,
-                use_index,
-            } => {
-                let arguments = calls.arguments(call)?;
-                let mut parts = vec![Part::Text(format!(
-                    "{format}({handles}[{handle}], {use_index}"
-                ))];
-                if let Some(parameters) = arguments.get(1) {
-                    parts.push(Part::Text(", ".to_owned()));
-                    parts.push(Part::Source(parameters.clone()));
-                }
-                parts.push(Part::Text(")".to_owned()));
-                Edit {
-                    range: call.clone(),
-                    parts,
-                }
+/// The edit that replaces one site.
+fn site_edit(
+    site: &Site,
+    calls: &Calls,
+    format: &str,
+    handles: &str,
+) -> Result<Edit, LoweringFailure> {
+    Ok(match site {
+        Site::UiLiteral {
+            range,
+            handle,
+            use_index,
+        } => Edit {
+            range: range.clone(),
+            parts: vec![Part::Text(format!(
+                "{format}({handles}[{handle}], {use_index})"
+            ))],
+        },
+        Site::InlineIntent {
+            call,
+            handle,
+            use_index,
+        } => {
+            let arguments = calls.arguments(call)?;
+            let mut parts = vec![Part::Text(format!(
+                "{format}({handles}[{handle}], {use_index}"
+            ))];
+            if let Some(parameters) = arguments.get(1) {
+                parts.push(Part::Text(", ".to_owned()));
+                parts.push(Part::Source(parameters.clone()));
             }
-            Site::DeclarationUse { call, use_index } => {
-                let arguments = calls.arguments(call)?;
-                let declaration = arguments
-                    .first()
-                    .ok_or_else(|| failure(call.start as u32, "`intent()` names no declaration"))?;
-                let mut parts = vec![
-                    Part::Text(format!("{format}(")),
-                    Part::Source(declaration.clone()),
-                    Part::Text(format!(", {use_index}")),
-                ];
-                if let Some(parameters) = arguments.get(1) {
-                    parts.push(Part::Text(", ".to_owned()));
-                    parts.push(Part::Source(parameters.clone()));
-                }
-                parts.push(Part::Text(")".to_owned()));
-                Edit {
-                    range: call.clone(),
-                    parts,
-                }
+            parts.push(Part::Text(")".to_owned()));
+            Edit {
+                range: call.clone(),
+                parts,
             }
-            Site::Mf2Declaration { range, handle } => Edit {
-                range: range.clone(),
-                parts: vec![Part::Text(format!("{handles}[{handle}]"))],
-            },
-            Site::Exclusion { call } => {
-                let arguments = calls.arguments(call)?;
-                let value = arguments
-                    .first()
-                    .ok_or_else(|| failure(call.start as u32, "`noIntent()` has no value"))?;
-                Edit {
-                    range: call.clone(),
-                    parts: vec![
-                        Part::Text("(".to_owned()),
-                        Part::Source(value.clone()),
-                        Part::Text(")".to_owned()),
-                    ],
-                }
-            }
-        });
-    }
-    // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
-    // but two sites never cross.
-    edits.sort_by_key(|edit| (edit.range.start, Reverse(edit.range.end)));
-    let mut enclosing: Vec<usize> = Vec::new();
-    for edit in &edits {
-        while enclosing.last().is_some_and(|&end| end <= edit.range.start) {
-            enclosing.pop();
         }
-        if enclosing.last().is_some_and(|&end| end < edit.range.end) {
-            return Err(failure(edit.range.start as u32, "two sites overlap"));
+        Site::DeclarationUse { call, use_index } => {
+            let arguments = calls.arguments(call)?;
+            let declaration = arguments
+                .first()
+                .ok_or_else(|| failure(call.start as u32, "`intent()` names no declaration"))?;
+            let mut parts = vec![
+                Part::Text(format!("{format}(")),
+                Part::Source(declaration.clone()),
+                Part::Text(format!(", {use_index}")),
+            ];
+            if let Some(parameters) = arguments.get(1) {
+                parts.push(Part::Text(", ".to_owned()));
+                parts.push(Part::Source(parameters.clone()));
+            }
+            parts.push(Part::Text(")".to_owned()));
+            Edit {
+                range: call.clone(),
+                parts,
+            }
         }
-        enclosing.push(edit.range.end);
-    }
+        Site::Mf2Declaration { range, handle } => Edit {
+            range: range.clone(),
+            parts: vec![Part::Text(format!("{handles}[{handle}]"))],
+        },
+        Site::Exclusion { call } => {
+            let arguments = calls.arguments(call)?;
+            let value = arguments
+                .first()
+                .ok_or_else(|| failure(call.start as u32, "`noIntent()` has no value"))?;
+            Edit {
+                range: call.clone(),
+                parts: vec![
+                    Part::Text("(".to_owned()),
+                    Part::Source(value.clone()),
+                    Part::Text(")".to_owned()),
+                ],
+            }
+        }
+    })
+}
 
-    let insert_at = opening_imports_end.or(first_statement).unwrap_or(0);
-    let prologue = prologue(&binding, &format, &handles);
-    let mut writer = Writer {
-        source,
-        edits: &edits,
-        written: vec![false; edits.len()],
-    };
-    let mut out = String::with_capacity(source.len() + 256);
-    let mut position = 0;
-    let mut inserted = false;
-    for index in writer.outermost(&(0..source.len()), None) {
-        let range = edits[index].range.clone();
-        if !inserted && range.start >= insert_at {
-            out.push_str(&source[position..insert_at.max(position)]);
-            position = position.max(insert_at);
-            out.push_str(&prologue);
-            inserted = true;
-        }
-        out.push_str(&source[position..range.start]);
-        writer.write(index, &mut out);
-        position = range.end;
-        if !inserted && position == insert_at {
-            out.push_str(&prologue);
-            inserted = true;
-        }
-    }
-    if !inserted {
-        out.push_str(&source[position..insert_at.max(position)]);
-        position = position.max(insert_at);
-        out.push_str(&prologue);
-    }
-    out.push_str(&source[position..]);
-    if let Some(index) = writer.written.iter().position(|written| !written) {
-        return Err(failure(
-            edits[index].range.start as u32,
+/// The module with every edit applied, the factory's prologue written at
+/// `insert_at`, and the factory closed after the last statement.
+fn write(
+    source: &str,
+    edits: &[Edit],
+    insert_at: usize,
+    prologue: &str,
+) -> Result<String, LoweringFailure> {
+    let mut out = apply(source, edits, insert_at, prologue).map_err(|at| {
+        failure(
+            at as u32,
             "a site lies inside text that another site replaces",
-        ));
-    }
+        )
+    })?;
     if !out.ends_with('\n') {
         out.push('\n');
     }
@@ -332,9 +352,9 @@ pub fn lower_module(
 /// even when it uses no intrinsic, so that the import never reaches the
 /// runtime. An import that names only types, with `import type` or with
 /// `type` on each of its names, is left to the TypeScript compiler.
-pub fn imports_values_from(source: &str, typescript: bool, module: &str) -> bool {
+pub fn imports_values_from(source: &str, source_type: SourceType, module: &str) -> bool {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, source_type(typescript)).parse();
+    let parsed = Parser::new(&allocator, source, source_type).parse();
     parsed.program.body.iter().any(|statement| {
         matches!(
             statement,
@@ -358,79 +378,6 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
                     | ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => true,
                 })
         })
-}
-
-fn source_type(typescript: bool) -> SourceType {
-    if typescript {
-        SourceType::ts()
-    } else {
-        SourceType::mjs()
-    }
-}
-
-/// What replaces a range of the module: text, and ranges of the source that
-/// are copied with the sites inside them replaced in turn.
-struct Edit {
-    range: Range<usize>,
-    parts: Vec<Part>,
-}
-
-impl Edit {
-    fn removal(range: Range<usize>) -> Self {
-        Self {
-            range,
-            parts: Vec::new(),
-        }
-    }
-}
-
-enum Part {
-    Text(String),
-    Source(Range<usize>),
-}
-
-/// Writes edits, each nested one inside the source its parent copies.
-struct Writer<'a> {
-    source: &'a str,
-    edits: &'a [Edit],
-    written: Vec<bool>,
-}
-
-impl Writer<'_> {
-    /// The edits within `range`, other than `parent`, that no other such edit
-    /// contains, in source order.
-    fn outermost(&self, range: &Range<usize>, parent: Option<usize>) -> Vec<usize> {
-        let mut found: Vec<usize> = Vec::new();
-        for (index, edit) in self.edits.iter().enumerate() {
-            let within = range.start <= edit.range.start && edit.range.end <= range.end;
-            let nested = found
-                .last()
-                .is_some_and(|&last| edit.range.start < self.edits[last].range.end);
-            if within && Some(index) != parent && !nested {
-                found.push(index);
-            }
-        }
-        found
-    }
-
-    fn write(&mut self, index: usize, out: &mut String) {
-        self.written[index] = true;
-        let edits = self.edits;
-        for part in &edits[index].parts {
-            match part {
-                Part::Text(text) => out.push_str(text),
-                Part::Source(range) => {
-                    let mut position = range.start;
-                    for child in self.outermost(range, Some(index)) {
-                        out.push_str(&self.source[position..edits[child].range.start]);
-                        self.write(child, out);
-                        position = edits[child].range.end;
-                    }
-                    out.push_str(&self.source[position..range.end]);
-                }
-            }
-        }
-    }
 }
 
 fn prologue(binding: &str, format: &str, handles: &str) -> String {
@@ -584,9 +531,16 @@ mod tests {
     }
 
     #[test]
+    fn a_module_without_a_final_line_break_closes_the_factory_on_its_own_line() {
+        let source = APP.trim_end();
+        let lowered = lower_module(source, SourceType::ts(), "intlify", &sites()).unwrap();
+        assert!(lowered.ends_with("  first.title = ('Intlify')\n}\n  return { render }\n}\n"));
+    }
+
+    #[test]
     fn the_module_becomes_a_factory_with_each_site_replaced() {
         assert_eq!(
-            lower_module(APP, true, "intlify", &sites()).unwrap(),
+            lower_module(APP, SourceType::ts(), "intlify", &sites()).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -616,7 +570,7 @@ mod tests {
             .into_iter()
             .map(|site| shift(site, &source))
             .collect();
-        let lowered = lower_module(&source, true, "intlify", &sites).unwrap();
+        let lowered = lower_module(&source, SourceType::ts(), "intlify", &sites).unwrap();
         assert!(lowered.contains("const format1 = binding.format"));
         assert!(lowered.contains("save.textContent = format1(handles[0], 0)"));
     }
@@ -680,11 +634,17 @@ mod tests {
             ),
         ] {
             assert!(
-                lower_module(source, true, "intlify", &[]).is_err(),
+                lower_module(source, SourceType::ts(), "intlify", &[]).is_err(),
                 "{label}"
             );
         }
-        assert!(lower_module("export function render( {}\n", true, "intlify", &[]).is_err());
+        assert!(lower_module(
+            "export function render( {}\n",
+            SourceType::ts(),
+            "intlify",
+            &[]
+        )
+        .is_err());
     }
 
     #[test]
@@ -692,7 +652,7 @@ mod tests {
         let wrong = [Site::Exclusion {
             call: range(APP, "'Intlify'"),
         }];
-        assert!(lower_module(APP, true, "intlify", &wrong).is_err());
+        assert!(lower_module(APP, SourceType::ts(), "intlify", &wrong).is_err());
     }
 
     #[test]
@@ -735,7 +695,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, true, "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -775,7 +735,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, true, "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
                 "export function createApplication(binding) {\n",
@@ -809,7 +769,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, true, "intlify", &crossing)
+            lower_module(APP, SourceType::ts(), "intlify", &crossing)
                 .unwrap_err()
                 .reason,
             "two sites overlap"
@@ -829,7 +789,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, true, "intlify", &dropped)
+            lower_module(APP, SourceType::ts(), "intlify", &dropped)
                 .unwrap_err()
                 .reason,
             "a site lies inside text that another site replaces"
@@ -840,16 +800,23 @@ mod tests {
     fn only_a_value_import_from_the_module_counts_as_importing_it() {
         assert!(imports_values_from(
             "import { intent } from 'intlify'\n",
-            true,
+            SourceType::ts(),
             "intlify"
         ));
-        assert!(imports_values_from("import 'intlify'\n", false, "intlify"));
+        assert!(imports_values_from(
+            "import 'intlify'\n",
+            SourceType::mjs(),
+            "intlify"
+        ));
         for source in [
             "import {} from 'intlify'\n",
             "import * as intrinsics from 'intlify'\n",
             "import { intent, type MessageParameters } from 'intlify'\n",
         ] {
-            assert!(imports_values_from(source, true, "intlify"), "{source}");
+            assert!(
+                imports_values_from(source, SourceType::ts(), "intlify"),
+                "{source}"
+            );
         }
         for source in [
             "console.log('intlify')\n",
@@ -860,7 +827,10 @@ mod tests {
             "import { type MessageParameters, type MessageDeclaration } from 'intlify'\n",
             "import { createLocalizer } from 'intlify/runtime'\n",
         ] {
-            assert!(!imports_values_from(source, true, "intlify"), "{source}");
+            assert!(
+                !imports_values_from(source, SourceType::ts(), "intlify"),
+                "{source}"
+            );
         }
     }
 }

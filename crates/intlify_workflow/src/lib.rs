@@ -17,6 +17,7 @@
 //! - [`analysis`] analyzes them into one admitted inventory.
 //! - [`identity`] initializes and updates the registry kept in
 //!   `.intlify/registry`.
+//! - [`place`] says where a declaration is, for a reader.
 //! - [`build`] prepares a Web build without writing anything: the lowered
 //!   modules and each locale's generated module.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
@@ -29,6 +30,9 @@ pub mod build;
 pub mod command;
 pub mod config;
 pub mod identity;
+mod limits;
+pub mod place;
+mod project;
 pub mod sources;
 pub mod sync;
 #[cfg(test)]

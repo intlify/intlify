@@ -16,14 +16,15 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
-use intlify_authoring::{AuthoringArtifact, Detail, Diagnostic, Occurrence, OccurrenceRole};
-use intlify_authoring_identity::{
-    compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, PreviousUpdate,
-    RetainedSources,
+use intlify_authoring::{
+    AuthoringArtifact, AuthoringInventory, DeclarationFacts, Detail, Diagnostic, Occurrence,
+    OccurrenceRole,
 };
-use intlify_authoring_js::Grammar;
-use intlify_local_host::host::{read_state, StateRead};
-use intlify_planning::{link, link_for_development, LinkFailure, Message, Requirement};
+use intlify_authoring_identity::{
+    compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, MessageIntentBody,
+    PreviousUpdate, RetainedSources,
+};
+use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
@@ -33,12 +34,12 @@ use intlify_target_web::{
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
-use crate::identity::{
-    edits_from_kept, identity_limits, restored, state_dir, IdentityFailure, Place, Places,
-    CAPTURE_LIMITS, STATE_LIMITS,
-};
-use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
-use crate::sync::store_dir;
+use crate::identity::IdentityFailure;
+use crate::limits::identity_limits;
+use crate::place::{Place, Places};
+use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
+use crate::sources::{CapturedUnit, UnitKind};
+use crate::sync::read_store;
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -55,7 +56,7 @@ pub struct Build {
 
 #[derive(Debug, Clone)]
 struct UnitBuild {
-    grammar: Grammar,
+    kind: UnitKind,
     bytes: Vec<u8>,
     sites: Vec<Site>,
 }
@@ -208,30 +209,12 @@ pub(crate) fn compile_project(
     config: &ProjectConfig,
     overrides: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Compiled, BuildFailure> {
-    let dir = state_dir(&config.root);
-    let kept = match read_state(&dir, &STATE_LIMITS)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::State(failure)))?
-    {
-        StateRead::Absent => {
-            return Err(BuildFailure::Identity(IdentityFailure::Uninitialized(dir)));
-        }
-        StateRead::Present(kept) => kept,
-    };
+    let kept = read_kept(&state_dir(&config.root)).map_err(BuildFailure::Identity)?;
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     let generation = restored(&context, &kept).map_err(BuildFailure::Identity)?;
-
-    let mut units = capture_sources(&config.root, &config.owner, &CAPTURE_LIMITS)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::Capture(failure)))?;
-    for unit in &mut units {
-        if let Some(bytes) = overrides.get(&unit.path) {
-            let token = unit_of(&unit.path).expect("a captured unit has a name");
-            unit.snapshot = snapshot_of(&config.owner, &token, unit.grammar, bytes);
-            unit.bytes.clone_from(bytes);
-        }
-    }
-    let analysis = analysis::analyze(config, &context, &units)
-        .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
+    let (units, analysis) =
+        capture_and_analyze(config, &context, overrides).map_err(BuildFailure::Identity)?;
     let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
     let retained = RetainedSources::new(retained)
         .map_err(|failure| BuildFailure::Compile(format!("retained sources: {failure:?}")))?;
@@ -277,32 +260,60 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
         analysis,
         scope,
     } = compile_project(config, &BTreeMap::new())?;
-    let inventory = analysis.inventory.inventory();
     let places = Places::new(&units);
-    let mut messages = Vec::with_capacity(scope.intents().len());
-    for intent in scope.intents().iter().map(AuthoringArtifact::body) {
-        let declaration = inventory
-            .declarations()
-            .iter()
-            .find(|facts| facts.occurrence() == intent.declaration())
-            .ok_or_else(|| BuildFailure::Compile("an Intent without its declaration".to_owned()))?;
-        let place = places.of(declaration.occurrence());
-        messages.push(SourceMessage {
-            intent_id: intent.intent_id().value().as_str().to_owned(),
-            revision: intent.intent_revision().as_str().to_owned(),
-            mf2_source: declaration.mf2_source().to_owned(),
-            parameters: declaration.projection().parameters.to_vec(),
-            description: declaration
-                .projection()
-                .description
-                .as_ref()
-                .map(|description| description.as_str().to_owned()),
-            place: place.location(),
-            text: place.text,
-        });
-    }
-    messages.sort_by(|left, right| left.intent_id.cmp(&right.intent_id));
-    Ok(messages)
+    let intents = intents_in_id_order(&scope, analysis.inventory.inventory())?;
+    Ok(intents
+        .iter()
+        .map(|(intent, declaration)| {
+            let place = places.of(declaration.occurrence());
+            SourceMessage {
+                intent_id: intent.intent_id().value().as_str().to_owned(),
+                revision: intent.intent_revision().as_str().to_owned(),
+                mf2_source: declaration.mf2_source().to_owned(),
+                parameters: declaration.projection().parameters.to_vec(),
+                description: declaration
+                    .projection()
+                    .description
+                    .as_ref()
+                    .map(|description| description.as_str().to_owned()),
+                place: place.location(),
+                text: place.text,
+            }
+        })
+        .collect())
+}
+
+/// Each compiled Intent with the declaration it was compiled from, in Intent
+/// ID order.
+fn intents_in_id_order<'s>(
+    scope: &'s CompiledScope,
+    inventory: &'s AuthoringInventory,
+) -> Result<Vec<(&'s MessageIntentBody, &'s DeclarationFacts)>, BuildFailure> {
+    let declarations: BTreeMap<&Occurrence, &DeclarationFacts> = inventory
+        .declarations()
+        .iter()
+        .map(|facts| (facts.occurrence(), facts))
+        .collect();
+    let mut intents = scope
+        .intents()
+        .iter()
+        .map(AuthoringArtifact::body)
+        .map(|intent| {
+            declarations
+                .get(intent.declaration())
+                .map(|declaration| (intent, *declaration))
+                .ok_or_else(|| {
+                    BuildFailure::Compile("an Intent without its declaration".to_owned())
+                })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    intents.sort_by(|(left, _), (right, _)| {
+        left.intent_id()
+            .value()
+            .as_str()
+            .cmp(right.intent_id().value().as_str())
+    });
+    Ok(intents)
 }
 
 /// Which kind of build to prepare.
@@ -335,48 +346,31 @@ pub fn prepare_for(
         analysis,
         scope,
     } = compile_project(config, overrides)?;
+    let inventory = analysis.inventory.inventory();
 
     // Handles in Intent ID order.
-    let inventory = analysis.inventory.inventory();
-    let mut intents: Vec<_> = scope
-        .intents()
+    let intents = intents_in_id_order(&scope, inventory)?;
+    let handles: BTreeMap<&Occurrence, usize> = intents
         .iter()
-        .map(AuthoringArtifact::body)
+        .enumerate()
+        .map(|(handle, (intent, _))| (intent.declaration(), handle))
         .collect();
-    intents.sort_by(|left, right| {
-        left.intent_id()
-            .value()
-            .as_str()
-            .cmp(right.intent_id().value().as_str())
-    });
-    let mut handles: BTreeMap<&Occurrence, usize> = BTreeMap::new();
-    let mut messages = Vec::with_capacity(intents.len());
-    for (handle, intent) in intents.iter().enumerate() {
-        let declaration = inventory
-            .declarations()
-            .iter()
-            .find(|facts| facts.occurrence() == intent.declaration())
-            .ok_or_else(|| BuildFailure::Compile("an Intent without its declaration".to_owned()))?;
-        handles.insert(intent.declaration(), handle);
-        messages.push(Message {
+    let messages: Vec<Message> = intents
+        .iter()
+        .map(|(intent, declaration)| Message {
             intent_id: intent.intent_id().value().as_str().to_owned(),
             revision: intent.intent_revision().as_str().to_owned(),
             parameters: declaration.projection().parameters.to_vec(),
             source: declaration.projection().message.clone(),
-        });
-    }
-    let store = Store::read(
-        &store_dir(&config.root),
-        &config.owner,
-        &config.requested_locales,
-    )
-    .map_err(BuildFailure::Store)?;
+        })
+        .collect();
+    let store = read_store(config).map_err(BuildFailure::Store)?;
     // Where each message is declared, to name it for a reader.
     let places: BTreeMap<String, Place> = {
         let places = Places::new(&units);
         intents
             .iter()
-            .map(|intent| {
+            .map(|(intent, _)| {
                 (
                     intent.intent_id().value().as_str().to_owned(),
                     places.of(intent.declaration()),
@@ -384,25 +378,54 @@ pub fn prepare_for(
             })
             .collect()
     };
-    let (linked, untranslated) = match mode {
+    let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
+    let modules = locale_modules(&linked, &messages)?;
+    let units = sites_by_unit(&units, inventory, &handles)?;
+    Ok(Build {
+        units,
+        locales: linked.locales,
+        modules,
+        untranslated,
+        places,
+    })
+}
+
+/// Link every message for every requested locale: strictly in production,
+/// and in development with the requirements that have no translation, which
+/// render as source text.
+fn link_in(
+    mode: Mode,
+    config: &ProjectConfig,
+    messages: &[Message],
+    store: &Store,
+    places: &BTreeMap<String, Place>,
+) -> Result<(Linked, Vec<Requirement>), BuildFailure> {
+    Ok(match mode {
         Mode::Production => (
             link(
-                &messages,
+                messages,
                 &config.requested_locales,
                 &config.default_source_locale,
-                &store,
+                store,
             )
             .map_err(|failure| BuildFailure::Link(failure, places.clone()))?,
             Vec::new(),
         ),
         Mode::Development => link_for_development(
-            &messages,
+            messages,
             &config.requested_locales,
             &config.default_source_locale,
-            &store,
+            store,
         ),
-    };
+    })
+}
 
+/// The generated module of each locale, after every definition is checked
+/// against the first execution profile.
+fn locale_modules(
+    linked: &Linked,
+    messages: &[Message],
+) -> Result<BTreeMap<String, String>, BuildFailure> {
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         let mut entries = Vec::with_capacity(definitions.len());
@@ -421,14 +444,23 @@ pub fn prepare_for(
         }
         modules.insert(locale.clone(), emit_locale_module(locale, &entries));
     }
+    Ok(modules)
+}
 
+/// Each unit's build by its path: its bytes and the sites its lowering
+/// rewrites. A use is numbered in unit and source order.
+fn sites_by_unit(
+    units: &[CapturedUnit],
+    inventory: &AuthoringInventory,
+    handles: &BTreeMap<&Occurrence, usize>,
+) -> Result<BTreeMap<String, UnitBuild>, BuildFailure> {
     let mut by_unit: BTreeMap<&str, UnitBuild> = units
         .iter()
         .map(|unit| {
             (
                 unit.snapshot.unit().as_str(),
                 UnitBuild {
-                    grammar: unit.grammar,
+                    kind: unit.kind,
                     bytes: unit.bytes.clone(),
                     sites: Vec::new(),
                 },
@@ -443,9 +475,8 @@ pub fn prepare_for(
     let range = |occurrence: &Occurrence| {
         occurrence.range().start() as usize..occurrence.range().end() as usize
     };
-    let role_of = |occurrence: &Occurrence| occurrence.role();
     for facts in inventory.declarations() {
-        if role_of(facts.occurrence()) == OccurrenceRole::Mf2Declaration {
+        if facts.occurrence().role() == OccurrenceRole::Mf2Declaration {
             let handle = handles[facts.occurrence()];
             push(
                 facts.occurrence(),
@@ -472,7 +503,7 @@ pub fn prepare_for(
         let handle = *handles
             .get(declaration)
             .ok_or_else(|| BuildFailure::Compile("a use of an unknown declaration".to_owned()))?;
-        let site = match role_of(declaration) {
+        let site = match declaration.role() {
             OccurrenceRole::UiLiteral => Site::UiLiteral {
                 range: range(declaration),
                 handle,
@@ -498,7 +529,7 @@ pub fn prepare_for(
             },
         );
     }
-    let units = units
+    Ok(units
         .iter()
         .map(|unit| {
             let build = by_unit
@@ -506,14 +537,7 @@ pub fn prepare_for(
                 .expect("every captured unit has an entry");
             (unit.path.clone(), build)
         })
-        .collect();
-    Ok(Build {
-        units,
-        locales: linked.locales,
-        modules,
-        untranslated,
-        places,
-    })
+        .collect())
 }
 
 impl Build {
@@ -543,11 +567,11 @@ impl Build {
         if unit.bytes != code.as_bytes() {
             return Err(BuildFailure::Stale(path.to_owned()));
         }
-        let typescript = matches!(unit.grammar, Grammar::TsModule | Grammar::TsScript);
-        if unit.sites.is_empty() && !imports_values_from(code, typescript, INTRINSICS_MODULE) {
+        let source_type = unit.kind.grammar().source_type();
+        if unit.sites.is_empty() && !imports_values_from(code, source_type, INTRINSICS_MODULE) {
             return Ok(None);
         }
-        lower_module(code, typescript, INTRINSICS_MODULE, &unit.sites)
+        lower_module(code, source_type, INTRINSICS_MODULE, &unit.sites)
             .map(Some)
             .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }
@@ -656,6 +680,62 @@ mod tests {
             .contains("\"en\": () => import(\"virtual:intlify/locale/en\")"));
         // Nothing was written.
         assert!(dir.path().join(".intlify/registry/current.json").exists());
+    }
+
+    #[test]
+    fn handles_follow_the_intent_id_order() {
+        let (_dir, config) = project(APP);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let messages = source_messages(&config).unwrap();
+        assert!(messages
+            .windows(2)
+            .all(|pair| pair[0].intent_id < pair[1].intent_id));
+        // Each message's first word, out of a quoted pattern's braces, is
+        // what its generated function returns first.
+        let handles: Vec<usize> = messages
+            .iter()
+            .map(|message| {
+                let word = message
+                    .mf2_source
+                    .trim_matches(|c| c == '{' || c == '}')
+                    .split(' ')
+                    .next()
+                    .unwrap();
+                handle_of(module, &format!("return \"{word}"))
+            })
+            .collect();
+        assert_eq!(handles, [0, 1, 2]);
+    }
+
+    #[test]
+    fn uses_are_numbered_in_unit_order_and_then_in_source_order() {
+        // The second unit's use is written nearer the start of its file than
+        // any use in the first, so only the unit order numbers it last.
+        const ASIDE: &str = concat!(
+            "import { intent } from 'intlify'\n",
+            "\n",
+            "export function render(note: Element): void {\n",
+            "  note.textContent = intent('Note')\n",
+            "}\n",
+        );
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        fs::write(dir.path().join("src/aside.ts"), ASIDE).unwrap();
+        let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        init(&config).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let note = handle_of(build.locale_module("en").unwrap(), "return \"Note\"");
+        let app = build.transform("src/app.ts", APP).unwrap().unwrap();
+        assert!(app.contains("first.textContent = format(greeting, 2, { name })"));
+        let aside = build.transform("src/aside.ts", ASIDE).unwrap().unwrap();
+        assert!(
+            aside.contains(&format!("note.textContent = format(handles[{note}], 3)")),
+            "{aside}"
+        );
     }
 
     #[test]

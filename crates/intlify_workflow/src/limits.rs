@@ -1,0 +1,137 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The bounds the workflow captures, analyzes, keeps and publishes under.
+//!
+//! They are set together because each step takes what the one before it
+//! produced: everything capturing takes in has to be analyzable, everything
+//! kept has to be readable again, and the host has to acquire every captured
+//! unit. The tests check that they still nest.
+
+use intlify_authoring::AuthoringLimits;
+use intlify_authoring_identity::IdentityLimits;
+use intlify_authoring_js::JsAuthoringLimits;
+use intlify_local_host::host::{HostLimits, StateLimits};
+use intlify_local_host::AuthorityLimits;
+
+use crate::sources::CaptureLimits;
+
+/// How much of the project's sources one invocation captures.
+pub(crate) const CAPTURE_LIMITS: CaptureLimits = CaptureLimits {
+    units: 256,
+    unit_bytes: 1024 * 1024,
+    total_bytes: 16 * 1024 * 1024,
+};
+
+/// How much kept state one invocation reads.
+pub(crate) const STATE_LIMITS: StateLimits = StateLimits {
+    file_bytes: 64 * 1024 * 1024,
+    sources: 256,
+};
+
+/// The most explicit choices one invocation confirms.
+pub(crate) const CONFIRMATIONS: usize = 256;
+
+/// The bounds analysis works within.
+pub(crate) fn analysis_limits() -> JsAuthoringLimits {
+    JsAuthoringLimits {
+        units: 256,
+        unit_bytes: 1024 * 1024,
+        total_bytes: 16 * 1024 * 1024,
+        ast_nodes: 1 << 20,
+        input_segments: 1 << 16,
+        references: 1 << 14,
+        exclusions: 1 << 14,
+        parameter_bindings: 256,
+        alias_chain: 16,
+        tracked_origins: 1024,
+        proof_steps: 1 << 22,
+        annotation_bytes: 16 * 1024,
+        authoring: authoring_limits(),
+    }
+    .validate()
+    .expect("satisfiable bounds")
+}
+
+/// The bounds the shared authoring crate works within.
+pub(crate) fn authoring_limits() -> AuthoringLimits {
+    AuthoringLimits {
+        declarations: 1 << 14,
+        message_text_bytes: 64 * 1024,
+        emitted_mf2_bytes: 128 * 1024,
+        extraction_segments: 1 << 16,
+        parameter_names: 64,
+        parameter_name_bytes: 256,
+        metadata_value_bytes: 16 * 1024,
+        vocabulary_members: 256,
+        projection_nodes: 1 << 16,
+        projection_depth: 64,
+        diagnostics: 1 << 12,
+    }
+}
+
+/// How much the identity crate admits, compiles and reconciles in one
+/// invocation.
+pub(crate) fn identity_limits() -> IdentityLimits {
+    IdentityLimits {
+        entries: 1 << 14,
+        decisions: 1 << 14,
+        lineage_links: 256,
+        lineage_members: 1024,
+        source_edits: 256,
+        replacements: 1 << 14,
+        replacement_bytes: 16 * 1024 * 1024,
+        history_steps: 64,
+        candidates: 1 << 14,
+        diagnostics: 1 << 12,
+        targets: 1 << 14,
+    }
+}
+
+/// The bounds of the in-memory host.
+pub(crate) fn host_limits() -> HostLimits {
+    HostLimits {
+        identity: identity_limits(),
+        authority: AuthorityLimits {
+            principals: 1,
+            sources: 256,
+            anchors: 4,
+            // One for each explicit choice an invocation names.
+            confirmations: CONFIRMATIONS as u64,
+        },
+        generations: 4,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn everything_captured_can_be_analyzed() {
+        let analysis = analysis_limits();
+        assert!(CAPTURE_LIMITS.units as u64 <= analysis.units);
+        assert!(CAPTURE_LIMITS.unit_bytes <= analysis.unit_bytes);
+        assert!(CAPTURE_LIMITS.total_bytes <= analysis.total_bytes);
+    }
+
+    #[test]
+    fn everything_kept_can_be_read_again() {
+        // The state keeps the captured units and their bytes, one file each.
+        const { assert!(CAPTURE_LIMITS.units <= STATE_LIMITS.sources) };
+        const { assert!(CAPTURE_LIMITS.unit_bytes <= STATE_LIMITS.file_bytes) };
+    }
+
+    #[test]
+    fn the_host_acquires_every_captured_unit_and_confirms_every_choice() {
+        let host = host_limits();
+        assert!(CAPTURE_LIMITS.units as u64 <= host.authority.sources);
+        assert_eq!(host.authority.confirmations, CONFIRMATIONS as u64);
+        assert_eq!(host.identity, identity_limits());
+    }
+
+    #[test]
+    fn the_analysis_bounds_are_satisfiable() {
+        assert_eq!(analysis_limits().authoring, authoring_limits());
+    }
+}
