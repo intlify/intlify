@@ -94,6 +94,90 @@ fn an_empty_literal_clears_the_text_and_is_no_message() {
 }
 
 #[test]
+fn each_literal_branch_of_a_conditional_is_a_message_used_where_it_is_written() {
+    let text = format!(
+        "{PRELUDE}const status = document.querySelector('#status')\n\
+         status.textContent = pending ? 'Loading' : failed ? 'Failed' : ''\n\
+         status.textContent = pending ? intent('Busy') : noIntent(detail, 'Server text')\n"
+    );
+    let analysis = analyze_dom(&text);
+    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+    // The explicit branch is read once, as explicit, and the empty one
+    // clears the text.
+    assert_eq!(
+        declared(&analysis),
+        [
+            (OccurrenceRole::UiLiteral, at(&text, "'Loading'")),
+            (OccurrenceRole::UiLiteral, at(&text, "'Failed'")),
+            (OccurrenceRole::IntentLiteral, at(&text, "'Busy'")),
+        ]
+    );
+    assert_eq!(
+        used(&analysis),
+        [
+            (at(&text, "'Loading'"), vec![at(&text, "'Loading'")]),
+            (at(&text, "'Failed'"), vec![at(&text, "'Failed'")]),
+            (at(&text, "intent('Busy')"), vec![at(&text, "'Busy'")]),
+        ]
+    );
+    let usages: Vec<&str> = analysis
+        .inspection_facts()
+        .declarations()
+        .iter()
+        .map(|facts| {
+            facts
+                .projection()
+                .usage
+                .as_ref()
+                .map_or("", |usage| usage.value.as_str())
+        })
+        .collect();
+    assert_eq!(usages, ["text-content", "text-content", ""]);
+}
+
+#[test]
+fn a_conditional_is_read_through_typescript_assertions() {
+    let text = "const status = document.querySelector('#status')!\n\
+                status.textContent = (pending ? <string>'Loading' : 'Done') as string\n";
+    let analysis = analyze_dom_as(Grammar::TsModule, text);
+    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(
+        declared(&analysis),
+        [
+            (OccurrenceRole::UiLiteral, at(text, "'Loading'")),
+            (OccurrenceRole::UiLiteral, at(text, "'Done'")),
+        ]
+    );
+}
+
+#[test]
+fn a_conditional_with_a_runtime_branch_is_reported_at_that_branch() {
+    let text = "const status = document.querySelector('#status')\n\
+                status.textContent = failed ? error.message : 'Done'\n\
+                status.textContent = name || 'Anonymous'\n";
+    let analysis = analyze_dom(text);
+    assert_eq!(
+        diagnostics(&analysis),
+        [
+            expect(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::sink_value_dynamic(),
+                at(text, "error.message")
+            ),
+            expect(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::sink_value_dynamic(),
+                at(text, "name || 'Anonymous'")
+            ),
+        ]
+    );
+    // No branch of a value that is reported becomes a message.
+    assert_eq!(declared(&analysis), []);
+    assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+}
+
+#[test]
 fn displayed_text_keeps_its_braces_as_characters() {
     // In displayed text a brace is a character, not a placeholder, so the
     // same bytes an `intent()` would read as a variable stay literal here.

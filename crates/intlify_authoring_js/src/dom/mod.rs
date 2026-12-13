@@ -14,6 +14,12 @@
 //! becomes nothing, and is not reported even where the receiver is not
 //! proven.
 //!
+//! A conditional expression is read branch by branch when every branch is a
+//! literal, an explicit `intent()` or `noIntent()`, or such a conditional:
+//! each literal branch is displayed text of its own, used where it is
+//! written, and the condition stays as it is. A branch of any other form
+//! makes the whole value dynamic.
+//!
 //! Nothing here is guessed. A receiver with no known origin, such as a
 //! parameter or `this.el`, is outside the profile and only counted. A
 //! receiver whose origin is known but whose evidence cannot be established
@@ -32,11 +38,12 @@ use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{ArrowFunctionExpression, Function, Program, Statement};
 use oxc_ast_visit::{walk, Visit};
 use oxc_semantic::{ScopeFlags, Scoping};
+use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
-use self::survey::{key, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Value};
+use self::survey::{key, Branch, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Value};
 use crate::binding::IntrinsicSymbols;
-use crate::cooked::settle;
+use crate::cooked::{settle, CookFailure, Cooked};
 use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
@@ -182,33 +189,11 @@ fn classify(
         return reporter.at(unsupported, detail::sink_compound_assignment(), assignment);
     }
     match &candidate.value {
-        Value::Literal { span, cooked } => {
-            let Some(cooked) = settle(cooked.clone(), *span, reporter)? else {
-                return Ok(());
-            };
-            if cooked.text.is_empty() {
-                return Ok(());
+        Value::Literal { span, cooked } => display(*span, cooked, assignment, reporter, found),
+        Value::Conditional(branches) => {
+            for Branch { span, cooked } in branches {
+                display(*span, cooked, *span, reporter, found)?;
             }
-            let occurrence = reporter.occurrence(*span, OccurrenceRole::UiLiteral)?;
-            found.declarations.push(Declared {
-                occurrence,
-                source: Source::Displayed {
-                    usage: TEXT_CONTENT_USAGE,
-                },
-                text: cooked.text,
-                input_map: cooked.input_map,
-                // The assignment supplies no parameter, and a literal
-                // requires none.
-                parameters: Some(Vec::new()),
-                annotation: Annotation::Absent,
-            });
-            let used = reporter.occurrence(assignment, OccurrenceRole::Reference)?;
-            found.uses.push(Used {
-                occurrence: used,
-                declaration: found.declarations.len() - 1,
-                shared: false,
-                parameters: Vec::new(),
-            });
             Ok(())
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
@@ -216,15 +201,54 @@ fn classify(
     }
 }
 
+/// Declare one displayed literal at `span` and its use at `used`, unless it
+/// is empty, which clears the text.
+fn display(
+    span: Span,
+    cooked: &Result<Cooked, CookFailure>,
+    used: Span,
+    reporter: &mut Reporter,
+    found: &mut Found,
+) -> Result<(), ProducerFailure> {
+    let Some(cooked) = settle(cooked.clone(), span, reporter)? else {
+        return Ok(());
+    };
+    if cooked.text.is_empty() {
+        return Ok(());
+    }
+    let occurrence = reporter.occurrence(span, OccurrenceRole::UiLiteral)?;
+    found.declarations.push(Declared {
+        occurrence,
+        source: Source::Displayed {
+            usage: TEXT_CONTENT_USAGE,
+        },
+        text: cooked.text,
+        input_map: cooked.input_map,
+        // The assignment supplies no parameter, and a literal requires none.
+        parameters: Some(Vec::new()),
+        annotation: Annotation::Absent,
+    });
+    let used = reporter.occurrence(used, OccurrenceRole::Reference)?;
+    found.uses.push(Used {
+        occurrence: used,
+        declaration: found.declarations.len() - 1,
+        shared: false,
+        parameters: Vec::new(),
+    });
+    Ok(())
+}
+
 /// Whether `value` shows text that a receiver nobody proved would leave
 /// unlocalized. An empty literal clears the text instead, and a literal that
 /// cannot be decoded is still meant to be shown.
 fn displays(value: &Value) -> bool {
+    let shown = |cooked: &Result<Cooked, CookFailure>| match cooked {
+        Ok(cooked) => !cooked.text.is_empty(),
+        Err(_) => true,
+    };
     match value {
-        Value::Literal {
-            cooked: Ok(cooked), ..
-        } => !cooked.text.is_empty(),
-        Value::Literal { cooked: Err(_), .. } => true,
+        Value::Literal { cooked, .. } => shown(cooked),
+        Value::Conditional(branches) => branches.iter().any(|branch| shown(&branch.cooked)),
         Value::Descriptor(_) | Value::Dynamic(_) => false,
     }
 }
@@ -468,6 +492,96 @@ mod tests {
         };
         assert_eq!(declared.text, " ");
         assert_eq!(found.uses.len(), 1);
+    }
+
+    #[test]
+    fn each_literal_branch_of_a_conditional_is_displayed_text_used_where_written() {
+        let text = "const status = document.querySelector('#status')\n\
+                    status.textContent = pending ? 'Loading' : done ? 'Done' : ''\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
+        // The empty branch clears the text and is not declared.
+        assert_eq!(texts, ["Loading", "Done"]);
+        let uses: Vec<(u64, u64)> = found
+            .uses
+            .iter()
+            .map(|used| {
+                (
+                    used.occurrence.range().start(),
+                    used.occurrence.range().end(),
+                )
+            })
+            .collect();
+        assert_eq!(uses, [at(text, "'Loading'"), at(text, "'Done'")]);
+        assert_eq!(
+            found
+                .uses
+                .iter()
+                .map(|used| used.declaration)
+                .collect::<Vec<_>>(),
+            [0, 1]
+        );
+    }
+
+    #[test]
+    fn a_conditional_is_read_through_parentheses() {
+        let text = "const status = document.querySelector('#status')\n\
+                    status.textContent = (pending ? ('Loading') : 'Done')\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
+        assert_eq!(texts, ["Loading", "Done"]);
+    }
+
+    #[test]
+    fn explicit_branches_are_left_to_their_recognizer() {
+        let text = "import { intent, noIntent } from 'fixture-authoring'\n\
+                    const status = document.querySelector('#status')\n\
+                    status.textContent = pending ? intent('Loading') : noIntent(detail, 'Server text')\n\
+                    status.textContent = pending ? intent('Busy') : 'Idle'\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
+        assert_eq!(texts, ["Idle"]);
+    }
+
+    #[test]
+    fn a_branch_of_another_form_makes_the_value_dynamic() {
+        let text = "const status = document.querySelector('#status')\n\
+                    status.textContent = failed ? error.message : 'Done'\n\
+                    status.textContent = a ? 'A' : b ? label() : 'C'\n\
+                    status.textContent = name || 'Anonymous'\n";
+        let (found, records) = found(text, &generous());
+        assert!(found.declarations.is_empty());
+        assert_eq!(
+            records,
+            [
+                ("sink-value-dynamic", at(text, "error.message")),
+                ("sink-value-dynamic", at(text, "label()")),
+                ("sink-value-dynamic", at(text, "name || 'Anonymous'")),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_conditional_at_an_unproven_receiver_is_reported_like_a_literal() {
+        let text = "import { intent, noIntent } from 'fixture-authoring'\n\
+                    export function render(pending) {\n  const status = document.querySelector('#status')\n  \
+                    customize(status)\n  status.textContent = pending ? 'Loading' : 'Done'\n  \
+                    status.textContent = pending ? intent('Busy') : noIntent(detail, 'Server text')\n  \
+                    status.textContent = pending ? intent('Busy') : ''\n}\n";
+        let (found, records) = found(text, &generous());
+        // Explicit and empty branches show nothing a receiver could leave
+        // unlocalized, so only the first conditional is reported.
+        assert!(found.declarations.is_empty());
+        assert_eq!(
+            records,
+            [(
+                "receiver-evidence-invalidated",
+                at(text, "status.textContent = pending ? 'Loading' : 'Done'")
+            )]
+        );
     }
 
     #[test]

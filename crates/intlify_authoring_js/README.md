@@ -92,7 +92,9 @@ What cannot be proven is not guessed:
 | Followed, but some path invalidated it | Reported as `receiver-evidence-invalidated` |
 | Past a bound: alias chain, origins one function tracks, proof steps | Reported as `authoring-resource-limit` |
 
-A proven sink assigned anything but a literal, a compound assignment to one, or an `mf2` tag assigned to one is reported too. An `intent()` or `noIntent()` assigned to a sink is explicit authoring and is read only by the explicit recognizer, whatever the receiver: explicit forms take no usage from where they are written, so their revision never depends on the receiver around them.
+A conditional expression assigned to a proven sink, seen through parentheses and TypeScript assertions, is read branch by branch when every branch is a literal, an explicit `intent()` or `noIntent()`, or such a conditional. Each literal branch is displayed text of its own, used where it is written, and the condition stays application code; an empty branch clears the text. A branch of any other form keeps the whole value unread and is reported where it is written. At a receiver that is not proven, a conditional is reported as a literal is when one of its branches is a literal that is not empty.
+
+A proven sink assigned anything but a literal or such a conditional, a compound assignment to one, or an `mf2` tag assigned to one is reported too. A logical expression such as `name || 'Anonymous'` is a value of another form. An `intent()` or `noIntent()` assigned to a sink is explicit authoring and is read only by the explicit recognizer, whatever the receiver: explicit forms take no usage from where they are written, so their revision never depends on the receiver around them.
 
 ### What the empty analyzed-callee list blocks
 
