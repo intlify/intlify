@@ -86,6 +86,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | --- | --- |
 | A static `textContent` assignment from each admitted origin, with the usage its sink gives | `a_literal_assigned_to_each_admitted_origin_is_displayed_text`, `a_proven_literal_is_declared_as_displayed_text_and_used_where_assigned` |
 | Displayed text keeps its braces as characters | `displayed_text_keeps_its_braces_as_characters` |
+| An empty literal clears the text: it is no declaration, and it is not reported where the receiver is not proven | `an_empty_literal_clears_the_text_and_is_no_message`, `an_empty_literal_clears_the_text_and_declares_nothing`, `an_empty_literal_is_not_reported_where_its_receiver_is_not_proven` |
 | An origin call as the receiver itself | `an_origin_call_can_be_the_receiver_itself` |
 | A shadowed or declared `document`, `window.document`, a computed member, another DOM API, and a non-DOM `textContent` | `only_the_standard_document_and_its_two_calls_are_origins`, `a_declared_document_is_not_the_global`, `only_a_direct_call_on_the_global_is_an_origin` |
 | A type assertion keeps a proof but makes none | `a_type_assertion_keeps_a_proof_but_makes_none` |

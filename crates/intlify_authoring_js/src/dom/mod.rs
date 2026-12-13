@@ -9,7 +9,10 @@
 //! `document`. The receiver is followed through `const` aliases in the same
 //! function, and its evidence has to hold on every path that reaches the
 //! assignment. Such a literal is displayed text: it becomes a `ui-literal`
-//! declaration with the `text-content` usage, used where it is assigned.
+//! declaration with the `text-content` usage, used where it is assigned. An
+//! empty literal clears the text rather than displaying a message, so it
+//! becomes nothing, and is not reported even where the receiver is not
+//! proven.
 //!
 //! Nothing here is guessed. A receiver with no known origin, such as a
 //! parameter or `this.el`, is outside the profile and only counted. A
@@ -155,7 +158,7 @@ fn classify(
     let Evidence::Proven = evidence else {
         // Only a literal the tracer could not prove is reported: it is UI
         // text that would otherwise be left unlocalized without a word.
-        if !matches!(candidate.value, Value::Literal { .. }) || candidate.compound {
+        if !displays(&candidate.value) || candidate.compound {
             return Ok(());
         }
         return match evidence {
@@ -183,6 +186,9 @@ fn classify(
             let Some(cooked) = settle(cooked.clone(), *span, reporter)? else {
                 return Ok(());
             };
+            if cooked.text.is_empty() {
+                return Ok(());
+            }
             let occurrence = reporter.occurrence(*span, OccurrenceRole::UiLiteral)?;
             found.declarations.push(Declared {
                 occurrence,
@@ -207,6 +213,19 @@ fn classify(
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
         Value::Dynamic(span) => reporter.at(unsupported, detail::sink_value_dynamic(), *span),
+    }
+}
+
+/// Whether `value` shows text that a receiver nobody proved would leave
+/// unlocalized. An empty literal clears the text instead, and a literal that
+/// cannot be decoded is still meant to be shown.
+fn displays(value: &Value) -> bool {
+    match value {
+        Value::Literal {
+            cooked: Ok(cooked), ..
+        } => !cooked.text.is_empty(),
+        Value::Literal { cooked: Err(_), .. } => true,
+        Value::Descriptor(_) | Value::Dynamic(_) => false,
     }
 }
 
@@ -435,6 +454,44 @@ mod tests {
             at(text, "pay.textContent = 'Pay\\x20now'")
         );
         assert_eq!(found.outside_profile, 1);
+    }
+
+    #[test]
+    fn an_empty_literal_clears_the_text_and_declares_nothing() {
+        let text = "const pay = document.querySelector('#pay')\npay.textContent = ''\n\
+                    pay.textContent = ``\npay.textContent = ' '\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        // Only the space is text to display.
+        let [declared] = &found.declarations[..] else {
+            panic!("one declaration");
+        };
+        assert_eq!(declared.text, " ");
+        assert_eq!(found.uses.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_literal_is_not_reported_where_its_receiver_is_not_proven() {
+        let text = "export function render() {\n  const pay = document.querySelector('#pay')\n  \
+                    customize(pay)\n  pay.textContent = ''\n  pay.textContent = 'Pay'\n  \
+                    pay.textContent = '\\uD800'\n}\n";
+        let (found, records) = found(text, &generous());
+        assert!(found.declarations.is_empty());
+        // Only text that would be shown unlocalized is reported, a literal
+        // that cannot be decoded included.
+        assert_eq!(
+            records,
+            [
+                (
+                    "receiver-evidence-invalidated",
+                    at(text, "pay.textContent = 'Pay'")
+                ),
+                (
+                    "receiver-evidence-invalidated",
+                    at(text, "pay.textContent = '\\uD800'")
+                ),
+            ]
+        );
     }
 
     #[test]

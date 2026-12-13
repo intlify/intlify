@@ -74,6 +74,26 @@ fn a_literal_assigned_to_each_admitted_origin_is_displayed_text() {
 }
 
 #[test]
+fn an_empty_literal_clears_the_text_and_is_no_message() {
+    let text = "const pay = document.querySelector('#pay')\n\
+                pay.textContent = ''\n\
+                pay.textContent = ``\n\
+                pay.textContent = ' '\n";
+    let analysis = analyze_dom(text);
+    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+    // Whitespace is still text someone chose to show.
+    assert_eq!(
+        declared(&analysis),
+        [(OccurrenceRole::UiLiteral, at(text, "' '"))]
+    );
+    assert_eq!(
+        used(&analysis),
+        [(at(text, "pay.textContent = ' '"), vec![at(text, "' '")])]
+    );
+}
+
+#[test]
 fn displayed_text_keeps_its_braces_as_characters() {
     // In displayed text a brace is a character, not a placeholder, so the
     // same bytes an `intent()` would read as a variable stay literal here.
