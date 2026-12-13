@@ -63,8 +63,8 @@ pub use producer::failure::ProducerFailure;
 pub use producer::record::UnitFacts;
 pub use producer::unit::{admit_units, AdmittedUnit, SourceUnit, UnitMember};
 pub use profile::{
-    DomGlobal, JsAuthoringProfile, AUTHORING_PROFILE_IDENTITY, AUTHORING_PROFILE_REVISION,
-    TEXT_CONTENT_USAGE, USAGE_PROFILE_IDENTITY, USAGE_PROFILE_REVISION,
+    DomGlobal, JsAuthoringProfile, ATTRIBUTE_USAGES, AUTHORING_PROFILE_IDENTITY,
+    AUTHORING_PROFILE_REVISION, TEXT_CONTENT_USAGE, USAGE_PROFILE_IDENTITY, USAGE_PROFILE_REVISION,
 };
 pub use scope::{analyze_scope, assemble_inventory};
 pub use workspace::JsAnalysisWorkspace;

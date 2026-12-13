@@ -3,16 +3,18 @@
 
 //! Recognizing ordinary UI text assigned to a proven DOM receiver.
 //!
-//! The first profile admits one sink: a static literal assigned with `=` to
-//! `textContent` of a receiver that starts at `document.querySelector()` or
-//! `document.createElement()` with one static string, on the standard
-//! `document`. The receiver is followed through `const` aliases in the same
-//! function, and its evidence has to hold on every path that reaches the
-//! assignment. Such a literal is displayed text: it becomes a `ui-literal`
-//! declaration with the `text-content` usage, used where it is assigned. An
-//! empty literal clears the text rather than displaying a message, so it
-//! becomes nothing, and is not reported even where the receiver is not
-//! proven.
+//! The profile admits five sinks on a receiver that starts at
+//! `document.querySelector()` or `document.createElement()` with one static
+//! string, on the standard `document`: a static literal assigned with `=` to
+//! `textContent`, `ariaLabel`, `title`, `placeholder` or `alt`, or passed to
+//! `setAttribute` after one of `aria-label`, `title`, `placeholder` or `alt`
+//! written as a static string. The receiver is followed through `const`
+//! aliases in the same function, and its evidence has to hold on every path
+//! that reaches the write. Such a literal is displayed text: it becomes a
+//! `ui-literal` declaration whose usage names the sink, `text-content` or the
+//! attribute, used where it is written. An empty literal clears the text
+//! rather than displaying a message, so it becomes nothing, and is not
+//! reported even where the receiver is not proven.
 //!
 //! A conditional expression is read branch by branch when every branch is a
 //! literal, an explicit `intent()` or `noIntent()`, or such a conditional:
@@ -51,7 +53,6 @@ use crate::producer::annotation::Annotation;
 use crate::producer::candidate::{Declared, Source, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
-use crate::profile::TEXT_CONTENT_USAGE;
 use crate::span::SpanReporter;
 
 /// What automatic recognition found in one unit.
@@ -60,13 +61,13 @@ pub(crate) struct Found {
     pub(crate) declarations: Vec<Declared>,
     /// Each use, with the index of its declaration in `declarations`.
     pub(crate) uses: Vec<Used>,
-    /// Literal `textContent` assignments to receivers with no known origin.
+    /// Literals written to a sink of a receiver with no known origin.
     pub(crate) outside_profile: u64,
     /// Steps every function's proof took, together.
     pub(crate) proof_steps: u64,
 }
 
-/// Recognize the proven `textContent` sinks of one accepted unit.
+/// Recognize the proven sinks of one accepted unit.
 pub(crate) fn recognize<C>(
     parsed: &Parsed<'_>,
     text: &str,
@@ -189,10 +190,12 @@ fn classify(
         return reporter.at(unsupported, detail::sink_compound_assignment(), assignment);
     }
     match &candidate.value {
-        Value::Literal { span, cooked } => display(*span, cooked, assignment, reporter, found),
+        Value::Literal { span, cooked } => {
+            display(*span, cooked, assignment, candidate.usage, reporter, found)
+        }
         Value::Conditional(branches) => {
             for Branch { span, cooked } in branches {
-                display(*span, cooked, *span, reporter, found)?;
+                display(*span, cooked, *span, candidate.usage, reporter, found)?;
             }
             Ok(())
         }
@@ -201,12 +204,13 @@ fn classify(
     }
 }
 
-/// Declare one displayed literal at `span` and its use at `used`, unless it
-/// is empty, which clears the text.
+/// Declare one displayed literal at `span`, with the usage of its sink, and
+/// its use at `used`, unless it is empty, which clears the text.
 fn display(
     span: Span,
     cooked: &Result<Cooked, CookFailure>,
     used: Span,
+    usage: &'static str,
     reporter: &mut Reporter,
     found: &mut Found,
 ) -> Result<(), ProducerFailure> {
@@ -219,9 +223,7 @@ fn display(
     let occurrence = reporter.occurrence(span, OccurrenceRole::UiLiteral)?;
     found.declarations.push(Declared {
         occurrence,
-        source: Source::Displayed {
-            usage: TEXT_CONTENT_USAGE,
-        },
+        source: Source::Displayed { usage },
         text: cooked.text,
         input_map: cooked.input_map,
         // The assignment supplies no parameter, and a literal requires none.
@@ -409,6 +411,7 @@ mod tests {
     use crate::binding;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
+    use crate::profile::TEXT_CONTENT_USAGE;
     use crate::test_support::{at, bindings, parse, reporter};
 
     /// Run automatic recognition over `text`, returning what it found and
@@ -608,6 +611,217 @@ mod tests {
         );
     }
 
+    /// The text and usage of each declaration, in source order.
+    fn texts_and_usages(found: &Found) -> Vec<(&str, &str)> {
+        found
+            .declarations
+            .iter()
+            .map(|declared| {
+                let Source::Displayed { usage } = declared.source else {
+                    panic!("displayed text");
+                };
+                (declared.text.as_str(), usage)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_attribute_property_is_a_sink_with_the_attribute_as_usage() {
+        let text = "const field = document.querySelector('#field')\n\
+                    field.ariaLabel = 'Label'\n\
+                    field.title = 'Title'\n\
+                    field.placeholder = 'Placeholder'\n\
+                    field.alt = 'Alternative'\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        assert_eq!(
+            texts_and_usages(&found),
+            [
+                ("Label", "aria-label"),
+                ("Title", "title"),
+                ("Placeholder", "placeholder"),
+                ("Alternative", "alt"),
+            ]
+        );
+        let uses: Vec<(u64, u64)> = found
+            .uses
+            .iter()
+            .map(|used| {
+                (
+                    used.occurrence.range().start(),
+                    used.occurrence.range().end(),
+                )
+            })
+            .collect();
+        assert_eq!(uses[1], at(text, "field.title = 'Title'"));
+    }
+
+    #[test]
+    fn a_set_attribute_call_naming_an_attribute_sink_is_a_sink() {
+        let text = "const field = document.querySelector('#field')\n\
+                    field.setAttribute('aria-label', 'Label')\n\
+                    field.setAttribute(`title`, 'Title')\n\
+                    field.setAttribute('placeholder', pending ? 'Wait' : '')\n\
+                    field.setAttribute('alt', 'Alternative')\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        assert_eq!(
+            texts_and_usages(&found),
+            [
+                ("Label", "aria-label"),
+                ("Title", "title"),
+                ("Wait", "placeholder"),
+                ("Alternative", "alt"),
+            ]
+        );
+        // A literal is used where the call is; a branch where it is written.
+        let uses: Vec<(u64, u64)> = found
+            .uses
+            .iter()
+            .map(|used| {
+                (
+                    used.occurrence.range().start(),
+                    used.occurrence.range().end(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            uses[0],
+            at(text, "field.setAttribute('aria-label', 'Label')")
+        );
+        assert_eq!(uses[2], at(text, "'Wait'"));
+    }
+
+    #[test]
+    fn other_attributes_spellings_and_calls_are_outside_the_profile() {
+        let text = "const field = document.querySelector('#field')\n\
+                    field.setAttribute('data-label', 'Data')\n\
+                    field.setAttribute('Title', 'Spelled')\n\
+                    field.setAttribute(name, 'Named')\n\
+                    field.setAttribute('title')\n\
+                    field.setAttribute('title', 'Extra', 'argument')\n\
+                    field.setAttribute(...pair)\n\
+                    field.setAttribute?.('title', 'Optional')\n\
+                    field.setAttribute('textContent', 'Text')\n\
+                    field.toggleAttribute('title', 'Toggled')\n\
+                    field.className = 'Class'\n\
+                    field.ariaDescription = 'Description'\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        assert!(found.declarations.is_empty());
+        assert_eq!(found.outside_profile, 0);
+    }
+
+    #[test]
+    fn an_attribute_sink_follows_the_text_content_value_rules() {
+        let text = "import { intent, noIntent } from 'fixture-authoring'\n\
+                    const field = document.querySelector('#field')\n\
+                    field.title = label\n\
+                    field.setAttribute('alt', describe())\n\
+                    field.ariaLabel += 'More'\n\
+                    field.title = intent('Explicit')\n\
+                    field.setAttribute('placeholder', noIntent(hint, 'Server text'))\n";
+        let (found, records) = found(text, &generous());
+        assert!(found.declarations.is_empty());
+        assert_eq!(
+            records,
+            [
+                ("sink-value-dynamic", at(text, "label")),
+                ("sink-value-dynamic", at(text, "describe()")),
+                (
+                    "sink-compound-assignment",
+                    at(text, "field.ariaLabel += 'More'")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_attribute_sink_of_an_unproven_receiver_is_reported() {
+        let text =
+            "export function render() {\n  const field = document.querySelector('#field')\n  \
+                    customize(field)\n  field.title = 'Title'\n  \
+                    field.setAttribute('alt', 'Alternative')\n  field.setAttribute('alt', '')\n}\n";
+        let (found, records) = found(text, &generous());
+        assert!(found.declarations.is_empty());
+        assert_eq!(
+            records,
+            [
+                (
+                    "receiver-evidence-invalidated",
+                    at(text, "field.title = 'Title'")
+                ),
+                (
+                    "receiver-evidence-invalidated",
+                    at(text, "field.setAttribute('alt', 'Alternative')")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_set_attribute_call_holds_its_evidence_after_its_arguments_run() {
+        let text = "import { noIntent } from 'fixture-authoring'\n\
+                    export function render(pending) {\n  const field = document.querySelector('#field')\n  \
+                    field.setAttribute('title', pending ? 'Title' : noIntent(customize(field), 'Kept'))\n}\n";
+        let (found, records) = found(text, &generous());
+        // An argument passes the receiver on before the call writes to it.
+        assert!(found.declarations.is_empty());
+        assert_eq!(
+            records,
+            [(
+                "receiver-evidence-invalidated",
+                at(
+                    text,
+                    "field.setAttribute('title', pending ? 'Title' : noIntent(customize(field), 'Kept'))"
+                )
+            )]
+        );
+    }
+
+    #[test]
+    fn replacing_set_attribute_or_deleting_a_sink_invalidates_the_receiver() {
+        for change in [
+            "field.setAttribute = record",
+            "delete field.setAttribute",
+            "delete field.title",
+            "delete field.ariaLabel",
+        ] {
+            let text = format!(
+                "export function render() {{\n  const field = document.querySelector('#field')\n  \
+                 {change}\n  field.setAttribute('title', 'Title')\n}}\n"
+            );
+            let (found, records) = found(&text, &generous());
+            assert!(found.declarations.is_empty(), "{change}");
+            assert_eq!(
+                records,
+                [(
+                    "receiver-evidence-invalidated",
+                    at(&text, "field.setAttribute('title', 'Title')")
+                )],
+                "{change}"
+            );
+        }
+        // Reading or calling them changes nothing.
+        let text =
+            "export function render() {\n  const field = document.querySelector('#field')\n  \
+                    const set = field.setAttribute\n  field.getAttribute('title')\n  \
+                    field.title = 'Title'\n}\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        assert_eq!(texts_and_usages(&found), [("Title", "title")]);
+    }
+
+    #[test]
+    fn a_literal_at_an_attribute_sink_of_no_known_receiver_is_counted() {
+        let text = "export function render(field) {\n  field.title = 'Title'\n  \
+                    field.setAttribute('alt', 'Alternative')\n  field.title = label\n}\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        assert!(found.declarations.is_empty());
+        assert_eq!(found.outside_profile, 2);
+    }
+
     #[test]
     fn a_function_with_more_origins_than_it_may_track_proves_nothing() {
         let text = "export function render() {\n  const a = document.querySelector('#a')\n  \
@@ -687,6 +901,7 @@ mod tests {
             receiver,
             value: Value::Dynamic(oxc_span::Span::new(4, 5)),
             compound: false,
+            usage: TEXT_CONTENT_USAGE,
         };
         let verdict = |valid, exhausted| Verdict {
             valid: BTreeMap::from([((1, 5), valid)]),

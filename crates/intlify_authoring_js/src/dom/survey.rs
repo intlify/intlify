@@ -6,10 +6,12 @@
 //! The survey reads the whole unit once and records what does not depend on
 //! control flow: which calls are admitted origins, which `const` bindings
 //! hold them and through how many aliases, which functions capture them,
-//! which functions are dynamically scoped, and every `textContent`
-//! assignment with what its receiver and value are. Whether a receiver's
-//! evidence still holds where it is assigned is the flow analysis's
-//! question, asked only of the functions that need it.
+//! which functions are dynamically scoped, and every write to a sink, an
+//! assignment to `textContent` or to one of the four attribute properties
+//! or a `setAttribute` call naming one of the four attributes, with what its
+//! receiver and value are. Whether a receiver's evidence still holds where
+//! it is written is the flow analysis's question, asked only of the
+//! functions that need it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,6 +30,7 @@ use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
 use crate::limits::JsAuthoringLimits;
+use crate::profile::{sink_attribute, sink_property};
 use crate::syntax::{static_literal, static_string, transparent};
 
 /// A function-like scope, or the program, by its span.
@@ -77,7 +80,7 @@ pub(super) enum Tracking {
     AliasChain,
 }
 
-/// The receiver of one `textContent` assignment.
+/// The receiver of one write to a sink.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Receiver {
     /// The origin call itself, which needs no path to hold.
@@ -97,7 +100,7 @@ pub(super) struct Branch {
     pub(super) cooked: Result<Cooked, CookFailure>,
 }
 
-/// The value of one `textContent` assignment.
+/// The value written to one sink.
 #[derive(Debug)]
 pub(super) enum Value {
     /// A string or a template without substitutions, decoded.
@@ -116,13 +119,16 @@ pub(super) enum Value {
     Dynamic(Span),
 }
 
-/// One `textContent` assignment to a receiver with a known DOM origin.
+/// One write to a sink of a receiver with a known DOM origin.
 #[derive(Debug)]
 pub(super) struct Candidate {
+    /// The assignment, or the `setAttribute` call.
     pub(super) assignment: Span,
     pub(super) receiver: Receiver,
     pub(super) value: Value,
     pub(super) compound: bool,
+    /// The usage of the text written there.
+    pub(super) usage: &'static str,
 }
 
 /// One admitted origin call.
@@ -151,7 +157,7 @@ pub(super) struct Survey {
     /// Bindings a module exports, which other modules can reach.
     pub(super) exported: BTreeSet<SymbolId>,
     pub(super) candidates: Vec<Candidate>,
-    /// Literal `textContent` assignments to receivers with no known origin.
+    /// Literals written to a sink of a receiver with no known origin.
     pub(super) outside_profile: u64,
 }
 
@@ -476,21 +482,69 @@ impl Surveyor<'_> {
         let AssignmentTarget::StaticMemberExpression(member) = &assignment.left else {
             return;
         };
-        if member.property.name != "textContent" || self.is_explicit(&assignment.right) {
+        let Some(sink) = sink_property(&member.property.name) else {
+            return;
+        };
+        let compound = assignment.operator != AssignmentOperator::Assign;
+        self.write(
+            assignment.span,
+            &member.object,
+            &assignment.right,
+            compound,
+            sink.usage,
+        );
+    }
+
+    /// Read a `setAttribute` call that names one of the attribute sinks with
+    /// a static string and passes the value as its second argument.
+    fn set_attribute(&mut self, call: &CallExpression<'_>) {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return;
+        };
+        if member.property.name != "setAttribute" || call.optional {
             return;
         }
-        let compound = assignment.operator != AssignmentOperator::Assign;
-        let Some(receiver) = self.receiver(&member.object) else {
-            if static_literal(&assignment.right).is_some() && !compound {
+        let [name, value] = &call.arguments[..] else {
+            return;
+        };
+        let Some(sink) = name
+            .as_expression()
+            .and_then(static_string)
+            .and_then(sink_attribute)
+        else {
+            return;
+        };
+        let Some(value) = value.as_expression() else {
+            return;
+        };
+        self.write(call.span, &member.object, value, false, sink.usage);
+    }
+
+    /// Record one write of `value` to a sink of `object`, unless the value is
+    /// explicit authoring, which its own recognizer reads.
+    fn write(
+        &mut self,
+        at: Span,
+        object: &Expression<'_>,
+        value: &Expression<'_>,
+        compound: bool,
+        usage: &'static str,
+    ) {
+        if self.is_explicit(value) {
+            return;
+        }
+        let Some(receiver) = self.receiver(object) else {
+            if static_literal(value).is_some() && !compound {
                 self.found.outside_profile += 1;
             }
             return;
         };
         self.found.candidates.push(Candidate {
-            assignment: assignment.span,
+            assignment: at,
             receiver,
-            value: self.value(&assignment.right),
+            value: self.value(value),
             compound,
+            usage,
         });
     }
 }
@@ -549,6 +603,9 @@ impl<'a> Visit<'a> for Surveyor<'_> {
                     self.found.dynamic.insert(self.current());
                 }
             }
+        }
+        if !self.declaring {
+            self.set_attribute(call);
         }
         walk::walk_call_expression(self, call);
     }
