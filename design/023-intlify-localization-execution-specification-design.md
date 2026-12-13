@@ -15,7 +15,7 @@ For example, the selected Japanese message `こんにちは、{$name}!` and an a
 | 027 | How does the reference Runtime physically prepare messages, own Localizers, and reuse execution state? |
 | 028 | Does the generated application preserve host behavior and render equivalent results through both physical paths? |
 
-The initial deliverable is a strict, typed, plain-text execution profile for literals and external string interpolation. It is not the complete MF2 formatter, the full portable Message Value family, a public Runtime API, or a requirement that every target use the same engine.
+The initial deliverable is a strict, typed, plain-text execution profile for literals and external string interpolation. A second profile, defined in [Number and Plural Profile](#number-and-plural-profile), adds numbers, MF2 declarations, and selection under the same strictness. Neither is the complete MF2 formatter, the full portable Message Value family, a public Runtime API, or a requirement that every target use the same engine.
 
 ## Goals
 
@@ -26,12 +26,12 @@ The initial deliverable is a strict, typed, plain-text execution profile for lit
 - Separate immutable locale binding, selected-definition evaluation, argument failures, and artifact/setup failures.
 - Make output and resource-limit failures complete for the affected call and independent of cache state.
 - Supply finite conformance cases and performance obligations that 024/027 can implement before broader features.
-- Keep declaration/selector/function extensions possible without making them prerequisites for 028.
+- Add declarations, selection, and number functions as a separately pinned profile without making them prerequisites for 028 or changing the minimum profile's observations.
 
 ## Non-Goals
 
 - Source recognition, Intent identity, requirement planning, translation acquisition/governance, or runtime message-locale fallback.
-- Numeric/date/plural formatting, MF2 declarations or matchers, custom functions, options/attributes, rich markup, or a public structured-parts API.
+- Date/time, currency, percent, unit, and string-selection functions, custom functions, attributes, rich markup, or a public structured-parts API. Numbers, declarations, selection, and number options belong only to the number/plural profile.
 - General JavaScript coercion, arbitrary host objects, executable value resolvers, lazy parameter callbacks, or runtime MF2 source arguments.
 - Public function/package names, a compiled-message wire format, Runtime IR, generated-handle ABI, or FFI ownership layout.
 - Automatic locale negotiation, OS/browser locale inference, framework reactivity, SSR/hydration, or DOM lifecycle management.
@@ -78,7 +78,7 @@ The logical capability is called the **minimum text-interpolation profile** belo
 | Locale services | No locale-service calls or locale-data payload for this subset; absence is explicit |
 | Failures | Strict argument/setup/resource failures with no successful presentation value; broader recoverable MF2 evaluation is not adopted |
 
-The allowlist is closed. Function annotations, including explicit `:string`, literal-operand expressions, declarations, selectors, markup, options, attributes, and unknown node kinds are unsupported by this first execution profile. A shared parser may correctly accept them; 024 then reports an unsupported capability before output publication. Existing 021's bounded candidate validation and this target capability check remain distinct operations.
+The allowlist is closed. Function annotations, including explicit `:string`, literal-operand expressions, declarations, selectors, markup, options, attributes, and unknown node kinds are unsupported by this first execution profile. A shared parser may correctly accept them; 024 then reports an unsupported capability before output publication. The [number/plural profile](#number-and-plural-profile) admits a closed part of them. Existing 021's bounded candidate validation and this target capability check remain distinct operations.
 
 A reusable JavaScript declaration using an `mf2` tagged template, as in 028, is host authoring syntax, not an MF2 `.local` declaration. Reusing that host descriptor is supported when its actual message body fits this profile.
 
@@ -88,9 +88,9 @@ A reusable JavaScript declaration using an `mf2` tagged template, as in 028, is 
 | --- | --- |
 | Selected definition | One exact source or localized artifact already chosen for an Intent revision and requested locale by 020 |
 | Text | An immutable logical sequence of Unicode scalar values; not an arbitrary object with a string conversion method |
-| Parameter specification | The exact finite canonical external-name set and required Text kind derived from admitted message facts |
+| Parameter specification | The exact finite canonical external-name set and each name's required kind (Text, or Number under the number/plural profile) derived from admitted message facts |
 | Admitted arguments | Values that passed the parameter and resource checks for this exact selected definition/profile |
-| Format context | Immutable requested/definition locale, message direction, execution profile, explicit locale-service absence, and applicable limits |
+| Format context | Immutable requested/definition locale, message direction, execution profile, the profile's locale services or their explicit absence, and applicable limits |
 | Ready message | A semantically admitted selected message with all preparation dependencies available for synchronous formatting; not a prescribed Runtime type |
 | Presentation text | The final logical character sequence, including any inserted isolation controls; not HTML, MF2 source, or a translation lookup key |
 | Logical observation | Success/failure, exact text or reason/subjects, bound semantic context, and applicable deterministic work counts used for conformance |
@@ -208,7 +208,60 @@ The example notation below spells invisible controls as escapes for readability.
 
 028's readable display table remains a human-facing illustration. Its actual oracle must include these characters in `textContent` and conformance observations; stripping bidi controls before comparing the execution pair is not allowed. The host supplies the message/container direction where its presentation model needs it. This document does not implement the browser's Unicode layout algorithm or claim that isolation sanitizes hostile text or prevents every visual-spoofing attack.
 
-This subset calls no number/date/plural, timezone, or direction-discovery service and requires no bundled CLDR/ICU payload. The absence of a locale service is an explicit capability fact with exact output and no platform-managed variation allowance. Existing parser name normalization and 015 canonicalization retain their own recorded dependencies outside the repeated text-evaluation path.
+The minimum profile calls no number/date/plural, timezone, or direction-discovery service and requires no bundled CLDR/ICU payload. The absence of a locale service is an explicit capability fact with exact output and no platform-managed variation allowance. Existing parser name normalization and 015 canonicalization retain their own recorded dependencies outside the repeated text-evaluation path.
+
+## Number and Plural Profile
+
+The **number/plural profile** extends the minimum text-interpolation profile with Number values, MF2 declarations, and selection. A target pins exactly one of the two profiles. A message inside the minimum profile has the same observations under both, so the minimum profile remains 028's baseline.
+
+| Dimension | Supported behavior |
+| --- | --- |
+| Message structure | `.input` and `.local` declarations, followed by one pattern or by `.match` with one or more selectors |
+| Functions | `:number` and `:integer`, as formatters and as selectors |
+| Options | Literal values only: `select` (`plural`, `ordinal`, `exact`), `useGrouping`, `signDisplay`, and the digit options `minimumIntegerDigits`, `minimumFractionDigits`, `maximumFractionDigits`, `minimumSignificantDigits`, and `maximumSignificantDigits`, each limited to the values and per-function option sets of the MF2 specification and to ranges every admitted locale service accepts |
+| Values | Text as in the minimum profile, and Number: a finite double-precision floating-point value |
+| Parameters | Each external name has the kind its source message fixes |
+| Variant keys | The catch-all `*`, integer literals without leading zeros, and the plural category names `zero`, `one`, `two`, `few`, `many`, and `other` |
+| Locale services | Number formatting and cardinal and ordinal plural rules for the selected definition's locale, supplied by the target's declared services |
+| Output and failures | One plain-text result with every placeholder isolated as in the minimum profile; strict failures with no fallback values |
+
+Everything else remains a capability failure under this profile: `:string` and every other function, a literal operand, an option whose value is a variable, options or values outside the table, other variant keys, attributes, markup, and a numeric annotation on a value that already resolved through one. MF2 lets such an annotation inherit the earlier options; this profile does not adopt that composition.
+
+### Parameter kinds
+
+The source message fixes each external parameter's kind. A parameter is a Number when the source applies `:number` or `:integer` to it, directly or through `.local` declarations that only rename it. Every other parameter is Text. Hosts, candidates, and targets read the kind from the source; a call value never decides it.
+
+A localized definition keeps its source's kinds. It may format a Number parameter with or without an annotation, annotate it with different options, select on it, or leave it out of a particular variant, but every parameter name stays required. Applying `:number` or `:integer` to a Text parameter is a profile failure. An unannotated Number placeholder formats as `:number` with no options.
+
+Fixing kinds in the source lets a translator add selection to a Number parameter without consulting application code, and keeps identifiers or years passed as Text from acquiring digit grouping.
+
+### Number values
+
+The Number kind admits only finite double-precision values. Conversion from a host value never changes its type: a numeric string, a boolean, a null-like value, an object, and in JavaScript a `bigint` or a boxed number are not Numbers in this profile. NaN and infinities are argument failures. A Number name given a Text value and a Text name given a Number value are incompatible-value failures in the minimum profile's category order.
+
+### Formatting and selection
+
+`:number` formats its value with the locale's number formatting under the expression's options. `:integer` first truncates its value toward zero, then formats the result with no fraction digits; selection uses the same truncated value.
+
+Selection follows the MF2 pattern-selection procedure. For each selector:
+
+1. An integer key matches when the selector's value is an integer, none of `minimumIntegerDigits`, `minimumFractionDigits`, `minimumSignificantDigits`, and `maximumSignificantDigits` applies, and the key equals the value's decimal representation.
+2. A category key matches when it equals the plural category of the value, computed with the same digit options under cardinal rules for `select=plural` and ordinal rules for `select=ordinal`. Under `select=exact`, no category key matches.
+3. The catch-all matches every value.
+
+An integer key is preferred to a category key, and a category key to the catch-all. Among the matching variants, the first in source order wins unless a later one is preferred at the first selector where their keys differ, as the MF2 procedure compares them. The message must contain a variant whose every key is the catch-all.
+
+A formatted number is presentation text: its occurrence is isolated with FSI and PDI exactly like a Text occurrence, and its characters are never reparsed.
+
+### Locale services
+
+The profile requires a declared locale service that provides number formatting and cardinal and ordinal plural rules. Every service call uses the selected definition's locale, never the requested locale. A development preview that renders a source definition for another requested locale therefore formats and selects with the source locale's rules, and the result stays in one language.
+
+The first Web targets use the executing JavaScript engine's ECMA-402 `Intl.NumberFormat` and `Intl.PluralRules`, a `platform-managed` service in [027](./027-intlify-reference-runtime-design.md#locale-services-and-function-registry) terms. Formatted characters and plural categories follow the engine's locale data and can differ between engines and versions within that envelope. Exact cross-engine reproduction requires a later `pinned` service, not a different evaluation rule.
+
+### Accounting under the profile
+
+The minimum profile's accounting applies with these additions. Evaluation work adds one unit per selector and per compared variant. Output size counts each formatted number's UTF-8 bytes and the six bytes of its isolation. Because formatted length depends on the service, a target checks the output limit after formatting each occurrence and before returning text.
 
 ## Outcomes, Diagnostics, and Fallback Separation
 
@@ -303,7 +356,9 @@ Run the same cases through an actual Runtime evaluator and actual generated AOT 
 
 The integration also changes `Ada` to `Kai`, reuses both Localizers, and verifies that arguments containing braces or script-like text remain data. Provider invocation and source analysis counts remain zero during these repeated renders. Real browser observations and output-set/Release checks belong to 024/025/028, not a mocked selected-message evaluator.
 
-Full parts, selectors, functions, recovering MF2 errors, platform-managed locale services, native bindings, and hydration equivalence are not declared capabilities of this subset. Their 026 cases become applicable only when their owning profiles are adopted; passing this suite is not full I1 or cross-platform implementation evidence.
+A claim covering the number/plural profile adds these cases: kinds from direct, `.input`, and renamed annotations; Number admission of finite values, negative zero, NaN, infinities, and every other host type; each option and its admitted range; `:integer` truncation; integer, category, and catch-all keys with one and several selectors under `plural`, `ordinal`, and `exact`; digit options that change a category or keep an integer key from matching; definition-locale services in a development preview; localized definitions that add, remove, or reorder variants; and every excluded feature as a capability case. Characters that depend on a platform-managed service are compared with that service's own output.
+
+Full parts, functions beyond the number/plural profile, recovering MF2 errors, native bindings, and hydration equivalence are not declared capabilities of either profile. Their 026 cases become applicable only when their owning profiles are adopted; passing this suite is not full I1 or cross-platform implementation evidence.
 
 ## Adoption with 016 and 028
 
@@ -332,6 +387,10 @@ This is a minimum owner specification, not an implementation-completion claim. E
 | 023-008 | Bound UTF-8 expansion and logical work independently of physical optimization | Prevents AOT/caches from changing limits or exposing truncated text |
 | 023-009 | Require immutable readiness, synchronous formatting, and independent output ownership | Supports different engines and reuse without scratch lifetime or ambient-state defects |
 | 023-010 | Verify exact characters and failures against independent oracles across both real paths | Visual equality or matching fixtures alone cannot prove semantic equivalence |
+| 023-011 | Add a separately pinned number/plural profile with `.input`, `.local`, `.match`, `:number`, `:integer`, and a closed literal option set | Supplies counts and plural selection without changing the minimum profile or adopting the complete MF2 function surface |
+| 023-012 | Fix each parameter's kind from the source message's numeric annotations, and admit Number only as a finite double-precision value without host conversion | Translations can add selection safely, and values never change type at the boundary |
+| 023-013 | Format and select with the selected definition's locale through declared services; the first Web targets use platform-managed ECMA-402 services | Keeps a rendered definition consistent in one language, including development previews of source text |
+| 023-014 | Truncate `:integer` values toward zero and leave option composition across annotations unsupported | Fixes behavior that MF2 leaves implementation-defined and keeps one annotation per formatted value |
 
 ## Deferred Follow-Up Notes
 
@@ -345,9 +404,9 @@ This is a minimum owner specification, not an implementation-completion claim. E
 
 ### Broader extensions
 
-- Explicit default functions, MF2 declarations/selectors, richer Text/direction metadata, portable numeric/temporal values, and immutable custom-function capability registries.
+- Default functions beyond `:number` and `:integer`, option composition across annotations, literal operands, fractional numeric keys, richer Text/direction metadata, portable decimal/temporal values, and immutable custom-function capability registries.
 - Recoverable MF2 resolution/function errors and fallback values, alternate strict/recovering entry profiles, and parts/markup projections with independent safety and ordering rules.
-- Locale Service Profile encodings, pinned/platform-managed services and data, linker-materialized fallback across definition locales, and negotiation adapters under their existing owners.
+- Complete Locale Service Profile encodings, pinned services and data, linker-materialized fallback across definition locales, and negotiation adapters under their existing owners.
 - Native/FFI value and result ownership, broader Unicode host representations, framework/hydration behavior, richer diagnostics, and additional execution-equivalence profiles.
 - Measured specialized representations, vectorized copying/validation, more selective sharing/caches, and broader performance budgets under 026.
 
