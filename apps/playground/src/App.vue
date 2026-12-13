@@ -4,11 +4,12 @@ import AstPane from './components/AstPane.vue'
 import ParserOptionsToolbar from './components/ParserOptionsToolbar.vue'
 import PlaygroundHeader from './components/PlaygroundHeader.vue'
 import SourcePane from './components/SourcePane.vue'
+import { findAstPathAtOffset } from './ast/astValue.ts'
 import { useMf2Parser } from './composables/useMf2Parser.ts'
 import { useMonacoSourceEditor } from './composables/useMonacoSourceEditor.ts'
 import { usePlaygroundSettings } from './composables/usePlaygroundSettings.ts'
 
-import type { AstSelection, SourceRange } from './types/playground.ts'
+import type { AstSelection } from './types/playground.ts'
 
 const sample = `.input {$count :number}
 .local $label = {$count :number}
@@ -40,67 +41,6 @@ function revealAstNodeAtOffset(offset: number): void {
   selectedAstPath.value = path
   revealAstPath.value = path
   revealAstVersion.value += 1
-}
-
-function findAstPathAtOffset(value: unknown, offset: number): string | null {
-  let matchPath: string | null = null
-  let matchDepth = -1
-  let matchSpan = Number.POSITIVE_INFINITY
-
-  function visit(item: unknown, path: string, depth: number): void {
-    const range = getAstObjectRange(item)
-
-    if (range && path !== 'root' && range.start <= offset && offset <= range.end) {
-      const span = range.end - range.start
-
-      if (matchPath === null || span < matchSpan || (span === matchSpan && depth > matchDepth)) {
-        matchPath = path
-        matchDepth = depth
-        matchSpan = span
-      }
-    }
-
-    if (Array.isArray(item)) {
-      item.forEach((child, index) => visit(child, `${path}.${index}`, depth + 1))
-      return
-    }
-
-    if (isAstRecord(item)) {
-      Object.entries(item).forEach(([key, child]) => {
-        visit(child, `${path}.${key}`, depth + 1)
-      })
-    }
-  }
-
-  visit(value, 'root', 0)
-
-  return matchPath
-}
-
-function getAstObjectRange(value: unknown): SourceRange | null {
-  if (!isAstRecord(value)) {
-    return null
-  }
-
-  return readRange(value.span) ?? readRange(value.range)
-}
-
-function readRange(value: unknown): SourceRange | null {
-  if (Array.isArray(value)) {
-    return value.length === 2 && typeof value[0] === 'number' && typeof value[1] === 'number'
-      ? { start: value[0], end: value[1] }
-      : null
-  }
-
-  if (isAstRecord(value) && typeof value.start === 'number' && typeof value.end === 'number') {
-    return { start: value.start, end: value.end }
-  }
-
-  return null
-}
-
-function isAstRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 const handleAstNodeSelect = (selection: AstSelection) => {

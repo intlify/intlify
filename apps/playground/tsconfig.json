@@ -10,5 +10,5 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node", "vite-plus/client", "void/env"]
   },
-  "include": ["vite.config.ts", "src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]
+  "include": ["vite.config.ts", "vite/**/*.ts", "src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]
 }

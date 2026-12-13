@@ -19,22 +19,14 @@
 
 import { locales as catalog } from 'virtual:intlify/locales'
 
+import { bindingFor, IntlifyError } from './binding.ts'
+
+import type { Binding } from './binding.ts'
 import type { LocaleModule } from 'virtual:intlify/locales'
 
-/**
- * The thrown error of every Intlify runtime failure.
- */
-export class IntlifyError extends Error {
-  /**
-   * Create the error.
-   *
-   * @param message - What failed.
-   */
-  constructor(message: string) {
-    super(message)
-    this.name = 'IntlifyError'
-  }
-}
+export { IntlifyError, textSlots } from './binding.ts'
+
+const { freeze } = Object
 
 /**
  * What {@link createLocalizer} takes.
@@ -60,23 +52,9 @@ export interface Localizer {
   instantiate<T extends object>(application: T): T
 }
 
-type Binding = {
-  readonly format: (handle: object, use: number, parameters?: unknown) => string
-  readonly handles: readonly object[]
-}
-
 type LoweredModule<T> = {
   readonly createApplication: (binding: Binding) => T
 }
-
-// Intrinsics taken once, so application code that changes the prototypes
-// later cannot change how values are checked.
-const { freeze, getOwnPropertyDescriptor, getPrototypeOf, prototype: objectPrototype } = Object
-const { apply, ownKeys } = Reflect
-const { isArray } = Array
-// Applied with `Reflect.apply`, never through the value's prototype.
-// oxlint-disable-next-line typescript/unbound-method
-const charCodeAt = String.prototype.charCodeAt
 
 let loaded: Promise<ReadonlyMap<string, LocaleModule>> | undefined
 
@@ -94,17 +72,7 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
       `the locale ${JSON.stringify(options.locale)} was not built; built: ${[...modules.keys()].join(', ')}`
     )
   }
-  const handles = freeze(module.messages.map(() => freeze({})))
-  const indexes = new WeakMap<object, number>(handles.map((handle, index) => [handle, index]))
-  const format = (handle: object, use: number, parameters?: unknown): string => {
-    const index = indexes.get(handle)
-    if (index === undefined) {
-      throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
-    }
-    const slots = textSlots(module.parameters[index], parameters, use)
-    return module.messages[index](slots)
-  }
-  const binding: Binding = freeze({ format, handles })
+  const binding = bindingFor(module)
   return freeze({
     locale: module.locale,
     instantiate<T extends object>(application: T): T {
@@ -130,79 +98,4 @@ function loadAll(): Promise<ReadonlyMap<string, LocaleModule>> {
     }
   )
   return loaded
-}
-
-/**
- * Check a call's values against its message's parameter names and give them
- * in slot order.
- *
- * @param names - The message's canonical parameter names, in slot order.
- * @param parameters - The call's parameter object, absent for none.
- * @param use - The use's number, for the error.
- * @returns The values, in slot order.
- */
-export function textSlots(names: readonly string[], parameters: unknown, use: number): string[] {
-  const fail = (reason: string): never => {
-    throw new IntlifyError(`use ${use}: ${reason}`)
-  }
-  if (parameters === undefined) {
-    if (names.length > 0) {
-      fail(`the value of ${names[0]} is missing`)
-    }
-    return []
-  }
-  if (parameters === null || typeof parameters !== 'object' || isArray(parameters)) {
-    return fail('the parameters are not a plain object')
-  }
-  const prototype = getPrototypeOf(parameters)
-  if (prototype !== objectPrototype && prototype !== null) {
-    fail('the parameters are not a plain object')
-  }
-  const values = new Map<string, unknown>()
-  for (const key of ownKeys(parameters)) {
-    if (typeof key !== 'string') {
-      fail('a parameter name is a symbol')
-    }
-    const descriptor = getOwnPropertyDescriptor(parameters, key)
-    if (descriptor === undefined || !('value' in descriptor)) {
-      fail(`the parameter ${String(key)} is an accessor, not a value`)
-    }
-    values.set(key as string, descriptor?.value)
-  }
-  for (const name of names) {
-    if (!values.has(name)) {
-      fail(`the value of ${name} is missing`)
-    }
-  }
-  for (const key of values.keys()) {
-    if (!names.includes(key)) {
-      fail(`${key} is not a parameter of this message`)
-    }
-  }
-  return names.map(name => {
-    const value = values.get(name)
-    if (typeof value !== 'string') {
-      return fail(`the value of ${name} is not a string`)
-    }
-    if (!wellFormed(value)) {
-      fail(`the value of ${name} holds an unpaired surrogate`)
-    }
-    return value
-  })
-}
-
-function wellFormed(value: string): boolean {
-  for (let index = 0; index < value.length; index++) {
-    const unit = apply(charCodeAt, value, [index]) as number
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = index + 1 < value.length ? (apply(charCodeAt, value, [index + 1]) as number) : 0
-      if (next < 0xdc00 || next > 0xdfff) {
-        return false
-      }
-      index++
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      return false
-    }
-  }
-  return true
 }

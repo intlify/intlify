@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
-import type { AstSelection, SourceRange } from '../types/playground.ts'
+import {
+  getAstBrackets,
+  getAstChildren,
+  getAstPreview,
+  getAstRange,
+  getAstTitle,
+  getAstValueClass,
+  isPathAncestorOrSelf
+} from '../ast/astValue.ts'
+
+import type { AstSelection } from '../types/playground.ts'
 
 defineOptions({
   name: 'AstTreeNode'
 })
-
-type AstChild = {
-  name: string
-  path: string
-  value: unknown
-}
 
 const props = withDefaults(
   defineProps<{
@@ -124,117 +128,6 @@ function handleKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowLeft' && openable.value) {
     openManual.value = false
   }
-}
-
-function isPathAncestorOrSelf(path: string, targetPath: string): boolean {
-  return targetPath === path || targetPath.startsWith(`${path}.`)
-}
-
-function isAstRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function getAstChildren(value: unknown, path: string): AstChild[] {
-  if (Array.isArray(value)) {
-    return value.map((item, index) => ({
-      name: String(index),
-      path: `${path}.${index}`,
-      value: item
-    }))
-  }
-
-  if (!isAstRecord(value)) {
-    return []
-  }
-
-  return Object.entries(value).map(([name, item]) => ({
-    name,
-    path: `${path}.${name}`,
-    value: item
-  }))
-}
-
-function getAstRange(value: unknown): SourceRange | null {
-  if (!isAstRecord(value)) {
-    return null
-  }
-
-  return readSpan(value.span) ?? readSpan(value.range)
-}
-
-function readSpan(value: unknown): SourceRange | null {
-  if (Array.isArray(value)) {
-    return value.length === 2 && typeof value[0] === 'number' && typeof value[1] === 'number'
-      ? { start: value[0], end: value[1] }
-      : null
-  }
-
-  if (isAstRecord(value) && typeof value.start === 'number' && typeof value.end === 'number') {
-    return { start: value.start, end: value.end }
-  }
-
-  return null
-}
-
-function getAstPreview(value: unknown): string {
-  if (Array.isArray(value) || isAstRecord(value)) {
-    return getAstSummary(value)
-  }
-
-  return getAstLiteralPreview(value)
-}
-
-function getAstLiteralPreview(value: unknown): string {
-  if (typeof value === 'string') {
-    return JSON.stringify(value)
-  }
-
-  return value === null ? 'null' : String(value)
-}
-
-function getAstTitle(value: unknown): string {
-  if (Array.isArray(value)) {
-    return ''
-  }
-
-  if (isAstRecord(value)) {
-    return typeof value.type === 'string' ? value.type : 'Object'
-  }
-
-  return ''
-}
-
-function getAstSummary(value: unknown): string {
-  if (Array.isArray(value)) {
-    return `${value.length} ${value.length === 1 ? 'item' : 'items'}`
-  }
-
-  if (isAstRecord(value)) {
-    const keys = Object.keys(value)
-    return `${keys.slice(0, 5).join(', ')}${keys.length > 5 ? `, ... +${keys.length - 5}` : ''}`
-  }
-
-  return getAstLiteralPreview(value)
-}
-
-function getAstBrackets(value: unknown): [string, string] {
-  return Array.isArray(value) ? ['[', ']'] : ['{', '}']
-}
-
-function getAstValueClass(value: unknown): string {
-  if (Array.isArray(value)) {
-    return 'is-array'
-  }
-
-  if (isAstRecord(value)) {
-    return 'is-object'
-  }
-
-  if (value === null) {
-    return 'is-null'
-  }
-
-  return `is-${typeof value}`
 }
 </script>
 

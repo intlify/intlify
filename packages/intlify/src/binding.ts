@@ -1,0 +1,155 @@
+/**
+ * @license MIT
+ * @author kazuya kawaguchi (a.k.a. kazupon)
+ */
+
+/**
+ * The binding a Localizer gives a lowered module, and the checks its
+ * `format` runs before it formats.
+ *
+ * @module
+ */
+
+/**
+ * The thrown error of every Intlify runtime failure.
+ */
+export class IntlifyError extends Error {
+  /**
+   * Create the error.
+   *
+   * @param message - What failed.
+   */
+  constructor(message: string) {
+    super(message)
+    this.name = 'IntlifyError'
+  }
+}
+
+/**
+ * What a binding reads of a locale's generated module. Declared here rather
+ * than taken from the virtual module, so the bundled declarations of
+ * `intlify/runtime` do not import it.
+ */
+export type LocaleMessages = {
+  /** Each message's canonical parameter names, in handle order. */
+  readonly parameters: readonly (readonly string[])[]
+  /** Each message's formatting function, in handle order. */
+  readonly messages: readonly ((slots: readonly string[]) => string)[]
+}
+
+/**
+ * What a lowered module formats with: a handle for each message, and a
+ * `format` that checks each call's values before it formats.
+ */
+export type Binding = {
+  /** Format the message of `handle` for use `use`, with `parameters`. */
+  readonly format: (handle: object, use: number, parameters?: unknown) => string
+  /** One handle for each message, in the order the module lists them. */
+  readonly handles: readonly object[]
+}
+
+// Intrinsics taken once, so application code that changes the prototypes
+// later cannot change how values are checked.
+const { freeze, getOwnPropertyDescriptor, getPrototypeOf, prototype: objectPrototype } = Object
+const { apply, ownKeys } = Reflect
+const { isArray } = Array
+// Applied with `Reflect.apply`, never through the value's prototype.
+// oxlint-disable-next-line typescript/unbound-method
+const charCodeAt = String.prototype.charCodeAt
+
+/**
+ * The binding a lowered module formats with in `module`'s locale: one handle
+ * per message, which no other binding accepts, and a `format` that checks
+ * each call's values against the message's parameter names first.
+ *
+ * @param module - The locale's generated module.
+ * @returns The frozen binding.
+ */
+export function bindingFor(module: LocaleMessages): Binding {
+  const handles = freeze(module.messages.map(() => freeze({})))
+  const indexes = new WeakMap<object, number>(handles.map((handle, index) => [handle, index]))
+  const format = (handle: object, use: number, parameters?: unknown): string => {
+    const index = indexes.get(handle)
+    if (index === undefined) {
+      throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
+    }
+    const slots = textSlots(module.parameters[index], parameters, use)
+    return module.messages[index](slots)
+  }
+  return freeze({ format, handles })
+}
+
+/**
+ * Check a call's values against its message's parameter names and give them
+ * in slot order.
+ *
+ * @param names - The message's canonical parameter names, in slot order.
+ * @param parameters - The call's parameter object, absent for none.
+ * @param use - The use's number, for the error.
+ * @returns The values, in slot order.
+ */
+export function textSlots(names: readonly string[], parameters: unknown, use: number): string[] {
+  const fail = (reason: string): never => {
+    throw new IntlifyError(`use ${use}: ${reason}`)
+  }
+  if (parameters === undefined) {
+    if (names.length > 0) {
+      fail(`the value of ${names[0]} is missing`)
+    }
+    return []
+  }
+  if (parameters === null || typeof parameters !== 'object' || isArray(parameters)) {
+    return fail('the parameters are not a plain object')
+  }
+  const prototype = getPrototypeOf(parameters)
+  if (prototype !== objectPrototype && prototype !== null) {
+    fail('the parameters are not a plain object')
+  }
+  const values = new Map<string, unknown>()
+  for (const key of ownKeys(parameters)) {
+    if (typeof key !== 'string') {
+      fail('a parameter name is a symbol')
+    }
+    const descriptor = getOwnPropertyDescriptor(parameters, key)
+    if (descriptor === undefined || !('value' in descriptor)) {
+      fail(`the parameter ${String(key)} is an accessor, not a value`)
+    }
+    values.set(key as string, descriptor?.value)
+  }
+  for (const name of names) {
+    if (!values.has(name)) {
+      fail(`the value of ${name} is missing`)
+    }
+  }
+  for (const key of values.keys()) {
+    if (!names.includes(key)) {
+      fail(`${key} is not a parameter of this message`)
+    }
+  }
+  return names.map(name => {
+    const value = values.get(name)
+    if (typeof value !== 'string') {
+      return fail(`the value of ${name} is not a string`)
+    }
+    if (!wellFormed(value)) {
+      fail(`the value of ${name} holds an unpaired surrogate`)
+    }
+    return value
+  })
+}
+
+function wellFormed(value: string): boolean {
+  for (let index = 0; index < value.length; index++) {
+    const unit = apply(charCodeAt, value, [index]) as number
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = index + 1 < value.length ? (apply(charCodeAt, value, [index + 1]) as number) : 0
+      if (next < 0xdc00 || next > 0xdfff) {
+        return false
+      }
+      index++
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false
+    }
+  }
+  return true
+}
