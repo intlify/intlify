@@ -30,13 +30,14 @@ use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{
-    AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic, MessageIntentId,
-    Occurrence, Token,
+    AdmissionFailure, AdmittedInventory, AuthoringContext, ByteRange, DeclarationFacts, Diagnostic,
+    MessageIntentId, Occurrence, Token,
 };
 use intlify_authoring_identity::{
     detail, AdmittedRegistry, AllocationBasis, BasisGap, ContinuationBasis, DeclarationClass,
-    EntryClass, EntryState, ExplicitBasis, ExplicitDecision, IdentityDecision, RegistryEntry,
-    RetainedSources, SourceEdit, Unresolved,
+    EntryClass, EntryState, ExplicitBasis, ExplicitDecision, IdentityAdmissionFailure,
+    IdentityDecision, RegistryEntry, RetainedSourceFailure, RetainedSources, SnapshotFailure,
+    SourceEdit, Unresolved, UpdateFailure,
 };
 use intlify_local_host::host::{
     create_state, read_state, write_state, Acquisition, DeriveFailure, HostFailure, HostSetup,
@@ -48,6 +49,7 @@ use intlify_local_host::{Action, Principal, UpdateMode};
 
 use crate::analysis::{self, AnalysisFailure};
 use crate::config::ProjectConfig;
+use crate::describe;
 use crate::limits::CONFIRMATIONS;
 use crate::limits::{host_limits, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
@@ -227,6 +229,15 @@ impl fmt::Display for ChoiceFailure {
     }
 }
 
+/// A diagnostic that blocks the analysis, at the place it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blocking {
+    /// Where it is; only the unit's name at line 0 for a whole unit.
+    pub place: Place,
+    /// Why it blocks the analysis.
+    pub reason: String,
+}
+
 /// Why an operation did not complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IdentityFailure {
@@ -236,14 +247,22 @@ pub enum IdentityFailure {
     AlreadyInitialized(PathBuf),
     /// The kept state cannot be read.
     State(StateFailure),
-    /// A kept artifact is not admitted.
-    Unadmissible(String),
+    /// The kept registry is not admitted.
+    Registry(IdentityAdmissionFailure<SnapshotFailure>),
+    /// The kept update is not admitted.
+    Update(IdentityAdmissionFailure<UpdateFailure>),
+    /// The kept inventory is not admitted.
+    Inventory(AdmissionFailure),
+    /// The kept or captured sources are not the bytes their snapshots name.
+    RetainedSources(RetainedSourceFailure),
     /// The kept state does not fit the project.
     Restore(RestoreFailure),
     /// The sources cannot be captured.
     Capture(CaptureFailure),
     /// The sources cannot be analyzed.
     Analysis(AnalysisFailure),
+    /// Some unit was not checked: these declarations block the analysis.
+    Blocked(Vec<Blocking>),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
     /// The host refused an operation.
@@ -267,20 +286,57 @@ impl fmt::Display for IdentityFailure {
                 "an identity registry is already kept in {}; use `intlify identity update`",
                 dir.display()
             ),
-            Self::State(failure) => write!(f, "the kept registry cannot be read: {failure:?}"),
-            Self::Unadmissible(what) => write!(f, "the kept registry is not admissible: {what}"),
-            Self::Restore(failure) => {
-                write!(
-                    f,
-                    "the kept registry does not fit this project: {failure:?}"
-                )
-            }
+            Self::State(failure) => write!(
+                f,
+                "the kept registry cannot be read: {}",
+                describe::state(failure)
+            ),
+            Self::Registry(failure) => write!(
+                f,
+                "the kept registry is not admitted: {}",
+                describe::identity_admission(failure)
+            ),
+            Self::Update(failure) => write!(
+                f,
+                "the kept update is not admitted: {}",
+                describe::identity_admission(failure)
+            ),
+            Self::Inventory(failure) => write!(
+                f,
+                "the kept inventory is not admitted: {}",
+                describe::admission(failure)
+            ),
+            Self::RetainedSources(failure) => write!(
+                f,
+                "the kept sources are not the ones the registry was updated from: {}",
+                describe::retained(*failure)
+            ),
+            Self::Restore(failure) => write!(
+                f,
+                "the kept registry does not fit this project: {}",
+                describe::restore(failure)
+            ),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
-            Self::Derive(unit, failure) => {
-                write!(f, "no edit can be derived for {unit}: {failure:?}")
+            Self::Blocked(items) => {
+                write!(
+                    f,
+                    "the sources have {} blocking diagnostic(s):",
+                    items.len()
+                )?;
+                for item in items {
+                    write!(f, "\n  {}\n    {}", item.place, item.reason)?;
+                }
+                Ok(())
             }
-            Self::Host(failure) => write!(f, "the registry host refused: {failure:?}"),
+            Self::Derive(unit, failure) => write!(
+                f,
+                "no edit can be derived for {unit}: {}",
+                describe::derive(*failure)
+            ),
+            Self::Host(failure) => {
+                write!(f, "the registry host refused: {}", describe::host(failure))
+            }
             Self::Choice(failure) => write!(f, "{failure}, so nothing was updated"),
             Self::Unresolved(items) => f.write_str(&unresolved_report(items, &[], &[])),
         }
@@ -544,9 +600,7 @@ fn update_in(
     let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
-    let retained = RetainedSources::new(retained).map_err(|failure| {
-        IdentityFailure::Unadmissible(format!("retained sources: {failure:?}"))
-    })?;
+    let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
     let membership: Vec<Token> = units
         .iter()
         .map(|unit| unit.snapshot.unit().clone())
@@ -860,7 +914,9 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
         .filter_map(|(occurrence, class)| {
             let reason = match class {
                 DeclarationClass::Unresolved(gap) => gap_reason(*gap).to_owned(),
-                DeclarationClass::Conflict(conflict) => format!("inputs conflict: {conflict:?}"),
+                DeclarationClass::Conflict(conflict) => {
+                    format!("inputs conflict: {}", describe::conflict(*conflict))
+                }
                 _ => return None,
             };
             let mut candidates: Vec<Candidate> = entries
@@ -916,7 +972,7 @@ fn unestablished(report: &Unresolved, stopped: &Stopped<'_>) -> Vec<Unestablishe
                 )),
                 EntryClass::Conflict(conflict) => Some(Unestablished::Entry(
                     id.value().as_str().to_owned(),
-                    format!("inputs conflict: {conflict:?}"),
+                    format!("inputs conflict: {}", describe::conflict(*conflict)),
                 )),
                 _ => None,
             }),

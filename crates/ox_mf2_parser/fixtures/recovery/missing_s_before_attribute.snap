@@ -13,4 +13,4 @@ Root @ 0..11
               TOKEN NameToken @ 6..10 "attr"
           TOKEN RightBraceToken @ 10..11 "}"
 --diagnostics--
-MissingRequiredWhitespace @ 5..5 (line 1, col 6): missing required whitespace between productions
+MissingRequiredWhitespace @ 5..5 (line 1, col 5): missing required whitespace between productions

@@ -325,6 +325,9 @@ importers:
       '@intlify/ox-mf2-shared':
         specifier: workspace:*
         version: link:../ox-mf2-shared
+      '@intlify/ox-mf2-wasm':
+        specifier: workspace:*
+        version: link:../ox-mf2-wasm
       '@types/node':
         specifier: 'catalog:'
         version: 24.13.2

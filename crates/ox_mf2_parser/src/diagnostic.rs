@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(view.len(), 1);
         let diag = view.iter().next().unwrap();
         assert_eq!(diag.code, DiagnosticCode::UnclosedExpression);
-        assert_eq!(diag.location, SourceLocation { line: 2, column: 1 });
+        assert_eq!(diag.location, SourceLocation { line: 2, column: 0 });
         assert_eq!(
             diag.message,
             DiagnosticCode::UnclosedExpression.static_message()

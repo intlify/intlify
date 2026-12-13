@@ -9,4 +9,4 @@ Root @ 0..14
             Name @ 8..13
               TOKEN NameToken @ 8..13 "count"
 --diagnostics--
-InvalidMatcherSyntax @ 0..6 (line 1, col 1): invalid matcher syntax
+InvalidMatcherSyntax @ 0..6 (line 1, col 0): invalid matcher syntax

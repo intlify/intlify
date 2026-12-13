@@ -18,4 +18,4 @@ Root @ 0..24
             TOKEN TextToken @ 17..21 "body"
         TOKEN RightDoubleBraceToken @ 21..23 "}}"
 --diagnostics--
-InvalidInputDeclaration @ 7..14 (line 1, col 8): '.input' declaration value must be a variable expression
+InvalidInputDeclaration @ 7..14 (line 1, col 7): '.input' declaration value must be a variable expression

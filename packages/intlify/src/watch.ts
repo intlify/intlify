@@ -75,7 +75,9 @@ export function isKept(config: string, file: string): boolean {
 }
 
 /**
- * The path of a module below the project root, when it is a source unit.
+ * The path of a module below the project root, when it is a source unit: a
+ * script under `src`, outside any hidden directory and any `node_modules`,
+ * as the workflow captures the units.
  *
  * @param config - The configuration file's path; its directory is the project root.
  * @param id - The module's id.
@@ -87,7 +89,14 @@ export function unitPath(config: string, id: string): string | undefined {
     return undefined
   }
   const path = projectPath(config, file)
-  return path.startsWith('src/') ? path : undefined
+  const directories = path.split('/').slice(0, -1)
+  if (
+    directories[0] !== 'src' ||
+    directories.some(name => name.startsWith('.') || name === 'node_modules')
+  ) {
+    return undefined
+  }
+  return path
 }
 
 /**

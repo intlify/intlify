@@ -21,8 +21,8 @@ use intlify_authoring::{
     OccurrenceRole,
 };
 use intlify_authoring_identity::{
-    compile, Compilation, CompileEvidence, CompiledScope, IdentityWorkspace, MessageIntentBody,
-    PreviousUpdate, RetainedSources,
+    compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
+    MessageIntentBody, PreviousUpdate, RetainedSources,
 };
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
@@ -34,6 +34,7 @@ use intlify_target_web::{
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
+use crate::describe;
 use crate::identity::IdentityFailure;
 use crate::limits::identity_limits;
 use crate::place::{Place, Places};
@@ -69,7 +70,9 @@ pub enum BuildFailure {
     /// The registry does not establish some declarations, each with its
     /// place and why; an identity update has to settle them first.
     Unresolved(Vec<Uncovered>),
-    /// Compilation could not run.
+    /// Compilation could not run on the inputs.
+    Compilation(CompileFailure),
+    /// The compiled result breaks what the build relies on.
     Compile(String),
     /// The Store cannot be read.
     Store(StoreFailure),
@@ -102,15 +105,18 @@ pub struct Uncovered {
 
 impl BuildFailure {
     /// The place of the first declaration the failure names, when it names
-    /// one in a source unit: a declaration the registry does not establish,
-    /// or a message without a definition. A unit that cannot be lowered, or
-    /// is stale, is the unit being lowered, and the other failures name no
-    /// declaration.
+    /// one in a source unit: a diagnostic that blocks the analysis, a
+    /// declaration the registry does not establish, or a message without a
+    /// definition. A unit that cannot be lowered, or is stale, is the unit
+    /// being lowered, and the other failures name no declaration.
     #[must_use]
     pub fn place(&self) -> Option<&Place> {
         // A place at line 0 names only a unit.
         let in_unit = |place: &&Place| place.line > 0;
         match self {
+            Self::Identity(IdentityFailure::Blocked(items)) => {
+                items.iter().map(|item| &item.place).find(in_unit)
+            }
             Self::Unresolved(items) => items.iter().map(|item| &item.place).find(in_unit),
             Self::Link(LinkFailure::Missing(requirements), places) => requirements
                 .iter()
@@ -136,6 +142,11 @@ impl fmt::Display for BuildFailure {
                 }
                 Ok(())
             }
+            Self::Compilation(failure) => write!(
+                f,
+                "the sources cannot be compiled: {}",
+                describe::compile(failure)
+            ),
             Self::Compile(reason) => write!(f, "the sources cannot be compiled: {reason}"),
             Self::Store(failure) => write!(f, "{failure}"),
             Self::Link(LinkFailure::Missing(requirements), places) => {
@@ -217,7 +228,7 @@ pub(crate) fn compile_project(
         capture_and_analyze(config, &context, overrides).map_err(BuildFailure::Identity)?;
     let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
     let retained = RetainedSources::new(retained)
-        .map_err(|failure| BuildFailure::Compile(format!("retained sources: {failure:?}")))?;
+        .map_err(|failure| BuildFailure::Identity(IdentityFailure::RetainedSources(failure)))?;
     let previous = generation
         .step
         .as_ref()
@@ -233,7 +244,7 @@ pub(crate) fn compile_project(
         &identity_limits(),
         &mut IdentityWorkspace::new(),
     )
-    .map_err(|failure| BuildFailure::Compile(format!("{failure:?}")))?;
+    .map_err(BuildFailure::Compilation)?;
     let scope = match compilation {
         Compilation::Compiled(scope) => scope,
         Compilation::Unresolved(diagnostics) => {
@@ -837,6 +848,30 @@ mod tests {
         assert_eq!(
             failure.place().map(Place::location),
             Some("src/app.ts:13:23".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_diagnostic_that_blocks_the_analysis_places_the_failure() {
+        let (_dir, config) = project(APP);
+        let edited = APP.replace(
+            "  brand.textContent",
+            "  save.title = intent('Hello {$name')\n  brand.textContent",
+        );
+        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
+        let failure = prepare(&config, &overrides).unwrap_err();
+        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+            panic!("a blocked analysis: {failure}");
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            failure.place().map(Place::location),
+            Some("src/app.ts:13:23".to_owned())
+        );
+        let text = failure.to_string();
+        assert!(
+            text.starts_with("the sources have 1 blocking diagnostic(s):\n  src/app.ts:13:23  "),
+            "{text}"
         );
     }
 

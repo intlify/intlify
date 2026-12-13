@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -499,7 +499,19 @@ describe('projectPath', () => {
   })
 })
 
+/** The paths the workflow's tests capture, with whether each is a unit. */
+const unitPaths = JSON.parse(
+  readFileSync(
+    new URL('../../../crates/intlify_workflow/fixtures/unit-paths.json', import.meta.url),
+    'utf8'
+  )
+) as { path: string; unit: boolean }[]
+
 describe('unitPath', () => {
+  test.each(unitPaths)('agrees with the workflow on $path', ({ path, unit }) => {
+    expect(unitPath(config, resolve(root, path))).toBe(unit ? path : undefined)
+  })
+
   test('a script under src is a unit, named by its path from the project root', () => {
     expect(unitPath(config, resolve(root, 'src/app.ts'))).toBe('src/app.ts')
   })

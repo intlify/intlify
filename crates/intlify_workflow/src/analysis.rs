@@ -22,6 +22,7 @@ use intlify_authoring_js::{
 };
 
 use crate::config::ProjectConfig;
+use crate::describe;
 use crate::limits::{analysis_limits, authoring_limits};
 use crate::sources::CapturedUnit;
 
@@ -59,15 +60,21 @@ impl fmt::Display for AnalysisFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Context => f.write_str("the configuration cannot give an analysis context"),
-            Self::Producer(failure) => write!(f, "the sources cannot be analyzed: {failure:?}"),
+            Self::Producer(failure) => write!(
+                f,
+                "the sources cannot be analyzed: {}",
+                describe::producer(failure)
+            ),
             Self::Blocked(diagnostics) => write!(
                 f,
                 "the sources have {} blocking diagnostic(s)",
                 diagnostics.len()
             ),
-            Self::Admission(failure) => {
-                write!(f, "the inventory was not admitted back: {failure:?}")
-            }
+            Self::Admission(failure) => write!(
+                f,
+                "the inventory was not admitted back: {}",
+                describe::admission(failure)
+            ),
         }
     }
 }

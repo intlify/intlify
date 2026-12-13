@@ -285,6 +285,43 @@ mod tests {
     }
 
     #[test]
+    fn the_shared_unit_paths_are_captured_exactly() {
+        // The Vite integration reads the same table, so the two agree on
+        // which files are units.
+        let table: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/unit-paths.json"
+        )))
+        .unwrap();
+        let rows: Vec<(&str, bool)> = table
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["path"].as_str().unwrap(),
+                    row["unit"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        for (path, _) in &rows {
+            write(dir.path(), path, "a\n");
+        }
+        let units: Vec<String> = captured(dir.path())
+            .into_iter()
+            .map(|(_, path, _)| path)
+            .collect();
+        let mut expected: Vec<String> = rows
+            .into_iter()
+            .filter(|(_, unit)| *unit)
+            .map(|(path, _)| path.to_owned())
+            .collect();
+        expected.sort_by_key(|path| path.replace('/', "."));
+        assert_eq!(units, expected);
+    }
+
+    #[test]
     fn script_files_under_the_source_directory_are_the_units() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();

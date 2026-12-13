@@ -14,6 +14,7 @@ use crate::output::Reporter;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ParsedCommand {
+    Fmt,
     Reserved(&'static str),
     Messages(MessagesCommand),
     Unknown(String),
@@ -35,6 +36,7 @@ pub(crate) struct MessagesEmitArgs {
 impl ParsedCommand {
     pub(crate) fn resolved_name(&self) -> Option<&str> {
         match self {
+            Self::Fmt => Some("fmt"),
             Self::Reserved(command) => Some(command),
             Self::Messages(MessagesCommand::Namespace) => Some("messages"),
             Self::Messages(MessagesCommand::Emit(_)) => Some("messages.emit"),
@@ -308,7 +310,7 @@ fn parse_command_path(
 ) -> Option<ParsedCommand> {
     let command = positionals.first()?;
     match command.as_str() {
-        "fmt" => Some(ParsedCommand::Reserved("fmt")),
+        "fmt" => Some(ParsedCommand::Fmt),
         "lint" => Some(ParsedCommand::Reserved("lint")),
         "check" => Some(ParsedCommand::Reserved("check")),
         "init" => Some(ParsedCommand::Reserved("init")),
@@ -379,10 +381,10 @@ mod tests {
     }
 
     #[test]
-    fn parses_global_options_after_reserved_command() {
+    fn parses_global_options_after_a_command() {
         let parsed = parse(&["fmt", "--reporter", "json"]);
 
-        assert_eq!(parsed.command, Some(ParsedCommand::Reserved("fmt")));
+        assert_eq!(parsed.command, Some(ParsedCommand::Fmt));
         assert_eq!(parsed.reporter, Reporter::Json);
         assert!(parsed.error.is_none());
     }

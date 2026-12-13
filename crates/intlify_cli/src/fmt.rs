@@ -2157,12 +2157,13 @@ fn render_diagnostics(path: &str, diagnostics: &[Diagnostic]) -> String {
     diagnostics
         .iter()
         .fold(String::new(), |mut output, diagnostic| {
+            // A reader counts columns from 1; the location counts them from 0.
             writeln!(
                 &mut output,
                 "{}:{}:{}: {} [{}]: {}",
                 path,
                 diagnostic.location.line,
-                diagnostic.location.column,
+                diagnostic.location.column + 1,
                 severity_label(diagnostic.severity),
                 diagnostic.code.as_u16(),
                 diagnostic.message

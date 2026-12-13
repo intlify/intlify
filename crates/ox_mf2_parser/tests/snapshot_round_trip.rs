@@ -633,7 +633,7 @@ fn diagnostic_source_is_collapsed_to_root_source_per_v01_policy() {
     result.diagnostics.push(ox_mf2_parser::Diagnostic {
         source: source_b,
         span: Span::new(0, 3),
-        location: ox_mf2_parser::SourceLocation { line: 1, column: 1 },
+        location: ox_mf2_parser::SourceLocation { line: 1, column: 0 },
         severity: ox_mf2_parser::DiagnosticSeverity::Error,
         code: ox_mf2_parser::DiagnosticCode::Unspecified,
         message: "synthetic for collapse policy test",

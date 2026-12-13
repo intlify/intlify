@@ -173,6 +173,53 @@ fn parser_diagnostics_are_file_results() {
 }
 
 #[test]
+fn a_diagnostic_is_located_by_its_line_from_one_and_its_byte_column_from_zero() {
+    let root = temp_project_root("diagnostic-location");
+    write(&root.join("broken.mf2"), "Hello {$name");
+
+    let json = json_stdout(&run(&["fmt", "broken.mf2", "--reporter=json"], &root));
+
+    let diagnostic = &json["results"][0]["diagnostics"][0];
+    assert_eq!(diagnostic["span"]["start"], 6);
+    assert_eq!(diagnostic["location"]["line"], 1);
+    assert_eq!(diagnostic["location"]["column"], 6);
+}
+
+#[test]
+fn the_text_reporter_counts_a_diagnostic_column_from_one() {
+    let root = temp_project_root("diagnostic-text");
+    write(&root.join("broken.mf2"), "Hello {$name");
+
+    let result = run(&["fmt", "broken.mf2"], &root);
+
+    assert_eq!(result.exit_code, 1);
+    assert!(
+        result
+            .stderr
+            .contains("broken.mf2:1:7: error [2]: unclosed placeholder expression"),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn a_catalog_diagnostic_is_located_in_the_host_file() {
+    let root = temp_project_root("catalog-diagnostic-location");
+    write(&root.join("messages.json"), r#"{"broken":"Hello {$name"}"#);
+
+    let json = json_stdout(&run(
+        &["fmt", "--check", "messages.json", "--reporter=json"],
+        &root,
+    ));
+
+    // The placeholder opens 17 bytes into the file's only line.
+    let diagnostic = &json["results"][0]["entries"][0]["diagnostics"][0];
+    assert_eq!(diagnostic["span"]["start"], 17);
+    assert_eq!(diagnostic["location"]["line"], 1);
+    assert_eq!(diagnostic["location"]["column"], 17);
+}
+
+#[test]
 fn mixed_operational_errors_continue_processing_valid_targets() {
     let root = temp_project_root("mixed");
     let valid = root.join("valid.mf2");

@@ -18,4 +18,4 @@ Root @ 0..23
                 TOKEN TextToken @ 13..21 "fallback"
             TOKEN RightDoubleBraceToken @ 21..23 "}}"
 --diagnostics--
-MissingRequiredWhitespace @ 6..6 (line 1, col 7): missing required whitespace between productions
+MissingRequiredWhitespace @ 6..6 (line 1, col 6): missing required whitespace between productions

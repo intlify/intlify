@@ -23,4 +23,4 @@ Root @ 0..22
             TOKEN TextToken @ 18..20 "Hi"
         TOKEN RightDoubleBraceToken @ 20..22 "}}"
 --diagnostics--
-MissingRequiredWhitespace @ 6..6 (line 1, col 7): missing required whitespace between productions
+MissingRequiredWhitespace @ 6..6 (line 1, col 6): missing required whitespace between productions

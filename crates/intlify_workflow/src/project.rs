@@ -14,16 +14,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
-use intlify_authoring::{AdmissionFailure, SourceBytes, SourceSnapshot, Token};
+use intlify_authoring::{Detail, Diagnostic, SourceBytes, SourceSnapshot, Token};
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
     derive_edit, read_state, RestoredGeneration, StateRead, StoredSource, StoredState,
 };
 
-use crate::analysis::{self, Analysis};
+use crate::analysis::{self, Analysis, AnalysisFailure};
 use crate::config::ProjectConfig;
-use crate::identity::IdentityFailure;
+use crate::identity::{Blocking, IdentityFailure};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
+use crate::place::Places;
 use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
 
 /// Where the registry state is kept, below the project root.
@@ -62,8 +63,32 @@ pub(crate) fn capture_and_analyze(
             unit.bytes.clone_from(bytes);
         }
     }
-    let analysis = analysis::analyze(config, context, &units).map_err(IdentityFailure::Analysis)?;
+    let analysis = analysis::analyze(config, context, &units).map_err(|failure| match failure {
+        AnalysisFailure::Blocked(diagnostics) => {
+            IdentityFailure::Blocked(blocking(&units, &diagnostics))
+        }
+        other => IdentityFailure::Analysis(other),
+    })?;
     Ok((units, analysis))
+}
+
+/// Each blocking diagnostic, at the place in the captured units it is about.
+fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking> {
+    let places = Places::new(units);
+    diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.is_blocking())
+        .map(|diagnostic| {
+            let location = diagnostic.location();
+            Blocking {
+                place: places.at(location.source(), location.range()),
+                reason: diagnostic
+                    .detail()
+                    .map_or(diagnostic.origin().code(), Detail::as_str)
+                    .to_owned(),
+            }
+        })
+        .collect()
 }
 
 /// The edits since the kept sources, and the bytes of every snapshot they
@@ -110,13 +135,13 @@ pub(crate) fn restored(
     context: &TestContext,
     kept: &StoredState,
 ) -> Result<RestoredGeneration, IdentityFailure> {
-    let registry = admit_registry(&kept.registry, &identity_limits())
-        .map_err(|failure| IdentityFailure::Unadmissible(format!("registry: {failure:?}")))?;
+    let registry =
+        admit_registry(&kept.registry, &identity_limits()).map_err(IdentityFailure::Registry)?;
     let step = match &kept.step {
         None => None,
         Some(step) => {
-            let update = admit_update(&step.update, &identity_limits())
-                .map_err(|failure| IdentityFailure::Unadmissible(format!("update: {failure:?}")))?;
+            let update =
+                admit_update(&step.update, &identity_limits()).map_err(IdentityFailure::Update)?;
             let sources: Vec<SourceBytes<'_>> = kept
                 .sources
                 .iter()
@@ -125,11 +150,8 @@ pub(crate) fn restored(
                     bytes: &source.bytes,
                 })
                 .collect();
-            let inventory = analysis::admit_kept(context, &step.inventory, &sources).map_err(
-                |failure: AdmissionFailure| {
-                    IdentityFailure::Unadmissible(format!("inventory: {failure:?}"))
-                },
-            )?;
+            let inventory = analysis::admit_kept(context, &step.inventory, &sources)
+                .map_err(IdentityFailure::Inventory)?;
             Some((update, inventory))
         }
     };
@@ -139,6 +161,8 @@ pub(crate) fn restored(
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use intlify_authoring::{detail, DiagnosticOrigin, Location, ReasonFamily, Severity, Stage};
 
     use super::*;
     use crate::config::read_config;
@@ -190,6 +214,41 @@ mod tests {
         assert!(kept.sources.is_empty());
         let context = analysis::context_for(&config).unwrap();
         assert!(restored(&context, &kept).unwrap().step.is_none());
+    }
+
+    #[test]
+    fn only_a_blocking_diagnostic_is_listed_by_its_detail_or_its_code() {
+        let (_dir, config) = project();
+        let context = analysis::context_for(&config).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let at = |origin, severity| {
+            Diagnostic::new(
+                Stage::MessageAnalysis,
+                origin,
+                severity,
+                Location::Unit(units[0].snapshot.clone()),
+            )
+        };
+        let diagnostics = [
+            at(
+                DiagnosticOrigin::Authoring(ReasonFamily::AuthoringParameterMismatch),
+                Severity::Error,
+            )
+            .with_detail(detail::parameter_missing()),
+            at(
+                DiagnosticOrigin::Mf2Syntax("ambiguous-message-mode"),
+                Severity::Warning,
+            ),
+            at(
+                DiagnosticOrigin::Mf2Syntax("unclosed-expression"),
+                Severity::Error,
+            ),
+        ];
+        let reasons = blocking(&units, &diagnostics)
+            .into_iter()
+            .map(|item| item.reason)
+            .collect::<Vec<_>>();
+        assert_eq!(reasons, ["parameter-missing", "unclosed-expression"]);
     }
 
     #[test]

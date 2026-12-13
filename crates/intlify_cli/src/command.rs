@@ -18,11 +18,6 @@ pub(crate) struct ReservedCommand {
 
 pub(crate) fn reserved_command(name: &'static str) -> ReservedCommand {
     match name {
-        "fmt" => ReservedCommand {
-            name,
-            required_phase: "3B",
-            requires: &[],
-        },
         "lint" => ReservedCommand {
             name,
             required_phase: "3C",
