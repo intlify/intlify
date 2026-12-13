@@ -582,7 +582,7 @@ LocalizedMessageBody {
 
 `execution.features` is the sorted duplicate-free set of MF2 features present in the projection beyond decoded literal text and unannotated external variables. An empty set is the 023 minimum text-interpolation profile. Admission reparses `mf2Source`, reconstructs the projection, recomputes `contentDigest` and `execution`, and rejects mismatches; it never trusts the stored values.
 
-A source artifact's `definitionLocale` equals the canonical source locale retained in its derivation inventory, and its projection must equal the `message` of the referenced `message-intent` projection under the same `mf2Specification`. A localized artifact's `definitionLocale` differs from its source's locale, its `source` resolves to the source artifact for the same complete Intent ID and revision, and its `provenance` resolves to an `acquisition-record` whose request names that source and revision. The initial 021 validator additionally requires equal `parameters` and an empty `execution.features` on both sides.
+A source artifact's `definitionLocale` equals the canonical source locale retained in its derivation inventory, and its projection must equal the `message` of the referenced `message-intent` projection under the same `mf2Specification`. A localized artifact's `definitionLocale` differs from its source's locale, its `source` resolves to the source artifact for the same complete Intent ID and revision, and its `provenance` resolves to an `acquisition-record` whose request names that source and revision. Under the minimum profile, the 021 validator additionally requires equal `parameters` and an empty `execution.features` on both sides. Under the number/plural profile, it requires equal `parameters`, features within that profile, and the parameter kinds 023 derives from the source; the kinds are recomputed from the source artifact, not stored.
 
 ### Policy and Target Profile bodies
 
@@ -610,7 +610,7 @@ TargetProfileArtifactBody {
     }
     locale: {
       selection: "direct-only"
-      services: "absent"
+      services: "absent" | "platform-managed"
       directions: { locale: NonemptyText, direction: "LTR" | "RTL" | "unknown" }[]
     }
     delivery: { unit: "main", loading: "eager" }
@@ -628,7 +628,7 @@ A configuration `PolicyReference` or `TargetProfileReference` resolves to one of
 
 The four Policy contents carry only the closed minimum behavior that 021, 018, and 022 define; they add no expression language. [Resource Limit, Trust, and Glossary Set envelopes](#resource-limit-trust-and-glossary-set-envelopes) registers the `resource-limit-policy`, `trust-policy`, and `glossary-set` envelopes and digest for 015's profile resolution and encodes the closed Resource Limit Policy and Trust Policy contents whose meaning 018 defines; the `glossary-set` content remains undefined by this subset. On the Web localization path, the 018 authority context and 015 bounds supply the corresponding constraints, and 028 requires `glossarySet` to be `null`.
 
-The Target Profile content pins the dimensions that 024 fixes for the minimum Web text profile. `execution.specification` is `intlify-design-023` `"0"` and `execution.profile` is `intlify-text-interpolation-minimum` `"0"` in this revision; `codecs.sourceMap` is `ecma-426-source-map` `"3"`. `directions` is sorted by locale, duplicate-free, and must cover every requested locale of each 015 target entry that references the profile, spelled as its canonical locale; 015's target resolution checks that coverage. Direction is a message-context input, not a text-based inference. `hydration.roles` is sorted, duplicate-free, and empty when the profile declares no role; 024 defines each role, and 015's hydration validation reads them. Supported requested locales, effective defaults, and group membership remain 015 target-entry facts and are not repeated in the body.
+The Target Profile content pins the dimensions that 024 fixes for the Web text profiles. `execution.specification` is `intlify-design-023` `"0"`. `execution.profile` is `intlify-text-interpolation-minimum` `"0"` with `locale.services` `"absent"`, or `intlify-number-plural` `"0"` with `locale.services` `"platform-managed"` and `mode` `"aot"`; any other combination is refused. `codecs.sourceMap` is `ecma-426-source-map` `"3"`. `directions` is sorted by locale, duplicate-free, and must cover every requested locale of each 015 target entry that references the profile, spelled as its canonical locale; 015's target resolution checks that coverage. Direction is a message-context input, not a text-based inference. `hydration.roles` is sorted, duplicate-free, and empty when the profile declares no role; 024 defines each role, and 015's hydration validation reads them. Supported requested locales, effective defaults, and group membership remain 015 target-entry facts and are not repeated in the body.
 
 ### Supply records
 
@@ -882,7 +882,7 @@ TargetDescriptorBody {
 }
 ```
 
-Message slots are dense zero-based ordinals assigned by complete Intent ID then revision; use slots by reference then occurrence; `parameters` are canonical sorted names while `parameterOrder` retains the host property order for that use. `selections` is sorted by locale then message slot and covers every supported locale × message slot exactly once; `entry` is the ordinal of the matching `locale-payload` record. `messages` and `uses` may be empty only together.
+Message slots are dense zero-based ordinals assigned by complete Intent ID then revision; use slots by reference then occurrence; `parameters` are canonical sorted names while `parameterOrder` retains the host property order for that use; under the number/plural profile, each name's kind is the one 023 derives from the source definition and is not stored in the table. `selections` is sorted by locale then message slot and covers every supported locale × message slot exactly once; `entry` is the ordinal of the matching `locale-payload` record. `messages` and `uses` may be empty only together.
 
 A `locale-payload` is the runtime-backed data for one requested locale and unit. Its `records` are sorted by `entry`, which equals the message slot in this revision, and each retains the exact selected `mf2Source`, its `contentDigest`, and the direction supplied for its definition locale. The payload file's bytes are the canonical JSON text of the complete artifact, so its `FileDigest` and `integrityDigest` are both checkable. An AOT target retains the same artifact as verification-only evidence for its generated functions and does not ship it as execution data.
 
@@ -1600,6 +1600,7 @@ Existing configuration, measurement, and authoring implementations need not adop
 | 017-026 | Add a sorted, duplicate-free `hydration.roles` declaration to the Target Profile body without encoding hydration-coupled output | 015's hydration validation reads checked roles, while 020, 024, and 025 keep the minimum output hydration-free |
 | 017-027 | Register the `project-profile-specification-semantic-digest` and `localization-project-profile-semantic-digest` domains, and leave 015's construction-authority, Snapshot, Finding, Evidence, dependency, and accounting representations to 015 on this design's value framing | 015 assigned these representations here while this design deferred them back; 015 now owns them, and 016's `AuthoringBasis` needs the profile semantic digest |
 | 017-028 | Check during body admission, after `integrityDigest` and before the content schema, that a collection member declares the specification revision registered for its kind, and keep the tuple of a member that fails it | This design defines each kind's body only under its registered governing-specification revision, and the version-domain table checks `specificationRevision` when an artifact is admitted, while 015 classifies a bootstrap candidate of another revision by its tuple; the collection rules left this implicit |
+| 017-029 | Admit `intlify-number-plural` `"0"` with `platform-managed` services for `aot` Target Profiles, and derive number/plural parameter kinds from the source artifact instead of storing them | Lets a Web target pin 023's second profile without new artifact members or Runtime-backed payload changes |
 
 ## Deferred Follow-Up Notes
 
