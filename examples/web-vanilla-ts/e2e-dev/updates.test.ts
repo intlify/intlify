@@ -191,10 +191,10 @@ describe('after an edit to a source unit', () => {
   })
 
   // The kept Japanese text was selected for the earlier revision, so it no
-  // longer stands for this one.
+  // longer stands for this one. Other messages may still use the word.
   test('ja shows the source text for the edited message', () => {
     expect(ja).toContain('Save now')
-    expect(ja).not.toContain('保存')
+    expect(ja).not.toContain('"保存"')
   })
 
   test('ja keeps the other messages translated', () => {

@@ -331,3 +331,62 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
     assert!(ru.contains("\"many\""));
     assert!(ru.contains("pluralCategory(\"ru\""));
 }
+
+/// Every text a state may show is listed for translation, and an empty
+/// branch, which clears the text, is not. A branch whose value is known only
+/// at run time stops the identity update where it is written.
+#[test]
+fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
+    let dir = example_project();
+    let path = dir.path().join("src/status.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    let last = "  note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'\n";
+    assert!(text.contains(last));
+    let with = |line: &str| text.replacen(last, &format!("{last}{line}"), 1);
+
+    fs::write(
+        &path,
+        with("  hint.textContent = pending ? 'Working' : detail ? 'Stalled' : ''\n"),
+    )
+    .unwrap();
+    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let set = work_set(dir.path());
+    let mut listed: Vec<(&str, &str)> = set["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["source"].as_str().unwrap(),
+                item["locale"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(
+        listed,
+        [
+            ("Stalled", "ja"),
+            ("Stalled", "ru"),
+            ("Working", "ja"),
+            ("Working", "ru")
+        ]
+    );
+
+    fs::write(
+        &path,
+        with("  hint.textContent = pending ? detail : 'Waiting'\n"),
+    )
+    .unwrap();
+    let update = intlify(dir.path(), &["identity", "update"]);
+    assert_eq!(update.exit_code, 1);
+    assert!(
+        update
+            .stderr
+            .contains("src/status.ts:33:32  detail\n    sink-value-dynamic"),
+        "{}",
+        update.stderr
+    );
+}

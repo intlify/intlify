@@ -7,9 +7,14 @@ import { createLocalizer } from 'intlify/runtime'
 
 import * as app from './app'
 import * as inbox from './inbox'
+import * as status from './status'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
+const pending = document.querySelector<HTMLInputElement>('#pending')!
 let current = 'en'
+
+/** What the server says while it saves; it is shown as it is, in any locale. */
+const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
 /**
  * How many messages the page shows: the count input's number, or none while
@@ -32,6 +37,7 @@ async function show(locale: string): Promise<void> {
   const localizer = await createLocalizer({ locale })
   localizer.instantiate(app).render('Ada')
   localizer.instantiate(inbox).render(messages(), 12.3)
+  localizer.instantiate(status).render(pending.checked, DETAIL)
   document.documentElement.lang = localizer.locale
   current = locale
 }
@@ -41,3 +47,4 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-l
   button.addEventListener('click', () => void show(button.dataset.locale ?? 'en'))
 }
 count.addEventListener('input', () => void show(current))
+pending.addEventListener('change', () => void show(current))

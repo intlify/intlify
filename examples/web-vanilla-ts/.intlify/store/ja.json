@@ -4,6 +4,18 @@
   "locale": "ja",
   "translations": [
     {
+      "intentId": "0cc31bb0f4ae56a415a98d8852ae790c",
+      "intentRevision": "sha256:ac42c3cddc0a4b4f71b59d86062d4f252e3b922d5b08eea3a00e68abece8275b",
+      "definitionLocale": "ja",
+      "mf2Source": "変更を保存中"
+    },
+    {
+      "intentId": "3600f88a3201470fc8c0fdc35a163ce5",
+      "intentRevision": "sha256:7fa3930460efebf6b4dcbf6c44040144546abd53301d405eb95666d43a62fa54",
+      "definitionLocale": "ja",
+      "mf2Source": "同期中…"
+    },
+    {
       "intentId": "3f7b5f6aca3b7830382a1ffcaaa3b92e",
       "intentRevision": "sha256:c9fd35b425f94092930251b43f4bf03f1b7845d30345fd874b7efa44fa2e58be",
       "definitionLocale": "ja",
@@ -22,10 +34,34 @@
       "mf2Source": "メッセージ数"
     },
     {
+      "intentId": "61318ae2323ad8c901a9c7b7c9838ff5",
+      "intentRevision": "sha256:7605a35ee013aa0c5dcae8ed47cf24d1d10dabd389bbc3a0cab190c3ec4ab2c3",
+      "definitionLocale": "ja",
+      "mf2Source": "お待ちください"
+    },
+    {
+      "intentId": "8ae51745661a4101615e62c77a8c6159",
+      "intentRevision": "sha256:b6d99ce53e3d1acef271e109c17f09297abae85be84fc4370c2609cb252a7ad2",
+      "definitionLocale": "ja",
+      "mf2Source": "準備完了"
+    },
+    {
+      "intentId": "a8464019acef5440da937d1c06a1c1d9",
+      "intentRevision": "sha256:9e2315e1c77593bda49d0d0e901972bea4af61229bf983988adea38de5032461",
+      "definitionLocale": "ja",
+      "mf2Source": "処理中"
+    },
+    {
       "intentId": "c68971d20c5c86d5fa5c25b4aeb568af",
       "intentRevision": "sha256:2b742302f99beb9a1ccf0f4237a0300c1ce6e59b3e63408c41b337b3b893735c",
       "definitionLocale": "ja",
       "mf2Source": "こんにちは、{$name}さん！"
+    },
+    {
+      "intentId": "d6a7b08951c69d454023fd3aa2957cbc",
+      "intentRevision": "sha256:ab84a661702b7af6b724641edda5e10212916b7df3c7bf1f00220ee46f1ab55f",
+      "definitionLocale": "ja",
+      "mf2Source": "すべての変更を保存しました"
     },
     {
       "intentId": "d70993cd5b0745964bfb12a692bb9c38",
@@ -38,6 +74,12 @@
       "intentRevision": "sha256:82ab685c74fa66a6147860b54e23fd7f905e226b7b3ff7ef642ddfc15435df4b",
       "definitionLocale": "ja",
       "mf2Source": "{$size :number minimumFractionDigits=1 maximumFractionDigits=1} MB 使用中"
+    },
+    {
+      "intentId": "e62f57707bc7b33dc7c8990d6d605ee7",
+      "intentRevision": "sha256:027208082ea7ee1ad0408eefd2fd54e6b000aaf2aa3dec9fa983590f60ef0305",
+      "definitionLocale": "ja",
+      "mf2Source": "完了"
     }
   ]
 }
