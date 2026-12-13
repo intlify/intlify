@@ -28,7 +28,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::OwnerIdentity;
-use intlify_execution::Kind;
+use intlify_execution::{prepare, Kind};
 use intlify_planning::{Requirement, Selections};
 use intlify_store::{replace_file, validate_candidate, CandidateFailure, Store, Translation};
 use serde::{Deserialize, Serialize};
@@ -140,6 +140,14 @@ impl WorkItem {
         self.parameters
             .iter()
             .map(|parameter| parameter.name.clone())
+            .collect()
+    }
+
+    /// The kinds of its parameters, in canonical order.
+    fn kinds(&self) -> Vec<Kind> {
+        self.parameters
+            .iter()
+            .map(|parameter| parameter.kind.into())
             .collect()
     }
 
@@ -298,9 +306,10 @@ pub fn derive_work_set(
                 revision: message.revision.clone(),
                 locale: locale.clone(),
             };
-            let linked = store
-                .selected(&requirement)
-                .is_some_and(|selection| selection.parameters == message.parameters);
+            let linked = store.selected(&requirement).is_some_and(|selection| {
+                selection.parameters == message.parameters
+                    && prepare(&selection.message, &message.parameters, &message.kinds).is_ok()
+            });
             if !linked {
                 items.push(WorkItem {
                     intent_id: message.intent_id.clone(),
@@ -429,15 +438,17 @@ pub fn answer(
         let requirement = item.requirement();
         match entries.remove(&requirement) {
             None => rejections.push(Rejection::Missing(item.subject())),
-            Some(entry) => match validate_candidate(owner, &item.names(), &entry.candidate) {
-                Ok(_) => translations.push(Translation {
-                    intent_id: item.intent_id.clone(),
-                    intent_revision: item.intent_revision.clone(),
-                    definition_locale: item.locale.clone(),
-                    mf2_source: entry.candidate.clone(),
-                }),
-                Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
-            },
+            Some(entry) => {
+                match validate_candidate(owner, &item.names(), &item.kinds(), &entry.candidate) {
+                    Ok(_) => translations.push(Translation {
+                        intent_id: item.intent_id.clone(),
+                        intent_revision: item.intent_revision.clone(),
+                        definition_locale: item.locale.clone(),
+                        mf2_source: entry.candidate.clone(),
+                    }),
+                    Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
+                }
+            }
         }
     }
     rejections.extend(
@@ -568,6 +579,51 @@ mod tests {
         // Filled again, both items are answered.
         let answers = filled(&items, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_record_outside_the_profile_under_the_source_kinds_is_work_again() {
+        let mut store = Store::new(&owner());
+        // `name` is text in the source; the record formats it as a number.
+        store.select([Translation {
+            intent_id: "b".to_owned(),
+            intent_revision: "rev-b".to_owned(),
+            definition_locale: "ja".to_owned(),
+            mf2_source: "{$name :number} さん".to_owned(),
+        }]);
+        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        assert!(items.iter().any(|item| item.intent_id == "b"));
+    }
+
+    #[test]
+    fn a_candidate_that_formats_a_text_parameter_as_a_number_is_rejected() {
+        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let answers = filled(&items, &[("a", "保存"), ("b", "{$name :number} さん")]);
+        let Err(SyncFailure::Rejected(rejections)) = answer(&owner(), &items, &answers) else {
+            panic!("rejected");
+        };
+        assert!(
+            matches!(
+                rejections.as_slice(),
+                [Rejection::Invalid(_, CandidateFailure::Unsupported(_))]
+            ),
+            "{rejections:?}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_may_select_on_a_number_parameter() {
+        let mut counted = message("c", "{$count :number} items", &["count"]);
+        counted.kinds = vec![Kind::Number];
+        let items = derive_work_set(&[counted], &locales(), "en", &Store::new(&owner()));
+        let answers = filled(
+            &items,
+            &[(
+                "c",
+                ".input {$count :number}\n.match $count\n0 {{ありません}}\n* {{{$count} 件}}",
+            )],
+        );
+        assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 1);
     }
 
     #[test]
