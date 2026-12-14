@@ -15,8 +15,10 @@ declare module 'virtual:intlify/locales' {
     readonly locale: string
     /** Each message's canonical parameter names, in handle order. */
     readonly parameters: readonly (readonly string[])[]
+    /** The kind of each of those parameters, `text` or `number`. */
+    readonly kinds: readonly (readonly ('text' | 'number')[])[]
     /** Each message's formatting function, in handle order. */
-    readonly messages: readonly ((slots: readonly string[]) => string)[]
+    readonly messages: readonly ((slots: readonly (string | number)[]) => string)[]
   }
 
   /** Each requested locale's module, by locale. */

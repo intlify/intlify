@@ -24,7 +24,8 @@ import { bindingFor, IntlifyError } from './binding.ts'
 import type { Binding } from './binding.ts'
 import type { LocaleModule } from 'virtual:intlify/locales'
 
-export { IntlifyError, textSlots } from './binding.ts'
+export { IntlifyError, slotValues } from './binding.ts'
+export type { ParameterKind } from './binding.ts'
 
 const { freeze } = Object
 

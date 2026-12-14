@@ -24,12 +24,13 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
     MessageIntentBody, PreviousUpdate, RetainedSources,
 };
+use intlify_execution::{prepare as prepare_message, source_kinds, Unsupported};
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    check_message, emit_locale_module, imports_values_from, lower_module, LocaleMessage,
-    LoweringFailure, Site, Unsupported,
+    emit_locale_module, emit_services_module, imports_values_from, lower_module, LocaleMessage,
+    LoweringFailure, Site,
 };
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
@@ -44,6 +45,16 @@ use crate::sync::read_store;
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
+
+/// The virtual module of the locale services the locale modules share.
+pub const SERVICES_MODULE: &str = "virtual:intlify/services";
+
+/// The module of the locale services, which a locale module that formats a
+/// number or finds a plural category imports as [`SERVICES_MODULE`]. It is
+/// the same for every project.
+pub fn services_module() -> String {
+    emit_services_module()
+}
 
 /// A prepared build.
 #[derive(Debug, Clone)]
@@ -79,19 +90,42 @@ pub enum BuildFailure {
     /// Some requested locale has no definition for some message; the places
     /// of the messages' declarations, by Intent ID, name them.
     Link(LinkFailure, BTreeMap<String, Place>),
-    /// A message is outside the first execution profile.
-    Unsupported {
-        /// Its Intent ID.
-        intent_id: String,
-        /// The locale of the definition.
-        locale: String,
-        /// Why.
-        reason: Unsupported,
-    },
+    /// A message formats numbers or selects plural forms for a locale the
+    /// engine's `Intl` does not accept.
+    Locale(Box<UnusableLocale>),
+    /// A message is outside the execution profile.
+    Unsupported(Box<UnsupportedMessage>),
     /// A module could not be lowered.
     Lowering(String, LoweringFailure),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
+}
+
+/// A message that formats numbers or selects plural forms for a locale the
+/// engine's `Intl` does not accept, so its module would throw when it loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnusableLocale {
+    /// Its Intent ID.
+    pub intent_id: String,
+    /// Where it is declared, when the build knows.
+    pub place: Option<Place>,
+    /// The requested locale whose module it is in.
+    pub locale: String,
+    /// The locale its definition is written in.
+    pub definition_locale: String,
+}
+
+/// A message outside the execution profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedMessage {
+    /// Its Intent ID.
+    pub intent_id: String,
+    /// Where it is declared, when the build knows.
+    pub place: Option<Place>,
+    /// The requested locale whose definition is outside it.
+    pub locale: String,
+    /// Why.
+    pub reason: Unsupported,
 }
 
 /// A declaration the registry does not establish.
@@ -106,9 +140,11 @@ pub struct Uncovered {
 impl BuildFailure {
     /// The place of the first declaration the failure names, when it names
     /// one in a source unit: a diagnostic that blocks the analysis, a
-    /// declaration the registry does not establish, or a message without a
-    /// definition. A unit that cannot be lowered, or is stale, is the unit
-    /// being lowered, and the other failures name no declaration.
+    /// declaration the registry does not establish, a message without a
+    /// definition, a message that formats numbers for a locale `Intl` does
+    /// not accept, or a message outside the execution profile. A unit that
+    /// cannot be lowered, or is stale, is the unit being lowered, and the
+    /// other failures name no declaration.
     #[must_use]
     pub fn place(&self) -> Option<&Place> {
         // A place at line 0 names only a unit.
@@ -122,6 +158,8 @@ impl BuildFailure {
                 .iter()
                 .filter_map(|requirement| places.get(&requirement.intent_id))
                 .find(in_unit),
+            Self::Locale(message) => message.place.as_ref().filter(in_unit),
+            Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             _ => None,
         }
     }
@@ -167,11 +205,29 @@ impl fmt::Display for BuildFailure {
                 }
                 Ok(())
             }
-            Self::Unsupported {
-                intent_id,
-                locale,
-                reason,
-            } => write!(f, "message {intent_id} in {locale}: {reason}"),
+            Self::Locale(message) => {
+                let at = message
+                    .place
+                    .as_ref()
+                    .map_or_else(|| message.intent_id.clone(), ToString::to_string);
+                write!(
+                    f,
+                    "a message cannot be built:\n  {at}  in {}: it formats numbers or selects plural forms for {}, which Intl does not accept as a locale",
+                    message.locale, message.definition_locale
+                )
+            }
+            Self::Unsupported(message) => match &message.place {
+                Some(place) => write!(
+                    f,
+                    "a message cannot be built:\n  {place}  in {}: {}",
+                    message.locale, message.reason
+                ),
+                None => write!(
+                    f,
+                    "a message cannot be built:\n  {}  in {}: {}",
+                    message.intent_id, message.locale, message.reason
+                ),
+            },
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
         }
@@ -390,7 +446,7 @@ pub fn prepare_for(
             .collect()
     };
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
-    let modules = locale_modules(&linked, &messages)?;
+    let modules = locale_modules(&linked, &messages, &config.default_source_locale, &places)?;
     let units = sites_by_unit(&units, inventory, &handles)?;
     Ok(Build {
         units,
@@ -431,29 +487,52 @@ fn link_in(
     })
 }
 
-/// The generated module of each locale, after every definition is checked
-/// against the first execution profile.
+/// The generated module of each locale. Each message's source fixes the
+/// kinds of its parameters, and every definition, the source's and each
+/// selected translation, is checked under the execution profile with them.
 fn locale_modules(
     linked: &Linked,
     messages: &[Message],
+    source_locale: &str,
+    places: &BTreeMap<String, Place>,
 ) -> Result<BTreeMap<String, String>, BuildFailure> {
+    let outside = |message: &Message, locale: &str, reason: Unsupported| {
+        BuildFailure::Unsupported(Box::new(UnsupportedMessage {
+            intent_id: message.intent_id.clone(),
+            place: places.get(&message.intent_id).cloned(),
+            locale: locale.to_owned(),
+            reason,
+        }))
+    };
+    let kinds = messages
+        .iter()
+        .map(|message| {
+            source_kinds(&message.source, &message.parameters)
+                .map_err(|reason| outside(message, source_locale, reason))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let mut modules = BTreeMap::new();
     for (locale, definitions) in linked.locales.iter().zip(&linked.definitions) {
         let mut entries = Vec::with_capacity(definitions.len());
-        for (message, definition) in messages.iter().zip(definitions) {
-            let segments = check_message(definition, &message.parameters).map_err(|reason| {
-                BuildFailure::Unsupported {
-                    intent_id: message.intent_id.clone(),
-                    locale: locale.clone(),
-                    reason,
-                }
-            })?;
+        for ((message, definition), kinds) in messages.iter().zip(definitions).zip(&kinds) {
+            let prepared = prepare_message(&definition.message, &message.parameters, kinds)
+                .map_err(|reason| outside(message, locale, reason))?;
             entries.push(LocaleMessage {
-                segments,
+                prepared,
                 parameters: message.parameters.clone(),
+                locale: definition.locale.clone(),
             });
         }
-        modules.insert(locale.clone(), emit_locale_module(locale, &entries));
+        let module = emit_locale_module(locale, &entries, SERVICES_MODULE).map_err(|refused| {
+            let message = &messages[refused.message];
+            BuildFailure::Locale(Box::new(UnusableLocale {
+                intent_id: message.intent_id.clone(),
+                place: places.get(&message.intent_id).cloned(),
+                locale: locale.clone(),
+                definition_locale: refused.locale,
+            }))
+        })?;
+        modules.insert(locale.clone(), module);
     }
     Ok(modules)
 }
@@ -637,8 +716,14 @@ mod tests {
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
 
     fn project(app: &str) -> (tempfile::TempDir, ProjectConfig) {
+        project_in(CONFIG, app)
+    }
+
+    /// A project of `config` whose application unit is `app`, with its
+    /// identity registry up to date.
+    fn project_in(config: &str, app: &str) -> (tempfile::TempDir, ProjectConfig) {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::write(dir.path().join("intlify.config.json"), config).unwrap();
         fs::create_dir_all(dir.path().join("src")).unwrap();
         fs::write(dir.path().join("src/app.ts"), app).unwrap();
         fs::write(dir.path().join("src/main.ts"), MAIN).unwrap();
@@ -926,13 +1011,140 @@ mod tests {
     }
 
     #[test]
+    fn a_number_for_a_locale_intl_refuses_stops_the_build() {
+        let app = APP.replace("intent('Welcome')", "intent('{$n :number} new', { n: 2 })");
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 11));
+        let text = failure.to_string();
+        assert!(
+            text.starts_with(
+                "a message cannot be built:\n  src/app.ts:11:32  '{$n :number} new'  in x-demo: "
+            ),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("it formats numbers or selects plural forms for x-demo, which Intl does not accept as a locale"),
+            "{text}"
+        );
+        // A tag the engine has no data for is still one it accepts, and a
+        // message that formats no number needs no locale service.
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"en-x-demo\""), &app);
+        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
+        assert!(prepare(&config, &BTreeMap::new()).is_ok());
+    }
+
+    #[test]
     fn a_message_outside_the_profile_stops_the_build() {
         let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
         let (_dir, config) = project(&app);
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unsupported { reason: Unsupported::Function(name), .. }) if name == "string"
+            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("string".to_owned())
         ));
+    }
+
+    #[test]
+    fn a_message_outside_the_profile_is_placed_and_named() {
+        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let (_dir, config) = project(&app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let place = failure.place().expect("the failure is placed");
+        assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
+        let text = failure.to_string();
+        assert!(
+            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :string}!`  in en: "),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("in en: the function :string is not supported yet"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_translation_is_checked_under_the_kinds_its_source_fixes() {
+        let (dir, _config) = project(APP);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let translations: Vec<serde_json::Value> = source_messages(&config)
+            .unwrap()
+            .into_iter()
+            .map(|message| {
+                // The greeting's name is text in the source; the translation
+                // formats it as a number.
+                let mf2 = if message.parameters.is_empty() {
+                    "訳".to_owned()
+                } else {
+                    "{$name :number} さん".to_owned()
+                };
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": "ja",
+                    "mf2Source": mf2,
+                })
+            })
+            .collect();
+        fs::create_dir_all(dir.path().join(".intlify/store")).unwrap();
+        fs::write(
+            dir.path().join(".intlify/store/ja.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "format": "intlify-local-store",
+                "revision": "0",
+                "locale": "ja",
+                "translations": translations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the translation is not refused: {failure}");
+        };
+        assert_eq!(message.locale, "ja");
+        assert_eq!(
+            message.reason,
+            Unsupported::TextParameter("name".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_number_message_is_formatted_in_the_locale_its_definition_is_written_in() {
+        let app = APP
+            .replace(
+                "export function render(name: string): void {",
+                "export function render(name: string, count: number): void {",
+            )
+            .replace(
+                "  save.textContent = 'Save'\n",
+                "  save.textContent = 'Save'\n  save.title = intent('{$count :number} saved', { count })\n",
+            );
+        let (dir, _config) = project(&app);
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        // Untranslated, the Japanese module formats the English source with
+        // English rules, which the services module shares with the English
+        // module.
+        let ja = build.locale_module("ja").unwrap();
+        assert!(
+            ja.contains("import { numberFormat } from \"virtual:intlify/services\"\n"),
+            "{ja}"
+        );
+        assert!(
+            ja.contains("const number0 = numberFormat(\"en\")\n"),
+            "{ja}"
+        );
+        assert!(ja.contains("number0(slots[0])"), "{ja}");
+        assert!(ja.contains("export const kinds = "), "{ja}");
+        assert!(ja.contains("[\"number\"]"), "{ja}");
+        let en = build.locale_module("en").unwrap();
+        assert!(en.contains("numberFormat(\"en\")"), "{en}");
     }
 
     #[test]

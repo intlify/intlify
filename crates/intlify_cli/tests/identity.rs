@@ -112,10 +112,11 @@ fn the_example_keeps_a_current_registry() {
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     assert_eq!(result.stdout, "The identity registry is up to date.\n");
     assert_eq!(kept(dir.path()), before);
-    // The mf2 declaration and the two UI strings; noIntent text is excluded.
+    // In app.ts the mf2 declaration and the two UI strings, and in inbox.ts
+    // its two messages and the count's label; noIntent text is excluded.
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
-        3
+        6
     );
 }
 
@@ -134,9 +135,12 @@ fn an_edited_string_keeps_its_id_and_changes_its_revision() {
     assert!(result.stdout.contains(&format!(
         "continued  {id}  src/app.ts:{line}:{column}  'Save changes'"
     )));
-    // The other declarations of the unit were not edited.
+    // The other declarations were not edited.
+    let others = ids(&registry, "active").len() - 1;
     assert!(
-        result.stdout.contains("  kept       2\n  continued  1\n"),
+        result
+            .stdout
+            .contains(&format!("  kept       {others}\n  continued  1\n")),
         "{}",
         result.stdout
     );
@@ -201,7 +205,7 @@ fn the_same_text_in_another_place_is_another_intent() {
     assert!(result.stdout.contains("allocated  1"));
     let updated = artifact(dir.path(), "registry.json");
     let active = ids(&updated, "active");
-    assert_eq!(active.len(), 4);
+    assert_eq!(active.len(), ids(&registry, "active").len() + 1);
     assert!(active.contains(welcome.as_str().unwrap()));
 }
 
@@ -619,6 +623,7 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
     assert_eq!(result.exit_code, 1);
     assert!(result.stderr.contains("already kept"));
 
+    let active = ids(&artifact(dir.path(), "registry.json"), "active").len();
     fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
@@ -628,7 +633,8 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains("allocated  3"));
+    // Every declaration the example has is allocated again.
+    assert!(result.stdout.contains(&format!("allocated  {active}\n")));
 }
 
 #[test]

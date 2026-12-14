@@ -804,6 +804,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "intlify_execution"
+version = "0.14.0-alpha.12"
+dependencies = [
+ "intlify_authoring",
+ "intlify_shared_json",
+ "serde_json",
+]
+
+[[package]]
 name = "intlify_export"
 version = "0.14.0-alpha.11"
 dependencies = [
@@ -981,6 +990,8 @@ name = "intlify_target_web"
 version = "0.14.0-alpha.12"
 dependencies = [
  "intlify_authoring",
+ "intlify_execution",
+ "intlify_shared_json",
  "oxc_allocator",
  "oxc_ast",
  "oxc_ast_visit",
@@ -988,6 +999,7 @@ dependencies = [
  "oxc_parser",
  "oxc_span",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -997,6 +1009,7 @@ dependencies = [
  "intlify_authoring",
  "intlify_authoring_identity",
  "intlify_authoring_js",
+ "intlify_execution",
  "intlify_local_host",
  "intlify_planning",
  "intlify_shared_json",

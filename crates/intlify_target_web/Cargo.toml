@@ -11,9 +11,9 @@ publish = false
 workspace = true
 
 [dependencies]
-# A selected message arrives as the decoded projection the authoring crate
-# derives from its MF2, so nothing here parses MF2 again.
-intlify_authoring = { path = "../intlify_authoring" }
+# A selected message arrives prepared under the execution profile, which
+# names what the profile refuses before anything is generated.
+intlify_execution = { path = "../intlify_execution" }
 # String literals in generated modules are written as JSON strings, which are
 # JavaScript string literals.
 serde_json = { workspace = true }
@@ -25,3 +25,10 @@ oxc_ast_visit = { workspace = true }
 oxc_diagnostics = { workspace = true }
 oxc_parser = { workspace = true, features = ["regular_expression"] }
 oxc_span = { workspace = true }
+
+[dev-dependencies]
+# The generated module is run in Node from messages analyzed from MF2, the
+# way a source declaration is, which names the text by digest.
+intlify_authoring = { path = "../intlify_authoring" }
+intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
+tempfile = { workspace = true }

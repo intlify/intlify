@@ -1,0 +1,176 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Why a message is outside the profile.
+
+use std::fmt;
+
+/// Why a message is outside the number and plural profile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unsupported {
+    /// A placeholder, declaration, or selector uses a function other than
+    /// `:number` and `:integer`.
+    Function(String),
+    /// A numeric function takes an option it does not have here.
+    Option {
+        /// The function, without the colon.
+        function: String,
+        /// The option.
+        option: String,
+    },
+    /// An option's value is a variable.
+    OptionVariable(String),
+    /// An option's value is not one the option admits.
+    OptionValue {
+        /// The option.
+        option: String,
+        /// Its value.
+        value: String,
+    },
+    /// Two options contradict each other: the first is greater than the
+    /// second.
+    OptionOrder {
+        /// The option that should not be the greater.
+        minimum: String,
+        /// The option that should not be the lesser.
+        maximum: String,
+    },
+    /// A value that already resolved through `:number` or `:integer` is
+    /// annotated again.
+    Reannotated(String),
+    /// A numeric function applies to a parameter the source message uses as
+    /// text.
+    TextParameter(String),
+    /// A selector has no numeric annotation.
+    Selector(String),
+    /// A variant key is neither an integer nor a plural category.
+    Key(String),
+    /// An expression or declaration carries attributes.
+    Attributes,
+    /// A placeholder's or declaration's operand is a literal.
+    LiteralOperand,
+    /// A placeholder has no operand.
+    NoOperand,
+    /// The message holds markup.
+    Markup(String),
+    /// A placeholder names a variable that is neither declared nor one of the
+    /// message's parameters.
+    UnknownVariable(String),
+}
+
+impl fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Function(name) => write!(f, "the function :{name} is not supported yet"),
+            Self::Option { function, option } => {
+                write!(f, "the option {option} of :{function} is not supported yet")
+            }
+            Self::OptionVariable(option) => {
+                write!(f, "the option {option} takes a variable, which is not supported yet")
+            }
+            Self::OptionValue { option, value } => {
+                write!(f, "the option {option}={value} is not supported")
+            }
+            Self::OptionOrder { minimum, maximum } => {
+                write!(f, "the option {minimum} is greater than {maximum}")
+            }
+            Self::Reannotated(name) => write!(
+                f,
+                "${name} already resolved through :number or :integer; annotating it again is not supported yet"
+            ),
+            Self::TextParameter(name) => write!(
+                f,
+                "the source message uses ${name} as text, so a numeric function cannot format it"
+            ),
+            Self::Selector(name) => {
+                write!(f, "the selector ${name} has no :number or :integer annotation")
+            }
+            Self::Key(key) => {
+                write!(f, "the key {key} is neither an integer nor a plural category")
+            }
+            Self::Attributes => f.write_str("attributes are not supported yet"),
+            Self::LiteralOperand => f.write_str("literal operands are not supported yet"),
+            Self::NoOperand => f.write_str("placeholders without an operand are not supported yet"),
+            Self::Markup(name) => write!(f, "the markup {{#{name}}} is not supported yet"),
+            Self::UnknownVariable(name) => write!(
+                f,
+                "the placeholder {{${name}}} is not one of the message's parameters"
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_reason_names_what_is_unsupported() {
+        for (reason, text) in [
+            (
+                Unsupported::Function("datetime".to_owned()),
+                "the function :datetime is not supported yet",
+            ),
+            (
+                Unsupported::Option {
+                    function: "integer".to_owned(),
+                    option: "minimumFractionDigits".to_owned(),
+                },
+                "the option minimumFractionDigits of :integer is not supported yet",
+            ),
+            (
+                Unsupported::OptionVariable("maximumFractionDigits".to_owned()),
+                "the option maximumFractionDigits takes a variable, which is not supported yet",
+            ),
+            (
+                Unsupported::OptionValue {
+                    option: "select".to_owned(),
+                    value: "cardinal".to_owned(),
+                },
+                "the option select=cardinal is not supported",
+            ),
+            (
+                Unsupported::OptionOrder {
+                    minimum: "minimumFractionDigits".to_owned(),
+                    maximum: "maximumFractionDigits".to_owned(),
+                },
+                "the option minimumFractionDigits is greater than maximumFractionDigits",
+            ),
+            (
+                Unsupported::Reannotated("count".to_owned()),
+                "$count already resolved through :number or :integer; annotating it again is not supported yet",
+            ),
+            (
+                Unsupported::TextParameter("year".to_owned()),
+                "the source message uses $year as text, so a numeric function cannot format it",
+            ),
+            (
+                Unsupported::Selector("count".to_owned()),
+                "the selector $count has no :number or :integer annotation",
+            ),
+            (
+                Unsupported::Key("1.5".to_owned()),
+                "the key 1.5 is neither an integer nor a plural category",
+            ),
+            (Unsupported::Attributes, "attributes are not supported yet"),
+            (
+                Unsupported::LiteralOperand,
+                "literal operands are not supported yet",
+            ),
+            (
+                Unsupported::NoOperand,
+                "placeholders without an operand are not supported yet",
+            ),
+            (
+                Unsupported::Markup("b".to_owned()),
+                "the markup {#b} is not supported yet",
+            ),
+            (
+                Unsupported::UnknownVariable("from".to_owned()),
+                "the placeholder {$from} is not one of the message's parameters",
+            ),
+        ] {
+            assert_eq!(reason.to_string(), text);
+        }
+    }
+}

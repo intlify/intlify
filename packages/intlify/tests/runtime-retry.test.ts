@@ -8,7 +8,7 @@ vi.mock('virtual:intlify/locales', () => ({
       attempts.count += 1
       return attempts.count === 1
         ? Promise.reject(new Error('offline'))
-        : Promise.resolve({ locale: 'en', parameters: [[]], messages: [() => 'Save'] })
+        : Promise.resolve({ locale: 'en', parameters: [[]], kinds: [[]], messages: [() => 'Save'] })
     }
   }
 }))

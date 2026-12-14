@@ -8,9 +8,10 @@
  *
  * It lowers the project's source units, which replaces each authoring
  * intrinsic and turns the module into a factory a Localizer instantiates, and
- * it serves the generated modules the runtime loads. Lowering never writes
- * the identity registry: a declaration the registry does not cover fails the
- * build, and `intlify identity update` settles it.
+ * it serves the generated modules the runtime loads, with the module of the
+ * locale services they share. Lowering never writes the identity registry: a
+ * declaration the registry does not cover fails the build, and
+ * `intlify identity update` settles it.
  *
  * Each unit and module is built from a build of the whole project, so one
  * fails for a declaration in another. The dev server shows such a failure on
@@ -74,6 +75,7 @@ export interface IntlifyOptions {
 
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
+const SERVICES = 'virtual:intlify/services'
 
 /**
  * Create the integration.
@@ -116,7 +118,7 @@ export default function intlify(
       devServer = server as unknown as DevServer
     },
     resolveId(id) {
-      if (id === CATALOG || id.startsWith(LOCALE)) {
+      if (id === CATALOG || id === SERVICES || id.startsWith(LOCALE)) {
         return RESOLVED + id
       }
       return undefined
@@ -124,6 +126,10 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => native().catalogModule(config, profile, development))
+      }
+      if (id === RESOLVED + SERVICES) {
+        // The same for every project, so nothing about the build can fail it.
+        return native().servicesModule()
       }
       if (id.startsWith(RESOLVED + LOCALE)) {
         const locale = id.slice(RESOLVED.length + LOCALE.length)

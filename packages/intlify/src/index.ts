@@ -24,9 +24,10 @@ export interface MessageDeclaration {
 }
 
 /**
- * The values a message's `{$name}` placeholders take, each a string.
+ * The values a message's `{$name}` placeholders take: a string, or a finite
+ * number for a placeholder the message formats with `:number` or `:integer`.
  */
-export type MessageParameters = Readonly<Record<string, string>>
+export type MessageParameters = Readonly<Record<string, string | number>>
 
 /**
  * Localize UI text where it is used.
