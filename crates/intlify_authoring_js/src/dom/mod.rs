@@ -702,6 +702,7 @@ mod tests {
                     field.setAttribute('title', 'Extra', 'argument')\n\
                     field.setAttribute(...pair)\n\
                     field.setAttribute?.('title', 'Optional')\n\
+                    field?.setAttribute('title', 'Optional receiver')\n\
                     field.setAttribute('textContent', 'Text')\n\
                     field.toggleAttribute('title', 'Toggled')\n\
                     field.className = 'Class'\n\

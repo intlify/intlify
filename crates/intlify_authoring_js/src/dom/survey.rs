@@ -496,12 +496,14 @@ impl Surveyor<'_> {
     }
 
     /// Read a `setAttribute` call that names one of the attribute sinks with
-    /// a static string and passes the value as its second argument.
+    /// a static string and passes the value as its second argument. An
+    /// optional call or receiver (`field.setAttribute?.(…)`,
+    /// `field?.setAttribute(…)`) is outside the profile.
     fn set_attribute(&mut self, call: &CallExpression<'_>) {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return;
         };
-        if member.property.name != "setAttribute" || call.optional {
+        if member.property.name != "setAttribute" || member.optional || call.optional {
             return;
         }
         let [name, value] = &call.arguments[..] else {
