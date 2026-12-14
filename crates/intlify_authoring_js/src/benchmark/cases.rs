@@ -68,10 +68,11 @@ const MF2_COMPLEX: &str = concat!(
     "export function render(count) {\n  return intent(summary, { count })\n}\n"
 );
 
+// Choosing between local declarations is supported; choosing between inline
+// sources is not.
 const CONDITIONAL: &str = concat!(
     prelude!(),
-    "const loading = mf2`Loading`\nconst done = mf2`Done`\n",
-    "export function status(pending) {\n  return intent(pending ? loading : done)\n}\n"
+    "export function status(pending) {\n  return intent(pending ? 'Loading' : 'Done')\n}\n"
 );
 
 const RECEIVER_ESCAPE: &str = "export function render() {\n  const pay = document.querySelector('#pay')\n  customize(pay)\n  pay.textContent = 'Pay now'\n}\n";

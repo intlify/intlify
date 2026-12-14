@@ -59,7 +59,7 @@ The decoder's output is also compared with the parser's own cooked value on ever
 | Each source is parsed once, under the grammar and profile the caller names | `each_text_unit_is_parsed_exactly_once`, `the_grammar_comes_from_the_snapshot_never_from_the_unit_name`, `every_grammar_sets_its_goal_rather_than_inferring_it`, `a_context_pinning_another_profile_is_refused`, `no_public_function_reads_a_grammar_from_a_path_or_a_suffix` |
 | No duplicate extraction | `explicit_authoring_at_a_known_sink_is_read_once_as_explicit`, `declarations_overlap_when_they_share_a_byte_in_any_order`, `the_representative_application_is_one_complete_checked_inventory`, `the_artifact_does_not_depend_on_order_or_scheduling` |
 | No host code is executed | `no_javascript_engine_is_anywhere_in_the_dependency_tree` |
-| Conditional selection remains unsupported | `a_conditional_selection_is_reported_and_neither_alternative_is_chosen` |
+| Conditional selection remains unsupported (a choice among local declarations was admitted after Phase 2; every other form still is) | `a_conditional_selection_of_another_form_is_reported_and_no_alternative_is_chosen` |
 | The minimum verification and measurement gate | [Determinism and storage](#determinism-and-storage), [Performance safety](#performance-safety), [Measurement](#measurement) |
 
 ## The matrix
@@ -86,11 +86,13 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | --- | --- |
 | A static `textContent` assignment from each admitted origin, with the usage its sink gives | `a_literal_assigned_to_each_admitted_origin_is_displayed_text`, `a_proven_literal_is_declared_as_displayed_text_and_used_where_assigned` |
 | Displayed text keeps its braces as characters | `displayed_text_keeps_its_braces_as_characters` |
+| An empty literal clears the text: it is no declaration, and it is not reported where the receiver is not proven | `an_empty_literal_clears_the_text_and_is_no_message`, `an_empty_literal_clears_the_text_and_declares_nothing`, `an_empty_literal_is_not_reported_where_its_receiver_is_not_proven` |
 | An origin call as the receiver itself | `an_origin_call_can_be_the_receiver_itself` |
 | A shadowed or declared `document`, `window.document`, a computed member, another DOM API, and a non-DOM `textContent` | `only_the_standard_document_and_its_two_calls_are_origins`, `a_declared_document_is_not_the_global`, `only_a_direct_call_on_the_global_is_an_origin` |
 | A type assertion keeps a proof but makes none | `a_type_assertion_keeps_a_proof_but_makes_none` |
 | An immutable alias, a null guard, and the design's own examples | `the_design_examples_read_as_their_comments_say` |
 | An unknown value, `+=`, and an `mf2` tag at a known sink | `a_proven_sink_assigned_anything_but_a_literal_is_reported` |
+| A conditional value is read branch by branch: each literal branch is displayed text used where it is written, an explicit branch is left to its recognizer, and a branch of another form, or a logical expression, is reported | `each_literal_branch_of_a_conditional_is_a_message_used_where_it_is_written`, `a_conditional_with_a_runtime_branch_is_reported_at_that_branch`, `each_literal_branch_of_a_conditional_is_displayed_text_used_where_written`, `a_conditional_is_read_through_parentheses`, `a_conditional_is_read_through_typescript_assertions`, `explicit_branches_are_left_to_their_recognizer`, `a_branch_of_another_form_makes_the_value_dynamic`, `a_conditional_at_an_unproven_receiver_is_reported_like_a_literal` |
 | A chained assignment | `a_chained_assignment_shows_the_inner_literal_and_reports_the_outer_value` |
 | Explicit authoring inside a known sink is read once, as explicit, and its revision ignores the receiver | `explicit_authoring_at_a_known_sink_is_read_once_as_explicit`, `an_explicit_revision_does_not_depend_on_the_receiver_around_it` |
 | An origin without exactly one static string | `an_origin_without_one_static_string_proves_nothing` |
@@ -215,10 +217,11 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | A spread, computed and numeric keys, accessors, methods, `__proto__: value`, and an opaque object are refused | `a_parameter_object_whose_names_could_change_at_run_time_is_refused`, `every_property_whose_name_could_change_at_run_time_is_reported`, `an_argument_that_is_not_an_object_literal_is_opaque` |
 | An unreadable object keeps the declaration without a use | `an_unreadable_parameter_object_keeps_the_declaration_without_a_use` |
 | Parameters of one use site are bounded exactly | `parameters_one_use_site_supplies_are_bounded_exactly` |
-| Conditional and logical selection is unsupported, and neither alternative is chosen | `a_conditional_selection_is_reported_and_neither_alternative_is_chosen` |
+| A conditional among local declarations uses every alternative, and its condition is not evaluated | `a_conditional_selection_among_local_declarations_uses_every_alternative`, `a_conditional_source_uses_every_declaration_it_chooses_among`, `a_conditional_use_refers_to_every_alternative` |
+| A conditional of another form, and logical selection, are unsupported, and no alternative is chosen | `a_conditional_selection_of_another_form_is_reported_and_no_alternative_is_chosen`, `a_conditional_with_another_alternative_is_no_use` |
 | An alias and an imported binding are not declaration references | `only_a_const_bound_to_the_tag_itself_names_a_declaration` |
 | A dynamic or unbounded source, and the wrong arguments | `a_source_computed_at_run_time_is_dynamic`, `intent_takes_a_source_and_at_most_a_parameter_object` |
-| Incompatible alternatives | **Later**, with conditional selection, which this profile reports as unsupported. |
+| Incompatible alternatives: a use that does not fit every alternative, or chooses one that is not established, is no reference | `a_conditional_use_whose_parameters_do_not_fit_an_alternative_is_no_reference`, `a_conditional_use_of_a_declaration_that_is_not_established_is_no_reference` |
 
 ### Locale handoff
 
@@ -375,7 +378,7 @@ The owner run is shared, so the rejections below are pinned twice: on this owner
 These are named so that their absence is a decision rather than an oversight.
 
 - **Identity** — no `MessageIntentId` is allocated, read or reconciled, and no fixture ID stands in for one. The `message-intent`, `message-reference`, `intent-registry` and `intent-registry-update` codecs are Phase 3's.
-- **Conditional selection** — design 016 accepts it, but it is not implemented. It is reported as unsupported, and neither alternative is chosen.
+- **Conditional selection** — design 016 accepts it, but Phase 2 did not implement it: it was reported as unsupported, and neither alternative was chosen. A choice among local declarations is read since then; every other form is still reported.
 - **Production inputs** — the only context admitted is the test context. A production `LocalizationProjectProfile` and production locale canonicalization are design 015's Phase 2.
 - **Host behaviour** — nothing here rewrites or runs host code. Evaluation order is kept as reference evidence; whether generated code preserves it is proven against the real consumer in designs 024 and 028.
 - **Profile extensions** — an analyzed-callee list, other sinks such as `aria-label`, JSX and TSX, and console output each need an explicit profile revision and its own fixtures.

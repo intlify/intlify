@@ -25,7 +25,8 @@
 //! | a `const` binding initialized with an `mf2` tag | a use of that shared declaration |
 //! | an alias of such a binding | unsupported (`declaration-alias`) |
 //! | an imported binding | unsupported (`module-reference`) |
-//! | a conditional or logical expression | unsupported (`conditional-selection`) |
+//! | a conditional each alternative of which is such a binding, or such a conditional | a use of every alternative |
+//! | another conditional, or a logical expression | unsupported (`conditional-selection`) |
 //! | `noIntent(...)` | unsupported (`explicit-forms-nested`) |
 //! | a template with substitutions | dynamic (`template-substitution`) |
 //! | anything else | dynamic (`message-dynamic`) |
@@ -113,14 +114,15 @@ enum Initializer {
     Alias(SymbolId),
 }
 
-/// A use of an identifier, resolved once the whole unit has been read.
+/// A use of identifiers, resolved once the whole unit has been read.
 ///
-/// The identifier may name a declaration written later in the unit, so it
+/// An identifier may name a declaration written later in the unit, so it
 /// cannot be resolved where it is met.
 #[derive(Debug)]
 struct Pending {
-    span: Span,
-    reference: ReferenceId,
+    /// Each identifier the use may name, with its span: one, or each
+    /// alternative of a conditional.
+    names: Vec<(Span, ReferenceId)>,
     occurrence: Occurrence,
     parameters: Option<Vec<ParameterBinding>>,
 }
@@ -244,7 +246,7 @@ where
     fn use_declaration(
         &mut self,
         occurrence: Occurrence,
-        declaration: usize,
+        declarations: Vec<usize>,
         shared: bool,
         parameters: Vec<ParameterBinding>,
     ) -> Result<(), ProducerFailure> {
@@ -253,7 +255,7 @@ where
         }
         self.found.uses.push(Used {
             occurrence,
-            declaration,
+            declarations,
             shared,
             parameters,
         });
@@ -339,7 +341,7 @@ where
                     };
                     match supplied {
                         Some(parameters) => {
-                            self.use_declaration(occurrence, index, false, parameters)
+                            self.use_declaration(occurrence, vec![index], false, parameters)
                         }
                         None => Ok(()),
                     }
@@ -353,15 +355,28 @@ where
             Expression::Identifier(identifier) => {
                 if let Some(reference) = identifier.reference_id.get() {
                     self.pending.push(Pending {
-                        span: identifier.span,
-                        reference,
+                        names: vec![(identifier.span, reference)],
                         occurrence,
                         parameters: supplied,
                     });
                 }
                 Ok(())
             }
-            Expression::ConditionalExpression(_) | Expression::LogicalExpression(_) => {
+            Expression::ConditionalExpression(_) => {
+                let mut names = Vec::new();
+                match alternatives(source, &mut names) {
+                    Ok(()) => {
+                        self.pending.push(Pending {
+                            names,
+                            occurrence,
+                            parameters: supplied,
+                        });
+                        Ok(())
+                    }
+                    Err(span) => self.report(unsupported, detail::conditional_selection(), span),
+                }
+            }
+            Expression::LogicalExpression(_) => {
                 self.report(unsupported, detail::conditional_selection(), source.span())
             }
             Expression::CallExpression(inner) => match self.called(inner) {
@@ -401,7 +416,7 @@ where
             supplied.clone(),
         )?;
         match supplied {
-            Some(parameters) => self.use_declaration(occurrence, index, false, parameters),
+            Some(parameters) => self.use_declaration(occurrence, vec![index], false, parameters),
             None => Ok(()),
         }
     }
@@ -477,29 +492,47 @@ where
     /// Resolve every identifier handed to `intent()`.
     fn resolve(&mut self) -> Result<(), ProducerFailure> {
         for pending in std::mem::take(&mut self.pending) {
-            let symbol = self.scoping.get_reference(pending.reference).symbol_id();
-            match self.named(symbol) {
-                Named::Declaration(index) => {
-                    if let Some(parameters) = pending.parameters {
-                        self.use_declaration(pending.occurrence, index, true, parameters)?;
+            // Every name has to be a declaration for the use to stand; each
+            // one that is not is reported.
+            let mut declarations = Vec::with_capacity(pending.names.len());
+            let mut settled = true;
+            for (span, reference) in pending.names {
+                let symbol = self.scoping.get_reference(reference).symbol_id();
+                match self.named(symbol) {
+                    Named::Declaration(index) => {
+                        if !declarations.contains(&index) {
+                            declarations.push(index);
+                        }
+                    }
+                    Named::Failed | Named::Intrinsic => settled = false,
+                    Named::Alias => {
+                        settled = false;
+                        self.report(
+                            ReasonFamily::AuthoringFormUnsupported,
+                            detail::declaration_alias(),
+                            span,
+                        )?;
+                    }
+                    Named::Module => {
+                        settled = false;
+                        self.report(
+                            ReasonFamily::AuthoringFormUnsupported,
+                            detail::module_reference(),
+                            span,
+                        )?;
+                    }
+                    Named::Dynamic => {
+                        settled = false;
+                        self.report(
+                            ReasonFamily::AuthoringSourceDynamic,
+                            detail::message_dynamic(),
+                            span,
+                        )?;
                     }
                 }
-                Named::Failed | Named::Intrinsic => {}
-                Named::Alias => self.report(
-                    ReasonFamily::AuthoringFormUnsupported,
-                    detail::declaration_alias(),
-                    pending.span,
-                )?,
-                Named::Module => self.report(
-                    ReasonFamily::AuthoringFormUnsupported,
-                    detail::module_reference(),
-                    pending.span,
-                )?,
-                Named::Dynamic => self.report(
-                    ReasonFamily::AuthoringSourceDynamic,
-                    detail::message_dynamic(),
-                    pending.span,
-                )?,
+            }
+            if let (true, Some(parameters)) = (settled, pending.parameters) {
+                self.use_declaration(pending.occurrence, declarations, true, parameters)?;
             }
         }
         Ok(())
@@ -676,6 +709,29 @@ where
     }
 }
 
+/// Collect the identifiers a conditional `intent()` source chooses among
+/// into `names`, through nested conditionals. An alternative of another
+/// form makes the conditional unsupported; its span is returned.
+fn alternatives(
+    expression: &Expression<'_>,
+    names: &mut Vec<(Span, ReferenceId)>,
+) -> Result<(), Span> {
+    match transparent(expression) {
+        Expression::ConditionalExpression(conditional) => {
+            alternatives(&conditional.consequent, names)?;
+            alternatives(&conditional.alternate, names)
+        }
+        Expression::Identifier(identifier) => match identifier.reference_id.get() {
+            Some(reference) => {
+                names.push((identifier.span, reference));
+                Ok(())
+            }
+            None => Err(identifier.span),
+        },
+        other => Err(other.span()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -702,7 +758,7 @@ mod tests {
     #[derive(Debug, PartialEq)]
     struct Seen {
         declarations: Vec<(OccurrenceRole, Range, String, Option<Vec<String>>)>,
-        uses: Vec<(Range, usize, bool, Vec<String>)>,
+        uses: Vec<(Range, Vec<usize>, bool, Vec<String>)>,
         exclusions: Vec<(Range, String)>,
         records: Records,
     }
@@ -774,7 +830,7 @@ mod tests {
                     assert_eq!(used.occurrence.role(), OccurrenceRole::Reference);
                     (
                         range(&used.occurrence),
-                        used.declaration,
+                        used.declarations.clone(),
                         used.shared,
                         names(&used.parameters),
                     )
@@ -814,7 +870,7 @@ mod tests {
                     "Pay now".to_owned(),
                     Some(vec![]),
                 )],
-                uses: vec![(at(&text, "intent('Pay\\x20now')"), 0, false, vec![])],
+                uses: vec![(at(&text, "intent('Pay\\x20now')"), vec![0], false, vec![])],
                 exclusions: vec![],
                 records: vec![],
             }
@@ -856,7 +912,7 @@ mod tests {
                 )],
                 uses: vec![(
                     at(&text, "intent(mf2`Hello {$name}!`, { name })"),
-                    0,
+                    vec![0],
                     false,
                     strings(&["name"])
                 )],
@@ -888,11 +944,11 @@ mod tests {
                 uses: vec![
                     (
                         at(&text, "intent(later, { name })"),
-                        0,
+                        vec![0],
                         true,
                         strings(&["name"])
                     ),
-                    (at(&text, "intent(later)"), 0, true, vec![]),
+                    (at(&text, "intent(later)"), vec![0], true, vec![]),
                 ],
                 exclusions: vec![],
                 records: vec![],
@@ -1046,6 +1102,76 @@ mod tests {
     }
 
     #[test]
+    fn a_conditional_source_uses_every_declaration_it_chooses_among() {
+        let (text, seen) = seen(
+            "const loading = mf2`Loading`\n\
+             const done = mf2`Done`\n\
+             const failed = mf2`Failed`\n\
+             intent(pending ? loading : done)\n\
+             intent(a ? loading : b ? done : failed, {})\n\
+             intent(pending ? done : done)\n",
+        );
+        assert_eq!(
+            seen.uses,
+            [
+                (
+                    at(&text, "intent(pending ? loading : done)"),
+                    vec![0, 1],
+                    true,
+                    vec![]
+                ),
+                (
+                    at(&text, "intent(a ? loading : b ? done : failed, {})"),
+                    vec![0, 1, 2],
+                    true,
+                    vec![]
+                ),
+                // The same declaration chosen twice is one alternative.
+                (
+                    at(&text, "intent(pending ? done : done)"),
+                    vec![1],
+                    true,
+                    vec![]
+                ),
+            ]
+        );
+        assert_eq!(seen.records, []);
+    }
+
+    #[test]
+    fn a_conditional_with_another_alternative_is_no_use() {
+        let (text, seen) = seen(
+            "import { shared } from './messages'\n\
+             const done = mf2`Done`\n\
+             const alias = done\n\
+             const tagged = mf2`Tagged ${x}`\n\
+             intent(pending ? 'Loading' : done)\n\
+             intent(pending ? label() : done)\n\
+             intent(pending ? shared : done)\n\
+             intent(pending ? alias : done)\n\
+             intent(pending ? tagged : done)\n\
+             intent(pending ? undeclared : done)\n\
+             intent(done || shared)\n",
+        );
+        // A use stands only when every alternative is a declaration.
+        assert_eq!(seen.uses, []);
+        assert_eq!(
+            seen.records,
+            [
+                // The tag reported why it is no declaration, so choosing it
+                // adds nothing.
+                ("template-substitution", at(&text, "mf2`Tagged ${x}`")),
+                ("conditional-selection", at(&text, "'Loading'")),
+                ("conditional-selection", at(&text, "label()")),
+                ("module-reference", nth(&text, "shared", 1)),
+                ("declaration-alias", nth(&text, "alias", 1)),
+                ("message-dynamic", at(&text, "undeclared")),
+                ("conditional-selection", at(&text, "done || shared")),
+            ]
+        );
+    }
+
+    #[test]
     fn a_type_position_names_an_intrinsic_without_using_it() {
         let text = format!(
             "{PRELUDE}const kind = typeof intent\ntype Kind = typeof mf2\nintent<string>('Pay now')\n"
@@ -1063,7 +1189,12 @@ mod tests {
                     "Pay now".to_owned(),
                     Some(vec![]),
                 )],
-                uses: vec![(at(&text, "intent<string>('Pay now')"), 0, false, vec![])],
+                uses: vec![(
+                    at(&text, "intent<string>('Pay now')"),
+                    vec![0],
+                    false,
+                    vec![]
+                )],
                 exclusions: vec![],
                 records: vec![("intrinsic-use-unsupported", (use_of + 7, use_of + 13))],
             }

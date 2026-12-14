@@ -90,6 +90,13 @@ pub(super) enum Receiver {
     AliasChain,
 }
 
+/// One literal branch of a conditional value, decoded.
+#[derive(Debug)]
+pub(super) struct Branch {
+    pub(super) span: Span,
+    pub(super) cooked: Result<Cooked, CookFailure>,
+}
+
 /// The value of one `textContent` assignment.
 #[derive(Debug)]
 pub(super) enum Value {
@@ -98,6 +105,11 @@ pub(super) enum Value {
         span: Span,
         cooked: Result<Cooked, CookFailure>,
     },
+    /// A conditional expression each branch of which is a literal, an
+    /// explicit `intent()` or `noIntent()`, or such a conditional: its
+    /// literal branches, in source order. The explicit branches are left to
+    /// their recognizer.
+    Conditional(Vec<Branch>),
     /// An `mf2` tag, which declares a message rather than being one to show.
     Descriptor(Span),
     /// Anything else.
@@ -339,10 +351,45 @@ impl Surveyor<'_> {
                 None => Value::Dynamic(literal.span()),
             };
         }
+        if let Expression::ConditionalExpression(_) = transparent(expression) {
+            let mut branches = Vec::new();
+            return match self.branches(expression, &mut branches) {
+                Ok(()) => Value::Conditional(branches),
+                Err(span) => Value::Dynamic(span),
+            };
+        }
         if self.is_descriptor(expression) {
             Value::Descriptor(expression.span())
         } else {
             Value::Dynamic(expression.span())
+        }
+    }
+
+    /// Collect the literal branches of `expression`, one branch of a
+    /// conditional value, into `branches`. A branch of another form makes
+    /// the whole value dynamic; its span is returned.
+    fn branches(
+        &self,
+        expression: &Expression<'_>,
+        branches: &mut Vec<Branch>,
+    ) -> Result<(), Span> {
+        if let Some(literal) = static_literal(expression) {
+            let cooked = cook_static(self.text, literal, self.limits).ok_or(literal.span())?;
+            branches.push(Branch {
+                span: literal.span(),
+                cooked,
+            });
+            return Ok(());
+        }
+        if self.is_explicit(expression) {
+            return Ok(());
+        }
+        match transparent(expression) {
+            Expression::ConditionalExpression(conditional) => {
+                self.branches(&conditional.consequent, branches)?;
+                self.branches(&conditional.alternate, branches)
+            }
+            other => Err(other.span()),
         }
     }
 
@@ -763,6 +810,7 @@ mod tests {
                             _ => "another literal",
                         },
                         Value::Literal { .. } => "unsupported",
+                        Value::Conditional(_) => "conditional",
                         Value::Descriptor(_) => "descriptor",
                         Value::Dynamic(_) => "dynamic",
                     };

@@ -114,9 +114,9 @@ fn declaration_inputs(declarations: &[Declared]) -> Vec<DeclarationInput<'_>> {
         .collect()
 }
 
-/// The reference facts of the uses whose declaration was established, in
-/// canonical order. A use of a shared declaration is kept only when its own
-/// parameters match the declaration's.
+/// The reference facts of the uses whose declarations were all established,
+/// in canonical order. A use of shared declarations is kept only when its
+/// own parameters match every one of them.
 fn settle_uses<'f, C>(
     uses: Vec<Used>,
     facts_of: impl Fn(usize) -> Option<&'f DeclarationFacts>,
@@ -131,21 +131,29 @@ where
         if cancelled() {
             return Err(ProducerFailure::Cancelled);
         }
-        let Some(target) = facts_of(used.declaration) else {
+        let Some(targets) = used
+            .declarations
+            .iter()
+            .map(|declaration| facts_of(*declaration))
+            .collect::<Option<Vec<_>>>()
+        else {
             continue;
         };
         if used.shared {
             let mut overflow = None;
-            let matched = compare_parameters(
-                &target.projection().parameters,
-                &used.parameters,
-                &used.occurrence,
-                &mut |record| {
-                    if overflow.is_none() {
-                        overflow = reporter.push(record).err();
-                    }
-                },
-            );
+            let mut matched = true;
+            for target in &targets {
+                matched &= compare_parameters(
+                    &target.projection().parameters,
+                    &used.parameters,
+                    &used.occurrence,
+                    &mut |record| {
+                        if overflow.is_none() {
+                            overflow = reporter.push(record).err();
+                        }
+                    },
+                );
+            }
             if let Some(failure) = overflow {
                 return Err(failure);
             }
@@ -155,7 +163,10 @@ where
         }
         references.push(ReferenceFacts::new(
             used.occurrence,
-            vec![target.occurrence().clone()],
+            targets
+                .iter()
+                .map(|target| target.occurrence().clone())
+                .collect(),
             used.parameters,
         ));
     }
@@ -327,6 +338,62 @@ mod tests {
             panic!("one reference");
         };
         assert_eq!(reference.declarations(), [declaration.occurrence().clone()]);
+    }
+
+    #[test]
+    fn a_conditional_use_refers_to_every_alternative() {
+        let text = format!(
+            "{PRELUDE}const loading = mf2`Loading {{$name}}`\nconst done = mf2`Done {{$name}}`\n\
+             intent(pending ? loading : done, {{ name }})\n"
+        );
+        let (result, records) = handed(&text);
+        let (facts, blocked) = result.expect("the hand-over runs");
+        assert!(!blocked);
+        assert_eq!(records, 0);
+        let [reference] = facts.references() else {
+            panic!("one reference");
+        };
+        let declared: Vec<_> = facts
+            .declarations()
+            .iter()
+            .map(|declaration| declaration.occurrence().clone())
+            .collect();
+        assert_eq!(reference.declarations(), &declared[..]);
+    }
+
+    #[test]
+    fn a_conditional_use_whose_parameters_do_not_fit_an_alternative_is_no_reference() {
+        // Whichever alternative it does not fit, first or last.
+        for choice in ["pending ? loading : done", "pending ? done : loading"] {
+            let text = format!(
+                "{PRELUDE}const loading = mf2`Loading {{$name}}`\nconst done = mf2`Done`\n\
+                 intent({choice}, {{ name }})\n"
+            );
+            let (result, records) = handed(&text);
+            let (facts, blocked) = result.expect("the hand-over runs");
+            // Both messages are sound; the use fits only one of them.
+            assert!(!blocked, "{choice}");
+            assert_eq!(facts.declarations().len(), 2, "{choice}");
+            assert!(facts.references().is_empty(), "{choice}");
+            assert_eq!(records, 1, "{choice}");
+        }
+    }
+
+    #[test]
+    fn a_conditional_use_of_a_declaration_that_is_not_established_is_no_reference() {
+        let text = format!(
+            "{PRELUDE}const broken = mf2`Broken {{$`\nconst done = mf2`Done`\n\
+             intent(pending ? broken : done)\n"
+        );
+        let (result, records) = handed(&text);
+        let (facts, blocked) = result.expect("the hand-over runs");
+        // The broken message blocks itself; the use of it and of a sound one
+        // refers to neither, and adds nothing to what the message reports.
+        assert!(blocked);
+        assert_eq!(facts.declarations().len(), 1);
+        assert!(facts.references().is_empty());
+        let (_, alone) = handed(&format!("{PRELUDE}const broken = mf2`Broken {{$`\n"));
+        assert_eq!(records, alone);
     }
 
     #[test]
