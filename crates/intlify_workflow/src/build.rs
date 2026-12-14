@@ -373,6 +373,10 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
                     .description
                     .as_ref()
                     .map(|description| description.as_str().to_owned()),
+                usage: projection
+                    .usage
+                    .as_ref()
+                    .map(|usage| usage.value.as_str().to_owned()),
                 place: place.location(),
                 text: place.text,
             })
@@ -959,6 +963,26 @@ mod tests {
     }
 
     #[test]
+    fn attribute_literals_are_lowered_where_they_are_written() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.textContent = 'Save'\n  save.title = 'Save the draft'\n  \
+             save.setAttribute('aria-label', 'Save now')\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let title = handle_of(module, "return \"Save the draft\"");
+        let label = handle_of(module, "return \"Save now\"");
+
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered.contains(&format!("save.title = format(handles[{title}], 1)")));
+        assert!(lowered.contains(&format!(
+            "save.setAttribute('aria-label', format(handles[{label}], 2))"
+        )));
+    }
+
+    #[test]
     fn a_choice_among_messages_that_take_a_parameter_differently_stops_the_build() {
         let app = APP
             .replace(
@@ -1236,6 +1260,29 @@ mod tests {
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
+    }
+
+    #[test]
+    fn a_source_message_carries_the_usage_of_its_sink() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.textContent = 'Save'\n  save.title = 'Save the draft'\n",
+        );
+        let (_dir, config) = project(&app);
+        let messages = source_messages(&config).unwrap();
+        let usage = |text: &str| {
+            messages
+                .iter()
+                .find(|message| message.text == text)
+                .unwrap()
+                .usage
+                .clone()
+        };
+        assert_eq!(usage("'Save'").as_deref(), Some("text-content"));
+        assert_eq!(usage("'Save the draft'").as_deref(), Some("title"));
+        // Explicit authoring takes no usage from where it is written.
+        assert_eq!(usage("'Welcome'"), None);
+        assert_eq!(usage("mf2`Hello {$name}!`"), None);
     }
 
     #[test]

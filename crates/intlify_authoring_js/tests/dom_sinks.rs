@@ -178,6 +178,57 @@ fn a_conditional_with_a_runtime_branch_is_reported_at_that_branch() {
 }
 
 #[test]
+fn an_attribute_sink_gives_its_text_the_attribute_as_usage() {
+    let text = "const field = document.querySelector('#field')!\n\
+                field.title = 'Search'\n\
+                field.setAttribute('placeholder', 'Search')\n\
+                field.ariaLabel = pending ? 'Search' : 'Searching'\n\
+                field.textContent = 'Search'\n";
+    let analysis = analyze_dom_as(Grammar::TsModule, text);
+    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(analysis.outcome(), UnitOutcome::Checked);
+    let declarations = analysis.inspection_facts().declarations();
+    let usages: Vec<&str> = declarations
+        .iter()
+        .map(|facts| {
+            facts
+                .projection()
+                .usage
+                .as_ref()
+                .expect("a usage")
+                .value
+                .as_str()
+        })
+        .collect();
+    assert_eq!(
+        usages,
+        [
+            "title",
+            "placeholder",
+            "aria-label",
+            "aria-label",
+            "text-content"
+        ]
+    );
+    // The call is the use; the literal before its closing parenthesis is
+    // the declaration.
+    let call = at(text, "field.setAttribute('placeholder', 'Search')");
+    assert_eq!(used(&analysis)[1], (call, vec![(call.1 - 9, call.1 - 1)]));
+    // Equal wording at four sinks is four messages, each with the revision
+    // of its usage.
+    let revisions: std::collections::BTreeSet<String> = [0, 1, 2, 4]
+        .into_iter()
+        .map(|index| {
+            intent_revision(declarations[index].projection())
+                .expect("a revision")
+                .as_str()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(revisions.len(), 4);
+}
+
+#[test]
 fn displayed_text_keeps_its_braces_as_characters() {
     // In displayed text a brace is a character, not a placeholder, so the
     // same bytes an `intent()` would read as a variable stay literal here.

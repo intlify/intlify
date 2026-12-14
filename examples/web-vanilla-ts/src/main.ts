@@ -7,10 +7,13 @@ import { createLocalizer } from 'intlify/runtime'
 
 import * as app from './app'
 import * as inbox from './inbox'
+import * as search from './search'
 import * as status from './status'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
 const pending = document.querySelector<HTMLInputElement>('#pending')!
+const field = document.querySelector<HTMLInputElement>('#search')!
+const clear = document.querySelector<HTMLButtonElement>('#clear')!
 let current = 'en'
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
@@ -38,6 +41,7 @@ async function show(locale: string): Promise<void> {
   localizer.instantiate(app).render('Ada')
   localizer.instantiate(inbox).render(messages(), 12.3)
   localizer.instantiate(status).render(pending.checked, DETAIL)
+  localizer.instantiate(search).render()
   document.documentElement.lang = localizer.locale
   current = locale
 }
@@ -48,3 +52,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-l
 }
 count.addEventListener('input', () => void show(current))
 pending.addEventListener('change', () => void show(current))
+// Registered once, not by `show`, which runs again for every locale.
+clear.addEventListener('click', () => {
+  field.value = ''
+})

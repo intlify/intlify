@@ -17,6 +17,8 @@
 //!
 //! Text recognized automatically carries a semantic usage from a closed
 //! profile, so a context reading such a unit has to register that profile.
+//! The usage names where the text is shown: `text-content` for the text of
+//! an element, and the attribute's own name for the four attribute sinks.
 
 use intlify_authoring::VersionedIdentity;
 
@@ -36,10 +38,66 @@ pub const USAGE_PROFILE_REVISION: &str = "0";
 
 /// The usage of text assigned to a proven `textContent` sink.
 ///
-/// It is the only value the usage profile has. Explicit forms take no usage
-/// from where they are written, so a message's revision never depends on
-/// whether the receiver around it could be proven.
+/// Explicit forms take no usage from where they are written, so a message's
+/// revision never depends on whether the receiver around it could be proven.
 pub const TEXT_CONTENT_USAGE: &str = "text-content";
+
+/// The usages of text assigned to a proven attribute sink, each the name of
+/// its attribute.
+pub const ATTRIBUTE_USAGES: [&str; 4] = ["aria-label", "title", "placeholder", "alt"];
+
+/// A property of a proven receiver whose text is shown, with the attribute
+/// it reflects and the usage its text carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sink {
+    /// The property assigned to, such as `ariaLabel`.
+    pub(crate) property: &'static str,
+    /// The attribute a `setAttribute` call names, or `None` for
+    /// `textContent`, which reflects none.
+    pub(crate) attribute: Option<&'static str>,
+    /// The usage of the text.
+    pub(crate) usage: &'static str,
+}
+
+/// Every sink of the profile.
+pub(crate) const SINKS: [Sink; 5] = [
+    Sink {
+        property: "textContent",
+        attribute: None,
+        usage: TEXT_CONTENT_USAGE,
+    },
+    Sink {
+        property: "ariaLabel",
+        attribute: Some(ATTRIBUTE_USAGES[0]),
+        usage: ATTRIBUTE_USAGES[0],
+    },
+    Sink {
+        property: "title",
+        attribute: Some(ATTRIBUTE_USAGES[1]),
+        usage: ATTRIBUTE_USAGES[1],
+    },
+    Sink {
+        property: "placeholder",
+        attribute: Some(ATTRIBUTE_USAGES[2]),
+        usage: ATTRIBUTE_USAGES[2],
+    },
+    Sink {
+        property: "alt",
+        attribute: Some(ATTRIBUTE_USAGES[3]),
+        usage: ATTRIBUTE_USAGES[3],
+    },
+];
+
+/// The sink a property assigned to is, if it is one.
+pub(crate) fn sink_property(name: &str) -> Option<Sink> {
+    SINKS.into_iter().find(|sink| sink.property == name)
+}
+
+/// The sink an attribute a `setAttribute` call names is, if it is one. The
+/// name is compared as written: another spelling of it is no sink.
+pub(crate) fn sink_attribute(name: &str) -> Option<Sink> {
+    SINKS.into_iter().find(|sink| sink.attribute == Some(name))
+}
 
 /// A host global whose calls can start a proven DOM receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

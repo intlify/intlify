@@ -87,10 +87,11 @@ impl UnitAnalysis {
         self.work
     }
 
-    /// Return how many literals were assigned to `textContent` of a receiver
-    /// with no known DOM origin.
+    /// Return how many literals were written to a sink, `textContent` or
+    /// one of the four attribute sinks, of a receiver with no known DOM
+    /// origin.
     ///
-    /// Such an assignment is outside the profile, so it is neither
+    /// Such a write is outside the profile, so it is neither
     /// recognized nor reported; this count is how coverage can be inspected.
     /// It is counted only when the profile admits a DOM global.
     #[must_use]

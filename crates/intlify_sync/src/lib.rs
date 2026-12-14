@@ -55,6 +55,10 @@ pub struct SourceMessage {
     pub kinds: Vec<Kind>,
     /// What the author said about it, if anything.
     pub description: Option<String>,
+    /// Where its text is shown, when it was recognized at a sink:
+    /// `text-content`, or the name of an attribute such as `aria-label`.
+    /// Explicit authoring carries none.
+    pub usage: Option<String>,
     /// Where it is declared, as `path:line:column` below the project root.
     pub place: String,
     /// The declaration's source text, shortened.
@@ -81,6 +85,11 @@ pub struct WorkItem {
     /// The declaration's source text, shortened; context like `place`.
     #[serde(default)]
     pub text: String,
+    /// Where the text is shown, when it was recognized at a sink:
+    /// `text-content`, or the name of an attribute such as `aria-label`;
+    /// context like `place`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<String>,
     /// The message in the source locale, in the simplest MF2 that means the
     /// same.
     pub source: String,
@@ -318,6 +327,7 @@ pub fn derive_work_set(
                     source_locale: source_locale.to_owned(),
                     place: message.place.clone(),
                     text: message.text.clone(),
+                    usage: message.usage.clone(),
                     source: simplest(&message.mf2_source).to_owned(),
                     parameters: message
                         .parameters
@@ -481,6 +491,7 @@ mod tests {
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
             kinds: vec![Kind::Text; parameters.len()],
             description: None,
+            usage: None,
             place: format!("src/{id}.ts:2:9"),
             text: format!("'{id}'"),
         }
@@ -761,6 +772,37 @@ mod tests {
             ),
             "{text}"
         );
+        assert_eq!(read_filled(&path).unwrap(), items);
+    }
+
+    #[test]
+    fn an_item_carries_where_its_text_is_shown_when_a_sink_says() {
+        let mut labelled = message("l", "Search", &[]);
+        labelled.usage = Some("aria-label".to_owned());
+        let explicit = message("e", "Searching", &[]);
+        let items = derive_work_set(
+            &[labelled, explicit],
+            &locales(),
+            "en",
+            &Store::new(&owner()),
+        );
+        let usage = |id: &str| {
+            items
+                .iter()
+                .find(|item| item.intent_id == id)
+                .and_then(|item| item.usage.as_deref())
+        };
+        assert_eq!(usage("l"), Some("aria-label"));
+        assert_eq!(usage("e"), None);
+        // An item without a usage has no member for it, and the file reads
+        // back as it was written.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        export(&path, &items).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        // One item, in ja, has a usage.
+        assert_eq!(text.matches("\"usage\"").count(), 1);
+        assert!(text.contains(r#""usage": "aria-label","#), "{text}");
         assert_eq!(read_filled(&path).unwrap(), items);
     }
 

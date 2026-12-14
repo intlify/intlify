@@ -390,3 +390,46 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
         update.stderr
     );
 }
+
+/// The text of an attribute sink is listed with the attribute as its usage,
+/// so whoever translates it knows where it is shown. A runtime value at an
+/// attribute sink stops the identity update where it is written.
+#[test]
+fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
+    let dir = example_project();
+    let path = dir.path().join("src/search.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    let last = "  logo.alt = 'Intlify logo'\n";
+    assert!(text.contains(last));
+    let with = |line: &str| text.replacen(last, &format!("{last}{line}"), 1);
+
+    fs::write(&path, with("  clear.title = 'Clear'\n")).unwrap();
+    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let set = work_set(dir.path());
+    let listed: Vec<(&str, &str, &str)> = set["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["source"].as_str().unwrap(),
+                item["locale"].as_str().unwrap(),
+                item["usage"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(listed, [("Clear", "ja", "title"), ("Clear", "ru", "title")]);
+
+    fs::write(&path, with("  clear.title = label()\n")).unwrap();
+    let update = intlify(dir.path(), &["identity", "update"]);
+    assert_eq!(update.exit_code, 1);
+    assert!(
+        update
+            .stderr
+            .contains("src/search.ts:20:17  label()\n    sink-value-dynamic"),
+        "{}",
+        update.stderr
+    );
+}

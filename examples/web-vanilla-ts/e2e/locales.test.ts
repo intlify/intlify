@@ -217,3 +217,70 @@ describe('each element chooses its text by the save state', () => {
     await expect.poll(saveState).toEqual(texts)
   })
 })
+
+/**
+ * The attributes the search unit writes.
+ *
+ * @returns Each attribute's value, by element and attribute.
+ */
+function attributes(): Record<string, string | null | undefined> {
+  const read = (id: string, name: string) => document.getElementById(id)?.getAttribute(name)
+  return {
+    'search[placeholder]': read('search', 'placeholder'),
+    'search[title]': read('search', 'title'),
+    'clear[aria-label]': read('clear', 'aria-label'),
+    'logo[alt]': read('logo', 'alt')
+  }
+}
+
+describe('attributes are translated like the text around them', () => {
+  test.each<{ locale: string; button: string; values: Record<string, string> }>([
+    {
+      locale: 'en',
+      button: 'English',
+      values: {
+        'search[placeholder]': 'Search messages',
+        'search[title]': 'Search by sender or subject',
+        'clear[aria-label]': 'Clear the search',
+        'logo[alt]': 'Intlify logo'
+      }
+    },
+    {
+      locale: 'ja',
+      button: '日本語',
+      values: {
+        'search[placeholder]': 'メッセージを検索',
+        'search[title]': '差出人か件名で検索',
+        'clear[aria-label]': '検索をクリア',
+        'logo[alt]': 'Intlify のロゴ'
+      }
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      values: {
+        'search[placeholder]': 'Поиск сообщений',
+        'search[title]': 'Поиск по отправителю или теме',
+        'clear[aria-label]': 'Очистить поиск',
+        'logo[alt]': 'Логотип Intlify'
+      }
+    }
+  ])('in $locale', async ({ locale, button, values }) => {
+    await rendered()
+    await switchTo(button, locale)
+    await expect.poll(attributes).toEqual(values)
+    // A screen reader names the clear button by its translated label.
+    expect(page.getByRole('button', { name: values['clear[aria-label]'] }).element()).toBe(
+      document.getElementById('clear')
+    )
+  })
+})
+
+test('the clear button empties the search field', async () => {
+  await rendered()
+  await switchTo('English', 'en')
+  const field = page.getByRole('searchbox')
+  await field.fill('invoice')
+  await page.getByRole('button', { name: 'Clear the search' }).click()
+  expect((field.element() as HTMLInputElement).value).toBe('')
+})

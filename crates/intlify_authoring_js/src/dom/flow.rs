@@ -14,7 +14,8 @@
 //!
 //! What counts as invalidating is decided by position, from an allow list. A
 //! reference to a followed binding is harmless only as the object of a member
-//! access that neither reaches its prototype nor redefines its properties, an
+//! access that neither reaches its prototype, redefines its properties,
+//! replaces its `setAttribute` nor deletes a sink's property, an
 //! operand of a comparison, `typeof`, `!` or `void`, a condition, a discarded
 //! value, or the initializer of the `const` alias it names.
 //! Anywhere else it exposes the receiver, so a syntax this walk does not
@@ -30,14 +31,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BinaryOperator, BindingPattern, BreakStatement, Class, ComputedMemberExpression,
+    ArrowFunctionExpression, AssignmentExpression, BinaryExpression, BinaryOperator,
+    BindingPattern, BreakStatement, CallExpression, Class, ComputedMemberExpression,
     ConditionalExpression, ContinueStatement, DoWhileStatement, Expression, ExpressionStatement,
     ForInStatement, ForOfStatement, ForStatement, ForStatementLeft, Function, IdentifierReference,
     IfStatement, LabeledStatement, PrivateFieldExpression, ReturnStatement, SequenceExpression,
-    Statement, StaticMemberExpression, SwitchCase, SwitchStatement, TSModuleDeclaration,
-    ThrowStatement, TryStatement, UnaryExpression, UnaryOperator, VariableDeclarator,
-    WhileStatement,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, SwitchCase, SwitchStatement,
+    TSModuleDeclaration, ThrowStatement, TryStatement, UnaryExpression, UnaryOperator,
+    VariableDeclarator, WhileStatement,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -45,6 +46,7 @@ use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 
 use super::survey::{key, Key};
 use crate::producer::failure::ProducerFailure;
+use crate::profile::sink_property;
 use crate::syntax::transparent;
 
 /// How many steps are taken between two cancellation probes.
@@ -129,7 +131,8 @@ pub(super) struct Root {
     pub(super) hoisted: Vec<usize>,
     /// Followed bindings other modules can reach.
     pub(super) exported: BTreeSet<SymbolId>,
-    /// The sinks whose evidence is asked for, by assignment.
+    /// The sinks whose evidence is asked for, by assignment or `setAttribute`
+    /// call.
     pub(super) sinks: BTreeMap<Key, usize>,
 }
 
@@ -266,6 +269,18 @@ where
         }
     }
 
+    /// Record whether the sink written at `at`, if it is one, still holds
+    /// its evidence on the path walked so far.
+    fn record(&mut self, at: Key) {
+        if let Some(&bit) = self.root.sinks.get(&at) {
+            let holds = !self.flow.invalid.contains(bit);
+            self.valid
+                .entry(at)
+                .and_modify(|valid| *valid &= holds)
+                .or_insert(holds);
+        }
+    }
+
     /// Mark the references an expression's value is made of as harmless.
     fn mark(&mut self, expression: &Expression<'_>) {
         let mut found = Vec::new();
@@ -359,6 +374,12 @@ fn reflective(name: &str) -> bool {
         name,
         "__proto__" | "constructor" | "__defineGetter__" | "__defineSetter__"
     )
+}
+
+/// Whether deleting a member of a receiver changes what a sink does: the
+/// member is a sink's property or `setAttribute`.
+fn rewrites_sink(name: &str) -> bool {
+    name == "setAttribute" || sink_property(name).is_some()
 }
 
 /// Collect the references an expression's value can be, through wrappers
@@ -469,7 +490,8 @@ where
             // what an assignment to it does.
             UnaryOperator::Delete => match transparent(&unary.argument) {
                 Expression::StaticMemberExpression(member)
-                    if matches!(member.property.name.as_str(), "textContent" | "__proto__") =>
+                    if rewrites_sink(&member.property.name)
+                        || member.property.name == "__proto__" =>
                 {
                     self.force(&member.object);
                 }
@@ -555,24 +577,32 @@ where
     }
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        match &assignment.left {
-            AssignmentTarget::StaticMemberExpression(member)
-                if member.property.name == "__proto__" =>
+        walk::walk_assignment_expression(self, assignment);
+        self.record(key(assignment.span));
+    }
+
+    /// Every write to a member, whether an assignment's own target, one
+    /// inside a destructuring pattern, a loop's target, or an update's.
+    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+        match target {
+            // Replacing `setAttribute` changes what a call to it does. The
+            // member visitors force `__proto__` and the other reflective
+            // members wherever they are reached.
+            SimpleAssignmentTarget::StaticMemberExpression(member)
+                if member.property.name == "setAttribute" =>
             {
                 self.force(&member.object);
             }
-            AssignmentTarget::ComputedMemberExpression(member) => self.force(&member.object),
+            SimpleAssignmentTarget::ComputedMemberExpression(member) => self.force(&member.object),
             _ => {}
         }
-        walk::walk_assignment_expression(self, assignment);
-        let at = key(assignment.span);
-        if let Some(&bit) = self.root.sinks.get(&at) {
-            let holds = !self.flow.invalid.contains(bit);
-            self.valid
-                .entry(at)
-                .and_modify(|valid| *valid &= holds)
-                .or_insert(holds);
-        }
+        walk::walk_simple_assignment_target(self, target);
+    }
+
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        walk::walk_call_expression(self, call);
+        // A `setAttribute` call is a sink, whose arguments run first.
+        self.record(key(call.span));
     }
 
     fn visit_conditional_expression(&mut self, conditional: &ConditionalExpression<'a>) {

@@ -91,6 +91,9 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | A shadowed or declared `document`, `window.document`, a computed member, another DOM API, and a non-DOM `textContent` | `only_the_standard_document_and_its_two_calls_are_origins`, `a_declared_document_is_not_the_global`, `only_a_direct_call_on_the_global_is_an_origin` |
 | A type assertion keeps a proof but makes none | `a_type_assertion_keeps_a_proof_but_makes_none` |
 | An immutable alias, a null guard, and the design's own examples | `the_design_examples_read_as_their_comments_say` |
+| The four attribute sinks, by property and by `setAttribute` with a static name, with the attribute as usage | `each_attribute_property_is_a_sink_with_the_attribute_as_usage`, `a_set_attribute_call_naming_an_attribute_sink_is_a_sink`, `an_attribute_sink_gives_its_text_the_attribute_as_usage` |
+| Other attributes, spellings, dynamic names and calls are outside the profile, and a literal at no known receiver is counted | `other_attributes_spellings_and_calls_are_outside_the_profile`, `a_literal_at_an_attribute_sink_of_no_known_receiver_is_counted` |
+| An attribute sink follows the `textContent` value and receiver rules, and a `setAttribute` call holds its evidence after its arguments run | `an_attribute_sink_follows_the_text_content_value_rules`, `an_attribute_sink_of_an_unproven_receiver_is_reported`, `a_set_attribute_call_holds_its_evidence_after_its_arguments_run` |
 | An unknown value, `+=`, and an `mf2` tag at a known sink | `a_proven_sink_assigned_anything_but_a_literal_is_reported` |
 | A conditional value is read branch by branch: each literal branch is displayed text used where it is written, an explicit branch is left to its recognizer, and a branch of another form, or a logical expression, is reported | `each_literal_branch_of_a_conditional_is_a_message_used_where_it_is_written`, `a_conditional_with_a_runtime_branch_is_reported_at_that_branch`, `each_literal_branch_of_a_conditional_is_displayed_text_used_where_written`, `a_conditional_is_read_through_parentheses`, `a_conditional_is_read_through_typescript_assertions`, `explicit_branches_are_left_to_their_recognizer`, `a_branch_of_another_form_makes_the_value_dynamic`, `a_conditional_at_an_unproven_receiver_is_reported_like_a_literal` |
 | A chained assignment | `a_chained_assignment_shows_the_inner_literal_and_reports_the_outer_value` |
@@ -125,6 +128,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Requirement | Checked by |
 | --- | --- |
 | Redefining `textContent`, `delete`, a prototype change, a reflective member, object or array storage, and assignment elsewhere | `every_other_effect_on_a_receiver_invalidates_it`, `only_members_that_reach_the_prototype_or_redefine_properties_are_reflective` |
+| Replacing `setAttribute`, and deleting it or a sink's property | `replacing_set_attribute_or_deleting_a_sink_invalidates_the_receiver` |
 | `return`, `yield` and `export` | `yielding_or_exporting_a_receiver_exposes_it`, `an_exported_binding_is_recorded` |
 | A closure capture counts from where the closure is made, a hoisted declaration from where its function starts | `a_capture_counts_from_where_the_closure_is_made`, `a_hoisted_declaration_captures_from_where_its_function_starts`, `a_function_written_before_the_declaration_captures_it_too`, `a_function_declaration_captures_from_the_start_of_its_owner` |
 | Consecutive ordinary updates keep the evidence | `the_design_examples_read_as_their_comments_say`, `a_method_call_or_a_harmless_read_keeps_the_evidence` |
@@ -381,4 +385,4 @@ These are named so that their absence is a decision rather than an oversight.
 - **Conditional selection** — design 016 accepts it, but Phase 2 did not implement it: it was reported as unsupported, and neither alternative was chosen. A choice among local declarations is read since then; every other form is still reported.
 - **Production inputs** — the only context admitted is the test context. A production `LocalizationProjectProfile` and production locale canonicalization are design 015's Phase 2.
 - **Host behaviour** — nothing here rewrites or runs host code. Evaluation order is kept as reference evidence; whether generated code preserves it is proven against the real consumer in designs 024 and 028.
-- **Profile extensions** — an analyzed-callee list, other sinks such as `aria-label`, JSX and TSX, and console output each need an explicit profile revision and its own fixtures.
+- **Profile extensions** — an analyzed-callee list, other sinks, JSX and TSX, and console output each need an explicit profile extension and its own fixtures. The four attribute sinks (`aria-label`, `title`, `placeholder`, `alt`) are such an extension, added after Phase 2.
