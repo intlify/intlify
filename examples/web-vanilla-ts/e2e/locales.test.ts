@@ -275,3 +275,12 @@ describe('attributes are translated like the text around them', () => {
     )
   })
 })
+
+test('the clear button empties the search field', async () => {
+  await rendered()
+  await switchTo('English', 'en')
+  const field = page.getByRole('searchbox')
+  await field.fill('invoice')
+  await page.getByRole('button', { name: 'Clear the search' }).click()
+  expect((field.element() as HTMLInputElement).value).toBe('')
+})

@@ -12,6 +12,8 @@ import * as status from './status'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
 const pending = document.querySelector<HTMLInputElement>('#pending')!
+const field = document.querySelector<HTMLInputElement>('#search')!
+const clear = document.querySelector<HTMLButtonElement>('#clear')!
 let current = 'en'
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
@@ -50,3 +52,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-l
 }
 count.addEventListener('input', () => void show(current))
 pending.addEventListener('change', () => void show(current))
+// Registered once, not by `show`, which runs again for every locale.
+clear.addEventListener('click', () => {
+  field.value = ''
+})
