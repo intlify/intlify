@@ -783,6 +783,16 @@ mod tests {
     fn replacing_set_attribute_or_deleting_a_sink_invalidates_the_receiver() {
         for change in [
             "field.setAttribute = record",
+            "field['setAttribute'] = record",
+            // A leading `;` keeps the line from continuing the one before.
+            ";({ setAttribute: field.setAttribute } = overrides)",
+            ";({ setAttribute: field.setAttribute = record } = overrides)",
+            ";[field.setAttribute] = overrides",
+            ";[field['setAttribute']] = overrides",
+            "for (field.setAttribute of overrides) {}",
+            "for (field.setAttribute in overrides) {}",
+            "field.setAttribute++",
+            ";({ prototype: field.__proto__ } = overrides)",
             "delete field.setAttribute",
             "delete field.title",
             "delete field.ariaLabel",

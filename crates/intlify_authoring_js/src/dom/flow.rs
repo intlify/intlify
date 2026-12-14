@@ -31,14 +31,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentTarget, BinaryExpression,
-    BinaryOperator, BindingPattern, BreakStatement, CallExpression, Class,
-    ComputedMemberExpression, ConditionalExpression, ContinueStatement, DoWhileStatement,
-    Expression, ExpressionStatement, ForInStatement, ForOfStatement, ForStatement,
-    ForStatementLeft, Function, IdentifierReference, IfStatement, LabeledStatement,
-    PrivateFieldExpression, ReturnStatement, SequenceExpression, Statement, StaticMemberExpression,
-    SwitchCase, SwitchStatement, TSModuleDeclaration, ThrowStatement, TryStatement,
-    UnaryExpression, UnaryOperator, VariableDeclarator, WhileStatement,
+    ArrowFunctionExpression, AssignmentExpression, BinaryExpression, BinaryOperator,
+    BindingPattern, BreakStatement, CallExpression, Class, ComputedMemberExpression,
+    ConditionalExpression, ContinueStatement, DoWhileStatement, Expression, ExpressionStatement,
+    ForInStatement, ForOfStatement, ForStatement, ForStatementLeft, Function, IdentifierReference,
+    IfStatement, LabeledStatement, PrivateFieldExpression, ReturnStatement, SequenceExpression,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, SwitchCase, SwitchStatement,
+    TSModuleDeclaration, ThrowStatement, TryStatement, UnaryExpression, UnaryOperator,
+    VariableDeclarator, WhileStatement,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -577,18 +577,26 @@ where
     }
 
     fn visit_assignment_expression(&mut self, assignment: &AssignmentExpression<'a>) {
-        match &assignment.left {
-            // Replacing `setAttribute` changes what a call to it does.
-            AssignmentTarget::StaticMemberExpression(member)
-                if matches!(member.property.name.as_str(), "__proto__" | "setAttribute") =>
+        walk::walk_assignment_expression(self, assignment);
+        self.record(key(assignment.span));
+    }
+
+    /// Every write to a member, whether an assignment's own target, one
+    /// inside a destructuring pattern, a loop's target, or an update's.
+    fn visit_simple_assignment_target(&mut self, target: &SimpleAssignmentTarget<'a>) {
+        match target {
+            // Replacing `setAttribute` changes what a call to it does. The
+            // member visitors force `__proto__` and the other reflective
+            // members wherever they are reached.
+            SimpleAssignmentTarget::StaticMemberExpression(member)
+                if member.property.name == "setAttribute" =>
             {
                 self.force(&member.object);
             }
-            AssignmentTarget::ComputedMemberExpression(member) => self.force(&member.object),
+            SimpleAssignmentTarget::ComputedMemberExpression(member) => self.force(&member.object),
             _ => {}
         }
-        walk::walk_assignment_expression(self, assignment);
-        self.record(key(assignment.span));
+        walk::walk_simple_assignment_target(self, target);
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
