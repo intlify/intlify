@@ -1137,17 +1137,14 @@ mod tests {
             "{ja}"
         );
         assert!(
-            ja.contains("const number0 = numberFormat(\"en\", {__proto__: null})\n"),
+            ja.contains("const number0 = numberFormat(\"en\")\n"),
             "{ja}"
         );
         assert!(ja.contains("number0(slots[0])"), "{ja}");
         assert!(ja.contains("export const kinds = "), "{ja}");
         assert!(ja.contains("[\"number\"]"), "{ja}");
         let en = build.locale_module("en").unwrap();
-        assert!(
-            en.contains("numberFormat(\"en\", {__proto__: null})"),
-            "{en}"
-        );
+        assert!(en.contains("numberFormat(\"en\")"), "{en}");
     }
 
     #[test]

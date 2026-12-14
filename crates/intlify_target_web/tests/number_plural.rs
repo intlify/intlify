@@ -164,7 +164,7 @@ fn built_ins_replaced_after_the_module_loads_change_nothing() {
 }
 
 #[test]
-fn options_an_application_adds_to_object_prototype_are_never_read() {
+fn options_an_application_adds_to_object_prototype_after_the_modules_load_are_never_read() {
     let source =
         ".input {$count :number}\n.match $count\none {{{$count} item}}\n* {{{$count} items}}";
     let slots = [json!([1]), json!([1234])];
@@ -185,6 +185,38 @@ fn options_an_application_adds_to_object_prototype_are_never_read() {
                      Object.defineProperty(Object.prototype, name, { value, configurable: true })\n\
                    }\n";
     assert_eq!(formats_after(source, None, "en", &slots, offered), expected);
+}
+
+#[test]
+fn options_an_application_adds_to_object_prototype_before_the_modules_load_are_never_read() {
+    let size = "{$size :number maximumFractionDigits=1} MB";
+    let count =
+        ".input {$count :number}\n.match $count\none {{{$count} item}}\n* {{{$count} items}}";
+    let module = emit_locale_module(
+        "en",
+        &[message(size, None, "en"), message(count, None, "en")],
+        SERVICES_AT,
+    )
+    .unwrap();
+    // Enumerable, so a copy of the options that walked the prototype would
+    // take them: a percent without grouping, and 1 in `other`.
+    let printed = run(
+        &[("module", module)],
+        "Object.assign(Object.prototype, { style: 'percent', useGrouping: false, minimumFractionDigits: 1 })\n\
+         const { messages } = await import('./module.mjs')\n\
+         const formatted = [messages[0]([1234.5]), messages[1]([1])]\n\
+         for (const name of ['style', 'useGrouping', 'minimumFractionDigits']) {\n\
+           delete Object.prototype[name]\n\
+         }\n\
+         console.log(JSON.stringify(formatted))\n",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            format!("{} MB", isolated("1,234.5")),
+            format!("{} item", isolated("1")),
+        ])
+    );
 }
 
 #[test]
