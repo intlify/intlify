@@ -2,7 +2,8 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! The experimental Web target: the ahead-of-time module that formats each
-//! locale's messages, and the lowering of the application module.
+//! locale's messages, the services module those modules share, and the
+//! lowering of the application module.
 //!
 //! A message reaches the generator already prepared under the number and
 //! plural profile, so anything outside that profile was refused before
@@ -13,13 +14,15 @@
 //! U+2068 FIRST STRONG ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, so a value
 //! never reorders the text around it. The functions receive values that the
 //! runtime has already checked; they do not parse, look anything up, or
-//! convert a value. A message whose numbers or plural forms would be found
+//! convert a value. A number format or plural rules is created by the
+//! services module the first time a message uses it, and every locale
+//! module shares it. A message whose numbers or plural forms would be found
 //! for a locale the engine's `Intl` does not accept is refused rather than
-//! generated, since its module would throw when it loads.
+//! generated, since it would throw when first formatted.
 
 pub mod aot;
 pub mod intl;
 pub mod lower;
 
-pub use aot::{emit_locale_module, LocaleMessage, RefusedLocale};
+pub use aot::{emit_locale_module, emit_services_module, LocaleMessage, RefusedLocale};
 pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};

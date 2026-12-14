@@ -29,7 +29,8 @@ use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message,
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    emit_locale_module, imports_values_from, lower_module, LocaleMessage, LoweringFailure, Site,
+    emit_locale_module, emit_services_module, imports_values_from, lower_module, LocaleMessage,
+    LoweringFailure, Site,
 };
 
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
@@ -44,6 +45,16 @@ use crate::sync::read_store;
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
+
+/// The virtual module of the locale services the locale modules share.
+pub const SERVICES_MODULE: &str = "virtual:intlify/services";
+
+/// The module of the locale services, which a locale module that formats a
+/// number or finds a plural category imports as [`SERVICES_MODULE`]. It is
+/// the same for every project.
+pub fn services_module() -> String {
+    emit_services_module()
+}
 
 /// A prepared build.
 #[derive(Debug, Clone)]
@@ -512,7 +523,7 @@ fn locale_modules(
                 locale: definition.locale.clone(),
             });
         }
-        let module = emit_locale_module(locale, &entries).map_err(|refused| {
+        let module = emit_locale_module(locale, &entries, SERVICES_MODULE).map_err(|refused| {
             let message = &messages[refused.message];
             BuildFailure::Locale(Box::new(UnusableLocale {
                 intent_id: message.intent_id.clone(),
@@ -1118,10 +1129,15 @@ mod tests {
         let config = read_config(&path, None).unwrap();
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
         // Untranslated, the Japanese module formats the English source with
-        // English rules.
+        // English rules, which the services module shares with the English
+        // module.
         let ja = build.locale_module("ja").unwrap();
         assert!(
-            ja.contains("const number0 = new Intl.NumberFormat(\"en\", {}).format\n"),
+            ja.contains("import { numberFormat } from \"virtual:intlify/services\"\n"),
+            "{ja}"
+        );
+        assert!(
+            ja.contains("const number0 = numberFormat(\"en\", {__proto__: null})\n"),
             "{ja}"
         );
         assert!(ja.contains("number0(slots[0])"), "{ja}");
@@ -1129,7 +1145,7 @@ mod tests {
         assert!(ja.contains("[\"number\"]"), "{ja}");
         let en = build.locale_module("en").unwrap();
         assert!(
-            en.contains("new Intl.NumberFormat(\"en\", {}).format"),
+            en.contains("numberFormat(\"en\", {__proto__: null})"),
             "{en}"
         );
     }

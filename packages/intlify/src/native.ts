@@ -52,6 +52,12 @@ export interface NativeBinding {
    */
   localeModule(config: string, profile: string | null, locale: string, development: boolean): string
   /**
+   * Generate the module of the locale services the locale modules share.
+   *
+   * @returns The module's code, the same for every project.
+   */
+  servicesModule(): string
+  /**
    * Generate the module listing each locale's module.
    *
    * @param config - The configuration file's path.

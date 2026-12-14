@@ -1,9 +1,10 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The generated locale module of the number and plural profile, run in
-//! Node: each message formats its numbers and selects its variant as MF2
-//! does, with the engine's own locale data.
+//! The generated locale modules of the number and plural profile, run in
+//! Node beside the services module they share: each message formats its
+//! numbers and selects its variant as MF2 does, with the engine's own locale
+//! data, and each service is created once, when a message first uses it.
 
 use std::fs;
 use std::process::Command;
@@ -15,7 +16,7 @@ use intlify_authoring::{
 };
 use intlify_execution::{prepare, source_kinds};
 use intlify_shared_json::encoding::digest_bytes;
-use intlify_target_web::{emit_locale_module, LocaleMessage};
+use intlify_target_web::{emit_locale_module, emit_services_module, LocaleMessage};
 use serde_json::{json, Value};
 
 /// The projection of `mf2` and its canonical parameter names.
@@ -91,22 +92,35 @@ fn formats_after(
     slots: &[Value],
     after_load: &str,
 ) -> Vec<String> {
-    let module = emit_locale_module(locale, &[message(source, translation, locale)]).unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("module.mjs"), module).unwrap();
-    fs::write(
-        dir.path().join("run.mjs"),
-        format!(
+    let module =
+        emit_locale_module(locale, &[message(source, translation, locale)], SERVICES_AT).unwrap();
+    let printed = run(
+        &[("module", module)],
+        &format!(
             "import {{ messages }} from './module.mjs'\n{after_load}\nconst calls = {}\nconsole.log(JSON.stringify(calls.map(slots => messages[0](slots))))\n",
             Value::from(slots.to_vec())
         ),
-    )
-    .unwrap();
+    );
+    serde_json::from_value(printed).unwrap()
+}
+
+/// Where the locale modules of these tests import the services from.
+const SERVICES_AT: &str = "./services.mjs";
+
+/// What `script` prints as JSON, run by Node beside the services module and
+/// each of `modules`, written as `<name>.mjs`.
+fn run(modules: &[(&str, String)], script: &str) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("services.mjs"), emit_services_module()).unwrap();
+    for (name, module) in modules {
+        fs::write(dir.path().join(format!("{name}.mjs")), module).unwrap();
+    }
+    fs::write(dir.path().join("run.mjs"), script).unwrap();
     let output = Command::new("node")
         .arg("run.mjs")
         .current_dir(dir.path())
         .output()
-        .expect("node runs the generated module");
+        .expect("node runs the generated modules");
     assert!(
         output.status.success(),
         "{}",
@@ -130,6 +144,8 @@ fn built_ins_replaced_after_the_module_loads_change_nothing() {
         format!("other {}", isolated("0")),
     ];
     assert_eq!(formats(source, None, "en", &slots), expected);
+    // No service exists yet, so the replaced constructors would also be
+    // the ones to create them.
     let replaced = "Array.prototype.push = function () { return 0 }\n\
                     Number.isInteger = () => false\n\
                     globalThis.BigInt = () => 0n\n\
@@ -138,10 +154,108 @@ fn built_ins_replaced_after_the_module_loads_change_nothing() {
                     Intl.PluralRules.prototype.select = () => 'one'\n\
                     Object.defineProperty(Intl.NumberFormat.prototype, 'format', {\n\
                       get: () => () => 'seven'\n\
-                    })\n";
+                    })\n\
+                    Intl.NumberFormat = function () { return { format: () => 'seven' } }\n\
+                    Intl.PluralRules = function () { return { select: () => 'one' } }\n";
     assert_eq!(
         formats_after(source, None, "en", &slots, replaced),
         expected
+    );
+}
+
+#[test]
+fn options_an_application_adds_to_object_prototype_are_never_read() {
+    let source =
+        ".input {$count :number}\n.match $count\none {{{$count} item}}\n* {{{$count} items}}";
+    let slots = [json!([1]), json!([1234])];
+    let expected = [
+        format!("{} item", isolated("1")),
+        format!("{} items", isolated("1,234")),
+    ];
+    assert_eq!(formats(source, None, "en", &slots), expected);
+    // Read through the prototype, these would write a percent with three
+    // integer digits, one fraction digit and no grouping, and put 1 in
+    // `other`.
+    let offered = "for (const [name, value] of Object.entries({\n\
+                     style: 'percent',\n\
+                     minimumIntegerDigits: 3,\n\
+                     minimumFractionDigits: 1,\n\
+                     useGrouping: false,\n\
+                   })) {\n\
+                     Object.defineProperty(Object.prototype, name, { value, configurable: true })\n\
+                   }\n";
+    assert_eq!(formats_after(source, None, "en", &slots, offered), expected);
+}
+
+#[test]
+fn a_service_an_application_adds_to_object_prototype_is_never_used() {
+    let source =
+        ".input {$count :number}\n.match $count\none {{{$count} item}}\n* {{{$count} items}}";
+    let slots = [json!([1]), json!([21])];
+    let expected = [
+        format!("{} item", isolated("1")),
+        format!("{} items", isolated("21")),
+    ];
+    assert_eq!(formats(source, None, "en", &slots), expected);
+    // Under the keys the services module keeps these two services by: a
+    // format that writes every number as seven, and ordinal rules, which
+    // put 21 in `one`.
+    let offered = "Object.defineProperty(Object.prototype, 'en', { value: () => 'seven', configurable: true })\n\
+                   Object.defineProperty(Object.prototype, 'en,type=cardinal', {\n\
+                     value: new Intl.PluralRules('en', { type: 'ordinal' }),\n\
+                     configurable: true,\n\
+                   })\n";
+    assert_eq!(formats_after(source, None, "en", &slots, offered), expected);
+}
+
+/// Untranslated in development, a module formats its source in the source's
+/// locale, as the module of that locale does.
+#[test]
+fn each_service_is_created_on_first_use_once_for_every_module() {
+    let source =
+        ".input {$count :number}\n.match $count\none {{{$count} item}}\n* {{{$count} items}}";
+    let japanese = ".input {$count :number}\n.match $count\n* {{{$count} 件}}";
+    let en = emit_locale_module("en", &[message(source, None, "en")], SERVICES_AT).unwrap();
+    let ja = emit_locale_module(
+        "ja",
+        &[
+            message(source, None, "en"),
+            message(source, Some(japanese), "ja"),
+        ],
+        SERVICES_AT,
+    )
+    .unwrap();
+    let printed = run(
+        &[("en", en), ("ja", ja)],
+        "const created = { NumberFormat: 0, PluralRules: 0 }\n\
+         for (const name of ['NumberFormat', 'PluralRules']) {\n\
+           Intl[name] = new Proxy(Intl[name], {\n\
+             construct(target, args, newTarget) {\n\
+               created[name] += 1\n\
+               return Reflect.construct(target, args, newTarget)\n\
+             }\n\
+           })\n\
+         }\n\
+         const { messages: en } = await import('./en.mjs')\n\
+         const { messages: ja } = await import('./ja.mjs')\n\
+         const seen = []\n\
+         const note = text => seen.push([text, created.NumberFormat, created.PluralRules])\n\
+         note('loaded')\n\
+         note(en[0]([1]))\n\
+         note(en[0]([2]))\n\
+         note(ja[0]([3]))\n\
+         note(ja[1]([4]))\n\
+         console.log(JSON.stringify(seen))\n",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            ["loaded", 0, 0],
+            [format!("{} item", isolated("1")), 1, 1],
+            [format!("{} items", isolated("2")), 1, 1],
+            [format!("{} items", isolated("3")), 1, 1],
+            [format!("{} 件", isolated("4")), 2, 2],
+        ])
     );
 }
 

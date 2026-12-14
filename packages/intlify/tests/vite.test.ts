@@ -33,6 +33,7 @@ function plugin(
       (_config, _profile, locale) => `module:${locale}`
     ),
     catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog'),
+    servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
@@ -176,6 +177,11 @@ describe('resolveId', () => {
     expect(hook('resolveId')('virtual:intlify/locale/ja')).toBe('\0virtual:intlify/locale/ja')
   })
 
+  test('the services module resolves to its generated module', () => {
+    const { hook } = plugin()
+    expect(hook('resolveId')('virtual:intlify/services')).toBe('\0virtual:intlify/services')
+  })
+
   test('another id is left to Vite', () => {
     const { hook } = plugin()
     expect(hook('resolveId')('./app.ts')).toBeUndefined()
@@ -186,6 +192,12 @@ describe('load', () => {
   test('the catalog is the binding’s catalog module', () => {
     const { hook } = plugin()
     expect(hook('load')('\0virtual:intlify/locales')).toBe('catalog')
+  })
+
+  test('the services module is the binding’s services module', () => {
+    const { native, hook } = plugin()
+    expect(hook('load')('\0virtual:intlify/services')).toBe('services')
+    expect(native.servicesModule).toHaveBeenCalledWith()
   })
 
   test("a build loads a locale's module built for production", () => {

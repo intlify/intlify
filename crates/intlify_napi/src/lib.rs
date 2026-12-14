@@ -130,6 +130,13 @@ pub fn locale_module(
         .ok_or_else(|| Error::from_reason(format!("the locale {locale} is not requested")))
 }
 
+/// The module of the locale services the locale modules share. It is the
+/// same for every project.
+#[napi]
+pub fn services_module() -> String {
+    intlify_workflow::build::services_module()
+}
+
 /// The module that lists each requested locale's module.
 #[napi]
 pub fn catalog_module(
