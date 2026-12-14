@@ -16,6 +16,9 @@ workspace = true
 intlify_authoring = { path = "../intlify_authoring" }
 # A build reads selected translations through the planner's selections.
 intlify_planning = { path = "../intlify_planning" }
+# A candidate has to fit the execution profile under the kinds its source
+# fixes.
+intlify_execution = { path = "../intlify_execution" }
 # Candidate text is named by digest, as a snapshot.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
 serde = { workspace = true }

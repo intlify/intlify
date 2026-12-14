@@ -966,6 +966,7 @@ name = "intlify_store"
 version = "0.14.0-alpha.12"
 dependencies = [
  "intlify_authoring",
+ "intlify_execution",
  "intlify_planning",
  "intlify_shared_json",
  "serde",
@@ -978,6 +979,7 @@ name = "intlify_sync"
 version = "0.14.0-alpha.12"
 dependencies = [
  "intlify_authoring",
+ "intlify_execution",
  "intlify_planning",
  "intlify_store",
  "serde",

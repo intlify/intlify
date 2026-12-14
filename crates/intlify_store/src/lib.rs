@@ -24,6 +24,7 @@ use intlify_authoring::{
     IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity,
     SourceSnapshot, VersionedIdentity,
 };
+use intlify_execution::{prepare, Kind, Unsupported};
 use intlify_planning::{Requirement, Selection, Selections};
 use intlify_shared_json::encoding::digest_bytes;
 use serde::{Deserialize, Serialize};
@@ -96,6 +97,9 @@ pub enum CandidateFailure {
         /// The candidate's names.
         found: Vec<String>,
     },
+    /// The candidate is outside the execution profile under the kinds its
+    /// source fixes, such as a numeric function on a text parameter.
+    Unsupported(Unsupported),
 }
 
 impl fmt::Display for CandidateFailure {
@@ -111,6 +115,7 @@ impl fmt::Display for CandidateFailure {
                 found.join(", "),
                 expected.join(", ")
             ),
+            Self::Unsupported(reason) => write!(f, "the candidate cannot be built: {reason}"),
         }
     }
 }
@@ -282,11 +287,15 @@ impl Selections for Store {
     }
 }
 
-/// Validate a candidate against the source's parameter names, and give its
-/// projection.
+/// Validate a candidate against the source's parameter names and the kinds
+/// the source fixes for them, and give its projection. The candidate has to
+/// use exactly the source's names and fit the execution profile under those
+/// kinds; its declarations, variants, and number options may differ from
+/// the source's.
 pub fn validate_candidate(
     owner: &OwnerIdentity,
     source_parameters: &[String],
+    source_kinds: &[Kind],
     mf2: &str,
 ) -> Result<MessageProjection, CandidateFailure> {
     if mf2.is_empty() {
@@ -299,6 +308,7 @@ pub fn validate_candidate(
             found: parameters,
         });
     }
+    prepare(&message, source_parameters, source_kinds).map_err(CandidateFailure::Unsupported)?;
     Ok(message)
 }
 
@@ -627,14 +637,16 @@ mod tests {
     #[test]
     fn a_candidate_is_valid_mf2_with_the_sources_parameters() {
         let name = vec!["name".to_owned()];
-        assert!(validate_candidate(&owner(), &name, "こんにちは、{$name}！").is_ok());
-        assert!(validate_candidate(&owner(), &[], "保存").is_ok());
+        assert!(
+            validate_candidate(&owner(), &name, &[Kind::Text], "こんにちは、{$name}！").is_ok()
+        );
+        assert!(validate_candidate(&owner(), &[], &[], "保存").is_ok());
         assert_eq!(
-            validate_candidate(&owner(), &[], ""),
+            validate_candidate(&owner(), &[], &[], ""),
             Err(CandidateFailure::Empty)
         );
         let Err(CandidateFailure::Invalid(reasons)) =
-            validate_candidate(&owner(), &name, "こんにちは、{$name")
+            validate_candidate(&owner(), &name, &[Kind::Text], "こんにちは、{$name")
         else {
             panic!("an unterminated placeholder is valid");
         };
@@ -653,16 +665,76 @@ mod tests {
             "{reasons:?}"
         );
         assert_eq!(
-            validate_candidate(&owner(), &name, "こんにちは、{$user}！"),
+            validate_candidate(&owner(), &name, &[Kind::Text], "こんにちは、{$user}！"),
             Err(CandidateFailure::Parameters {
                 expected: name.clone(),
                 found: vec!["user".to_owned()],
             })
         );
         assert!(matches!(
-            validate_candidate(&owner(), &name, "こんにちは！"),
+            validate_candidate(&owner(), &name, &[Kind::Text], "こんにちは！"),
             Err(CandidateFailure::Parameters { .. })
         ));
+    }
+
+    #[test]
+    fn a_candidate_keeps_the_kinds_its_source_fixes() {
+        // The source: `.input {$count :number}`, `.match $count`, `one`, `*`.
+        let count = vec!["count".to_owned()];
+        let number = [Kind::Number];
+        let validate = |mf2: &str| validate_candidate(&owner(), &count, &number, mf2);
+        for mf2 in [
+            // No selection: the number formats with the defaults.
+            "メッセージが {$count} 件あります",
+            // Fewer variants than the source.
+            ".input {$count :number}\n.match $count\n* {{メッセージが {$count} 件あります}}",
+            // Another numeric function and an integer key.
+            ".input {$count :integer}\n.match $count\n0 {{ありません}}\n* {{{$count} 件}}",
+            // More variants than the source.
+            ".input {$count :number}\n.match $count\none {{{$count} сообщение}}\nfew {{{$count} сообщения}}\nmany {{{$count} сообщений}}\n* {{{$count} сообщения}}",
+        ] {
+            assert!(validate(mf2).is_ok(), "{mf2}");
+        }
+        for (mf2, reason) in [
+            (
+                ".input {$count :string}\n.match $count\n* {{{$count} 件}}",
+                Unsupported::Function("string".to_owned()),
+            ),
+            (
+                "メッセージが {$count :datetime} 件あります",
+                Unsupported::Function("datetime".to_owned()),
+            ),
+            (
+                "メッセージが {#b}{$count}{/b} 件あります",
+                Unsupported::Markup("b".to_owned()),
+            ),
+        ] {
+            assert_eq!(
+                validate(mf2),
+                Err(CandidateFailure::Unsupported(reason)),
+                "{mf2}"
+            );
+        }
+        assert!(matches!(
+            validate("メッセージがあります"),
+            Err(CandidateFailure::Parameters { .. })
+        ));
+        assert!(matches!(
+            validate(".input {$count :number}\n.match $count\none {{一件}}"),
+            Err(CandidateFailure::Invalid(_))
+        ));
+        // A text parameter takes no numeric function.
+        let name = vec!["name".to_owned()];
+        assert_eq!(
+            validate_candidate(&owner(), &name, &[Kind::Text], "{$name :number} さん"),
+            Err(CandidateFailure::Unsupported(Unsupported::TextParameter(
+                "name".to_owned()
+            )))
+        );
+        assert_eq!(
+            CandidateFailure::Unsupported(Unsupported::TextParameter("name".to_owned())).to_string(),
+            "the candidate cannot be built: the source message uses $name as text, so a numeric function cannot format it"
+        );
     }
 
     #[test]

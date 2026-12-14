@@ -229,3 +229,105 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
     );
     assert!(!dir.path().join(WORK_SET).exists());
 }
+
+/// Fill every item of the work set in `dir` with the candidate `fill` gives
+/// for its source and locale.
+fn fill_work_set(dir: &Path, fill: impl Fn(&str, &str) -> String) {
+    let mut set = work_set(dir);
+    for item in set["items"].as_array_mut().unwrap() {
+        let candidate = fill(
+            item["source"].as_str().unwrap(),
+            item["locale"].as_str().unwrap(),
+        );
+        item["candidate"] = Value::from(candidate);
+    }
+    fs::write(dir.join(WORK_SET), serde_json::to_vec_pretty(&set).unwrap()).unwrap();
+}
+
+/// A count message is listed with its parameter's kind. A translation that
+/// formats the count as something else, or a text parameter as a number, is
+/// refused; translations that drop or add plural variants are imported and
+/// link in every locale.
+#[test]
+fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
+    let dir = example_project();
+    let path = dir.path().join("src/inbox.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        text.replacen(
+            "  inbox.textContent = intent(inboxCount, { count })\n",
+            concat!(
+                "  inbox.textContent = intent(inboxCount, { count })\n",
+                "  inbox.title = intent('{$count :number} unread', { count })\n",
+                "  usage.title = intent('Used by {$name}', { name: 'Ada' })\n",
+            ),
+            1,
+        ),
+    )
+    .unwrap();
+    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let set = work_set(dir.path());
+    let items = set["items"].as_array().unwrap();
+    assert_eq!(items.len(), 4);
+    let unread = items
+        .iter()
+        .find(|item| item["source"] == "{$count :number} unread")
+        .unwrap();
+    assert_eq!(
+        unread["parameters"],
+        serde_json::json!([{ "name": "count", "kind": "number" }])
+    );
+    let used = items
+        .iter()
+        .find(|item| item["source"] == "Used by {$name}")
+        .unwrap();
+    assert_eq!(
+        used["parameters"],
+        serde_json::json!([{ "name": "name", "kind": "text" }])
+    );
+
+    let stores = |dir: &Path| {
+        ["ja", "ru"]
+            .map(|locale| fs::read(dir.join(format!(".intlify/store/{locale}.json"))).unwrap())
+    };
+    let before = stores(dir.path());
+    fill_work_set(dir.path(), |source, _| {
+        if source.starts_with("{$count") {
+            "{$count :string} 件の未読".to_owned()
+        } else {
+            "{$name :number} が使用中".to_owned()
+        }
+    });
+    let import = intlify(dir.path(), &["import"]);
+    assert_eq!(import.exit_code, 1);
+    for reason in [
+        "the candidate cannot be built: the function :string is not supported yet",
+        "the candidate cannot be built: the source message uses $name as text, so a numeric function cannot format it",
+    ] {
+        assert!(import.stderr.contains(reason), "{reason} in {}", import.stderr);
+    }
+    assert_eq!(stores(dir.path()), before);
+
+    fill_work_set(dir.path(), |source, locale| {
+        match (source.starts_with("{$count"), locale) {
+            (true, "ja") => {
+                ".input {$count :number}\n.match $count\n0 {{未読なし}}\n* {{未読 {$count} 件}}"
+            }
+            (true, _) => {
+                ".input {$count :number}\n.match $count\none {{{$count} непрочитанное}}\nfew {{{$count} непрочитанных}}\nmany {{{$count} непрочитанных}}\n* {{{$count} непрочитанного}}"
+            }
+            (false, "ja") => "{$name} が使用中",
+            (false, _) => "Использует {$name}",
+        }
+        .to_owned()
+    });
+    let import = intlify(dir.path(), &["import"]);
+    assert_eq!(import.exit_code, 0, "{}", import.stderr);
+    assert!(locale_module(dir.path(), "ja").contains("\"未読なし\""));
+    let ru = locale_module(dir.path(), "ru");
+    assert!(ru.contains("\"many\""));
+    assert!(ru.contains("pluralCategory(\"ru\""));
+}

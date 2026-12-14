@@ -28,6 +28,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::OwnerIdentity;
+use intlify_execution::{prepare, Kind};
 use intlify_planning::{Requirement, Selections};
 use intlify_store::{replace_file, validate_candidate, CandidateFailure, Store, Translation};
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,8 @@ pub struct SourceMessage {
     pub mf2_source: String,
     /// Its canonical parameter names.
     pub parameters: Vec<String>,
+    /// The kind of each parameter, which the source message fixes.
+    pub kinds: Vec<Kind>,
     /// What the author said about it, if anything.
     pub description: Option<String>,
     /// Where it is declared, as `path:line:column` below the project root.
@@ -81,8 +84,9 @@ pub struct WorkItem {
     /// The message in the source locale, in the simplest MF2 that means the
     /// same.
     pub source: String,
-    /// The parameter names the translation has to use, exactly.
-    pub parameters: Vec<String>,
+    /// The parameters the translation has to use, exactly, each with the
+    /// kind of value it takes.
+    pub parameters: Vec<Parameter>,
     /// What the author said about the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -90,7 +94,63 @@ pub struct WorkItem {
     pub candidate: String,
 }
 
+/// One parameter of a work item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Parameter {
+    /// Its canonical name.
+    pub name: String,
+    /// The kind of value it takes: a translation may format a `number`
+    /// parameter with `:number` or `:integer` and select on it, and inserts a
+    /// `text` parameter as it is.
+    pub kind: ParameterKind,
+}
+
+/// The kind of value a parameter takes, as the request file spells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ParameterKind {
+    /// A string.
+    Text,
+    /// A finite number.
+    Number,
+}
+
+impl From<Kind> for ParameterKind {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Text => Self::Text,
+            Kind::Number => Self::Number,
+        }
+    }
+}
+
+impl From<ParameterKind> for Kind {
+    fn from(kind: ParameterKind) -> Self {
+        match kind {
+            ParameterKind::Text => Self::Text,
+            ParameterKind::Number => Self::Number,
+        }
+    }
+}
+
 impl WorkItem {
+    /// The names of its parameters, in canonical order.
+    fn names(&self) -> Vec<String> {
+        self.parameters
+            .iter()
+            .map(|parameter| parameter.name.clone())
+            .collect()
+    }
+
+    /// The kinds of its parameters, in canonical order.
+    fn kinds(&self) -> Vec<Kind> {
+        self.parameters
+            .iter()
+            .map(|parameter| parameter.kind.into())
+            .collect()
+    }
+
     fn requirement(&self) -> Requirement {
         Requirement {
             intent_id: self.intent_id.clone(),
@@ -246,9 +306,10 @@ pub fn derive_work_set(
                 revision: message.revision.clone(),
                 locale: locale.clone(),
             };
-            let linked = store
-                .selected(&requirement)
-                .is_some_and(|selection| selection.parameters == message.parameters);
+            let linked = store.selected(&requirement).is_some_and(|selection| {
+                selection.parameters == message.parameters
+                    && prepare(&selection.message, &message.parameters, &message.kinds).is_ok()
+            });
             if !linked {
                 items.push(WorkItem {
                     intent_id: message.intent_id.clone(),
@@ -258,7 +319,15 @@ pub fn derive_work_set(
                     place: message.place.clone(),
                     text: message.text.clone(),
                     source: simplest(&message.mf2_source).to_owned(),
-                    parameters: message.parameters.clone(),
+                    parameters: message
+                        .parameters
+                        .iter()
+                        .zip(&message.kinds)
+                        .map(|(name, kind)| Parameter {
+                            name: name.clone(),
+                            kind: (*kind).into(),
+                        })
+                        .collect(),
                     description: message.description.clone(),
                     candidate: String::new(),
                 });
@@ -369,15 +438,17 @@ pub fn answer(
         let requirement = item.requirement();
         match entries.remove(&requirement) {
             None => rejections.push(Rejection::Missing(item.subject())),
-            Some(entry) => match validate_candidate(owner, &item.parameters, &entry.candidate) {
-                Ok(_) => translations.push(Translation {
-                    intent_id: item.intent_id.clone(),
-                    intent_revision: item.intent_revision.clone(),
-                    definition_locale: item.locale.clone(),
-                    mf2_source: entry.candidate.clone(),
-                }),
-                Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
-            },
+            Some(entry) => {
+                match validate_candidate(owner, &item.names(), &item.kinds(), &entry.candidate) {
+                    Ok(_) => translations.push(Translation {
+                        intent_id: item.intent_id.clone(),
+                        intent_revision: item.intent_revision.clone(),
+                        definition_locale: item.locale.clone(),
+                        mf2_source: entry.candidate.clone(),
+                    }),
+                    Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
+                }
+            }
         }
     }
     rejections.extend(
@@ -408,6 +479,7 @@ mod tests {
             revision: format!("rev-{id}"),
             mf2_source: mf2.to_owned(),
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
+            kinds: vec![Kind::Text; parameters.len()],
             description: None,
             place: format!("src/{id}.ts:2:9"),
             text: format!("'{id}'"),
@@ -510,6 +582,51 @@ mod tests {
     }
 
     #[test]
+    fn a_record_outside_the_profile_under_the_source_kinds_is_work_again() {
+        let mut store = Store::new(&owner());
+        // `name` is text in the source; the record formats it as a number.
+        store.select([Translation {
+            intent_id: "b".to_owned(),
+            intent_revision: "rev-b".to_owned(),
+            definition_locale: "ja".to_owned(),
+            mf2_source: "{$name :number} さん".to_owned(),
+        }]);
+        let items = derive_work_set(&messages(), &locales(), "en", &store);
+        assert!(items.iter().any(|item| item.intent_id == "b"));
+    }
+
+    #[test]
+    fn a_candidate_that_formats_a_text_parameter_as_a_number_is_rejected() {
+        let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        let answers = filled(&items, &[("a", "保存"), ("b", "{$name :number} さん")]);
+        let Err(SyncFailure::Rejected(rejections)) = answer(&owner(), &items, &answers) else {
+            panic!("rejected");
+        };
+        assert!(
+            matches!(
+                rejections.as_slice(),
+                [Rejection::Invalid(_, CandidateFailure::Unsupported(_))]
+            ),
+            "{rejections:?}"
+        );
+    }
+
+    #[test]
+    fn a_candidate_may_select_on_a_number_parameter() {
+        let mut counted = message("c", "{$count :number} items", &["count"]);
+        counted.kinds = vec![Kind::Number];
+        let items = derive_work_set(&[counted], &locales(), "en", &Store::new(&owner()));
+        let answers = filled(
+            &items,
+            &[(
+                "c",
+                ".input {$count :number}\n.match $count\n0 {{ありません}}\n* {{{$count} 件}}",
+            )],
+        );
+        assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 1);
+    }
+
+    #[test]
     fn the_request_file_reads_back_and_an_empty_work_set_removes_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
@@ -609,6 +726,49 @@ mod tests {
         let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         assert_eq!(items[0].place, "src/a.ts:2:9");
         assert_eq!(items[0].text, "'a'");
+    }
+
+    #[test]
+    fn each_parameter_carries_the_kind_its_source_fixes() {
+        let mut counted = message("c", "{$count :number} by {$name}", &["count", "name"]);
+        counted.kinds = vec![Kind::Number, Kind::Text];
+        let items = derive_work_set(&[counted], &locales(), "en", &Store::new(&owner()));
+        assert_eq!(
+            items[0].parameters,
+            [
+                Parameter {
+                    name: "count".to_owned(),
+                    kind: ParameterKind::Number,
+                },
+                Parameter {
+                    name: "name".to_owned(),
+                    kind: ParameterKind::Text,
+                },
+            ]
+        );
+        // The request file spells each kind in lower case.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("work-set.json");
+        export(&path, &items).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(
+                r#""parameters": [
+        {
+          "name": "count",
+          "kind": "number"
+        },"#
+            ),
+            "{text}"
+        );
+        assert_eq!(read_filled(&path).unwrap(), items);
+    }
+
+    #[test]
+    fn kinds_convert_both_ways() {
+        for kind in [Kind::Text, Kind::Number] {
+            assert_eq!(Kind::from(ParameterKind::from(kind)), kind);
+        }
     }
 
     #[test]
