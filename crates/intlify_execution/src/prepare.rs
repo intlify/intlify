@@ -24,9 +24,13 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::model::{
     Body, Category, Declaration, Format, Formatting, Function, Isolation, Key, Kind, Literal,
-    NumberFormat, Operand, Part, Placeholder, Prepared, Selector, Variant,
+    NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared, RuntimeOptions,
+    Selector, VariableOption, Variant,
 };
-use crate::options::{composed, number_options, unicode_options};
+use crate::options::{
+    composed, direction, in_order, number_options, set_names, set_option, unicode_options,
+    Variables,
+};
 use crate::unsupported::Unsupported;
 
 /// The kind of each of `parameters`, the canonical parameter names of the
@@ -110,6 +114,9 @@ struct Binding {
     isolation: Option<Isolation>,
     /// Where the `select` of the value's numeric function comes from.
     select: SelectFrom,
+    /// The declaration whose resolved options the value carries, when a
+    /// call gives any.
+    runtime: Option<usize>,
 }
 
 /// Where the `select` of a numeric value comes from.
@@ -126,11 +133,13 @@ enum SelectFrom {
 }
 
 /// A function an expression applies: its format, the isolate its `u:dir`
-/// names, if any, and where its `select` comes from.
+/// names, if any, where its `select` comes from, and the options of its
+/// value a call gives.
 struct Applied {
     format: Format,
     isolation: Option<Isolation>,
     select: SelectFrom,
+    runtime: RuntimeOptions,
 }
 
 /// An expression as read: what its fallback value shows, what its operand
@@ -223,9 +232,21 @@ impl<'m> Reader<'m> {
         );
         let operand = self.operand_of(&read.binding, numeric);
         let index = self.declarations.len();
+        // A declaration resolves options of its own when a call gives some,
+        // or when it does not take all those of the value it annotates;
+        // otherwise its value carries those of that value.
+        let (runtime, carried) = match &read.applied {
+            Some(applied)
+                if !applied.runtime.own.is_empty() || !applied.runtime.dropped.is_empty() =>
+            {
+                (applied.runtime.clone(), Some(index))
+            }
+            _ => (RuntimeOptions::default(), read.binding.runtime),
+        };
         self.declarations.push(Declaration {
             operand,
             function: read.applied.as_ref().map(|applied| applied.format.clone()),
+            runtime,
         });
         let (format, isolation, literal, select) = match read.applied {
             Some(applied) => (
@@ -248,6 +269,7 @@ impl<'m> Reader<'m> {
             literal,
             isolation,
             select,
+            runtime: carried,
         };
         self.declared.insert(name, binding);
         Ok(())
@@ -272,6 +294,7 @@ impl<'m> Reader<'m> {
                     literal: Some(literal.value.clone()),
                     isolation: None,
                     select: SelectFrom::Default,
+                    runtime: None,
                 },
                 literal.value.as_str(),
             ),
@@ -302,6 +325,7 @@ impl<'m> Reader<'m> {
                 literal: None,
                 isolation: None,
                 select: SelectFrom::Default,
+                runtime: None,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
@@ -323,10 +347,11 @@ impl<'m> Reader<'m> {
     }
 
     /// The function `function` applies to the value `name` resolved to:
-    /// its format, and the isolate its `u:dir` names. A numeric function
-    /// over a value that already resolved through one composes with it, as
-    /// MF2 composes their options; `:string` and the numeric functions do
-    /// not annotate each other's values.
+    /// its format, the isolate its `u:dir` names, and the options of its
+    /// value a call gives. A numeric function over a value that already
+    /// resolved through one composes with it, as MF2 composes their options;
+    /// `:string` and the numeric functions do not annotate each other's
+    /// values.
     fn annotate(
         &mut self,
         binding: &Binding,
@@ -344,7 +369,7 @@ impl<'m> Reader<'m> {
             (Some(Format::Number(previous)), Some(_)) => Some(previous),
             (Some(_), _) => return Err(Unsupported::Reannotated(name.to_owned())),
         };
-        let isolation = unicode_options(&function.options)?;
+        let (mut isolation, mut variables) = unicode_options(&function.options)?;
         let kind = self
             .kinds
             .zip(binding.slot)
@@ -364,11 +389,15 @@ impl<'m> Reader<'m> {
                     option: option.name.clone(),
                 });
             }
+            let mut fixed = NumberOptions::default();
+            let own = self.variables(variables, &mut fixed, &mut isolation, Function::Number)?;
             self.strings.extend(binding.slot);
+            let runtime = runtime_options(binding, isolation.is_some(), &[], own);
             return Ok(Applied {
                 format: Format::Text,
                 isolation,
                 select: SelectFrom::Default,
+                runtime,
             });
         };
         if kind == Some(Kind::Text) {
@@ -379,11 +408,29 @@ impl<'m> Reader<'m> {
                 return Err(Unsupported::BadOperand(literal.clone()));
             }
         }
-        let own = number_options(numeric, &function.options)?;
+        let (mut own, numeric_variables) = number_options(numeric, &function.options)?;
+        variables.extend(numeric_variables);
+        // In the order the options are written.
+        variables.sort_by_key(|(option, _)| {
+            function
+                .options
+                .iter()
+                .position(|written| written.name == option.as_str())
+        });
+        let own_variables = self.variables(variables, &mut own, &mut isolation, numeric)?;
+        in_order(&own)?;
         let set = function
             .options
             .iter()
             .any(|option| option.name == "select");
+        let mut dropped = set_names(&own);
+        if numeric == Function::Integer {
+            dropped.extend([
+                OptionName::MinimumFractionDigits,
+                OptionName::MaximumFractionDigits,
+                OptionName::MinimumSignificantDigits,
+            ]);
+        }
         let (options, select) = match previous {
             None if set => (own, SelectFrom::Literal),
             None => (own, SelectFrom::Default),
@@ -397,6 +444,7 @@ impl<'m> Reader<'m> {
             }
         };
         self.numbers.extend(binding.slot);
+        let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
         Ok(Applied {
             format: Format::Number(NumberFormat {
                 function: numeric,
@@ -404,7 +452,37 @@ impl<'m> Reader<'m> {
             }),
             isolation,
             select,
+            runtime,
         })
+    }
+
+    /// The options `variables` set when the expression is resolved. A
+    /// variable that only renames a literal sets its option as the literal
+    /// does, in `fixed` or `isolation`; any other is read then, through the
+    /// declaration it names, if any.
+    fn variables(
+        &self,
+        variables: Variables,
+        fixed: &mut NumberOptions,
+        isolation: &mut Option<Isolation>,
+        function: Function,
+    ) -> Result<Vec<VariableOption>, Unsupported> {
+        let mut own = Vec::with_capacity(variables.len());
+        for (option, variable) in variables {
+            let bound = self.resolve(&variable)?;
+            match &bound.literal {
+                Some(literal) => match option {
+                    OptionName::Direction => *isolation = direction(literal)?.or(*isolation),
+                    OptionName::Id => {}
+                    _ => set_option(fixed, function, option.as_str(), literal)?,
+                },
+                None => own.push(VariableOption {
+                    option,
+                    operand: bound.operand,
+                }),
+            }
+        }
+        Ok(own)
     }
 
     /// A selector on `name`, which has to resolve through a declaration that
@@ -419,6 +497,7 @@ impl<'m> Reader<'m> {
             (Operand::Declared(declaration), Some(format)) => Ok(Selector {
                 declaration,
                 format,
+                runtime: binding.runtime,
             }),
             _ => Err(Unsupported::Selector(name.to_owned())),
         }
@@ -477,12 +556,20 @@ impl<'m> Reader<'m> {
             applied,
         } = expression;
         let annotated = applied.is_some();
-        let (format, isolation) = match applied {
+        let (format, isolation, runtime) = match applied {
             Some(applied) => (
                 Some(applied.format),
                 applied.isolation.or(binding.isolation),
+                applied.runtime,
             ),
-            None => (binding.format.clone(), binding.isolation),
+            None => (
+                binding.format.clone(),
+                binding.isolation,
+                RuntimeOptions {
+                    inherited: binding.runtime,
+                    ..RuntimeOptions::default()
+                },
+            ),
         };
         let format = match format {
             Some(Format::Text) => Formatting::Text,
@@ -505,7 +592,35 @@ impl<'m> Reader<'m> {
             isolation: isolation.unwrap_or_default(),
             format,
             annotated,
+            runtime,
         }
+    }
+}
+
+/// The options of a value a call gives, for an expression over `binding`
+/// whose own annotation sets `dropped` with literals, and `u:dir` when
+/// `direction` is set, and reads `own` from variables.
+fn runtime_options(
+    binding: &Binding,
+    direction: bool,
+    dropped: &[OptionName],
+    own: Vec<VariableOption>,
+) -> RuntimeOptions {
+    let Some(inherited) = binding.runtime else {
+        return RuntimeOptions {
+            inherited: None,
+            dropped: Vec::new(),
+            own,
+        };
+    };
+    let mut dropped = dropped.to_vec();
+    if direction {
+        dropped.push(OptionName::Direction);
+    }
+    RuntimeOptions {
+        inherited: Some(inherited),
+        dropped,
+        own,
     }
 }
 
@@ -635,6 +750,7 @@ mod tests {
             isolation: Isolation::FirstStrong,
             format,
             annotated,
+            runtime: RuntimeOptions::default(),
         })
     }
 
@@ -774,6 +890,7 @@ mod tests {
                     isolation: Isolation::FirstStrong,
                     format: Formatting::Text,
                     annotated: false,
+                    runtime: RuntimeOptions::default(),
                 }),
                 text("b"),
             ])
@@ -864,6 +981,7 @@ mod tests {
             vec![Declaration {
                 operand: Operand::Parameter(0),
                 function: Some(Format::Number(format.clone())),
+                runtime: RuntimeOptions::default(),
             }]
         );
         assert_eq!(
@@ -892,14 +1010,17 @@ mod tests {
                 Declaration {
                     operand: Operand::Parameter(0),
                     function: Some(Format::Number(truncated.clone())),
+                    runtime: RuntimeOptions::default(),
                 },
                 Declaration {
                     operand: Operand::Declared(0),
                     function: None,
+                    runtime: RuntimeOptions::default(),
                 },
                 Declaration {
                     operand: Operand::Declared(1),
                     function: None,
+                    runtime: RuntimeOptions::default(),
                 },
             ]
         );
@@ -928,6 +1049,7 @@ mod tests {
             vec![Declaration {
                 operand: Operand::Parameter(0),
                 function: Some(Format::Number(NumberFormat::plain())),
+                runtime: RuntimeOptions::default(),
             }]
         );
         assert_eq!(
@@ -950,6 +1072,7 @@ mod tests {
             vec![Declaration {
                 operand: Operand::Parameter(0),
                 function: None,
+                runtime: RuntimeOptions::default(),
             }]
         );
         assert_eq!(
@@ -1161,6 +1284,188 @@ mod tests {
     }
 
     #[test]
+    fn an_option_a_variable_sets_is_read_from_its_parameter_at_each_call() {
+        let prepared = source(
+            "{$n :number minimumFractionDigits=$digits signDisplay=$sign} {$name :string u:dir=$dir u:id=$id}",
+        )
+        .unwrap();
+        // Parameters only an option reads take text or a number.
+        assert_eq!(
+            prepared.kinds,
+            vec![
+                Kind::TextOrNumber,
+                Kind::TextOrNumber,
+                Kind::TextOrNumber,
+                Kind::Number,
+                Kind::Text,
+                Kind::TextOrNumber
+            ]
+        );
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let runtime: Vec<RuntimeOptions> = parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Placeholder(placeholder) => Some(placeholder.runtime.clone()),
+                Part::Text(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            runtime,
+            vec![
+                RuntimeOptions {
+                    inherited: None,
+                    dropped: vec![],
+                    own: vec![
+                        VariableOption {
+                            option: OptionName::MinimumFractionDigits,
+                            operand: Operand::Parameter(0),
+                        },
+                        VariableOption {
+                            option: OptionName::SignDisplay,
+                            operand: Operand::Parameter(5),
+                        },
+                    ],
+                },
+                RuntimeOptions {
+                    inherited: None,
+                    dropped: vec![],
+                    own: vec![
+                        VariableOption {
+                            option: OptionName::Direction,
+                            operand: Operand::Parameter(1),
+                        },
+                        VariableOption {
+                            option: OptionName::Id,
+                            operand: Operand::Parameter(2),
+                        },
+                    ],
+                },
+            ]
+        );
+    }
+
+    /// The options the first placeholder of `prepared`'s pattern sets.
+    fn first_placeholder_options(prepared: &Prepared) -> Vec<VariableOption> {
+        let Body::Pattern(parts) = &prepared.body else {
+            panic!("a pattern");
+        };
+        parts
+            .iter()
+            .find_map(|part| match part {
+                Part::Placeholder(placeholder) => Some(placeholder.runtime.own.clone()),
+                Part::Text(_) => None,
+            })
+            .expect("a placeholder")
+    }
+
+    #[test]
+    fn an_option_reads_the_value_of_a_declaration_that_applies_a_function() {
+        let prepared = source(
+            ".input {$d :integer}\n.local $s = {|always| :string}\n{{{$n :number minimumFractionDigits=$d signDisplay=$s}}}",
+        )
+        .unwrap();
+        assert_eq!(
+            first_placeholder_options(&prepared),
+            vec![
+                VariableOption {
+                    option: OptionName::MinimumFractionDigits,
+                    operand: Operand::Declared(0),
+                },
+                VariableOption {
+                    option: OptionName::SignDisplay,
+                    operand: Operand::Declared(1),
+                },
+            ]
+        );
+        // `$d` is a number, as its declaration fixes.
+        assert_eq!(prepared.kinds, vec![Kind::Number, Kind::Number]);
+    }
+
+    #[test]
+    fn an_option_reads_a_renamed_parameter_through_its_declaration() {
+        let prepared =
+            source(".local $d = {$digits}\n{{{$n :number minimumFractionDigits=$d}}}").unwrap();
+        assert_eq!(
+            first_placeholder_options(&prepared),
+            vec![VariableOption {
+                option: OptionName::MinimumFractionDigits,
+                operand: Operand::Declared(0),
+            }]
+        );
+    }
+
+    #[test]
+    fn options_a_declaration_reads_are_carried_with_its_value() {
+        let prepared = source(
+            ".input {$n :number minimumFractionDigits=$digits}\n.local $m = {$n}\n.local $i = {$n :integer signDisplay=always}\n.match $m\none {{{$m} {$i}}}\n* {{other}}",
+        )
+        .unwrap();
+        // `$n` resolves its options; `$m` only renames it and carries them;
+        // `$i` takes them less those `:integer` drops and those it sets.
+        assert_eq!(
+            prepared.declarations[0].runtime,
+            RuntimeOptions {
+                inherited: None,
+                dropped: vec![],
+                own: vec![VariableOption {
+                    option: OptionName::MinimumFractionDigits,
+                    operand: Operand::Parameter(0),
+                }],
+            }
+        );
+        assert_eq!(prepared.declarations[1].runtime, RuntimeOptions::default());
+        assert_eq!(
+            prepared.declarations[2].runtime,
+            RuntimeOptions {
+                inherited: Some(0),
+                dropped: vec![
+                    OptionName::SignDisplay,
+                    OptionName::MinimumFractionDigits,
+                    OptionName::MaximumFractionDigits,
+                    OptionName::MinimumSignificantDigits,
+                ],
+                own: vec![],
+            }
+        );
+        let Body::Match {
+            selectors,
+            variants,
+        } = prepared.body
+        else {
+            panic!("a match");
+        };
+        assert_eq!(selectors[0].runtime, Some(0));
+        let Part::Placeholder(m) = &variants[0].parts[0] else {
+            panic!("a placeholder");
+        };
+        assert_eq!(m.runtime.inherited, Some(0));
+        let Part::Placeholder(i) = &variants[0].parts[2] else {
+            panic!("a placeholder");
+        };
+        assert_eq!(i.runtime.inherited, Some(2));
+        // A variable that only renames a literal sets its option as the
+        // literal does.
+        let prepared =
+            source(".local $d = {|2|}\n{{{$n :number minimumFractionDigits=$d}}}").unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(n) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        assert_eq!(
+            n.format,
+            Formatting::Number(number(NumberOptions {
+                minimum_fraction_digits: Some(2),
+                ..NumberOptions::default()
+            }))
+        );
+        assert!(n.runtime.is_empty());
+    }
+
+    #[test]
     fn a_match_keeps_its_selectors_and_variants_in_source_order() {
         let prepared = source(
             ".input {$count :number select=ordinal}\n.local $n = {$total :integer}\n.match $count $n\n1 0 {{first, none}}\none * {{{$count}st of {$n}}}\n* * {{other}}",
@@ -1185,10 +1490,12 @@ mod tests {
                 Declaration {
                     operand: Operand::Parameter(0),
                     function: Some(Format::Number(ordinal.clone())),
+                    runtime: RuntimeOptions::default(),
                 },
                 Declaration {
                     operand: Operand::Parameter(1),
                     function: Some(Format::Number(truncated.clone())),
+                    runtime: RuntimeOptions::default(),
                 },
             ]
         );
@@ -1198,10 +1505,12 @@ mod tests {
                 Selector {
                     declaration: 0,
                     format: Format::Number(ordinal.clone()),
+                    runtime: None,
                 },
                 Selector {
                     declaration: 1,
                     format: Format::Number(truncated.clone()),
+                    runtime: None,
                 },
             ]
         );
@@ -1391,8 +1700,15 @@ mod tests {
                 },
             ),
             (
-                "{$name :string u:dir=$d}",
-                Unsupported::OptionVariable("u:dir".to_owned()),
+                "{$n :number select=$s}",
+                Unsupported::SelectVariable,
+            ),
+            (
+                ".local $d = {|sideways|}\n{{{$name :string u:dir=$d}}}",
+                Unsupported::OptionValue {
+                    option: "u:dir".to_owned(),
+                    value: "sideways".to_owned(),
+                },
             ),
             (
                 "The answer is {|horse| :number}.",
@@ -1415,8 +1731,11 @@ mod tests {
                 },
             ),
             (
-                "{$count :number maximumFractionDigits=$digits}",
-                Unsupported::OptionVariable("maximumFractionDigits".to_owned()),
+                ".local $d = {|100|}\n{{{$count :number maximumFractionDigits=$d}}}",
+                Unsupported::OptionValue {
+                    option: "maximumFractionDigits".to_owned(),
+                    value: "100".to_owned(),
+                },
             ),
             (
                 ".input {$count :number}\n.match $count\n1.5 {{half}}\n* {{other}}",

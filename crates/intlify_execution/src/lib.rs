@@ -36,8 +36,8 @@ mod unsupported;
 
 pub use model::{
     Body, Category, Declaration, Format, Formatting, Function, Grouping, Isolation, Key, Kind,
-    Literal, NumberFormat, NumberOptions, Operand, Part, Placeholder, Prepared, Select, Selector,
-    SignDisplay, Variant,
+    Literal, NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared,
+    RuntimeOptions, Select, Selector, SignDisplay, VariableOption, Variant,
 };
 pub use prepare::{prepare, source_kinds};
 pub use unsupported::Unsupported;

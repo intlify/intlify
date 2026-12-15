@@ -60,7 +60,7 @@ impl Prepared {
 }
 
 /// What an expression's operand reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operand {
     /// The call's value of the parameter in this slot.
     Parameter(usize),
@@ -91,6 +91,118 @@ pub struct Declaration {
     /// The function and options the expression applies, when it is
     /// annotated. Without one, the declaration only renames its operand.
     pub function: Option<Format>,
+    /// The options of its value a call gives. When there are any, a target
+    /// resolves them where it evaluates the declaration, and every
+    /// expression that reads its value takes them from there.
+    pub runtime: RuntimeOptions,
+}
+
+/// The options of an expression's value that a call gives through
+/// variables, resolved at each call when the expression's operand has a
+/// value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct RuntimeOptions {
+    /// The declaration whose resolved options the value it annotates
+    /// carries, if any.
+    pub inherited: Option<usize>,
+    /// The inherited options the expression does not take: those its own
+    /// annotation sets with a literal, and those `:integer` does not take.
+    pub dropped: Vec<OptionName>,
+    /// The options the expression's own annotation reads from variables, in
+    /// source order.
+    pub own: Vec<VariableOption>,
+}
+
+impl RuntimeOptions {
+    /// Whether the value has no options a call gives.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.inherited.is_none() && self.own.is_empty()
+    }
+}
+
+/// An option a variable sets: the value of a parameter, or of a
+/// declaration, which is read only when the expression's operand has a
+/// value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VariableOption {
+    /// The option.
+    pub option: OptionName,
+    /// What the option reads: a parameter or a declaration, never a literal,
+    /// which sets the option when the message is prepared.
+    pub operand: Operand,
+}
+
+/// An option a variable may set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OptionName {
+    /// `minimumIntegerDigits`.
+    MinimumIntegerDigits,
+    /// `minimumFractionDigits`.
+    MinimumFractionDigits,
+    /// `maximumFractionDigits`.
+    MaximumFractionDigits,
+    /// `minimumSignificantDigits`.
+    MinimumSignificantDigits,
+    /// `maximumSignificantDigits`.
+    MaximumSignificantDigits,
+    /// `useGrouping`.
+    UseGrouping,
+    /// `signDisplay`.
+    SignDisplay,
+    /// `u:dir`.
+    Direction,
+    /// `u:id`.
+    Id,
+}
+
+impl OptionName {
+    /// Every option a variable may set.
+    pub const ALL: [Self; 9] = [
+        Self::MinimumIntegerDigits,
+        Self::MinimumFractionDigits,
+        Self::MaximumFractionDigits,
+        Self::MinimumSignificantDigits,
+        Self::MaximumSignificantDigits,
+        Self::UseGrouping,
+        Self::SignDisplay,
+        Self::Direction,
+        Self::Id,
+    ];
+
+    /// The option's name, as MF2 and `Intl` spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MinimumIntegerDigits => "minimumIntegerDigits",
+            Self::MinimumFractionDigits => "minimumFractionDigits",
+            Self::MaximumFractionDigits => "maximumFractionDigits",
+            Self::MinimumSignificantDigits => "minimumSignificantDigits",
+            Self::MaximumSignificantDigits => "maximumSignificantDigits",
+            Self::UseGrouping => "useGrouping",
+            Self::SignDisplay => "signDisplay",
+            Self::Direction => "u:dir",
+            Self::Id => "u:id",
+        }
+    }
+
+    /// The option named `name`, if a variable may set it.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|option| option.as_str() == name)
+    }
+
+    /// Whether setting the option keeps integer keys from matching.
+    #[must_use]
+    pub const fn keeps_integer_keys_from_matching(self) -> bool {
+        matches!(
+            self,
+            Self::MinimumIntegerDigits
+                | Self::MinimumFractionDigits
+                | Self::MinimumSignificantDigits
+                | Self::MaximumSignificantDigits
+        )
+    }
 }
 
 /// A function an expression applies, which also says how its value is
@@ -124,6 +236,9 @@ pub struct Selector {
     pub declaration: usize,
     /// The function and options the value resolved through.
     pub format: Format,
+    /// The declaration whose resolved options the value carries, if a call
+    /// gives any.
+    pub runtime: Option<usize>,
 }
 
 /// One variant of a message.
@@ -226,6 +341,8 @@ pub struct Placeholder {
     /// function, rather than a declaration it reads or the parameter's
     /// kind.
     pub annotated: bool,
+    /// The options of its value a call gives.
+    pub runtime: RuntimeOptions,
 }
 
 /// The isolate a placeholder shows its value in: the one `u:dir` names, or

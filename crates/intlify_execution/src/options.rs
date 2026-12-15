@@ -4,7 +4,8 @@
 //! The options of `:number` and `:integer`, and the `u:` options every
 //! function takes.
 //!
-//! Every option takes a literal. A digit option takes the MF2 digit size, a
+//! An option takes a literal, or a variable whose value a call gives;
+//! `select` takes only a literal. A digit option takes the MF2 digit size, a
 //! number from 0 to 99 without leading zeros, limited further to what every
 //! locale service accepts: integer and significant digits from 1 to 21. A
 //! minimum may not exceed its maximum. `:integer` has no fraction or minimum
@@ -13,7 +14,7 @@
 
 use intlify_authoring::{Opt, Value};
 
-use crate::model::{Function, Grouping, Isolation, NumberOptions, Select, SignDisplay};
+use crate::model::{Function, Grouping, Isolation, NumberOptions, OptionName, Select, SignDisplay};
 use crate::unsupported::Unsupported;
 
 /// The options `:integer` takes; `:number` takes these and the fraction and
@@ -26,12 +27,17 @@ const INTEGER_OPTIONS: [&str; 5] = [
     "maximumSignificantDigits",
 ];
 
-/// Read the options of `function`.
+/// An option whose value a variable gives, by the variable's name.
+pub(crate) type Variables = Vec<(OptionName, String)>;
+
+/// Read the options of `function`: those set with a literal, and those whose
+/// value a variable gives, in source order.
 pub(crate) fn number_options(
     function: Function,
     options: &[Opt],
-) -> Result<NumberOptions, Unsupported> {
+) -> Result<(NumberOptions, Variables), Unsupported> {
     let mut read = NumberOptions::default();
+    let mut variables = Vec::new();
     for option in options {
         let name = option.name.as_str();
         if is_unicode(name) {
@@ -40,38 +46,83 @@ pub(crate) fn number_options(
         if function == Function::Integer && !INTEGER_OPTIONS.contains(&name) {
             return Err(unknown(function, name));
         }
-        let value = match &option.value {
-            Value::Literal(literal) => literal.value.as_str(),
-            Value::Variable(_) => return Err(Unsupported::OptionVariable(name.to_owned())),
-        };
-        let bad = || Unsupported::OptionValue {
-            option: name.to_owned(),
-            value: value.to_owned(),
-        };
-        match name {
-            "select" => read.select = select(value).ok_or_else(bad)?,
-            "useGrouping" => read.use_grouping = Some(grouping(value).ok_or_else(bad)?),
-            "signDisplay" => read.sign_display = Some(sign_display(value).ok_or_else(bad)?),
-            "minimumIntegerDigits" => {
-                read.minimum_integer_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
+        match &option.value {
+            Value::Literal(literal) => set_option(&mut read, function, name, &literal.value)?,
+            Value::Variable(_) if name == "select" => return Err(Unsupported::SelectVariable),
+            Value::Variable(variable) => {
+                let option = OptionName::from_name(name).ok_or_else(|| unknown(function, name))?;
+                variables.push((option, variable.name.clone()));
             }
-            "minimumFractionDigits" => {
-                read.minimum_fraction_digits = Some(digits(value, 0, 99).ok_or_else(bad)?);
-            }
-            "maximumFractionDigits" => {
-                read.maximum_fraction_digits = Some(digits(value, 0, 99).ok_or_else(bad)?);
-            }
-            "minimumSignificantDigits" => {
-                read.minimum_significant_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
-            }
-            "maximumSignificantDigits" => {
-                read.maximum_significant_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
-            }
-            _ => return Err(unknown(function, name)),
         }
     }
     in_order(&read)?;
-    Ok(read)
+    Ok((read, variables))
+}
+
+/// Set the option `name` of `function` from the literal `value`.
+pub(crate) fn set_option(
+    read: &mut NumberOptions,
+    function: Function,
+    name: &str,
+    value: &str,
+) -> Result<(), Unsupported> {
+    let bad = || Unsupported::OptionValue {
+        option: name.to_owned(),
+        value: value.to_owned(),
+    };
+    match name {
+        "select" => read.select = select(value).ok_or_else(bad)?,
+        "useGrouping" => read.use_grouping = Some(grouping(value).ok_or_else(bad)?),
+        "signDisplay" => read.sign_display = Some(sign_display(value).ok_or_else(bad)?),
+        "minimumIntegerDigits" => {
+            read.minimum_integer_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
+        }
+        "minimumFractionDigits" => {
+            read.minimum_fraction_digits = Some(digits(value, 0, 99).ok_or_else(bad)?);
+        }
+        "maximumFractionDigits" => {
+            read.maximum_fraction_digits = Some(digits(value, 0, 99).ok_or_else(bad)?);
+        }
+        "minimumSignificantDigits" => {
+            read.minimum_significant_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
+        }
+        "maximumSignificantDigits" => {
+            read.maximum_significant_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
+        }
+        _ => return Err(unknown(function, name)),
+    }
+    Ok(())
+}
+
+/// The names of the options `read` sets.
+pub(crate) fn set_names(read: &NumberOptions) -> Vec<OptionName> {
+    [
+        (
+            read.minimum_integer_digits.is_some(),
+            OptionName::MinimumIntegerDigits,
+        ),
+        (
+            read.minimum_fraction_digits.is_some(),
+            OptionName::MinimumFractionDigits,
+        ),
+        (
+            read.maximum_fraction_digits.is_some(),
+            OptionName::MaximumFractionDigits,
+        ),
+        (
+            read.minimum_significant_digits.is_some(),
+            OptionName::MinimumSignificantDigits,
+        ),
+        (
+            read.maximum_significant_digits.is_some(),
+            OptionName::MaximumSignificantDigits,
+        ),
+        (read.use_grouping.is_some(), OptionName::UseGrouping),
+        (read.sign_display.is_some(), OptionName::SignDisplay),
+    ]
+    .into_iter()
+    .filter_map(|(set, name)| set.then_some(name))
+    .collect()
 }
 
 /// Whether `name` is a `u:` option every function takes.
@@ -79,37 +130,43 @@ fn is_unicode(name: &str) -> bool {
     matches!(name, "u:dir" | "u:id")
 }
 
-/// The isolate `options` name with `u:dir`: left-to-right or right-to-left
-/// for `ltr` and `rtl`, first-strong for `auto`, and none for `inherit`, which
-/// keeps the isolate of the value it annotates. `u:id` does not affect plain
-/// text; it still takes only a literal here.
-pub(crate) fn unicode_options(options: &[Opt]) -> Result<Option<Isolation>, Unsupported> {
+/// The isolate `options` name with a literal `u:dir`, and the `u:` options
+/// whose value a variable gives. `u:id` does not affect plain text.
+pub(crate) fn unicode_options(
+    options: &[Opt],
+) -> Result<(Option<Isolation>, Variables), Unsupported> {
     let mut isolation = None;
+    let mut variables = Vec::new();
     for option in options {
         let name = option.name.as_str();
-        if !is_unicode(name) {
+        let Some(option_name) = OptionName::from_name(name).filter(|_| is_unicode(name)) else {
             continue;
-        }
-        let value = match &option.value {
-            Value::Literal(literal) => literal.value.as_str(),
-            Value::Variable(_) => return Err(Unsupported::OptionVariable(name.to_owned())),
         };
-        if name == "u:dir" {
-            isolation = match value {
-                "ltr" => Some(Isolation::LeftToRight),
-                "rtl" => Some(Isolation::RightToLeft),
-                "auto" => Some(Isolation::FirstStrong),
-                "inherit" => None,
-                _ => {
-                    return Err(Unsupported::OptionValue {
-                        option: name.to_owned(),
-                        value: value.to_owned(),
-                    })
-                }
-            };
+        match &option.value {
+            Value::Literal(literal) if option_name == OptionName::Direction => {
+                isolation = direction(&literal.value)?;
+            }
+            Value::Literal(_) => {}
+            Value::Variable(variable) => variables.push((option_name, variable.name.clone())),
         }
     }
-    Ok(isolation)
+    Ok((isolation, variables))
+}
+
+/// The isolate the literal `u:dir` value `value` names: left-to-right or
+/// right-to-left for `ltr` and `rtl`, first-strong for `auto`, and none for
+/// `inherit`, which keeps the isolate of the value it annotates.
+pub(crate) fn direction(value: &str) -> Result<Option<Isolation>, Unsupported> {
+    match value {
+        "ltr" => Ok(Some(Isolation::LeftToRight)),
+        "rtl" => Ok(Some(Isolation::RightToLeft)),
+        "auto" => Ok(Some(Isolation::FirstStrong)),
+        "inherit" => Ok(None),
+        _ => Err(Unsupported::OptionValue {
+            option: "u:dir".to_owned(),
+            value: value.to_owned(),
+        }),
+    }
 }
 
 /// The options of `function` applied to a value that resolved through a
@@ -160,7 +217,7 @@ pub(crate) fn composed(
 }
 
 /// Whether no minimum of `options` exceeds its maximum.
-fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
+pub(crate) fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
     ordered(
         options.minimum_fraction_digits,
         options.maximum_fraction_digits,
@@ -258,7 +315,10 @@ mod tests {
             .iter()
             .map(|(name, value)| literal(name, value))
             .collect();
-        number_options(function, &options)
+        number_options(function, &options).map(|(read, variables)| {
+            assert!(variables.is_empty(), "every option is a literal");
+            read
+        })
     }
 
     #[test]
@@ -500,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn an_option_whose_value_is_a_variable_is_named() {
+    fn an_option_whose_value_is_a_variable_is_read_by_its_name_but_select() {
         let option = Opt {
             name: "maximumFractionDigits".to_owned(),
             value: Value::Variable(VariableValue {
@@ -509,10 +569,19 @@ mod tests {
             }),
         };
         assert_eq!(
-            number_options(Function::Number, &[option]),
-            Err(Unsupported::OptionVariable(
-                "maximumFractionDigits".to_owned()
+            number_options(Function::Number, std::slice::from_ref(&option)),
+            Ok((
+                NumberOptions::default(),
+                vec![(OptionName::MaximumFractionDigits, "digits".to_owned())]
             ))
+        );
+        let select = Opt {
+            name: "select".to_owned(),
+            ..option
+        };
+        assert_eq!(
+            number_options(Function::Number, &[select]),
+            Err(Unsupported::SelectVariable)
         );
     }
 }

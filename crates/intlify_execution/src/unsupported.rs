@@ -18,8 +18,8 @@ pub enum Unsupported {
         /// The option.
         option: String,
     },
-    /// An option's value is a variable.
-    OptionVariable(String),
+    /// `select` takes a variable.
+    SelectVariable,
     /// An option's value is not one the option admits.
     OptionValue {
         /// The option.
@@ -70,9 +70,9 @@ impl fmt::Display for Unsupported {
             Self::Option { function, option } => {
                 write!(f, "the option {option} of :{function} is not supported yet")
             }
-            Self::OptionVariable(option) => {
-                write!(f, "the option {option} takes a variable, which is not supported yet")
-            }
+            Self::SelectVariable => f.write_str(
+                "the option select takes a variable, but its variants are written for one way of selecting, so it takes only a literal",
+            ),
             Self::OptionValue { option, value } => {
                 write!(f, "the option {option}={value} is not supported")
             }
@@ -137,8 +137,8 @@ mod tests {
                 "the option minimumFractionDigits of :integer is not supported yet",
             ),
             (
-                Unsupported::OptionVariable("maximumFractionDigits".to_owned()),
-                "the option maximumFractionDigits takes a variable, which is not supported yet",
+                Unsupported::SelectVariable,
+                "the option select takes a variable, but its variants are written for one way of selecting, so it takes only a literal",
             ),
             (
                 Unsupported::OptionValue {
