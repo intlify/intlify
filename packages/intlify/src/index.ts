@@ -42,8 +42,13 @@ export type Amount = {
  * of the engine's own Temporal: an `Instant`, a `ZonedDateTime`, a
  * `PlainDateTime`, a `PlainDate`, or a `PlainTime`. The Temporal types are
  * written by the tag each carries, so these declarations need no Temporal
- * of their own; a value of a Temporal library is refused when it is
- * formatted, and is given as a string instead. A number is not one.
+ * of their own. A value of a Temporal library is refused when it is
+ * formatted: give an `Instant` as a `Date`, such as
+ * `new Date(instant.epochMilliseconds)`, and a `ZonedDateTime`, a
+ * `PlainDateTime`, or a `PlainDate` as the string that `toString` writes
+ * with `{ calendarName: 'never', smallestUnit: 'millisecond',
+ * timeZoneName: 'never' }`, which is such a literal. A `PlainTime` has no
+ * such string. A number is not one.
  */
 export type DateTime =
   | Date

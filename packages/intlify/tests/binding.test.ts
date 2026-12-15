@@ -709,6 +709,40 @@ describe.runIf(typeof Temporal === 'object')("slotValues, with the engine's own 
     ])
   })
 
+  test("takes what the docs give for a Temporal library's values", () => {
+    // The engine's own types write the same strings a library's do.
+    const options = {
+      calendarName: 'never',
+      smallestUnit: 'millisecond',
+      timeZoneName: 'never'
+    } as const
+    const zoned = Temporal.ZonedDateTime.from(
+      '2026-12-14T09:30:00.123456+09:00[Asia/Tokyo][u-ca=japanese]'
+    )
+    const dateTime = Temporal.PlainDateTime.from('2026-12-14T09:30:05.25').withCalendar('hebrew')
+    const date = Temporal.PlainDate.from('2026-12-14').withCalendar('hebrew')
+    const instant = Temporal.Instant.fromEpochMilliseconds(utc(2026, 12, 14))
+    const names = ['zoned', 'dateTime', 'date', 'instant']
+    expect(
+      slotValues(
+        names,
+        names.map(() => 'date-time'),
+        {
+          zoned: zoned.toString(options),
+          dateTime: dateTime.toString(options),
+          date: date.toString(options),
+          instant: new Date(instant.epochMilliseconds)
+        },
+        0
+      )
+    ).toEqual([
+      { kind: 0, ms: utc(2026, 12, 14, 0, 30, 0, 123), zone: '+09:00' },
+      { kind: 1, ms: utc(2026, 12, 14, 9, 30, 5, 250), zone: undefined },
+      { kind: 2, ms: utc(2026, 12, 14), zone: undefined },
+      { kind: 0, ms: utc(2026, 12, 14), zone: undefined }
+    ])
+  })
+
   test('reads a date before the common era', () => {
     const date = Temporal.PlainDate.from('-000100-03-01')
     expect(slotValues(['at'], ['date-time'], { at: date }, 0)).toEqual([
