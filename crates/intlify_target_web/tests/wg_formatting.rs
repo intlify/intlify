@@ -75,6 +75,10 @@ const NOT_RUN: &[(&str, &str)] = &[
         "bidi.json#13",
         "the analysis keeps a bidi mark right after an unquoted key in the key, which MF2's syntax puts in the whitespace",
     ),
+    (
+        "functions/offset.json#9",
+        "expects an option the function does not take to be ignored, which the profile refuses when the message is built",
+    ),
 ];
 
 /// Tests that build but format as they expect only once a later increment
@@ -98,10 +102,10 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 150),
+    ("runs", 158),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 218),
-    ("later: :offset and :currency", 26),
+    ("the build stops, as expected", 224),
+    ("later: :currency", 11),
     ("later: :date, :time and :datetime", 17),
     ("later: markup", 19),
     ("not run: the corpus's test functions", 25),
@@ -111,6 +115,10 @@ const COUNTS: &[(&str, usize)] = &[
     ),
     (
         "not run: the analysis keeps a bidi mark right after an unquoted key in the key, which MF2's syntax puts in the whitespace",
+        1,
+    ),
+    (
+        "not run: expects an option the function does not take to be ignored, which the profile refuses when the message is built",
         1,
     ),
 ];
@@ -286,12 +294,11 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
     match reason {
         Unsupported::Function(name) => match name.as_str() {
             "string" => Some("later: :string"),
-            "offset" | "currency" => Some("later: :offset and :currency"),
+            "currency" => Some("later: :currency"),
             "date" | "time" | "datetime" => Some("later: :date, :time and :datetime"),
             _ => None,
         },
         Unsupported::Option { option, .. } if option.starts_with("u:") => Some("later: u: options"),
-        Unsupported::Option { .. } => Some("later: the other options of :number and :integer"),
         Unsupported::Markup(_) => Some("later: markup"),
         _ => None,
     }

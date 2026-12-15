@@ -52,9 +52,10 @@ const PERCENT_OPTIONS: [&str; 9] = [
 /// options `:number` takes.
 fn takes(function: Function, name: &str) -> bool {
     match function {
-        Function::Number => true,
+        Function::Number => !matches!(name, "add" | "subtract"),
         Function::Integer => INTEGER_OPTIONS.contains(&name),
         Function::Percent => PERCENT_OPTIONS.contains(&name),
+        Function::Offset => matches!(name, "add" | "subtract"),
     }
 }
 
@@ -141,6 +142,13 @@ pub(crate) fn set_option(
         "roundingMode" => {
             read.rounding_mode =
                 Some(keyword(&RoundingMode::ALL, RoundingMode::as_str, value).ok_or_else(bad)?);
+        }
+        "add" | "subtract" => {
+            if read.offset.is_some() {
+                return Err(Unsupported::Offset);
+            }
+            let amount = i16::from(digits(value, 0, 99).ok_or_else(bad)?);
+            read.offset = Some(if name == "add" { amount } else { -amount });
         }
         _ => return Err(unknown(function, name)),
     }
@@ -285,6 +293,8 @@ pub(crate) fn composed(
             .rounding_increment
             .or(previous.rounding_increment.filter(|_| !percent)),
         rounding_mode: own.rounding_mode.or(previous.rounding_mode),
+        // An offset is applied to the value, which carries it no further.
+        offset: own.offset,
     };
     in_order(&read)?;
     Ok(read)
@@ -488,6 +498,7 @@ mod tests {
                 rounding_priority: Some(RoundingPriority::MorePrecision),
                 rounding_increment: Some(1),
                 rounding_mode: Some(RoundingMode::HalfEven),
+                offset: None,
             }
         );
     }

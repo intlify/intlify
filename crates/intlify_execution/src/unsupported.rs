@@ -39,6 +39,8 @@ pub enum Unsupported {
     /// with: significant digits, a rounding priority, or two numbers of
     /// fraction digits.
     IncrementWith(String),
+    /// `:offset` does not take exactly one of `add` and `subtract`.
+    Offset,
     /// `:string` annotates a value that resolved through a numeric function,
     /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
@@ -86,6 +88,9 @@ impl fmt::Display for Unsupported {
             Self::OptionOrder { minimum, maximum } => {
                 write!(f, "the option {minimum} is greater than {maximum}")
             }
+            Self::Offset => f.write_str(
+                "the function :offset takes exactly one of the options add and subtract",
+            ),
             Self::IncrementWith(conflict) => write!(
                 f,
                 "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with {conflict}"

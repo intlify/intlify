@@ -158,6 +158,10 @@ pub enum OptionName {
     RoundingIncrement,
     /// `roundingMode`.
     RoundingMode,
+    /// `add` of `:offset`.
+    Add,
+    /// `subtract` of `:offset`.
+    Subtract,
     /// `u:dir`.
     Direction,
     /// `u:id`.
@@ -166,7 +170,7 @@ pub enum OptionName {
 
 impl OptionName {
     /// Every option a variable may set.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::MinimumIntegerDigits,
         Self::MinimumFractionDigits,
         Self::MaximumFractionDigits,
@@ -178,6 +182,8 @@ impl OptionName {
         Self::RoundingPriority,
         Self::RoundingIncrement,
         Self::RoundingMode,
+        Self::Add,
+        Self::Subtract,
         Self::Direction,
         Self::Id,
     ];
@@ -197,6 +203,8 @@ impl OptionName {
             Self::RoundingPriority => "roundingPriority",
             Self::RoundingIncrement => "roundingIncrement",
             Self::RoundingMode => "roundingMode",
+            Self::Add => "add",
+            Self::Subtract => "subtract",
             Self::Direction => "u:dir",
             Self::Id => "u:id",
         }
@@ -429,6 +437,8 @@ pub enum Function {
     /// `:percent`: the value a hundred times over, as a percent, which
     /// selects by plural rules on that value.
     Percent,
+    /// `:offset`: the value with a small integer added or subtracted.
+    Offset,
 }
 
 impl Function {
@@ -439,6 +449,7 @@ impl Function {
             Self::Number => "number",
             Self::Integer => "integer",
             Self::Percent => "percent",
+            Self::Offset => "offset",
         }
     }
 }
@@ -471,6 +482,10 @@ pub struct NumberOptions {
     pub rounding_increment: Option<u16>,
     /// `roundingMode`.
     pub rounding_mode: Option<RoundingMode>,
+    /// What a literal `add` adds to the value, or a literal `subtract`
+    /// subtracts as a negative amount. It is applied to the value where
+    /// `:offset` annotates it, and is not carried to later annotations.
+    pub offset: Option<i16>,
 }
 
 /// The values `roundingIncrement` takes.
@@ -689,9 +704,10 @@ mod tests {
             [
                 Function::Number.as_str(),
                 Function::Integer.as_str(),
-                Function::Percent.as_str()
+                Function::Percent.as_str(),
+                Function::Offset.as_str()
             ],
-            ["number", "integer", "percent"]
+            ["number", "integer", "percent", "offset"]
         );
         assert_eq!(
             [

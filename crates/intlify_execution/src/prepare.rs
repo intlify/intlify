@@ -412,6 +412,7 @@ impl<'m> Reader<'m> {
             "number" => Some(Function::Number),
             "integer" => Some(Function::Integer),
             "percent" => Some(Function::Percent),
+            "offset" => Some(Function::Offset),
             "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
@@ -470,6 +471,18 @@ impl<'m> Reader<'m> {
         });
         let own_variables = self.variables(variables, &mut own, &mut isolation, numeric)?;
         in_order(&own)?;
+        if numeric == Function::Offset {
+            // Exactly one of `add` and `subtract`, a literal or a variable.
+            let variables = own_variables
+                .iter()
+                .filter(|variable| {
+                    matches!(variable.option, OptionName::Add | OptionName::Subtract)
+                })
+                .count();
+            if usize::from(own.offset.is_some()) + variables != 1 {
+                return Err(Unsupported::Offset);
+            }
+        }
         let set = function
             .options
             .iter()
@@ -485,7 +498,7 @@ impl<'m> Reader<'m> {
                 OptionName::MinimumIntegerDigits,
                 OptionName::RoundingIncrement,
             ]),
-            Function::Number => {}
+            Function::Number | Function::Offset => {}
         }
         let (options, select) = match previous {
             None if set => (own, SelectFrom::Literal),
@@ -1365,6 +1378,64 @@ mod tests {
         };
         assert_eq!(format.function, Function::Percent);
         assert_eq!(format.options.select, Select::Plural);
+    }
+
+    #[test]
+    fn offset_takes_exactly_one_of_add_and_subtract() {
+        for mf2 in [
+            "{$n :offset add=1}",
+            "{$n :offset subtract=99}",
+            "{$n :offset add=$a}",
+            ".local $a = {2}\n{{{$n :offset subtract=$a}}}",
+        ] {
+            assert!(source(mf2).is_ok(), "{mf2}");
+        }
+        for mf2 in [
+            "{$n :offset}",
+            "{$n :offset add=1 subtract=1}",
+            "{$n :offset add=$a subtract=1}",
+            "{$n :offset add=$a subtract=$s}",
+        ] {
+            assert_eq!(source(mf2).err(), Some(Unsupported::Offset), "{mf2}");
+        }
+        assert_eq!(
+            source("{$n :offset add=100}").err(),
+            Some(Unsupported::OptionValue {
+                option: "add".to_owned(),
+                value: "100".to_owned(),
+            })
+        );
+        assert_eq!(
+            source("{$n :offset add=1 minimumFractionDigits=1}").err(),
+            Some(Unsupported::Option {
+                function: "offset".to_owned(),
+                option: "minimumFractionDigits".to_owned(),
+            })
+        );
+        assert_eq!(kinds_of("{$n :offset add=1}"), Ok(vec![Kind::Number]));
+    }
+
+    #[test]
+    fn an_offset_is_not_carried_to_later_annotations() {
+        let prepared =
+            source(".local $o = {$n :offset add=1 }\n{{{$o :number minimumFractionDigits=1}}}")
+                .unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(placeholder) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        let Formatting::Number(format) = &placeholder.format else {
+            panic!("a number");
+        };
+        assert_eq!(format.function, Function::Number);
+        assert_eq!(format.options.offset, None);
+        assert_eq!(format.options.minimum_fraction_digits, Some(1));
+        let Some(Format::Number(declared)) = &prepared.declarations[0].function else {
+            panic!("a number");
+        };
+        assert_eq!(declared.options.offset, Some(1));
     }
 
     #[test]

@@ -367,21 +367,51 @@ impl Writer<'_> {
             value = self.apply(format, &value, &slot);
         }
         let keyword = if flagged { "" } else { "const " };
-        let _ = writeln!(out, "{inner}{keyword}v{index} = {value}");
-        if !declaration.runtime.is_empty() {
-            let kind = match declaration.function {
-                Some(Format::Text) => "string",
-                _ => "number",
-            };
-            self.resolve_options(
-                &format!("o{index}"),
-                !flagged,
-                &format!("v{index}"),
-                kind,
-                &declaration.runtime,
-                &inner,
-                out,
-            );
+        let kind = match declaration.function {
+            Some(Format::Text) => "string",
+            _ => "number",
+        };
+        match declaration.function.as_ref().and_then(offset_of) {
+            // The value an offset shifts is checked first, and the amount a
+            // call gives resolved only when it is a number.
+            Some(delta) if !declaration.runtime.is_empty() => {
+                self.services.helpers.insert(Helper::Offset);
+                let _ = writeln!(out, "{inner}const u{index} = {value}");
+                self.resolve_options(
+                    &format!("o{index}"),
+                    !flagged,
+                    &format!("u{index}"),
+                    kind,
+                    &declaration.runtime,
+                    &inner,
+                    out,
+                );
+                let _ = writeln!(
+                    out,
+                    "{inner}{keyword}v{index} = offset(u{index}, o{index}, {delta})"
+                );
+            }
+            Some(delta) => {
+                self.services.helpers.insert(Helper::Offset);
+                let _ = writeln!(
+                    out,
+                    "{inner}{keyword}v{index} = offset({value}, null, {delta})"
+                );
+            }
+            None => {
+                let _ = writeln!(out, "{inner}{keyword}v{index} = {value}");
+                if !declaration.runtime.is_empty() {
+                    self.resolve_options(
+                        &format!("o{index}"),
+                        !flagged,
+                        &format!("v{index}"),
+                        kind,
+                        &declaration.runtime,
+                        &inner,
+                        out,
+                    );
+                }
+            }
         }
         if flagged {
             let _ = writeln!(out, "{indent}}}");
@@ -463,7 +493,10 @@ impl Writer<'_> {
                     self.services.helpers.insert(Helper::DigitsOption);
                     format!("digitsOption({value}, 1, 21, {slot}, context)")
                 }
-                OptionName::MinimumFractionDigits | OptionName::MaximumFractionDigits => {
+                OptionName::MinimumFractionDigits
+                | OptionName::MaximumFractionDigits
+                | OptionName::Add
+                | OptionName::Subtract => {
                     self.services.helpers.insert(Helper::DigitsOption);
                     format!("digitsOption({value}, 0, 99, {slot}, context)")
                 }
@@ -557,7 +590,7 @@ impl Writer<'_> {
                 format!("string({value}, {slot}, context)")
             }
             Format::Number(NumberFormat {
-                function: Function::Number | Function::Percent,
+                function: Function::Number | Function::Percent | Function::Offset,
                 ..
             }) => {
                 self.services.helpers.insert(Helper::Numeric);
@@ -588,6 +621,23 @@ impl Writer<'_> {
         let fallback = quote(&format!("{{{}}}", placeholder.source));
         let integer = placeholder.annotated
             && matches!(&placeholder.format, Formatting::Number(format) if format.function == Function::Integer);
+        // An offset the placeholder's own annotation applies.
+        let shift = match &placeholder.format {
+            Formatting::Number(format) if placeholder.annotated => {
+                offset_of(&Format::Number(format.clone()))
+            }
+            _ => None,
+        };
+        let checked = |writer: &mut Self, value: &str| {
+            writer.apply(
+                &Format::Number(NumberFormat {
+                    function: Function::Number,
+                    options: intlify_execution::NumberOptions::default(),
+                }),
+                value,
+                &slot,
+            )
+        };
         let options = if Self::resolves(placeholder) {
             if integer {
                 value = self.apply(
@@ -598,6 +648,9 @@ impl Writer<'_> {
                     &value,
                     &slot,
                 );
+            }
+            if shift.is_some() {
+                value = checked(self, &value);
             }
             let index = self.resolved;
             self.resolved += 1;
@@ -615,9 +668,20 @@ impl Writer<'_> {
                 indent,
                 out,
             );
-            value = format!("x{index}");
+            value = match &shift {
+                Some(delta) => {
+                    self.services.helpers.insert(Helper::Offset);
+                    format!("offset(x{index}, y{index}, {delta})")
+                }
+                None => format!("x{index}"),
+            };
             Some(format!("y{index}"))
         } else {
+            if let Some(delta) = &shift {
+                let checked = checked(self, &value);
+                self.services.helpers.insert(Helper::Offset);
+                value = format!("offset({checked}, null, {delta})");
+            }
             placeholder
                 .runtime
                 .inherited
@@ -743,6 +807,8 @@ enum Helper {
     GroupingOption,
     /// A call gives `roundingIncrement` a value.
     IncrementOption,
+    /// `:offset` shifts a value.
+    Offset,
     /// A call gives `u:id` a value.
     IdOption,
     /// A selector matches text keys.
@@ -779,6 +845,7 @@ impl Helper {
             Self::KeywordOption => KEYWORD_OPTION,
             Self::GroupingOption => GROUPING_OPTION,
             Self::IncrementOption => INCREMENT_OPTION,
+            Self::Offset => OFFSET,
             Self::IdOption => ID_OPTION,
             Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
@@ -830,6 +897,22 @@ fn flagged(prepared: &Prepared) -> Vec<bool> {
         read_by(&declaration.runtime, &mut pending);
     }
     flagged
+}
+
+/// The amount `:offset` adds as written in `format`, or `null` when a call
+/// gives it, or nothing when `format` is not `:offset`.
+fn offset_of(format: &Format) -> Option<String> {
+    match format {
+        Format::Number(NumberFormat {
+            function: Function::Offset,
+            options,
+        }) => Some(
+            options
+                .offset
+                .map_or_else(|| "null".to_owned(), |delta| delta.to_string()),
+        ),
+        _ => None,
+    }
 }
 
 /// The slot a failure of an expression reading `operand` names: the
@@ -1023,7 +1106,7 @@ function copied(fixed, extra) {
   }
   if (extra !== null) {
     for (const name in extra) {
-      if (name !== \"u:dir\" && name !== \"u:id\") {
+      if (name !== \"u:dir\" && name !== \"u:id\" && name !== \"add\" && name !== \"subtract\") {
         options[name] = extra[name]
       }
     }
@@ -1483,6 +1566,28 @@ function incrementOption(value, slot, context) {
 }
 ";
 
+/// The value `:offset` resolves to: `value`, a number that has not failed,
+/// shifted by the literal `delta`, or by the `add` or `subtract` a call
+/// gave in `options`, which are taken out of them, as MF2 does not carry
+/// them further. An amount a call gave that did not fit, which is a bad
+/// option already, makes the value a fallback value, `undefined`.
+const OFFSET: &str = "function offset(value, options, delta) {
+  if (typeof value !== \"number\") {
+    return undefined
+  }
+  if (options !== null) {
+    if (options.add !== undefined) {
+      delta = options.add
+    } else if (options.subtract !== undefined) {
+      delta = -options.subtract
+    }
+    delete options.add
+    delete options.subtract
+  }
+  return delta === null ? undefined : value + delta
+}
+";
+
 /// `u:id` a call gives: text or a number, which plain text does not show.
 /// Anything else is a bad option, and ignored.
 const ID_OPTION: &str = "function idOption(value, slot, context) {
@@ -1654,7 +1759,9 @@ fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     digits(
         "maximumFractionDigits",
         match format.function {
-            Function::Number | Function::Percent => options.maximum_fraction_digits,
+            Function::Number | Function::Percent | Function::Offset => {
+                options.maximum_fraction_digits
+            }
             Function::Integer => Some(0),
         },
     );
@@ -2030,6 +2137,7 @@ mod tests {
             rounding_priority: Some(RoundingPriority::LessPrecision),
             rounding_increment: Some(25),
             rounding_mode: Some(RoundingMode::HalfEven),
+            offset: None,
         });
         assert_eq!(
             arguments("en", &number_format_options(&format)),

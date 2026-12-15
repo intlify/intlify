@@ -1546,3 +1546,93 @@ fn percent_selects_on_the_value_a_hundred_times_over_in_decimal() {
         ["one", "other"]
     );
 }
+
+#[test]
+fn offset_adds_or_subtracts_before_it_formats() {
+    assert_eq!(
+        formats("{$n :offset add=1}", None, "en", &[json!([41])]),
+        [isolated("42")]
+    );
+    assert_eq!(
+        formats("{$n :offset subtract=1}", None, "en", &[json!([41])]),
+        [isolated("40")]
+    );
+    // The amount is not carried: the value is shifted once.
+    assert_eq!(
+        formats(
+            ".local $o = {$n :offset add=2}\n{{{$o} {$o :number}}}",
+            None,
+            "en",
+            &[json!([40])]
+        ),
+        [format!("{} {}", isolated("42"), isolated("42"))]
+    );
+}
+
+#[test]
+fn offset_selects_on_the_shifted_value_as_mf2_shows() {
+    // Slots: `$like_count`, `$name`.
+    let source = ".input {$like_count :integer}\n.local $others_count = {$like_count :offset subtract=1}\n.match $like_count $others_count\n0 * {{Your post has no likes.}}\n1 * {{{$name} liked your post.}}\n* one {{{$name} and {$others_count} other user liked your post.}}\n* * {{{$name} and {$others_count} other users liked your post.}}";
+    assert_eq!(
+        formats(
+            source,
+            None,
+            "en",
+            &[
+                json!([0, "Ada"]),
+                json!([1, "Ada"]),
+                json!([2, "Ada"]),
+                json!([3, "Ada"])
+            ]
+        ),
+        [
+            "Your post has no likes.".to_owned(),
+            format!("{} liked your post.", isolated("Ada")),
+            format!(
+                "{} and {} other user liked your post.",
+                isolated("Ada"),
+                isolated("1")
+            ),
+            format!(
+                "{} and {} other users liked your post.",
+                isolated("Ada"),
+                isolated("2")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_amount_a_call_gives_that_does_not_fit_makes_the_offset_a_fallback_value() {
+    // Slots: `$a`, `$n`.
+    assert_eq!(
+        outcomes(
+            "{$n :offset add=$a}",
+            &["[1, 41]", "['x', 41]", "[undefined, 41]", "[1, undefined]"],
+            ""
+        ),
+        json!([
+            [isolated("42"), []],
+            [isolated("{$n}"), [["bad-option", 0]]],
+            [
+                isolated("{$n}"),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+            // The amount is not read when the value failed.
+            [isolated("{$n}"), [["unresolved-variable", 1]]],
+        ])
+    );
+    // Slots: `$n`, `$s`. A declaration that does not resolve leaves its
+    // selector the catch-all.
+    let selector = ".input {$n :integer}\n.local $o = {$n :offset subtract=$s}\n.match $o\none {{one}}\n* {{other {$o}}}";
+    assert_eq!(
+        outcomes(selector, &["[2, 1]", "[2, 'x']"], ""),
+        json!([
+            ["one", []],
+            [
+                format!("other {}", isolated("{$o}")),
+                [["bad-option", 1], ["bad-selector", 0]]
+            ],
+        ])
+    );
+}
