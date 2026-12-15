@@ -103,15 +103,21 @@ pub fn prepare(
 /// `parameters`, the source's canonical parameter names, by the rules a
 /// translation keeps beyond the kinds [`prepare`] checks: it selects on a
 /// parameter by ordinal rules where the source does, and sets
-/// `select=ordinal` on none the source does not. It gives the parameters
-/// the source leaves unannotated that the translation formats with a
-/// numeric function, which a call may give text that fails in this locale
-/// alone.
+/// `select=ordinal` on none the source does not. It applies to a parameter
+/// only functions the source applies to it, `:number` and `:integer` in
+/// each other's place, and reads it without one only where that formats it
+/// as the source does. Every value it shows or selects on is one the source
+/// does: shifted by the same offsets, in order, and in the same currency.
+/// It gives the parameters the source leaves unannotated that the
+/// translation formats with a numeric function, which a call may give text
+/// that fails in this locale alone.
 ///
 /// # Errors
 ///
-/// Returns why reading either message fails, or [`Unsupported::Ordinal`]
-/// for the first parameter the two disagree on.
+/// Returns why reading either message fails, or, for the first parameter
+/// the two disagree on, [`Unsupported::Ordinal`],
+/// [`Unsupported::FunctionOf`], [`Unsupported::Unannotated`], or
+/// [`Unsupported::MeaningOption`].
 pub fn compare_translation(
     source: &MessageProjection,
     translation: &MessageProjection,
@@ -140,10 +146,33 @@ pub fn compare_translation(
             .iter()
             .filter(move |used| used.slot == slot)
     };
+    // The values the source shows or selects on: the value after each of
+    // its annotations, and the value as it is, which a placeholder without
+    // one reads. A value the translation shows or selects on is one of them.
+    let as_it_is = Meaning::default();
+    let source_meanings = |slot: usize| {
+        source_uses(slot)
+            .map(|source| &source.meaning)
+            .chain(read_source.raw.contains(&slot).then_some(&as_it_is))
+    };
+    let changed = |slot: usize, meaning: &Meaning| {
+        if source_meanings(slot).any(|source| source == meaning) {
+            return None;
+        }
+        let offsets = source_meanings(slot).any(|source| source.offsets == meaning.offsets);
+        Some(Unsupported::MeaningOption {
+            name: parameters[slot].clone(),
+            option: if offsets {
+                "currency"
+            } else {
+                "add or subtract"
+            }
+            .to_owned(),
+        })
+    };
     for used in &read_translation.uses {
-        let name = || parameters[used.slot].clone();
         let function_of = || Unsupported::FunctionOf {
-            name: name(),
+            name: parameters[used.slot].clone(),
             function: used.function.as_str().to_owned(),
         };
         if source_uses(used.slot).next().is_none() {
@@ -160,29 +189,29 @@ pub fn compare_translation(
         if !same {
             return Err(function_of());
         }
-        if matches!(used.function, Function::Offset | Function::Currency)
-            && !source_uses(used.slot)
-                .any(|source| source.function == used.function && source.meaning == used.meaning)
-        {
-            return Err(Unsupported::MeaningOption {
-                name: name(),
-                option: if used.function == Function::Offset {
-                    "add or subtract".to_owned()
-                } else {
-                    "currency".to_owned()
-                },
-            });
+        if let Some(failure) = changed(used.slot, &used.meaning) {
+            return Err(failure);
         }
     }
     for &slot in &read_translation.raw {
-        let mut uses = source_uses(slot).peekable();
-        if let Some(first) = uses.peek().copied() {
-            if !source_uses(slot).any(Use::plain) {
-                return Err(Unsupported::Unannotated {
-                    name: parameters[slot].clone(),
-                    function: first.function.as_str().to_owned(),
-                });
-            }
+        let Some(first) = source_uses(slot).next() else {
+            continue;
+        };
+        // A placeholder without an annotation formats a number as `:number`
+        // and an amount as `:currency` do, so it keeps the source's function
+        // where the source reads the value so too, applies one of those, or
+        // takes an amount.
+        let kept = read_source.raw.contains(&slot)
+            || read_source.amounts.contains(&slot)
+            || source_uses(slot).any(Use::plain);
+        if !kept {
+            return Err(Unsupported::Unannotated {
+                name: parameters[slot].clone(),
+                function: first.function.as_str().to_owned(),
+            });
+        }
+        if let Some(failure) = changed(slot, &as_it_is) {
+            return Err(failure);
         }
     }
     Ok(read_translation
@@ -213,6 +242,20 @@ struct Binding {
     /// The declaration whose resolved options the value carries, when a
     /// call gives any.
     runtime: Option<usize>,
+    /// What the options that fix a value's meaning made of it on its way.
+    meaning: Meaning,
+}
+
+/// What the options that fix a value's meaning made of it, through every
+/// annotation it resolved through: each amount `:offset` added or
+/// subtracted, in order, as each applies to the value the one before
+/// resolved to, and the currency the last `:currency` that set one set. A
+/// literal is written by its value, as is a variable that only renames
+/// one, and any other variable by its name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Meaning {
+    offsets: Vec<String>,
+    currency: Option<String>,
 }
 
 /// Where the `select` of a numeric value comes from.
@@ -236,6 +279,7 @@ struct Applied {
     isolation: Option<Isolation>,
     select: SelectFrom,
     runtime: RuntimeOptions,
+    meaning: Meaning,
 }
 
 /// An expression as read: what its fallback value shows, what its operand
@@ -272,14 +316,15 @@ struct Reader<'m> {
     raw: BTreeSet<usize>,
 }
 
-/// A numeric function a message applies to a parameter, with the options
-/// that fix what its value means as written: `add=1` or `subtract=$n` of
-/// `:offset`, and `currency=USD` or `currency=$code` of `:currency`.
+/// A numeric function a message applies to a parameter, and what the
+/// options that fix a value's meaning made of the value it resolves to:
+/// every `add=1` or `subtract=$n` of `:offset` on its way, and the last
+/// `currency=USD` or `currency=$code` of `:currency`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Use {
     slot: usize,
     function: Function,
-    meaning: Vec<String>,
+    meaning: Meaning,
 }
 
 impl Use {
@@ -290,32 +335,38 @@ impl Use {
     }
 }
 
-/// The options among `options` that fix what a value means: a literal by
-/// its value, as is a variable that only renames one, and any other
-/// variable by its name.
+/// What a value that carried `previous` means after a function with
+/// `options`: an `add` or `subtract` among them applies after those before
+/// it, and a `currency` replaces the one before. A literal is written by its
+/// value, as is a variable that only renames one, and any other variable by
+/// its name.
 fn meaning_of(
     options: &[intlify_authoring::Opt],
     renamed: impl Fn(&str) -> Option<String>,
-) -> Vec<String> {
-    let mut meaning: Vec<String> = options
-        .iter()
-        .filter(|option| matches!(option.name.as_str(), "add" | "subtract" | "currency"))
-        .map(|option| {
-            let value = match &option.value {
-                Value::Literal(literal) => Some(literal.value.clone()),
-                Value::Variable(variable) => renamed(&variable.name),
-            };
-            match (value, &option.value) {
-                (Some(value), _) if option.name == "currency" => {
-                    format!("currency={}", value.to_ascii_uppercase())
-                }
-                (Some(value), _) => format!("{}={value}", option.name),
-                (None, Value::Variable(variable)) => format!("{}=${}", option.name, variable.name),
-                (None, Value::Literal(_)) => unreachable!("a literal has a value"),
-            }
-        })
-        .collect();
-    meaning.sort();
+    previous: &Meaning,
+) -> Meaning {
+    let mut meaning = previous.clone();
+    for option in options {
+        let name = option.name.as_str();
+        if !matches!(name, "add" | "subtract" | "currency") {
+            continue;
+        }
+        let value = match &option.value {
+            Value::Literal(literal) => Some(literal.value.clone()),
+            Value::Variable(variable) => renamed(&variable.name),
+        };
+        let written = match (value, &option.value) {
+            (Some(value), _) if name == "currency" => value.to_ascii_uppercase(),
+            (Some(value), _) => value,
+            (None, Value::Variable(variable)) => format!("${}", variable.name),
+            (None, Value::Literal(_)) => unreachable!("a literal has a value"),
+        };
+        if name == "currency" {
+            meaning.currency = Some(written);
+        } else {
+            meaning.offsets.push(format!("{name}={written}"));
+        }
+    }
     meaning
 }
 
@@ -407,6 +458,10 @@ impl<'m> Reader<'m> {
             function: read.applied.as_ref().map(|applied| applied.format.clone()),
             runtime,
         });
+        let meaning = read.applied.as_ref().map_or_else(
+            || read.binding.meaning.clone(),
+            |applied| applied.meaning.clone(),
+        );
         let (format, isolation, literal, select) = match read.applied {
             Some(applied) => (
                 Some(applied.format),
@@ -429,6 +484,7 @@ impl<'m> Reader<'m> {
             isolation,
             select,
             runtime: carried,
+            meaning,
         };
         self.declared.insert(name, binding);
         Ok(())
@@ -454,6 +510,7 @@ impl<'m> Reader<'m> {
                     isolation: None,
                     select: SelectFrom::Default,
                     runtime: None,
+                    meaning: Meaning::default(),
                 },
                 literal.value.as_str(),
             ),
@@ -485,6 +542,7 @@ impl<'m> Reader<'m> {
                 isolation: None,
                 select: SelectFrom::Default,
                 runtime: None,
+                meaning: Meaning::default(),
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
@@ -563,6 +621,7 @@ impl<'m> Reader<'m> {
                 isolation,
                 select: SelectFrom::Default,
                 runtime,
+                meaning: binding.meaning.clone(),
             });
         };
         if kind == Some(Kind::Text) {
@@ -665,16 +724,20 @@ impl<'m> Reader<'m> {
         if options.select == Select::Ordinal && select == SelectFrom::Literal {
             self.ordinals.extend(binding.slot);
         }
-        if let Some(slot) = binding.slot {
-            let meaning = meaning_of(&function.options, |name| {
+        let meaning = meaning_of(
+            &function.options,
+            |name| {
                 self.declared
                     .get(name)
                     .and_then(|bound| bound.literal.clone())
-            });
+            },
+            &binding.meaning,
+        );
+        if let Some(slot) = binding.slot {
             self.uses.push(Use {
                 slot,
                 function: numeric,
-                meaning,
+                meaning: meaning.clone(),
             });
         }
         let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
@@ -686,6 +749,7 @@ impl<'m> Reader<'m> {
             isolation,
             select,
             runtime,
+            meaning,
         })
     }
 
@@ -2041,6 +2105,25 @@ mod tests {
             ),
             Ok(vec![])
         );
+        // So may a value the source also reads without one, and an amount,
+        // which a placeholder formats as `:currency` does.
+        for (source, candidate) in [
+            (
+                "{$share :percent} ({$share})",
+                "({$share}) {$share :percent}",
+            ),
+            ("{$price :currency} {$price}", "{$price :currency} {$price}"),
+            ("{$price :currency}", "{$price} です"),
+        ] {
+            assert_eq!(compared(source, candidate), Ok(vec![]), "{candidate}");
+        }
+        assert_eq!(
+            compared("{$n :currency currency=USD}", "{$n} です"),
+            Err(Unsupported::Unannotated {
+                name: "n".to_owned(),
+                function: "currency".to_owned(),
+            })
+        );
     }
 
     #[test]
@@ -2104,6 +2187,76 @@ mod tests {
                 "{$price :currency currencyDisplay=code}"
             ),
             Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn a_translation_keeps_what_a_value_means_through_its_declarations() {
+        // Each offset applies to the value the one before resolved to, so a
+        // translation keeps every one on a value's way, in order.
+        let offset = ".local $o = {$n :offset subtract=1}\n{{{$o :integer} others}}";
+        for candidate in [
+            ".local $o = {$n :offset subtract=1}\n.local $x = {$o :offset subtract=1}\n{{ほか{$x}人}}",
+            "{{ほか{$n :integer}人}}",
+        ] {
+            assert_eq!(
+                compared(offset, candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "add or subtract".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
+        // A repeated placeholder of the same value is the same value, and a
+        // declaration that renames a value keeps what it means.
+        for candidate in [
+            ".local $o = {$n :offset subtract=1}\n{{{$o :integer}人、{$o}人}}",
+            ".local $o = {$n :offset subtract=1}\n.local $r = {$o}\n{{ほか{$r :integer}人}}",
+        ] {
+            assert_eq!(compared(offset, candidate), Ok(vec![]), "{candidate}");
+        }
+        // A currency is the one the last annotation that sets one sets.
+        let priced = "{$n :currency currency=USD}";
+        assert_eq!(
+            compared(
+                priced,
+                ".local $c = {$n :currency currency=USD}\n{{{$c :currency currencyDisplay=name}}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                priced,
+                ".local $c = {$n :currency currency=USD}\n{{{$c :currency currency=EUR}}}"
+            ),
+            Err(Unsupported::MeaningOption {
+                name: "n".to_owned(),
+                option: "currency".to_owned(),
+            })
+        );
+        // A placeholder without an annotation reads the value as it is,
+        // which the source may show only so, or not at all.
+        assert_eq!(
+            compared(
+                ".local $o = {$n :offset subtract=1}\n{{{$o} of {$n}}}",
+                ".local $o = {$n :offset subtract=1}\n{{{$n}人のうち{$o}人}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                ".input {$n :integer}\n.local $o = {$n :offset subtract=1}\n.match $o\n1 {{one other}}\n* {{{$o} others}}",
+                ".local $m = {$n}\n{{ほか{$m}人}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(offset, ".local $m = {$n}\n{{ほか{$m}人}}"),
+            Err(Unsupported::MeaningOption {
+                name: "n".to_owned(),
+                option: "add or subtract".to_owned(),
+            })
         );
     }
 
