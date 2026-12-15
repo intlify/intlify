@@ -4,11 +4,13 @@
 //! The experimental `identity` commands, run on a copy of the example
 //! project with the registry it keeps.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::{intent_revision, IntentProjection};
+use intlify_workflow::build::prepare;
+use intlify_workflow::config::read_config;
 use serde_json::Value;
 
 mod common;
@@ -120,6 +122,41 @@ fn the_example_keeps_a_current_registry() {
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
         17
     );
+}
+
+/// A value computed at run time in an attribute is shown as written. The
+/// update warns of it, at its place, and goes on; the build leaves it as it
+/// is.
+#[test]
+fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing() {
+    let dir = example_project();
+    edit(
+        dir.path(),
+        "  save.textContent = 'Save'\n",
+        "  save.textContent = 'Save'\n  save.title = name\n",
+    );
+    let result = identity(dir.path(), "update");
+    assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert!(
+        result.stdout.starts_with("Updated the identity registry"),
+        "{}",
+        result.stdout
+    );
+    let (line, column) = place(dir.path(), "name\n");
+    assert_eq!(
+        result.stderr,
+        format!(
+            "warning: the sources have 1 diagnostic(s) that stop nothing:\n  \
+             src/app.ts:{line}:{column}  name\n    attribute-value-dynamic\n"
+        )
+    );
+
+    let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+    let build = prepare(&config, &BTreeMap::new()).unwrap();
+    assert_eq!(build.warnings().len(), 1);
+    let source = fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
+    let lowered = build.transform("src/app.ts", &source).unwrap().unwrap();
+    assert!(lowered.contains("  save.title = name\n"));
 }
 
 #[test]

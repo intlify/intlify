@@ -1574,6 +1574,33 @@ mod tests {
         (dir, config, ids)
     }
 
+    #[test]
+    fn an_update_gives_the_warnings_of_its_analysis_and_goes_on() {
+        let (dir, config, _) = project();
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  draft.title = draft.id\n",
+        );
+        let outcome = super::update(&config).unwrap();
+        assert!(matches!(outcome.report, UpdateReport::Updated(_)));
+        assert_eq!(
+            outcome.warnings,
+            [Warning {
+                place: place(10, 17, "draft.id"),
+                reason: "attribute-value-dynamic".to_owned(),
+            }]
+        );
+        // Nothing about it is kept: the next update finds the same.
+        assert_eq!(
+            super::update(&config).unwrap(),
+            UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: outcome.warnings,
+            }
+        );
+    }
+
     fn edit(dir: &Path, from: &str, to: &str) {
         let path = dir.join("src/app.ts");
         let text = std::fs::read_to_string(&path).unwrap();

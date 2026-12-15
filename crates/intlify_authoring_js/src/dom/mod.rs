@@ -53,6 +53,7 @@ use crate::producer::annotation::Annotation;
 use crate::producer::candidate::{Declared, Source, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
+use crate::profile::TEXT_CONTENT_USAGE;
 use crate::span::SpanReporter;
 
 /// What automatic recognition found in one unit.
@@ -200,7 +201,14 @@ fn classify(
             Ok(())
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
-        Value::Dynamic(span) => reporter.at(unsupported, detail::sink_value_dynamic(), *span),
+        Value::Dynamic(span) if candidate.usage == TEXT_CONTENT_USAGE => {
+            reporter.at(unsupported, detail::sink_value_dynamic(), *span)
+        }
+        // An attribute often shows data as it is, such as an `alt` text from
+        // a record, so its value is left as written, with a warning.
+        Value::Dynamic(span) => {
+            reporter.warn(unsupported, detail::attribute_value_dynamic(), *span)
+        }
     }
 }
 
@@ -411,15 +419,17 @@ mod tests {
     use crate::binding;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::profile::TEXT_CONTENT_USAGE;
     use crate::test_support::{at, bindings, parse, reporter};
+    use intlify_authoring::{Diagnostic, Severity};
 
     /// Run automatic recognition over `text`, returning what it found and
     /// each record as a detail and a range.
     /// Each record, as its detail and range.
     type Records = Vec<(&'static str, (u64, u64))>;
 
-    fn found(text: &str, limits: &JsAuthoringLimits) -> (Found, Records) {
+    /// Run automatic recognition over `text`, returning what it found and
+    /// every record.
+    fn recognized(text: &str, limits: &JsAuthoringLimits) -> (Found, Box<[Diagnostic]>) {
         let allocator = Allocator::default();
         let parsed = parse(&allocator, text, Grammar::JsModule);
         let mut reporter = reporter(text);
@@ -434,8 +444,12 @@ mod tests {
             &|| false,
         )
         .expect("recognition runs");
-        let records = reporter
-            .into_diagnostics()
+        (found, reporter.into_diagnostics())
+    }
+
+    fn found(text: &str, limits: &JsAuthoringLimits) -> (Found, Records) {
+        let (found, diagnostics) = recognized(text, limits);
+        let records = diagnostics
             .iter()
             .map(|record| {
                 let intlify_authoring::Location::Region(region) = record.location() else {
@@ -727,12 +741,40 @@ mod tests {
         assert_eq!(
             records,
             [
-                ("sink-value-dynamic", at(text, "label")),
-                ("sink-value-dynamic", at(text, "describe()")),
+                ("attribute-value-dynamic", at(text, "label")),
+                ("attribute-value-dynamic", at(text, "describe()")),
                 (
                     "sink-compound-assignment",
                     at(text, "field.ariaLabel += 'More'")
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_value_computed_at_run_time_is_a_warning_at_an_attribute_and_blocks_at_text_content() {
+        let text = "const field = document.querySelector('#field')\n\
+                    field.title = record.name\n\
+                    field.setAttribute('aria-label', label())\n\
+                    field.placeholder = failed ? error.message : 'Search'\n\
+                    field.alt = name || 'Logo'\n\
+                    field.textContent = record.name\n";
+        let (found, diagnostics) = recognized(text, &generous());
+        // The whole value is left as written: no branch of it is declared.
+        assert!(found.declarations.is_empty());
+        assert!(found.uses.is_empty());
+        let records: Vec<(&str, Severity)> = diagnostics
+            .iter()
+            .map(|record| (record.detail().unwrap().as_str(), record.severity()))
+            .collect();
+        assert_eq!(
+            records,
+            [
+                ("attribute-value-dynamic", Severity::Warning),
+                ("attribute-value-dynamic", Severity::Warning),
+                ("attribute-value-dynamic", Severity::Warning),
+                ("attribute-value-dynamic", Severity::Warning),
+                ("sink-value-dynamic", Severity::Error),
             ]
         );
     }

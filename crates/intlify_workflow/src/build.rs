@@ -849,6 +849,30 @@ mod tests {
     const MAIN: &str =
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
 
+    #[test]
+    fn a_build_keeps_the_warnings_of_its_analysis_and_leaves_the_value_as_written() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.textContent = 'Save'\n  save.title = name\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        let warnings: Vec<(String, &str)> = build
+            .warnings()
+            .iter()
+            .map(|warning| (warning.place.to_string(), warning.reason.as_str()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(
+                "src/app.ts:11:16  name".to_owned(),
+                "attribute-value-dynamic"
+            )]
+        );
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered.contains("  save.title = name\n"));
+    }
+
     fn project(app: &str) -> (tempfile::TempDir, ProjectConfig) {
         project_in(CONFIG, app)
     }
