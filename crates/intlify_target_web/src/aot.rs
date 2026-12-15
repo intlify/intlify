@@ -51,7 +51,7 @@ use std::fmt::Write as _;
 
 use intlify_execution::{
     Body, CurrencyDisplay, CurrencySign, Format, Formatting, Function, Grouping, Isolation, Key,
-    Literal, NumberFormat, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode,
+    Literal, NumberFormat, Offset, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode,
     RoundingPriority, RuntimeOptions, Select, TrailingZeroDisplay,
 };
 
@@ -976,18 +976,20 @@ fn has_value(value: &str, kind: &str) -> String {
     }
 }
 
-/// The amount `:offset` adds as written in `format`, or `null` when a call
-/// gives it, or nothing when `format` is not `:offset`.
+/// The amount `:offset` adds as written in `format`, negative where it
+/// subtracts, as a call's `subtract` is: `-0` for `subtract=0`, which keeps
+/// a negative zero negative. It is `null` when a call gives the amount, and
+/// nothing when `format` is not `:offset`.
 fn offset_of(format: &Format) -> Option<String> {
     match format {
         Format::Number(NumberFormat {
             function: Function::Offset,
             options,
-        }) => Some(
-            options
-                .offset
-                .map_or_else(|| "null".to_owned(), |delta| delta.to_string()),
-        ),
+        }) => Some(match options.offset {
+            Some(Offset::Add(amount)) => amount.to_string(),
+            Some(Offset::Subtract(amount)) => format!("-{amount}"),
+            None => "null".to_owned(),
+        }),
         _ => None,
     }
 }

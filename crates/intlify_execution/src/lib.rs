@@ -36,9 +36,9 @@ mod unsupported;
 
 pub use model::{
     Body, Category, CurrencyDisplay, CurrencySign, Declaration, Format, Formatting, FractionDigits,
-    Function, Grouping, Isolation, Key, Kind, Literal, NumberFormat, NumberOptions, Operand,
-    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
-    Select, Selector, SignDisplay, TrailingZeroDisplay, VariableOption, Variant,
+    Function, Grouping, Isolation, Key, Kind, Literal, NumberFormat, NumberOptions, Offset,
+    Operand, OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority,
+    RuntimeOptions, Select, Selector, SignDisplay, TrailingZeroDisplay, VariableOption, Variant,
     ROUNDING_INCREMENTS,
 };
 pub use prepare::{compare_translation, prepare, source_kinds};

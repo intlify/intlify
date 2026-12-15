@@ -21,7 +21,7 @@ use intlify_authoring::{Opt, Value};
 
 use crate::model::{
     CurrencyDisplay, CurrencySign, FractionDigits, Function, Grouping, Isolation, NumberOptions,
-    OptionName, RoundingMode, RoundingPriority, Select, SignDisplay, TrailingZeroDisplay,
+    Offset, OptionName, RoundingMode, RoundingPriority, Select, SignDisplay, TrailingZeroDisplay,
     ROUNDING_INCREMENTS,
 };
 use crate::unsupported::Unsupported;
@@ -168,8 +168,12 @@ pub(crate) fn set_option(
             if read.offset.is_some() {
                 return Err(Unsupported::Offset);
             }
-            let amount = i16::from(digits(value, 0, 99).ok_or_else(bad)?);
-            read.offset = Some(if name == "add" { amount } else { -amount });
+            let amount = digits(value, 0, 99).ok_or_else(bad)?;
+            read.offset = Some(if name == "add" {
+                Offset::Add(amount)
+            } else {
+                Offset::Subtract(amount)
+            });
         }
         "currency" => read.currency = Some(currency_code(value).ok_or_else(bad)?),
         "currencySign" => {

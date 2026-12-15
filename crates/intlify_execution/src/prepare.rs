@@ -1035,8 +1035,8 @@ fn is_integer(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{
-        CurrencyDisplay, CurrencySign, FractionDigits, Grouping, NumberOptions, RoundingMode,
-        Select, SignDisplay,
+        CurrencyDisplay, CurrencySign, FractionDigits, Grouping, NumberOptions, Offset,
+        RoundingMode, Select, SignDisplay,
     };
     use crate::test_support::analyzed;
 
@@ -1690,7 +1690,7 @@ mod tests {
         let Some(Format::Number(declared)) = &prepared.declarations[0].function else {
             panic!("a number");
         };
-        assert_eq!(declared.options.offset, Some(1));
+        assert_eq!(declared.options.offset, Some(Offset::Add(1)));
     }
 
     #[test]

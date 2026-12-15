@@ -1614,6 +1614,21 @@ fn offset_adds_or_subtracts_before_it_formats() {
         ),
         [format!("{} {}", isolated("42"), isolated("42"))]
     );
+    // Subtracting zero keeps a negative zero negative, as adding it does
+    // not, whether the message writes the amount or a call gives it.
+    // Slots: `$n`, `$s`.
+    for (source, shown) in [
+        ("{$n :offset subtract=0}", "-0"),
+        ("{$n :offset subtract=$s}", "-0"),
+        ("{$n :offset add=0}", "0"),
+        ("{$n :offset add=$s}", "0"),
+    ] {
+        assert_eq!(
+            formats(source, None, "en", &[json!([-0.0, 0])]),
+            [isolated(shown)],
+            "{source}"
+        );
+    }
 }
 
 #[test]

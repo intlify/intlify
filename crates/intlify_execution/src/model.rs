@@ -506,10 +506,10 @@ pub struct NumberOptions {
     pub rounding_increment: Option<u16>,
     /// `roundingMode`.
     pub rounding_mode: Option<RoundingMode>,
-    /// What a literal `add` adds to the value, or a literal `subtract`
-    /// subtracts as a negative amount. It is applied to the value where
-    /// `:offset` annotates it, and is not carried to later annotations.
-    pub offset: Option<i16>,
+    /// A literal `add` or `subtract` of `:offset`. It is applied to the
+    /// value where `:offset` annotates it, and is not carried to later
+    /// annotations.
+    pub offset: Option<Offset>,
     /// `currency`: an ISO 4217 code of three letters, in capitals.
     pub currency: Option<String>,
     /// `currencySign`.
@@ -589,6 +589,16 @@ impl CurrencyDisplay {
             Self::Name => "name",
         }
     }
+}
+
+/// A literal `add` or `subtract` of `:offset`, by how much: subtracting
+/// zero keeps a negative zero negative, as adding zero does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Offset {
+    /// `add`: adds this amount.
+    Add(u8),
+    /// `subtract`: subtracts this amount.
+    Subtract(u8),
 }
 
 /// The `fractionDigits` option of `:currency`.
