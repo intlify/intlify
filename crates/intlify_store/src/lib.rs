@@ -786,6 +786,46 @@ mod tests {
     }
 
     #[test]
+    fn a_candidate_keeps_the_function_and_the_meaning_its_source_gives_a_value() {
+        let share = vec!["share".to_owned()];
+        assert!(validate_candidate(
+            &owner(),
+            "{$share :percent} off",
+            &share,
+            &[Kind::Number],
+            "{$share :percent maximumFractionDigits=1} 引き"
+        )
+        .is_ok());
+        assert_eq!(
+            validate_candidate(
+                &owner(),
+                "{$share :percent} off",
+                &share,
+                &[Kind::Number],
+                "{$share :number} 引き"
+            ),
+            Err(CandidateFailure::Unsupported(Unsupported::FunctionOf {
+                name: "share".to_owned(),
+                function: "number".to_owned(),
+            }))
+        );
+        let n = vec!["n".to_owned()];
+        assert_eq!(
+            validate_candidate(
+                &owner(),
+                "{$n :currency currency=USD}",
+                &n,
+                &[Kind::Number],
+                "{$n :currency currency=JPY}"
+            ),
+            Err(CandidateFailure::Unsupported(Unsupported::MeaningOption {
+                name: "n".to_owned(),
+                option: "currency".to_owned(),
+            }))
+        );
+    }
+
+    #[test]
     fn a_candidate_keeps_the_kinds_its_source_fixes() {
         // The source: `.input {$count :number}`, `.match $count`, `one`, `*`.
         let count = vec!["count".to_owned()];

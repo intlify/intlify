@@ -17,7 +17,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:aadb6832ab9eb02b31ec47c58b4d556165ad782e42c125c8660b30a1c7b1a012"
+      "integrityDigest": "sha256:27362054796cf4fccd71fd13b5827a3c5e317bac99446ed145c5ab6f3492bc5c"
     },
     "inventory": {
       "kind": "authoring-inventory",
@@ -26,7 +26,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:2b1e92a51b1ef02e6e744b7e55a61bacf8f700c2c7c980702c58660077bf5e8e"
+      "integrityDigest": "sha256:8dc1f2008d3b146fca75c5eee8ca822759d696d044fc7e4fcc3ecf800e888bfe"
     },
     "decisions": [
       {
@@ -36,7 +36,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "252f2fd218b881357965e2d68d8b7a88"
+          "value": "db3b75732e1e02d3e663264aebc89514"
         },
         "to": {
           "source": {
@@ -44,18 +44,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.members.ts",
-            "revision": "0da46609947c454d",
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "971",
-            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
           },
           "range": {
-            "start": "936",
-            "end": "957"
+            "start": "1140",
+            "end": "1167"
           },
           "role": "intent-literal"
         },
@@ -70,7 +70,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "f07dcf69149ed3c998240903d8e15aea"
+          "value": "e3d98dedf48f48a53b8ea84bdb37ecd5"
         },
         "to": {
           "source": {
@@ -78,20 +78,54 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.members.ts",
-            "revision": "0da46609947c454d",
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "971",
-            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
           },
           "range": {
-            "start": "214",
-            "end": "354"
+            "start": "261",
+            "end": "578"
           },
           "role": "mf2-declaration"
+        },
+        "basis": {
+          "kind": "confirmed-new"
+        }
+      },
+      {
+        "kind": "allocate",
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "f60027814b43da1d4642b99be8f620f4"
+        },
+        "to": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1207",
+            "end": "1233"
+          },
+          "role": "intent-literal"
         },
         "basis": {
           "kind": "confirmed-new"
@@ -100,5 +134,5 @@
     ],
     "lineageLinks": []
   },
-  "integrityDigest": "sha256:2af5b82061a4cc907bc5d8b0e6213abb6ff3155575b166765e6a3f95dc37d55e"
+  "integrityDigest": "sha256:deee7e7a3d95c323c5c9efabca9ba37a38f1d8cd64bd4fc53bfdd445bf8cd338"
 }

@@ -9,11 +9,15 @@
 pub enum Kind {
     /// A string, which `:string` takes.
     Text,
-    /// A finite number, which `:number` and `:integer` take.
+    /// A finite number, which `:number`, `:integer`, `:percent`, `:offset`,
+    /// and `:currency` with a `currency` option take.
     Number,
     /// A string or a finite number, which a placeholder without an
     /// annotation formats by its type.
     TextOrNumber,
+    /// An amount of money: a finite number with its currency, which
+    /// `:currency` without a `currency` option takes.
+    Amount,
 }
 
 impl Kind {
@@ -24,6 +28,7 @@ impl Kind {
             Self::Text => "text",
             Self::Number => "number",
             Self::TextOrNumber => "text-or-number",
+            Self::Amount => "amount",
         }
     }
 }
@@ -150,6 +155,26 @@ pub enum OptionName {
     UseGrouping,
     /// `signDisplay`.
     SignDisplay,
+    /// `trailingZeroDisplay`.
+    TrailingZeroDisplay,
+    /// `roundingPriority`.
+    RoundingPriority,
+    /// `roundingIncrement`.
+    RoundingIncrement,
+    /// `roundingMode`.
+    RoundingMode,
+    /// `add` of `:offset`.
+    Add,
+    /// `subtract` of `:offset`.
+    Subtract,
+    /// `currency` of `:currency`.
+    Currency,
+    /// `currencySign`.
+    CurrencySign,
+    /// `currencyDisplay`.
+    CurrencyDisplay,
+    /// `fractionDigits` of `:currency`.
+    FractionDigits,
     /// `u:dir`.
     Direction,
     /// `u:id`.
@@ -158,7 +183,7 @@ pub enum OptionName {
 
 impl OptionName {
     /// Every option a variable may set.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 19] = [
         Self::MinimumIntegerDigits,
         Self::MinimumFractionDigits,
         Self::MaximumFractionDigits,
@@ -166,6 +191,16 @@ impl OptionName {
         Self::MaximumSignificantDigits,
         Self::UseGrouping,
         Self::SignDisplay,
+        Self::TrailingZeroDisplay,
+        Self::RoundingPriority,
+        Self::RoundingIncrement,
+        Self::RoundingMode,
+        Self::Add,
+        Self::Subtract,
+        Self::Currency,
+        Self::CurrencySign,
+        Self::CurrencyDisplay,
+        Self::FractionDigits,
         Self::Direction,
         Self::Id,
     ];
@@ -181,6 +216,16 @@ impl OptionName {
             Self::MaximumSignificantDigits => "maximumSignificantDigits",
             Self::UseGrouping => "useGrouping",
             Self::SignDisplay => "signDisplay",
+            Self::TrailingZeroDisplay => "trailingZeroDisplay",
+            Self::RoundingPriority => "roundingPriority",
+            Self::RoundingIncrement => "roundingIncrement",
+            Self::RoundingMode => "roundingMode",
+            Self::Add => "add",
+            Self::Subtract => "subtract",
+            Self::Currency => "currency",
+            Self::CurrencySign => "currencySign",
+            Self::CurrencyDisplay => "currencyDisplay",
+            Self::FractionDigits => "fractionDigits",
             Self::Direction => "u:dir",
             Self::Id => "u:id",
         }
@@ -410,6 +455,13 @@ pub enum Function {
     Number,
     /// `:integer`: the value truncated toward zero.
     Integer,
+    /// `:percent`: the value a hundred times over, as a percent, which
+    /// selects by plural rules on that value.
+    Percent,
+    /// `:offset`: the value with a small integer added or subtracted.
+    Offset,
+    /// `:currency`: an amount, or a number in the currency an option names.
+    Currency,
 }
 
 impl Function {
@@ -419,6 +471,9 @@ impl Function {
         match self {
             Self::Number => "number",
             Self::Integer => "integer",
+            Self::Percent => "percent",
+            Self::Offset => "offset",
+            Self::Currency => "currency",
         }
     }
 }
@@ -443,7 +498,122 @@ pub struct NumberOptions {
     pub use_grouping: Option<Grouping>,
     /// `signDisplay`.
     pub sign_display: Option<SignDisplay>,
+    /// `trailingZeroDisplay`.
+    pub trailing_zero_display: Option<TrailingZeroDisplay>,
+    /// `roundingPriority`.
+    pub rounding_priority: Option<RoundingPriority>,
+    /// `roundingIncrement`, one of [`ROUNDING_INCREMENTS`].
+    pub rounding_increment: Option<u16>,
+    /// `roundingMode`.
+    pub rounding_mode: Option<RoundingMode>,
+    /// A literal `add` or `subtract` of `:offset`. It is applied to the
+    /// value where `:offset` annotates it, and is not carried to later
+    /// annotations.
+    pub offset: Option<Offset>,
+    /// `currency`: an ISO 4217 code of three letters, in capitals.
+    pub currency: Option<String>,
+    /// `currencySign`.
+    pub currency_sign: Option<CurrencySign>,
+    /// `currencyDisplay`.
+    pub currency_display: Option<CurrencyDisplay>,
+    /// `fractionDigits` of `:currency`: the currency's own, or this many.
+    pub fraction_digits: Option<FractionDigits>,
 }
+
+impl NumberOptions {
+    /// The minimum and maximum fraction digits `function` formats with under
+    /// these options: `:integer` none beyond the minimum, and `:currency`
+    /// both from its `fractionDigits`, or the currency's own for `auto`, in
+    /// place of those it took from the value it annotates.
+    #[must_use]
+    pub const fn fraction_bounds(&self, function: Function) -> (Option<u8>, Option<u8>) {
+        match (function, self.fraction_digits) {
+            (Function::Integer, _) => (self.minimum_fraction_digits, Some(0)),
+            (Function::Currency, Some(FractionDigits::Digits(digits))) => {
+                (Some(digits), Some(digits))
+            }
+            (Function::Currency, Some(FractionDigits::Auto)) => (None, None),
+            _ => (self.minimum_fraction_digits, self.maximum_fraction_digits),
+        }
+    }
+}
+
+/// The `currencySign` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CurrencySign {
+    /// `standard`: a minus sign for a negative amount.
+    Standard,
+    /// `accounting`: the locale's accounting form, such as parentheses.
+    Accounting,
+}
+
+impl CurrencySign {
+    /// Every value.
+    pub const ALL: [Self; 2] = [Self::Standard, Self::Accounting];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Accounting => "accounting",
+        }
+    }
+}
+
+/// The `currencyDisplay` option, but for `never`, which the Web targets do
+/// not represent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CurrencyDisplay {
+    /// `symbol`: the currency's symbol, the default.
+    Symbol,
+    /// `narrowSymbol`: its narrow symbol.
+    NarrowSymbol,
+    /// `code`: its code.
+    Code,
+    /// `name`: its name.
+    Name,
+}
+
+impl CurrencyDisplay {
+    /// Every value.
+    pub const ALL: [Self; 4] = [Self::Symbol, Self::NarrowSymbol, Self::Code, Self::Name];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Symbol => "symbol",
+            Self::NarrowSymbol => "narrowSymbol",
+            Self::Code => "code",
+            Self::Name => "name",
+        }
+    }
+}
+
+/// A literal `add` or `subtract` of `:offset`, by how much: subtracting
+/// zero keeps a negative zero negative, as adding zero does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Offset {
+    /// `add`: adds this amount.
+    Add(u8),
+    /// `subtract`: subtracts this amount.
+    Subtract(u8),
+}
+
+/// The `fractionDigits` option of `:currency`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FractionDigits {
+    /// `auto`: the digits the currency uses.
+    Auto,
+    /// Exactly this many digits.
+    Digits(u8),
+}
+
+/// The values `roundingIncrement` takes.
+pub const ROUNDING_INCREMENTS: [u16; 15] = [
+    1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
+];
 
 /// The `select` option: which rules a selector matches category keys by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -524,6 +694,110 @@ impl SignDisplay {
     }
 }
 
+/// The `trailingZeroDisplay` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TrailingZeroDisplay {
+    /// `auto`: the fraction digits the other options ask for.
+    Auto,
+    /// `stripIfInteger`: no fraction digits for a value that has none.
+    StripIfInteger,
+}
+
+impl TrailingZeroDisplay {
+    /// Every value.
+    pub const ALL: [Self; 2] = [Self::Auto, Self::StripIfInteger];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::StripIfInteger => "stripIfInteger",
+        }
+    }
+}
+
+/// The `roundingPriority` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoundingPriority {
+    /// `auto`: significant digits when they are set, fraction digits
+    /// otherwise.
+    Auto,
+    /// `morePrecision`: whichever of the two keeps more digits.
+    MorePrecision,
+    /// `lessPrecision`: whichever of the two keeps fewer digits.
+    LessPrecision,
+}
+
+impl RoundingPriority {
+    /// Every value.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::MorePrecision, Self::LessPrecision];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::MorePrecision => "morePrecision",
+            Self::LessPrecision => "lessPrecision",
+        }
+    }
+}
+
+/// The `roundingMode` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoundingMode {
+    /// `ceil`: toward positive infinity.
+    Ceil,
+    /// `floor`: toward negative infinity.
+    Floor,
+    /// `expand`: away from zero.
+    Expand,
+    /// `trunc`: toward zero.
+    Trunc,
+    /// `halfCeil`: to the nearest, ties toward positive infinity.
+    HalfCeil,
+    /// `halfFloor`: to the nearest, ties toward negative infinity.
+    HalfFloor,
+    /// `halfExpand`: to the nearest, ties away from zero, the default.
+    HalfExpand,
+    /// `halfTrunc`: to the nearest, ties toward zero.
+    HalfTrunc,
+    /// `halfEven`: to the nearest, ties to an even digit.
+    HalfEven,
+}
+
+impl RoundingMode {
+    /// Every value.
+    pub const ALL: [Self; 9] = [
+        Self::Ceil,
+        Self::Floor,
+        Self::Expand,
+        Self::Trunc,
+        Self::HalfCeil,
+        Self::HalfFloor,
+        Self::HalfExpand,
+        Self::HalfTrunc,
+        Self::HalfEven,
+    ];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ceil => "ceil",
+            Self::Floor => "floor",
+            Self::Expand => "expand",
+            Self::Trunc => "trunc",
+            Self::HalfCeil => "halfCeil",
+            Self::HalfFloor => "halfFloor",
+            Self::HalfExpand => "halfExpand",
+            Self::HalfTrunc => "halfTrunc",
+            Self::HalfEven => "halfEven",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -549,8 +823,13 @@ mod tests {
             ["text", "number", "text-or-number"]
         );
         assert_eq!(
-            [Function::Number.as_str(), Function::Integer.as_str()],
-            ["number", "integer"]
+            [
+                Function::Number.as_str(),
+                Function::Integer.as_str(),
+                Function::Percent.as_str(),
+                Function::Offset.as_str()
+            ],
+            ["number", "integer", "percent", "offset"]
         );
         assert_eq!(
             [
@@ -617,5 +896,38 @@ mod tests {
         ] {
             assert!(!with(options).integer_keys_apply());
         }
+    }
+
+    #[test]
+    fn fraction_bounds_are_those_the_function_formats_with() {
+        let options = NumberOptions {
+            minimum_fraction_digits: Some(1),
+            maximum_fraction_digits: Some(3),
+            ..NumberOptions::default()
+        };
+        assert_eq!(
+            options.fraction_bounds(Function::Number),
+            (Some(1), Some(3))
+        );
+        assert_eq!(
+            options.fraction_bounds(Function::Integer),
+            (Some(1), Some(0))
+        );
+        assert_eq!(
+            options.fraction_bounds(Function::Currency),
+            (Some(1), Some(3))
+        );
+        let digits = |fraction_digits| NumberOptions {
+            fraction_digits: Some(fraction_digits),
+            ..options.clone()
+        };
+        assert_eq!(
+            digits(FractionDigits::Digits(2)).fraction_bounds(Function::Currency),
+            (Some(2), Some(2))
+        );
+        assert_eq!(
+            digits(FractionDigits::Auto).fraction_bounds(Function::Currency),
+            (None, None)
+        );
     }
 }

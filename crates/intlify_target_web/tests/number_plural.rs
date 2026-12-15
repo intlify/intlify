@@ -1340,3 +1340,470 @@ fn options_an_application_adds_to_object_prototype_after_the_modules_load_never_
         call_options_outcomes()
     );
 }
+
+#[test]
+fn rounding_options_round_as_intl_does() {
+    assert_eq!(
+        formats(
+            "{$n :number roundingMode=floor maximumFractionDigits=0}",
+            None,
+            "en",
+            &[json!([1.9]), json!([-1.1])]
+        ),
+        [isolated("1"), isolated("-2")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :number trailingZeroDisplay=stripIfInteger minimumFractionDigits=2}",
+            None,
+            "en",
+            &[json!([5]), json!([5.1])]
+        ),
+        [isolated("5"), isolated("5.10")]
+    );
+    // A rounding increment without fraction digits rounds to integers, as
+    // ECMA-402 now defaults the maximum to the minimum.
+    assert_eq!(
+        formats(
+            "{$n :number roundingIncrement=5}",
+            None,
+            "en",
+            &[json!([7]), json!([8])]
+        ),
+        [isolated("5"), isolated("10")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :number roundingIncrement=25 minimumFractionDigits=2}",
+            None,
+            "en",
+            &[json!([7.13])]
+        ),
+        [isolated("7.25")]
+    );
+}
+
+#[test]
+fn a_selector_finds_the_category_of_the_rounded_value() {
+    // 1 rounds to 0, which is not `one` in English; an integer key matches
+    // the value as it is.
+    let source =
+        ".input {$n :number roundingIncrement=5}\n.match $n\none {{one {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(source, None, "en", &[json!([1]), json!([6])]),
+        [
+            format!("other {}", isolated("0")),
+            format!("other {}", isolated("5"))
+        ]
+    );
+    let exact =
+        ".input {$n :number roundingIncrement=5}\n.match $n\n1 {{exactly {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(exact, None, "en", &[json!([1])]),
+        [format!("exactly {}", isolated("0"))]
+    );
+}
+
+#[test]
+fn rounding_options_a_call_gives_are_checked() {
+    // Slots: `$i`, `$m`, `$n`.
+    let source = "{$n :number roundingMode=$m roundingIncrement=$i}";
+    assert_eq!(
+        outcomes(
+            source,
+            &["[5, 'floor', 9]", "['25', 'ceil', 1]", "[3, 'halfUp', 9]"],
+            ""
+        ),
+        json!([
+            [isolated("5"), []],
+            [isolated("25"), []],
+            [isolated("9"), [["bad-option", 1], ["bad-option", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn options_a_call_gives_that_intl_refuses_together_are_a_bad_option() {
+    // Slots: `$d`, `$n`. Significant digits cannot round to an increment,
+    // so the number is formatted with the options the message writes, and
+    // each expression that uses them names the value it reads.
+    let source = "{$n :number roundingIncrement=5 maximumSignificantDigits=$d}";
+    assert_eq!(
+        outcomes(source, &["[2, 7]"], ""),
+        json!([[isolated("5"), [["bad-option", 1]]]])
+    );
+    let selector = ".input {$n :number roundingIncrement=5 maximumSignificantDigits=$d}\n.match $n\none {{one}}\n* {{other {$n}}}";
+    assert_eq!(
+        outcomes(selector, &["[2, 7]"], ""),
+        json!([[
+            format!("other {}", isolated("5")),
+            [["bad-option", 1], ["bad-option", 1]]
+        ]])
+    );
+}
+
+#[test]
+fn options_a_call_gives_that_intl_refuses_keep_no_integer_key_from_matching() {
+    // Slots: `$d`, `$n`. The category is found without the refused digits,
+    // and so is whether an integer key matches.
+    let refused = ".input {$n :number roundingIncrement=5 minimumSignificantDigits=$d}\n.match $n\n1 {{exactly one}}\n* {{other}}";
+    assert_eq!(
+        outcomes(refused, &["[2, 1]"], ""),
+        json!([["exactly one", [["bad-option", 1]]]])
+    );
+    // Taken, they keep integer keys from matching.
+    let taken = ".input {$n :number maximumSignificantDigits=$d}\n.match $n\n1 {{exactly one}}\none {{one}}\n* {{other}}";
+    assert_eq!(outcomes(taken, &["[2, 1]"], ""), json!([["one", []]]));
+}
+
+/// An engine that knows nothing of `roundingMode` or `useGrouping`'s
+/// keywords: it drops the one, reads the other as a boolean, and lists
+/// neither as given in its resolved options.
+const OLD_ENGINE: &str = "const Original = Intl.NumberFormat\n\
+                          const resolved = Original.prototype.resolvedOptions\n\
+                          Original.prototype.resolvedOptions = function () {\n\
+                            const options = resolved.call(this)\n\
+                            delete options.roundingMode\n\
+                            options.useGrouping = options.useGrouping !== false\n\
+                            return options\n\
+                          }\n\
+                          Intl.NumberFormat = function (locale, options) {\n\
+                            const given = { ...options }\n\
+                            delete given.roundingMode\n\
+                            if (typeof given.useGrouping === 'string') given.useGrouping = true\n\
+                            return new Original(locale, given)\n\
+                          }\n\
+                          Intl.NumberFormat.prototype = Original.prototype\n";
+
+#[test]
+fn an_option_the_engine_ignores_is_an_unsupported_operation_at_each_call() {
+    let source = "{$n :number roundingMode=floor maximumFractionDigits=0}";
+    assert_eq!(
+        outcomes(source, &["[1.9]", "[2.9]"], ""),
+        json!([[isolated("1"), []], [isolated("2"), []]])
+    );
+    // The engine rounds as it does by default, and each call says so.
+    assert_eq!(
+        outcomes(source, &["[1.9]", "[2.9]"], OLD_ENGINE),
+        json!([
+            [isolated("2"), [["unsupported-operation", 0]]],
+            [isolated("3"), [["unsupported-operation", 0]]],
+        ])
+    );
+    assert_eq!(
+        outcomes("{$n :number useGrouping=min2}", &["[1234]"], OLD_ENGINE),
+        json!([[isolated("1,234"), [["unsupported-operation", 0]]]])
+    );
+    // A keyword the old engine reads as its own boolean is not reported.
+    assert_eq!(
+        outcomes("{$n :number useGrouping=never}", &["[1234]"], OLD_ENGINE),
+        json!([[isolated("1234"), []]])
+    );
+}
+
+#[test]
+fn percent_formats_the_value_a_hundred_times_over() {
+    assert_eq!(
+        formats(
+            "{$n :percent}",
+            None,
+            "en",
+            &[json!([0.5]), json!([0.29]), json!([1.234])]
+        ),
+        [isolated("50%"), isolated("29%"), isolated("123%")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :percent maximumFractionDigits=1}",
+            None,
+            "en",
+            &[json!([0.1234])]
+        ),
+        [isolated("12.3%")]
+    );
+    // Slots: `$d`, `$n`.
+    assert_eq!(
+        outcomes("{$n :percent minimumFractionDigits=$d}", &["[2, 0.5]"], ""),
+        json!([[isolated("50.00%"), []]])
+    );
+}
+
+#[test]
+fn percent_selects_on_the_value_a_hundred_times_over_in_decimal() {
+    let source = ".input {$n :percent}\n.match $n\n1 {{one percent}}\n100 {{all}}\none {{one {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(
+            source,
+            None,
+            "en",
+            &[json!([0.01]), json!([1]), json!([0.29]), json!([0.009])]
+        ),
+        [
+            "one percent".to_owned(),
+            "all".to_owned(),
+            // 0.29 is 29 in decimal, not 28.999999999999996.
+            format!("other {}", isolated("29%")),
+            // 0.9 rounds to 1 under the default of no fraction digits.
+            format!("one {}", isolated("1%")),
+        ]
+    );
+    // An integer key matches the decimal value: 0.29 matches 29, and 0.295,
+    // which is 29.5, matches none.
+    let exact = ".input {$n :percent}\n.match $n\n29 {{twenty-nine}}\n* {{other}}";
+    assert_eq!(
+        formats(
+            exact,
+            None,
+            "en",
+            &[json!([0.29]), json!([0.07]), json!([0.295])]
+        ),
+        ["twenty-nine", "other", "other"]
+    );
+    // The key is found from the decimal digits, which a large value does not
+    // keep once read back in binary, and keeps a negative value's sign.
+    let large = ".input {$n :percent}\n.match $n\n100000000000000010 {{decimal}}\n100000000000000016 {{binary}}\n-29 {{negative}}\n* {{other}}";
+    assert_eq!(
+        formats(
+            large,
+            None,
+            "en",
+            &[
+                json!([1_000_000_000_000_000.1]),
+                json!([-0.29]),
+                json!([1.5e-7])
+            ]
+        ),
+        ["decimal", "negative", "other"]
+    );
+    // So it is under options a call gives. Slots: `$n`, `$s`.
+    let given = ".input {$n :percent signDisplay=$s}\n.match $n\n29 {{twenty-nine}}\n* {{other}}";
+    assert_eq!(
+        formats(
+            given,
+            None,
+            "en",
+            &[json!([0.29, "auto"]), json!([0.07, "auto"])]
+        ),
+        ["twenty-nine", "other"]
+    );
+    // An ordinal `select` of the value it annotates is discarded.
+    let ordinal = ".input {$n :number select=ordinal}\n.local $p = {$n :percent}\n.match $p\none {{one}}\ntwo {{two}}\n* {{other}}";
+    assert_eq!(
+        formats(ordinal, None, "en", &[json!([0.01]), json!([0.02])]),
+        ["one", "other"]
+    );
+}
+
+#[test]
+fn offset_adds_or_subtracts_before_it_formats() {
+    assert_eq!(
+        formats("{$n :offset add=1}", None, "en", &[json!([41])]),
+        [isolated("42")]
+    );
+    assert_eq!(
+        formats("{$n :offset subtract=1}", None, "en", &[json!([41])]),
+        [isolated("40")]
+    );
+    // The amount is not carried: the value is shifted once.
+    assert_eq!(
+        formats(
+            ".local $o = {$n :offset add=2}\n{{{$o} {$o :number}}}",
+            None,
+            "en",
+            &[json!([40])]
+        ),
+        [format!("{} {}", isolated("42"), isolated("42"))]
+    );
+    // Subtracting zero keeps a negative zero negative, as adding it does
+    // not, whether the message writes the amount or a call gives it.
+    // Slots: `$n`, `$s`.
+    for (source, shown) in [
+        ("{$n :offset subtract=0}", "-0"),
+        ("{$n :offset subtract=$s}", "-0"),
+        ("{$n :offset add=0}", "0"),
+        ("{$n :offset add=$s}", "0"),
+    ] {
+        assert_eq!(
+            formats(source, None, "en", &[json!([-0.0, 0])]),
+            [isolated(shown)],
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn offset_selects_on_the_shifted_value_as_mf2_shows() {
+    // Slots: `$like_count`, `$name`.
+    let source = ".input {$like_count :integer}\n.local $others_count = {$like_count :offset subtract=1}\n.match $like_count $others_count\n0 * {{Your post has no likes.}}\n1 * {{{$name} liked your post.}}\n* one {{{$name} and {$others_count} other user liked your post.}}\n* * {{{$name} and {$others_count} other users liked your post.}}";
+    assert_eq!(
+        formats(
+            source,
+            None,
+            "en",
+            &[
+                json!([0, "Ada"]),
+                json!([1, "Ada"]),
+                json!([2, "Ada"]),
+                json!([3, "Ada"])
+            ]
+        ),
+        [
+            "Your post has no likes.".to_owned(),
+            format!("{} liked your post.", isolated("Ada")),
+            format!(
+                "{} and {} other user liked your post.",
+                isolated("Ada"),
+                isolated("1")
+            ),
+            format!(
+                "{} and {} other users liked your post.",
+                isolated("Ada"),
+                isolated("2")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_amount_a_call_gives_that_does_not_fit_makes_the_offset_a_fallback_value() {
+    // Slots: `$a`, `$n`.
+    assert_eq!(
+        outcomes(
+            "{$n :offset add=$a}",
+            &["[1, 41]", "['x', 41]", "[undefined, 41]", "[1, undefined]"],
+            ""
+        ),
+        json!([
+            [isolated("42"), []],
+            [isolated("{$n}"), [["bad-option", 0]]],
+            [
+                isolated("{$n}"),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+            // The amount is not read when the value failed.
+            [isolated("{$n}"), [["unresolved-variable", 1]]],
+        ])
+    );
+    // Slots: `$n`, `$s`. A declaration that does not resolve leaves its
+    // selector the catch-all.
+    let selector = ".input {$n :integer}\n.local $o = {$n :offset subtract=$s}\n.match $o\none {{one}}\n* {{other {$o}}}";
+    assert_eq!(
+        outcomes(selector, &["[2, 1]", "[2, 'x']"], ""),
+        json!([
+            ["one", []],
+            [
+                format!("other {}", isolated("{$o}")),
+                [["bad-option", 1], ["bad-selector", 0]]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn currency_formats_an_amount_in_its_own_currency() {
+    let source = "{$price :currency}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "[{ value: 5, currency: 'USD' }]",
+                "[{ value: 1234.5, currency: 'JPY' }]",
+                "[undefined]",
+                "[null]"
+            ],
+            ""
+        ),
+        json!([
+            [isolated("$5.00"), []],
+            [isolated("¥1,235"), []],
+            [isolated("{$price}"), [["unresolved-variable", 0]]],
+            [isolated("{$price}"), [["bad-operand", 0]]],
+        ])
+    );
+    assert_eq!(
+        outcomes(
+            "{$price :currency currencySign=accounting}",
+            &["[{ value: -5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("($5.00)"), []]])
+    );
+    assert_eq!(
+        outcomes(
+            "{$price :currency trailingZeroDisplay=stripIfInteger}",
+            &["[{ value: 5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("$5"), []]])
+    );
+}
+
+#[test]
+fn currency_formats_a_number_in_the_currency_an_option_names() {
+    assert_eq!(
+        formats("{$n :currency currency=eur}", None, "en", &[json!([5])]),
+        [isolated("€5.00")]
+    );
+    // Slots: `$code`, `$n`. A number without a currency is a bad operand.
+    assert_eq!(
+        outcomes(
+            "{$n :currency currency=$code}",
+            &["['eur', 5]", "['euro', 5]", "[undefined, 5]"],
+            ""
+        ),
+        json!([
+            [isolated("€5.00"), []],
+            [isolated("{$n}"), [["bad-option", 0], ["bad-operand", 1]]],
+            [
+                isolated("{$n}"),
+                [
+                    ["unresolved-variable", 0],
+                    ["bad-option", 0],
+                    ["bad-operand", 1]
+                ]
+            ],
+        ])
+    );
+    // Slots: `$code`, `$n`, `$p`. Options a call gives that `Intl` refuses
+    // together leave the currency it gives, which fits.
+    assert_eq!(
+        outcomes(
+            "{$n :currency currency=$code roundingIncrement=5 roundingPriority=$p}",
+            &["['USD', 7, 'morePrecision']"],
+            ""
+        ),
+        json!([[isolated("$7.00"), [["bad-option", 1]]]])
+    );
+}
+
+#[test]
+fn fraction_digits_set_both_or_leave_both_to_the_currency() {
+    assert_eq!(
+        outcomes(
+            "{$price :currency fractionDigits=0}",
+            &["[{ value: 5.5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("$6"), []]])
+    );
+    // Slots: `$d`, `$price`.
+    assert_eq!(
+        outcomes(
+            "{$price :currency fractionDigits=$d}",
+            &[
+                "[1, { value: 5.5, currency: 'USD' }]",
+                "[3, { value: 5.5, currency: 'USD' }]",
+                "['auto', { value: 5.5, currency: 'USD' }]",
+                "['many', { value: 5.5, currency: 'USD' }]"
+            ],
+            ""
+        ),
+        json!([
+            [isolated("$5.5"), []],
+            // Both digits are set: three, though USD writes two.
+            [isolated("$5.500"), []],
+            [isolated("$5.50"), []],
+            [isolated("$5.50"), [["bad-option", 0]]],
+        ])
+    );
+}

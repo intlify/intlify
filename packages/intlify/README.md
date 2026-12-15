@@ -53,6 +53,33 @@ member.textContent = intent(memberRole, { name, role })
 
 A translation may choose by other keys, or not choose at all, but `:string` stays: a parameter the source formats as text takes no numeric function, and one it formats as a number takes no `:string`. A parameter the source leaves unannotated may take either; `intlify import` takes a translation that formats it as a number, and warns, since a call may give it text. The build checks the Store's translations again, as a Store can be edited by hand: it stops at one `intlify import` would refuse, and gives the same warning, as [Warnings](#warnings) describes.
 
+## Percents, offsets, and amounts
+
+`:percent` writes a number a hundred times over, as a percent, and selects by plural rules on that value: `{$discount :percent}` writes `0.15` as `15%`, with no fraction digits unless an option asks for them. `:offset` adds or subtracts a small integer, `add` or `subtract`, exactly one of them, before it formats and selects; it counts the others besides one named person:
+
+```ts
+const viewers = mf2`.input {$count :integer}
+.local $others = {$count :offset subtract=1}
+.match $count $others
+0 * {{No one is viewing this invoice.}}
+1 * {{{$name} is viewing this invoice.}}
+* one {{{$name} and {$others} other person are viewing this invoice.}}
+* * {{{$name} and {$others} other people are viewing this invoice.}}`
+```
+
+`:currency` writes money. Without a `currency` option it takes an `Amount`, a plain object with a finite `value` and a three-letter `currency`, which the binding reads once; with one, such as `currency=EUR` or `currency=$code`, it takes a number. It does not select, and `currencyDisplay=never` is not supported. `fractionDigits` sets how many fraction digits it writes, or leaves them to the currency with `auto`:
+
+```ts
+import type { Amount } from 'intlify'
+
+const price: Amount = { value: 1234.5, currency: 'USD' }
+total.textContent = intent('Price: {$price :currency}', { price })
+```
+
+A translation keeps the function its source gives each of these parameters, and the options that fix what a value means: the amount `:offset` adds or subtracts, and the currency of `:currency`. `intlify import` refuses a translation that changes them.
+
+`:number`, `:percent`, and `:currency` also take `roundingMode`, `roundingPriority`, `trailingZeroDisplay`, and, but for `:percent`, `roundingIncrement`. A rounding increment rounds to one number of fraction digits, so the build stops where it is written with significant digits or two numbers of fraction digits. An engine too old to know an option ignores it instead of refusing it: each call through that format then reports an `unsupported-operation` failure, and the value is written as the engine writes it.
+
 ## When a value fails
 
 A value a message cannot take fails the expressions that read it: `undefined` or `null` for a name the call gives, or a value of another kind, such as a string where the message formats a number. What a call does then is chosen when the Localizer is created:

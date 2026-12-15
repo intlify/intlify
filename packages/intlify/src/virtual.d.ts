@@ -16,14 +16,20 @@ declare module 'virtual:intlify/locales' {
     /** Each message's canonical parameter names, in handle order. */
     readonly parameters: readonly (readonly string[])[]
     /** The kind of each of those parameters. */
-    readonly kinds: readonly (readonly ('text' | 'number' | 'text-or-number')[])[]
+    readonly kinds: readonly (readonly ('text' | 'number' | 'text-or-number' | 'amount')[])[]
     /**
      * Each message's formatting function, in handle order: it takes the
-     * call's values in slot order and a context it records value failures
-     * through.
+     * call's values in slot order, an amount as its number and currency
+     * code, and a context it records value failures through.
      */
     readonly messages: readonly ((
-      slots: readonly (string | number | null | undefined)[],
+      slots: readonly (
+        | string
+        | number
+        | { readonly value: number; readonly currency: string }
+        | null
+        | undefined
+      )[],
       context: {
         readonly fail: (
           type:

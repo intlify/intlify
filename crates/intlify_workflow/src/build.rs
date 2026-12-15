@@ -252,11 +252,11 @@ impl fmt::Display for BuildFailure {
             },
             Self::MixedKinds(mixed) => write!(
                 f,
-                "a use cannot be built:\n  {}: ${} is {} in one message it may show and {} in another; annotate it alike in each",
+                "a use cannot be built:\n  {}: ${} takes {} in one message it may show and {} in another; annotate it alike in each",
                 mixed.place,
                 mixed.parameter,
-                annotated(mixed.kinds[0]),
-                annotated(mixed.kinds[1])
+                taken(mixed.kinds[0]),
+                taken(mixed.kinds[1])
             ),
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
@@ -573,12 +573,14 @@ fn message_kinds(
         .collect()
 }
 
-/// How a source message annotates a parameter of `kind`.
-fn annotated(kind: Kind) -> &'static str {
+/// What a source message takes for a parameter of `kind`, whichever of
+/// the functions that fix the kind it applies.
+const fn taken(kind: Kind) -> &'static str {
     match kind {
-        Kind::Text => "annotated with :string",
-        Kind::Number => "annotated with :number or :integer",
-        Kind::TextOrNumber => "left unannotated",
+        Kind::Text => "text",
+        Kind::Number => "a number",
+        Kind::TextOrNumber => "text or a number",
+        Kind::Amount => "an amount",
     }
 }
 
@@ -1120,8 +1122,30 @@ mod tests {
         assert_eq!(
             failure.to_string(),
             "a use cannot be built:\n  src/app.ts:13:23  intent(name ? greeting : count, { name }): \
-             $name is left unannotated in one message it may show and annotated with :number or \
-             :integer in another; annotate it alike in each"
+             $name takes text or a number in one message it may show and a number in another; \
+             annotate it alike in each"
+        );
+    }
+
+    #[test]
+    fn a_choice_between_an_amount_and_a_percent_names_the_kinds_they_take() {
+        let app = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name :currency}!`\nconst share = mf2`{$name :percent} off`\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(name ? greeting : share, { name })",
+            );
+        let (_dir, config) = project(&app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            failure.to_string().ends_with(
+                "$name takes an amount in one message it may show and a number in another; \
+                 annotate it alike in each"
+            ),
+            "{failure}"
         );
     }
 
@@ -1140,8 +1164,8 @@ mod tests {
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         assert!(
             failure.to_string().ends_with(
-                "$name is left unannotated in one message it may show and annotated with \
-                 :string in another; annotate it alike in each"
+                "$name takes text or a number in one message it may show and text in another; \
+                 annotate it alike in each"
             ),
             "{failure}"
         );

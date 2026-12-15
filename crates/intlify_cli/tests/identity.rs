@@ -117,11 +117,12 @@ fn the_example_keeps_a_current_registry() {
     // In app.ts the mf2 declaration and the two UI strings, in inbox.ts its
     // two messages and the count's label, in status.ts the box's label and
     // the six texts its state may show, in search.ts its four attribute
-    // texts, and in members.ts the role's message and the seats; noIntent
+    // texts, in members.ts the role's message and the seats, and in
+    // billing.ts the viewers' message, the price, and the discount; noIntent
     // text is excluded, and an empty branch is no message.
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
-        19
+        22
     );
 }
 

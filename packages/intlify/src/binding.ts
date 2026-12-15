@@ -80,18 +80,32 @@ export class MessageError extends IntlifyError {
 
 /**
  * The kind of a message's parameter, which its source message fixes by the
- * function it applies: a number for `:number` or `:integer`, text for
- * `:string`, and text or a number, which the message formats by its type,
- * when it applies none.
+ * function it applies: a number for `:number`, `:integer`, `:percent`,
+ * `:offset`, and `:currency` with a currency, text for `:string`, an amount
+ * for `:currency` without one, and text or a number, which the message
+ * formats by its type, when it applies none.
  */
-export type ParameterKind = 'text' | 'number' | 'text-or-number'
+export type ParameterKind = 'text' | 'number' | 'text-or-number' | 'amount'
 
 /**
- * A call's value as a generated message function takes it: a string or a
- * finite number of its parameter's kind, `undefined` when the call gave
- * the parameter no value, or `null` when it gave a value of another kind.
+ * An amount as the binding gives it to a generated message function: the
+ * call's number and its currency code in capitals, frozen, without a
+ * prototype.
  */
-export type SlotValue = string | number | null | undefined
+export type AmountValue = {
+  /** The number. */
+  readonly value: number
+  /** The currency code, in capitals. */
+  readonly currency: string
+}
+
+/**
+ * A call's value as a generated message function takes it: a string, a
+ * finite number, or an amount of its parameter's kind, `undefined` when the
+ * call gave the parameter no value, or `null` when it gave a value of
+ * another kind.
+ */
+export type SlotValue = string | number | AmountValue | null | undefined
 
 /**
  * What a generated message function records the value failures of a call
@@ -148,10 +162,17 @@ export type Binding = {
 
 // Intrinsics taken once, so application code that changes the prototypes
 // later cannot change how values are checked.
-const { freeze, getOwnPropertyDescriptor, getPrototypeOf, prototype: objectPrototype } = Object
+const {
+  create,
+  freeze,
+  getOwnPropertyDescriptor,
+  getPrototypeOf,
+  prototype: objectPrototype
+} = Object
 const { apply, ownKeys } = Reflect
 const { isArray } = Array
 const { isFinite: finite } = Number
+const { fromCharCode } = String
 // Applied with `Reflect.apply`, never through the value's prototype.
 // oxlint-disable-next-line typescript/unbound-method
 const charCodeAt = String.prototype.charCodeAt
@@ -326,6 +347,16 @@ function checkValues(
       slots[slot] = undefined
       continue
     }
+    if (kinds[slot] === 'amount') {
+      const amount = amountOf(value)
+      if (typeof amount === 'string') {
+        slots[slot] = null
+        reasons[slot] = amount
+      } else {
+        slots[slot] = amount
+      }
+      continue
+    }
     const mismatch = mismatchOf(value, kinds[slot], names[slot])
     if (mismatch === undefined) {
       slots[slot] = value as string | number
@@ -357,6 +388,89 @@ function mismatchOf(value: unknown, kind: ParameterKind, name: string): string |
     return kind === 'text' ? 'is not a string' : 'is neither a string nor a finite number'
   }
   return wellFormed(value) ? undefined : 'holds an unpaired surrogate'
+}
+
+/** Why a value is not an amount when it is no object to read one from. */
+const NOT_AN_AMOUNT = 'is not an amount, an object with a value and a currency'
+
+/**
+ * The amount `value` is, or why it is not one, as `readAmount` reads it. A
+ * value that throws as it is read, as a revoked proxy does, is not one.
+ *
+ * @param value - The call's value, neither `undefined` nor `null`.
+ * @returns The amount, or the reason.
+ */
+function amountOf(value: unknown): AmountValue | string {
+  try {
+    return readAmount(value)
+  } catch {
+    return NOT_AN_AMOUNT
+  }
+}
+
+/**
+ * The amount `value` is, or why it is not one: a plain object whose own
+ * data properties are `value`, a finite number, and `currency`, three ASCII
+ * letters. Each is read once; an accessor or an inherited member is not
+ * read.
+ *
+ * @param value - The call's value, neither `undefined` nor `null`.
+ * @returns The amount, or the reason.
+ */
+function readAmount(value: unknown): AmountValue | string {
+  if (typeof value !== 'object' || value === null || isArray(value)) {
+    return NOT_AN_AMOUNT
+  }
+  const prototype = getPrototypeOf(value)
+  if (prototype !== objectPrototype && prototype !== null) {
+    return 'is not a plain object with a value and a currency'
+  }
+  const number = getOwnPropertyDescriptor(value, 'value')
+  if (
+    number === undefined ||
+    !('value' in number) ||
+    typeof number.value !== 'number' ||
+    !finite(number.value)
+  ) {
+    return 'has no finite number as its own value'
+  }
+  const code = getOwnPropertyDescriptor(value, 'currency')
+  const currency =
+    code !== undefined && 'value' in code && typeof code.value === 'string'
+      ? currencyCode(code.value)
+      : undefined
+  if (currency === undefined) {
+    return 'has no currency code of three letters as its own currency'
+  }
+  const amount = create(null) as { value: number; currency: string }
+  amount.value = number.value
+  amount.currency = currency
+  return freeze(amount)
+}
+
+/**
+ * The currency code `text` is, in capitals, or `undefined` for anything
+ * but three ASCII letters.
+ *
+ * @param text - The currency as the call gives it.
+ * @returns The code, or `undefined`.
+ */
+function currencyCode(text: string): string | undefined {
+  if (text.length !== 3) {
+    return undefined
+  }
+  let code = ''
+  for (let index = 0; index < 3; index++) {
+    let unit = apply(charCodeAt, text, [index]) as number
+    if (unit >= 0x61 && unit <= 0x7a) {
+      unit -= 0x20
+    }
+    if (unit < 0x41 || unit > 0x5a) {
+      return undefined
+    }
+    code += fromCharCode(unit)
+  }
+  return code
 }
 
 function wellFormed(value: string): boolean {

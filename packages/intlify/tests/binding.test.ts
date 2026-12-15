@@ -25,7 +25,15 @@ function shown(value: SlotValue, slot: number, fallback: string, context: Format
     context.fail('bad-operand', slot)
     return fallback
   }
-  return typeof value === 'number' ? new Intl.NumberFormat('en').format(value) : value
+  if (typeof value === 'number') {
+    return new Intl.NumberFormat('en').format(value)
+  }
+  if (typeof value === 'object') {
+    return new Intl.NumberFormat('en', { style: 'currency', currency: value.currency }).format(
+      value.value
+    )
+  }
+  return value
 }
 
 /**
@@ -395,6 +403,89 @@ describe('slotValues', () => {
       expect(slotValues(['name'], ['text-or-number'], { name: value }, 0)).toEqual([null])
     }
   )
+
+  test('takes an amount as a frozen copy without a prototype, its currency in capitals', () => {
+    const [amount] = slotValues(['price'], ['amount'], { price: { value: 5, currency: 'usd' } }, 0)
+    expect(amount).toEqual({ value: 5, currency: 'USD' })
+    expect(Object.getPrototypeOf(amount)).toBe(null)
+    expect(Object.isFrozen(amount)).toBe(true)
+  })
+
+  test('takes an amount without a prototype', () => {
+    const price = Object.assign(Object.create(null) as object, { value: 1.5, currency: 'EUR' })
+    expect(slotValues(['price'], ['amount'], { price }, 0)).toEqual([
+      { value: 1.5, currency: 'EUR' }
+    ])
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'a number', value: 5 },
+    { kind: 'a string', value: '5 USD' },
+    { kind: 'an array', value: [5, 'USD'] },
+    {
+      kind: 'an instance of a class',
+      value: new (class Money {
+        value = 5
+        currency = 'USD'
+      })()
+    },
+    { kind: 'a value that is not finite', value: { value: Number.NaN, currency: 'USD' } },
+    { kind: 'a value that is a string', value: { value: '5', currency: 'USD' } },
+    { kind: 'a currency of four letters', value: { value: 5, currency: 'EURO' } },
+    { kind: 'a currency with a digit', value: { value: 5, currency: 'E1R' } },
+    { kind: 'no currency', value: { value: 5 } },
+    {
+      kind: 'an inherited value',
+      value: Object.assign(Object.create({ value: 5 }) as object, { currency: 'USD' })
+    },
+    {
+      kind: 'a value behind a getter',
+      value: {
+        get value() {
+          return 5
+        },
+        currency: 'USD'
+      }
+    },
+    {
+      kind: 'a revoked proxy',
+      value: (() => {
+        const { proxy, revoke } = Proxy.revocable({ value: 5, currency: 'USD' }, {})
+        revoke()
+        return proxy
+      })()
+    },
+    {
+      kind: 'a proxy whose prototype throws',
+      value: new Proxy(
+        { value: 5, currency: 'USD' },
+        {
+          getPrototypeOf() {
+            throw new Error('no prototype')
+          }
+        }
+      )
+    },
+    {
+      kind: 'a proxy whose members throw',
+      value: new Proxy(
+        { value: 5, currency: 'USD' },
+        {
+          getOwnPropertyDescriptor() {
+            throw new Error('no members')
+          }
+        }
+      )
+    }
+  ])('marks $kind for an amount as a value of another kind', ({ value }) => {
+    expect(slotValues(['price'], ['amount'], { price: value }, 0)).toEqual([null])
+  })
+
+  test('marks an amount for a name that takes a number as a value of another kind', () => {
+    expect(slotValues(['count'], ['number'], { count: { value: 5, currency: 'USD' } }, 0)).toEqual([
+      null
+    ])
+  })
 
   test.each<{ kind: string; value: unknown }>([
     { kind: 'undefined', value: undefined },

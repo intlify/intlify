@@ -35,6 +35,47 @@ pub enum Unsupported {
         /// The option that should not be the lesser.
         maximum: String,
     },
+    /// A rounding increment other than 1 is set with what it cannot round
+    /// with: significant digits, a rounding priority, or two numbers of
+    /// fraction digits.
+    IncrementWith(String),
+    /// `:offset` does not take exactly one of `add` and `subtract`.
+    Offset,
+    /// `:currency` sets a currency on a parameter the source takes as an
+    /// amount, which carries its own.
+    CurrencyOverride(String),
+    /// `:currency` formats a number, a parameter or a literal, without a
+    /// currency.
+    NoCurrency(String),
+    /// A selector is formatted with `:currency`, which does not select.
+    CurrencySelector(String),
+    /// A function other than `:currency` formats a parameter the source
+    /// takes as an amount.
+    AmountParameter(String),
+    /// A translation applies a function to a parameter that the source
+    /// does not apply to it.
+    FunctionOf {
+        /// The parameter.
+        name: String,
+        /// The function, without the colon.
+        function: String,
+    },
+    /// A translation formats a parameter without the function the source
+    /// formats it with.
+    Unannotated {
+        /// The parameter.
+        name: String,
+        /// The source's function, without the colon.
+        function: String,
+    },
+    /// A translation writes an option that fixes what a value means
+    /// differently from the source.
+    MeaningOption {
+        /// The parameter.
+        name: String,
+        /// The option, such as `add or subtract`.
+        option: String,
+    },
     /// `:string` annotates a value that resolved through a numeric function,
     /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
@@ -82,9 +123,44 @@ impl fmt::Display for Unsupported {
             Self::OptionOrder { minimum, maximum } => {
                 write!(f, "the option {minimum} is greater than {maximum}")
             }
+            Self::Offset => f.write_str(
+                "the function :offset takes exactly one of the options add and subtract",
+            ),
+            Self::CurrencyOverride(name) => write!(
+                f,
+                "${name} is an amount, which carries its own currency, so :currency cannot set one"
+            ),
+            Self::NoCurrency(operand) => write!(
+                f,
+                "{operand} is a number, which :currency formats only with the option currency"
+            ),
+            Self::FunctionOf { name, function } => write!(
+                f,
+                "the translation formats ${name} with :{function}, which the source does not apply to it"
+            ),
+            Self::Unannotated { name, function } => write!(
+                f,
+                "the translation formats ${name} without :{function}, which the source formats it with"
+            ),
+            Self::MeaningOption { name, option } => write!(
+                f,
+                "the translation writes the {option} of ${name} differently from the source, which fixes what its value means"
+            ),
+            Self::AmountParameter(name) => write!(
+                f,
+                "the source message formats ${name} as an amount, so only :currency can format it"
+            ),
+            Self::CurrencySelector(name) => write!(
+                f,
+                "the selector ${name} is formatted with :currency, which does not select"
+            ),
+            Self::IncrementWith(conflict) => write!(
+                f,
+                "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with {conflict}"
+            ),
             Self::Reannotated(name) => write!(
                 f,
-                "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"
+                "${name} already resolved through another kind of function; :string, :currency, and the other numeric functions do not annotate each other's values"
             ),
             Self::Ordinal(name) => write!(
                 f,
@@ -163,7 +239,52 @@ mod tests {
             ),
             (
                 Unsupported::Reannotated("count".to_owned()),
-                "$count already resolved through another kind of function; :string and the numeric functions do not annotate each other's values",
+                "$count already resolved through another kind of function; :string, :currency, and the other numeric functions do not annotate each other's values",
+            ),
+            (
+                Unsupported::Offset,
+                "the function :offset takes exactly one of the options add and subtract",
+            ),
+            (
+                Unsupported::CurrencyOverride("price".to_owned()),
+                "$price is an amount, which carries its own currency, so :currency cannot set one",
+            ),
+            (
+                Unsupported::NoCurrency("|42|".to_owned()),
+                "|42| is a number, which :currency formats only with the option currency",
+            ),
+            (
+                Unsupported::CurrencySelector("price".to_owned()),
+                "the selector $price is formatted with :currency, which does not select",
+            ),
+            (
+                Unsupported::FunctionOf {
+                    name: "share".to_owned(),
+                    function: "number".to_owned(),
+                },
+                "the translation formats $share with :number, which the source does not apply to it",
+            ),
+            (
+                Unsupported::Unannotated {
+                    name: "share".to_owned(),
+                    function: "percent".to_owned(),
+                },
+                "the translation formats $share without :percent, which the source formats it with",
+            ),
+            (
+                Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "currency".to_owned(),
+                },
+                "the translation writes the currency of $n differently from the source, which fixes what its value means",
+            ),
+            (
+                Unsupported::AmountParameter("price".to_owned()),
+                "the source message formats $price as an amount, so only :currency can format it",
+            ),
+            (
+                Unsupported::IncrementWith("maximumSignificantDigits".to_owned()),
+                "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with maximumSignificantDigits",
             ),
             (
                 Unsupported::Ordinal("rank".to_owned()),

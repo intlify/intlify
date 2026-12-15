@@ -22,6 +22,20 @@
         "kind": "application",
         "identity": "web-vanilla-ts"
       },
+      "unit": "src.billing.ts",
+      "revision": "b9bb62b91c609f5f",
+      "grammar": {
+        "identity": "intlify-grammar-ts-module",
+        "revision": "0"
+      },
+      "byteLength": "1316",
+      "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+    },
+    {
+      "owner": {
+        "kind": "application",
+        "identity": "web-vanilla-ts"
+      },
       "unit": "src.inbox.ts",
       "revision": "b17526d75073c5f3",
       "grammar": {
@@ -37,13 +51,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.main.ts",
-      "revision": "ea99503a348ed7c3",
+      "revision": "ca339128f8fa480b",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "2538",
-      "utf8Digest": "sha256:ea99503a348ed7c338d6761683d6c4ad9d8dece50cae4cf15236143bfbe9588a"
+      "byteLength": "3377",
+      "utf8Digest": "sha256:ca339128f8fa480bfeac7e545577d8485ddb6c774e2d51ac425b6e949ad97e15"
     },
     {
       "owner": {
