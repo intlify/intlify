@@ -11,6 +11,7 @@ import {
   isWatchedChange,
   projectPath,
   reportUntranslated,
+  reportWarnings,
   scheduleReload
 } from '../src/watch.ts'
 
@@ -35,6 +36,7 @@ function plugin(
     catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog'),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
+    warnings: vi.fn<NativeBinding['warnings']>(() => []),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
@@ -234,6 +236,42 @@ describe('load', () => {
     expect(logged).toEqual([
       'warn [intlify] 1 message(s) show their source text until translated (run `intlify sync`):\n  a in ja',
       'warn [intlify] 2 message(s) show their source text until translated (run `intlify sync`):\n  a in ja\n  b in ja'
+    ])
+  })
+
+  test('a build warns of the diagnostics that stop nothing when it loads the catalog', () => {
+    const { native, hook } = plugin()
+    native.warnings.mockImplementation(() => ["src/app.ts:3:15  'label'  attribute-value-dynamic"])
+    const warned: string[] = []
+    const code = hook('load').call(
+      { warn: (message: string) => warned.push(message) },
+      '\0virtual:intlify/locales'
+    )
+    expect(code).toBe('catalog')
+    expect(native.warnings).toHaveBeenCalledWith(config, 'web-app', false)
+    expect(warned).toEqual([
+      "1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
+    ])
+  })
+
+  test('a build without such diagnostics warns of nothing', () => {
+    const { hook } = plugin()
+    const warned: string[] = []
+    hook('load').call(
+      { warn: (message: string) => warned.push(message) },
+      '\0virtual:intlify/locales'
+    )
+    expect(warned).toEqual([])
+  })
+
+  test('the dev server reports the diagnostics that stop nothing once for the same list', () => {
+    const { native, hook, logged } = plugin({}, 'serve')
+    native.warnings.mockImplementation(() => ["src/app.ts:3:15  'label'  attribute-value-dynamic"])
+    hook('load')('\0virtual:intlify/locales')
+    hook('load')('\0virtual:intlify/locales')
+    expect(native.warnings).toHaveBeenCalledWith(config, 'web-app', true)
+    expect(logged).toEqual([
+      "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
   })
 
@@ -600,6 +638,30 @@ describe('reportUntranslated', () => {
 
   test('before the dev server is configured, nothing is reported', () => {
     expect(reportUntranslated(undefined, ['a in ja'], '')).toBe('')
+  })
+})
+
+describe('reportWarnings', () => {
+  test('a list is warned with one diagnostic per line, and becomes the reported list', () => {
+    const { server, logged } = devServer()
+    expect(reportWarnings(server, ['a  one', 'b  two'], '')).toBe('a  one\n  b  two')
+    expect(logged).toEqual(['warn [intlify] 2 diagnostic(s) stop nothing:\n  a  one\n  b  two'])
+  })
+
+  test('the list already reported is not warned again', () => {
+    const { server, logged } = devServer()
+    expect(reportWarnings(server, ['a  one'], 'a  one')).toBe('a  one')
+    expect(logged).toEqual([])
+  })
+
+  test('an empty list becomes the reported list without a warning', () => {
+    const { server, logged } = devServer()
+    expect(reportWarnings(server, [], 'a  one')).toBe('')
+    expect(logged).toEqual([])
+  })
+
+  test('before the dev server is configured, nothing is reported', () => {
+    expect(reportWarnings(undefined, ['a  one'], '')).toBe('')
   })
 })
 

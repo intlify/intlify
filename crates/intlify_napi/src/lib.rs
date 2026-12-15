@@ -148,6 +148,23 @@ pub fn catalog_module(
     Ok(prepared(&env, &config, profile.as_deref(), development)?.catalog_module())
 }
 
+/// The diagnostics of the analysis that stop nothing, one line each: the
+/// place and text they are about, and what they report.
+#[napi]
+pub fn warnings(
+    env: Env,
+    config: String,
+    profile: Option<String>,
+    development: Option<bool>,
+) -> Result<Vec<String>> {
+    let build = prepared(&env, &config, profile.as_deref(), development)?;
+    Ok(build
+        .warnings()
+        .iter()
+        .map(|warning| format!("{}  {}", warning.place, warning.reason))
+        .collect())
+}
+
 /// The messages a development build shows as source text, one line each,
 /// named by the place and text of their declaration.
 #[napi]
@@ -174,6 +191,7 @@ pub fn dev_update(config: String, profile: Option<String>) -> Result<String> {
     let config = config_of(&config, profile.as_deref())?;
     match update_in_development(&config)
         .map_err(|failure| Error::from_reason(failure.report(&options)))?
+        .report
     {
         UpdateReport::Unchanged => Ok(String::new()),
         UpdateReport::Updated(changes) => Ok(format!(

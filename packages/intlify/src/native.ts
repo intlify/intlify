@@ -75,6 +75,15 @@ export interface NativeBinding {
    */
   untranslated(config: string, profile: string | null): string[]
   /**
+   * List the diagnostics of the analysis that stop nothing.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @param development - Whether this is a development build.
+   * @returns One line per warning: the place and text it is about, and what it reports.
+   */
+  warnings(config: string, profile: string | null, development: boolean): string[]
+  /**
    * Update the identity registry in a development session.
    *
    * @param config - The configuration file's path.

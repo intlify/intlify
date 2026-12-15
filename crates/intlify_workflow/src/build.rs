@@ -36,10 +36,12 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::identity::IdentityFailure;
+use crate::identity::{IdentityFailure, Warning};
 use crate::limits::identity_limits;
 use crate::place::{Place, Places};
-use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
+use crate::project::{
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
+};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::read_store;
 
@@ -64,6 +66,7 @@ pub struct Build {
     modules: BTreeMap<String, String>,
     untranslated: Vec<Requirement>,
     places: BTreeMap<String, Place>,
+    warnings: Vec<Warning>,
 }
 
 #[derive(Debug, Clone)]
@@ -448,6 +451,7 @@ pub fn prepare_for(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
+    let warnings = warnings(&units, &analysis.diagnostics);
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -489,6 +493,7 @@ pub fn prepare_for(
         modules,
         untranslated,
         places,
+        warnings,
     })
 }
 
@@ -766,6 +771,12 @@ impl Build {
     /// Where the message of `intent_id` is declared, for a reader.
     pub fn place_of(&self, intent_id: &str) -> Option<&Place> {
         self.places.get(intent_id)
+    }
+
+    /// The diagnostics of the analysis that stopped nothing, in reporting
+    /// order.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
     }
 
     /// The lowered code of the unit at `path`, when it uses the intrinsics
@@ -1499,7 +1510,7 @@ mod tests {
         let edited = APP.replace("'Save'", "'Save changes'");
         fs::write(&path, &edited).unwrap();
         assert!(matches!(
-            crate::identity::update_in_development(&config),
+            crate::identity::update_in_development(&config).map(|outcome| outcome.report),
             Ok(crate::identity::UpdateReport::Updated(changes))
                 if (changes.kept, changes.continued.len()) == (2, 1)
         ));

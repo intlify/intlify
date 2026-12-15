@@ -138,6 +138,39 @@ export function reportUntranslated(
 }
 
 /**
+ * Warn of the diagnostics that stop nothing, once for each list.
+ *
+ * @param server - The dev server, once it is configured.
+ * @param lines - The warnings, one line each.
+ * @param reported - The list last reported, joined as it was warned.
+ * @returns The list reported now, which is `reported` when nothing was.
+ */
+export function reportWarnings(
+  server: DevServer | undefined,
+  lines: readonly string[],
+  reported: string
+): string {
+  const text = lines.join('\n  ')
+  if (server === undefined || text === reported) {
+    return reported
+  }
+  if (lines.length > 0) {
+    server.config.logger.warn(`[intlify] ${warned(lines)}`)
+  }
+  return text
+}
+
+/**
+ * Say what the warnings are, for one log entry.
+ *
+ * @param lines - The warnings, one line each.
+ * @returns The text, without a prefix.
+ */
+export function warned(lines: readonly string[]): string {
+  return `${lines.length} diagnostic(s) stop nothing:\n  ${lines.join('\n  ')}`
+}
+
+/**
  * Reload the page once changes stop for {@link RELOAD_DELAY_MS}, so a burst
  * of changes, such as the files one update writes, reloads it once.
  *
