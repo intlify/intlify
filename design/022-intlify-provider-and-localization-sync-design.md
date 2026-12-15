@@ -165,7 +165,7 @@ The host fixes the finite request list and correlation tokens before dispatch. T
 | Location | Minimum retained or transmitted facts |
 | --- | --- |
 | Host request basis | Exact owner/scope, plan and applicability, Store base, source artifacts and Intent semantic basis, consumed Policy bodies/references and explicit absences, supported profiles/limits, Provider binding/configuration, refresh reason, and authorized operation association |
-| Provider-visible request | Exact request correlation, owner-qualified Intent ID/revision, source and requested locale, source MF2, external parameter requirements (names, and each name's kind under 023's number/plural profile), permitted meaning/description context, and adopted response/compatibility profile |
+| Provider-visible request | Exact request correlation, owner-qualified Intent ID/revision, source and requested locale, source MF2, external parameter requirements (names, and under 023's default functions profile each name's kind and source function), permitted meaning/description context, and adopted response/compatibility profile |
 | Host acquisition record | Exact issued request, actual registered adapter/configuration, attempt/outcome, observed response association/body identity, and host-established provenance required by 018 |
 
 The initial translation context contains only checked meaning/description inputs represented by the adopted source semantic basis. Occurrence locations, target placements, surface classification used only for coverage/routing, and the Store base remain host evidence, not additional wording dimensions. A later context/Glossary extension must define its candidate-freshness rules explicitly.
@@ -192,7 +192,7 @@ A refresh can return the same MF2 text with new acquisition provenance. Its Cont
 
 Acquire immutable inputs, admit the complete work set, and preflight the actual acquisition/disclosure and destination permissions before dispatch. Recheck still-applicable authority at the operation points required by 018; an early check is not a reusable publication permit.
 
-For each work item, retain the bounded response/provenance and call 021's candidate validator with actual source, context, policy, and profile inputs. The validator applies the adopted profile's compatibility rule: literal text or the same external string-parameter set under the first profile, and the same names with the source's kinds under 023's number/plural profile. Validation parses real MF2 and derives actual parameter/capability facts; matching a fixture label or string is not validation.
+For each work item, retain the bounded response/provenance and call 021's candidate validator with actual source, context, policy, and profile inputs. The validator applies the adopted profile's compatibility rule: literal text or the same external string-parameter set under the first profile, and under 023's default functions profile the same names with the source's functions and meaning options (021). Validation parses real MF2 and derives actual parameter/capability facts; matching a fixture label or string is not validation.
 
 Stop dispatching new items at the first acquisition or validation failure. Report completed items, the failing item, and items not attempted. Stage a single complete candidate batch only after all work items have succeeded. No prefix of a failed attempt becomes visible in the Store.
 

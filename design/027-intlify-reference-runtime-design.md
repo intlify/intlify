@@ -584,6 +584,8 @@ pub struct FormatOutcome<T> {
 
 The exact type is deferred. Application adapters may offer strict development/test policy, production MF2-formatting fallback policy, telemetry, or framework error-boundary integration without changing core evaluation semantics.
 
+The Web reference offers both of 023's entries for its default functions profile, chosen per Localizer. The application chooses the entry, and a handler for the recovering one, when it creates the Localizer. Without a choice, the build decides: the strict entry for the development server and the tests run on it, and the recovering entry for a production build. Giving a handler does not change the entry. Under the recovering entry, the handler receives a call's value failures synchronously, after the call's text is established; each carries the MF2 error type, the parameter name, the locale, and the use, never a value. Without a handler, the failures are reported to the console.
+
 No diagnostic contains Provider credentials, prompts, arbitrary translation-service responses, raw dependency error chains, or executable markup.
 
 ## Caching and Concurrency

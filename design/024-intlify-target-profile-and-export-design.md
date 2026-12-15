@@ -6,7 +6,7 @@ This design defines the smallest target export and host-lowering specification n
 
 [023](./023-intlify-localization-execution-specification-design.md) defines what evaluating a message means. 024 defines how a target admits that capability, represents the selected definitions, generates references and application code, and supplies a complete compatible output set. It does not choose another translation, acquire missing content, publish a Release, or require every platform to use one physical Runtime.
 
-The initial outputs are two explicit modes of a minimum Web text profile. The Runtime-backed mode ships selected MF2 as data and prepares it through 027 before formatting. The ahead-of-time mode emits actual literal/interpolation code from the same checked semantics. An ahead-of-time target may instead pin 023's number/plural profile; its generated code also formats numbers and selects variants through the target's declared services. Both keep application authoring unchanged, bind locale outside authored message calls, and preserve 023's exact text, argument failures, resource accounting, and bidi controls.
+The initial outputs are two explicit modes of a minimum Web text profile. The Runtime-backed mode ships selected MF2 as data and prepares it through 027 before formatting. The ahead-of-time mode emits actual literal/interpolation code from the same checked semantics. An ahead-of-time target may instead pin 023's default functions profile; its generated code also formats values and selects variants through the target's declared services, and resolves value failures to MF2 fallback values. Both keep application authoring unchanged, bind locale outside authored message calls, and preserve 023's exact text, argument failures, resource accounting, and bidi controls.
 
 | Owner | Question answered |
 | --- | --- |
@@ -34,7 +34,7 @@ This is the initial application-only export slice for 016 Phase 5, not the compl
 - Source discovery, Intent allocation/reconciliation, reachability inference, requirement construction, Store/governance changes, or translation selection.
 - Public package names, CLI commands, bundler plugins, application installation conventions, or stable application-facing Runtime APIs.
 - General JavaScript module transformation, TypeScript-specific syntax, JSX/Vue, SSR or hydration-coupled output, mobile/native output, or source-first library distribution. A Target Profile may still declare the [hydration roles](#hydration-roles-and-static-compatibility) that 015 checks.
-- Markup/parts, functions beyond 023's number/plural profile, date or other value formatting, Runtime-backed output for the number/plural profile, or pinned locale services.
+- Markup/parts, functions beyond 023's default functions profile, date, time, or unit formatting, Runtime-backed output for the default functions profile, or pinned locale services.
 - Lazy delivery, multiple Delivery Units per target, module graphs, partial locale installation, automatic negotiation, or runtime message-locale fallback.
 - A portable binary execution IR, mandatory WASM engine, full Locale Capsule, cross-process handle serialization, or changes to existing ESM `0.1`.
 - Release assembly/publication/activation, remote authenticity, revocation lookup, or deployment rollback implemented inside the exporter.
@@ -51,7 +51,7 @@ This is the initial application-only export slice for 016 Phase 5, not the compl
 | 018 | Input acquisition/trust, disclosure, and applicable artifact/code admission powers |
 | 019 | Complete immutable source handoff, dependency projection, and common Diagnostic |
 | 020/021/022 | Exact source/localized selection and supply/governance evidence before export; no supply workflow is invoked here |
-| 023 | Minimum text-interpolation and number/plural semantics, strict Text and Number values, bidi, failures, and logical resource limits |
+| 023 | Minimum text-interpolation and default functions semantics, Text, Number, and Amount values, value failures and fallback values, bidi, failures, and logical resource limits |
 | 024 | Target capability admission, binding/layout decisions, lowering plan, target payloads, output-set checks, and JavaScript value/result projection |
 | 025 | Group-wide Release Assembly, publication/activation, and coordination of execution admission |
 | 026 | Conformance/equivalence, performance architecture, measurement, and evidence admission |
@@ -67,12 +67,12 @@ The minimum Web text profile has exactly two execution modes: `runtime-backed` a
 | Dimension | Initial supported value or obligation |
 | --- | --- |
 | Host | One admitted JavaScript ESM application under the bounded module profile below; standard DOM `textContent` and 016's four attribute sinks |
-| Execution | 023's exact minimum text-interpolation profile, or for `aot` mode its number/plural profile; strict primitive admission and plain-text output |
+| Execution | 023's exact minimum text-interpolation profile, or for `aot` mode its default functions profile; primitive admission and plain-text output |
 | Specifications | Exact MF2/parser-semantic, 023 execution, 024 target/binding/payload, host-lowering, and source-map codec revisions |
 | Physical mode | Runtime-backed selected MF2 data, or generated AOT message functions; no automatic mode fallback |
 | Runtime compatibility | Exact supported loader/binding/preparation adapter revision for Runtime-backed output; AOT code/helper profile for AOT output |
 | Locale | Supplied supported requested locales and direct-only selection; retain the definition locale separately |
-| Direction/services | Explicit message direction; unknown-direction values with 023 isolation; explicit absence of locale services and data under the minimum profile, or the engine's platform-managed ECMA-402 number formatting and plural rules under the number/plural profile |
+| Direction/services | Explicit message direction; unknown-direction values with 023 isolation; explicit absence of locale services and data under the minimum profile, or the engine's platform-managed ECMA-402 number formatting and plural rules under the default functions profile |
 | Delivery | One supplied logical `["main"]` unit per target, no delivery edges, and eager preparation of all supported locales |
 | Hydration roles | A declared, possibly empty set that 015's hydration validation reads; the minimum export accepts only the empty set |
 | Output | External JavaScript ESM modules, data-only JSON where used, target metadata, and required retained source maps |
@@ -81,7 +81,7 @@ The minimum Web text profile has exactly two execution modes: `runtime-backed` a
 
 028 supplies `en` and `ja`, direct coverage, and `LTR` for both selected definition contexts. These are scenario inputs, not new configuration defaults or inferred locale directions. The complete 020 bundle carries six selected logical definitions and twelve placements across the two targets. Each export consumes its six target/unit placements while retaining that common selection basis. A target cannot select different wording to fit its backend.
 
-A Runtime-backed target pins the minimum profile in this revision, because 027's adapter prepares only that profile. A Target Profile that pairs `runtime-backed` with the number/plural profile is refused as a capability failure before generation.
+A Runtime-backed target pins the minimum profile in this revision, because 027's adapter prepares only that profile. A Target Profile that pairs `runtime-backed` with the default functions profile is refused as a capability failure before generation.
 
 The first emitter uses ECMAScript 2022-compatible external module syntax. Source support is bounded by the admitted host grammar and module rules, not a claim to lower every ECMAScript feature. Unknown or unimplemented profile/schema/ABI revisions fail explicitly; there is no version-range guess or fallback to the current exporter.
 
@@ -96,7 +96,7 @@ The first emitter uses ECMAScript 2022-compatible external module syntax. Source
 
 A role is a declaration that 015 checks, not an output capability of this exporter. The server endpoint's profile must declare `ssr-renderer` and the client endpoint's `browser-hydration-client`; a missing role is 015's `server-capability-missing` or `client-capability-missing`. A role is never inferred from the host kind, mode, adapter, Target ID, or group membership. An empty set declares no role.
 
-Two endpoint profiles are statically compatible exactly when their `mf2Specification`, `execution`, and `locale.services` are equal. The physical dimensions `mode`, `adapter`, `host`, `codecs`, `delivery`, and `limits` are not compared, because 015 lets them differ without changing logical text. In this revision `execution` and `locale.services` admit two combinations, the minimum profile with absent services and the number/plural profile with platform-managed services, so a different `mf2Specification` or a different combination makes a pair incompatible, which 015 reports as `project-profile-hydration-capability-incompatible`. Static compatibility is necessary, not sufficient: render equivalence still needs [026's evidence](./026-intlify-conformance-and-measurement-design.md#logical-render-equivalence) and 030's hydration fixtures.
+Two endpoint profiles are statically compatible exactly when their `mf2Specification`, `execution`, and `locale.services` are equal. The physical dimensions `mode`, `adapter`, `host`, `codecs`, `delivery`, and `limits` are not compared, because 015 lets them differ without changing logical text. In this revision `execution` and `locale.services` admit two combinations, the minimum profile with absent services and the default functions profile with platform-managed services, so a different `mf2Specification` or a different combination makes a pair incompatible, which 015 reports as `project-profile-hydration-capability-incompatible`. Static compatibility is necessary, not sufficient: render equivalence still needs [026's evidence](./026-intlify-conformance-and-measurement-design.md#logical-render-equivalence) and 030's hydration fixtures.
 
 The minimum export produces hydration-free output only. It refuses a Target Profile that declares any role, as a capability failure before generation, so a profile can pass 015's relation checks without becoming an exported target. 020 still admits no hydration relation in its initial profile, and 025 still assembles no group with one.
 
@@ -149,12 +149,12 @@ An exporter operation handles one target while retaining the complete group-scop
 
 1. Verify the exact source/localized selections and target/unit applicability against the actual Bundle Plan. Reject missing, duplicate, extra, conflicting, or wrong-revision rows before generation.
 2. Reuse compatible actual 012 parse/semantic results or run its parse → construct → validate gates. A source string, supplied name list, or parse-success flag is not an admitted semantic result.
-3. Apply the closed allowlist of the 023 profile that the Target Profile pins to every node, including nodes an optimizer might otherwise erase. The minimum profile admits one pattern of decoded literal runs and unannotated external variables only; the number/plural profile admits its declarations, selectors, functions, options, and keys.
+3. Apply the closed allowlist of the 023 profile that the Target Profile pins to every node, including nodes an optimizer might otherwise erase. The minimum profile admits one pattern of decoded literal runs and unannotated external variables only; the default functions profile admits its declarations, selectors, functions, options, literal operands, attributes, and keys.
 4. Derive the exact required canonical name set and each name's kind from the source definition, compare them with the source and localized facts, and establish ordered occurrences and 023 logical work/output metadata.
 5. Verify exact requested/definition locale equality, supplied direction, the profile's services or their absence, an empty hydration role set, output mode, and supported physical adapter profile.
 6. Preserve the complete derivation from the selected artifact and semantic/profile inputs to each generated record/function. Freeze only after all rows and required evidence succeed.
 
-Valid MF2 outside the pinned profile, such as `:string` or another function, a literal-operand expression, an attribute, markup, or under the minimum profile any declaration, selector, function, or option, remains unsupported by this target. Report capability failure, not an invented parser error. No stripping, guessed constant folding, host coercion, or alternate candidate selection makes it supported.
+Valid MF2 outside the pinned profile, such as `:unit` or another function outside it, markup, or under the minimum profile any declaration, selector, function, option, literal operand, or attribute, remains unsupported by this target. Report capability failure, not an invented parser error. No stripping, guessed constant folding, host coercion, or alternate candidate selection makes it supported.
 
 Runtime-backed export checks the full capability now even though 027 will parse/prepare the admitted MF2 at readiness. AOT must derive actual code from the same checked pattern, not fixture expectations or output observed by evaluating the message during the build.
 
@@ -169,7 +169,7 @@ Each target has one immutable binding table for its sole Delivery Unit. It recor
 | Locale selections | Each supported requested locale × message slot → exact selected ArtifactDigest, definition locale, context, and locale-payload entry |
 | Binding basis | Exact target/profile, source/reference handoff, bundle association, and binding specification revision |
 
-Assign message slots by 017's complete Intent ID order, then revision; reject conflicting current revisions rather than picking one. Assign source-use slots by admitted source-unit identity, source revision, and original UTF-8 occurrence range. Canonical parameter order is unsigned UTF-8 name order, not object-property evaluation order. Under the number/plural profile, each name's kind comes from the source definition; a localized selection never changes it. These orders are deterministic for the exact basis; no slot stability is promised across changed bases.
+Assign message slots by 017's complete Intent ID order, then revision; reject conflicting current revisions rather than picking one. Assign source-use slots by admitted source-unit identity, source revision, and original UTF-8 occurrence range. Canonical parameter order is unsigned UTF-8 name order, not object-property evaluation order. Under the default functions profile, each name's kind comes from the source definition; a localized selection never changes it. These orders are deterministic for the exact basis; no slot stability is promised across changed bases.
 
 Counts and ordinals are exact integers under the adopted representation. Conversion to a JavaScript index checks exact representability, actual collection bounds, and configured capacity before allocation or access. A number in range alone is not a valid reference. Empty checked demand produces empty message/selection relations, not a fabricated sentinel message.
 
@@ -233,7 +233,7 @@ The adapter reads only the proven object's own data entries, not inherited membe
 
 Accept only primitive JavaScript strings as Text. Scan UTF-16 without coercion: a high surrogate requires an immediately following low surrogate, and an isolated low surrogate fails. Reject non-string values before any string conversion; do not use replacement decoding, normalization, `toString`, or locale services. Compute each distinct value's exact scalar/UTF-8 length once under current limits and retain separate host UTF-16/storage bounds. Validation uses trusted host intrinsics established during adapter construction, not per-call method lookup through mutable application prototypes.
 
-Under the number/plural profile, accept as a Number only a finite primitive JavaScript `number`, checked with the same trusted intrinsics. Reject NaN, infinities, `bigint`, boxed numbers, numeric strings, and every other value before formatting, without coercion. A string given to a Number name and a number given to a Text name fail the same way.
+Under the default functions profile, accept as a Number only a finite primitive JavaScript `number`, checked with the same trusted intrinsics. Reject NaN, infinities, `bigint`, boxed numbers, numeric strings, and every other value without coercion. Accept as an Amount only a plain object whose own data properties `value`, a Number, and `currency`, a string of three ASCII letters, are each read once; accessors and inherited members are not read. A name given `undefined` or `null` is an unresolved variable. The binding checks the kinds the source fixes before formatting; a generated function checks, at its expression, a value whose parameter the source leaves unannotated but the selected definition annotates. A value that fails is a value failure of each expression evaluation reads it in (023): under the strict entry the call fails on the first and returns no text, and under the recovering entry those expressions resolve to their fallback values.
 
 This is a generated-call binding, not a public API accepting arbitrary Proxy objects, runtime source strings, or user-built handles. Core entry-list fixtures can test duplicate/extra names without constructing a JavaScript object that has already lost duplicates. Host exceptions raised while constructing arguments propagate unchanged; the localization adapter does not wrap or replay them.
 
@@ -320,7 +320,7 @@ function message2(textSlots) {
 
 The body is generated from actual MF2 semantics, not a table of expected render answers. It never receives source strings to parse, invokes the Runtime evaluator, performs generic node interpretation, or dispatches a formatting function by a translated name. Shared non-evaluating argument, Unicode, limit, and binding helpers are allowed; their shared use does not replace independent expected-result fixtures.
 
-Under the number/plural profile, a function may also branch to select a variant and call the target's number-formatting and plural-rule services. It creates those service objects only from the selected definition's locale and the closed, validated option values, never from message text; variant keys and literal text stay data. A shared selection helper may compare the precomputed keys with the services' results, but it does not interpret MF2 nodes. Service objects are immutable after creation, and formatting never calls back into application code.
+Under the default functions profile, a function may also branch to select a variant and call the target's number-formatting and plural-rule services. It receives the call's slots and a per-call format context from the Localizer, and records value failures there instead of throwing; whether the call fails or returns text with fallback values is decided by the binding after the function returns. It creates service objects only from the selected definition's locale and option values that closed rules validated and converted, never from message text; a variable option value is validated and converted at the call before it reaches a service, and an option the service ignores is detected when the service object is created. Service objects keyed by values known only at run time, such as a variable option or an Amount's currency, are held in a bounded cache. Variant keys and literal text stay data. A shared selection helper may compare the precomputed keys with the services' results, but it does not interpret MF2 nodes. Service objects are immutable after creation, and formatting never calls back into application code.
 
 The AOT module carries a complete entry/metadata association to the binding table, selected artifacts, function ordinals, definition locales, and derivation inputs. Static constants and function declarations have no application side effects. Selected message content never controls imports, identifiers, property access, comments, or executable syntax.
 
@@ -367,9 +367,9 @@ Eager construction then resolves the closed dependencies, verifies profiles and 
 
 The first browser path uses an explicitly trusted local generation/staging/serving adapter with actual protected byte associations; it does not claim remote signing or sandboxing. 018/025/029 must adopt that adapter's code-origin and execution-admission rules before the real Web claim. Existing registry authority is not authority to execute or publish generated artifacts.
 
-Once ready, the bound formatting entry is synchronous and returns one primitive string on success. It exposes localization failure through a typed exception carrying the immutable owning stage/reason/subjects and applicable 019 Diagnostic projection. Public exception names remain unreserved. An original application exception is propagated unchanged, not converted into a localization failure.
+Once ready, the bound formatting entry is synchronous and returns one primitive string on success. Under the recovering entry of 023's default functions profile, a value failure does not fail the call: the entry returns the text with fallback values and hands the value failures to the application's handler after the text is established (027). It exposes localization failure through a typed exception carrying the immutable owning stage/reason/subjects and applicable 019 Diagnostic projection. Public exception names remain unreserved. An original application exception is propagated unchanged, not converted into a localization failure.
 
-No failure returns an empty/source/partial string, assigns a failed message, triggers a Provider/Store request, retries another locale, or changes the Localizer. Earlier independent application effects remain intact; this is not a DOM transaction. Interleaving separately constructed `en`, `ja`, and `en` instances cannot change their bound Release, handles, or locale.
+No failure returns an empty/source/partial string, assigns a failed message, triggers a Provider/Store request, retries another locale, or changes the Localizer. A recovering result's fallback values are MF2's resolved values of its failed expressions, not partial text. Earlier independent application effects remain intact; this is not a DOM transaction. Interleaving separately constructed `en`, `ja`, and `en` instances cannot change their bound Release, handles, or locale.
 
 Format-call observations retain both message and use-site association where available. Raw parameter values, source snippets, and host exception text are not normal diagnostic/profiler fields. Generated artifact/setup failures use safe input subjects when source evidence is unavailable, and optional diagnostic rendering cannot change the failure class.
 
@@ -408,7 +408,7 @@ Use actual shared MF2 analysis, emitted bytes, generated modules, and the real R
 | Case family | Required independent observations |
 | --- | --- |
 | Selection and scope | Complete versus partial bundle; missing/extra locale/slot; changed Intent revision/artifact; same text at separate identities; no reselection |
-| Capability | Supported literal/interpolation; number/plural messages under an `aot` profile and their refusal under the minimum profile or a Runtime-backed mode; valid but unsupported MF2 features; malformed MF2 keeps parser ownership; no unsupported-node removal; a profile declaring a hydration role refused before generation |
+| Capability | Supported literal/interpolation; default-functions messages under an `aot` profile and their refusal under the minimum profile or a Runtime-backed mode; value failures under both entries with their fallback values; valid but unsupported MF2 features; malformed MF2 keeps parser ownership; no unsupported-node removal; a profile declaring a hydration role refused before generation |
 | Hydration roles | Each role alone, both, and none; equal and different `mf2Specification` under the static rule; physical dimensions that differ without making a pair incompatible |
 | Binding and identity | Three message slots and four use slots for 028; shared greeting handles with separate occurrences; deterministic reordered-input output; wrong-table/use/context rejection |
 | Host evaluation | Original receiver/property/argument order, once-only values, unexecuted branches, thrown host expressions/setters, null receivers, local declaration initialization and temporal dead zones |
@@ -460,6 +460,8 @@ These are adoption dependencies, not a claim that their implementations or the b
 | 024-012 | Decide static compatibility by equal `mf2Specification`, `execution`, and `locale.services`, never by physical dimensions | Logical text depends on those three, while engines, outputs, and delivery may differ by design |
 | 024-013 | Admit 023's number/plural profile for `aot` targets only, with finite-number admission and service objects built from the definition locale and validated options | Adds counts and plural selection to generated code while keeping message text inert and leaving the Runtime-backed adapter at the minimum profile |
 | 024-014 | Lower attribute sinks and conditional values in place, keeping each condition and each declaration read | Choosing text by state stays application code, evaluated once in its original order |
+| 024-015 | Admit 023's default functions profile for `aot` targets in place of the number/plural profile; a generated function receives a per-call format context, records value failures as fallback values, and leaves the strict or recovering outcome to the binding | A value failure costs one expression without the generated code throwing or calling back, and both entries share one generated function |
+| 024-016 | Check the kinds the source fixes in the binding and translation-added annotations in the generated function; validate and convert variable option values and detect ignored options before a service formats; hold run-time-keyed services in a bounded cache | No value reaches `Intl` unchecked, since `Intl` formats a string as NaN and ignores options it does not know, and run-time values cannot grow memory without bound |
 
 ## Deferred Follow-Up Notes
 
@@ -475,7 +477,7 @@ These are adoption dependencies, not a claim that their implementations or the b
 
 - A compiled Locale Capsule, binary/prepared representations, additional physical engines, or an explicit current-ESM bridge with its own compatibility specification.
 - General module/TypeScript/framework lowering, source-first library composition, conditional descriptor selection, bundlers, hot reload, and public APIs.
-- Rich values, functions beyond the number/plural profile, markup/parts, pinned locale-service data, Runtime-backed number/plural output, fallback-materialized definitions, SSR/hydration output and its hosts, and other platform targets.
+- Rich values, functions beyond the default functions profile, markup/parts, pinned locale-service data, Runtime-backed default-functions output, fallback-materialized definitions, SSR/hydration output and its hosts, and other platform targets.
 - Lazy and multi-unit delivery, independently reusable locale packages, localization-only releases, production remote trust, and deployment packaging.
 - Measured minification, specialized escaping/copying, persistent incremental caches, bounded parallel emitters, and additional performance budgets under 026.
 
