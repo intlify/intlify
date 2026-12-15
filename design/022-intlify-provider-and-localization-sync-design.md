@@ -109,7 +109,7 @@ The work-derivation core is synchronous, read-only, and scheduler-neutral. The i
 
 Validate the complete plan against its supplied current source/profile basis before examining demand. 022 neither expands reachability nor drops source-equal, unselected, or difficult rows. It reads one pinned Store view throughout derivation; a malformed or unavailable required Store input is a failure, not an empty Store.
 
-Matching supply means a stored candidate associated with the exact work key and the same checked 016/017 authoring semantic projection: source message meaning, canonical source locale, parameter requirements, and semantic usage/description. Verify the actual source/request association, not only equal labels. Its acquisition may refer to an older source artifact whose evidence changed without changing that semantic projection. Matching supply does not mean current technical evidence, approval, or selection is sufficient.
+Matching supply means a stored candidate associated with the exact work key and the same checked 016/017 authoring semantic projection: source message meaning, canonical source locale, parameter requirements, and semantic usage/description. Verify the actual source/request association, not only equal labels. Its acquisition may refer to an older source artifact whose evidence changed without changing that semantic projection. Matching supply does not mean current technical evidence, approval, or selection is sufficient. A stored candidate that no longer fits the current execution profile of [023](./023-intlify-localization-execution-specification-design.md), as when the pinned MF2 specification changes a function's options, is not matching supply: its key is listed for translation again as semantically stale supply.
 
 Each row retains separate observations for matching supply, technical/context applicability, source admission, review/revocation, and active selection. A usable active selection implies no missing supply, but the reverse is not true. The following rules apply in order after input admission:
 
@@ -323,6 +323,7 @@ This document does not claim those formats, hosts, or consumers are already impl
 | 022-010 | Apply bounded shared storage/workspaces and stage-separated measurement from the start | Avoids per-placement duplication and conflating Provider wait with compiler performance |
 | 022-011 | Admit a local response-file adapter with the fixture adapter's shape, and let the host export the derived work set as an inert request file | A person or an agent can supply candidates without credentials or a service, while association, validation, and complete-batch publication stay the same |
 | 022-012 | Let the exported request file carry each declaration's source location and text as context, inside the disclosed projection and outside the work key | Whoever fills the file sees where and how the message is written, and a diagnostic can name an entry, while text and position still never associate an entry with a request |
+| 022-013 | Treat a stored candidate that no longer fits the current execution profile as semantically stale supply, and list its key for translation again | A candidate the target cannot execute supplies nothing a review can make usable, and a pinned specification may move under stored translations |
 
 ## Deferred Follow-Up Notes
 

@@ -107,7 +107,7 @@ These terms are imported from 000 and the owning shared specifications. The comp
 | **Definition Locale** | Locale of the Linker-selected message definition. It may differ from the requested locale and provides the language context for MF2 evaluation. |
 | **Locale Service Profile** | Versioned locale-service identity declaring provider kind, capabilities, semantic-specification version, reproducibility class, allowed variation, and adapter or integration revision. A pinned profile additionally fixes exact implementation and locale-data inputs. |
 | **Target Profile** | Deployment-target semantic, Runtime ABI, Locale Service Profile, capability, and output-model requirements checked by the Target Exporter and execution admission. |
-| **Format Context** | Per-localizer or per-call immutable values required to evaluate a selected message, including exact locale, functions, locale services, direction, and diagnostic policy. |
+| **Format Context** | Per-localizer or per-call immutable values required to evaluate a selected message, including exact locale, functions, locale services, direction, time zone, and diagnostic policy. |
 | **Application Adapter** | Browser, SSR, framework, worker, mobile, or native integration that supplies a localizer and projects output to application values or UI nodes. |
 
 ## Architecture
@@ -253,6 +253,8 @@ The Runtime Engine and Localizer are separate concepts.
 
 A Localizer does not claim that a locale is globally current.
 
+Under 023's default functions profile, a Localizer also binds one time zone, the format context's time zone in which instants are shown unless an expression's `timeZone` option overrides it. The application may give it when it creates the Localizer, as an IANA time zone name, `UTC`, or an offset from UTC; the Localizer checks it with its date and time service when it is created, and a time zone that the service does not accept is a setup failure before any formatting. Without one, the Localizer reads the executing environment's time zone once, when it is created, and keeps it, so a later change to the environment does not change an existing Localizer. A different time zone, like a different locale, takes a replacement Localizer. No process-global or module-global current time zone exists; Localizers bound to different time zones coexist, and interleaving calls on them changes neither.
+
 ### Application and Framework Adapters
 
 Adapters own target-specific convenience and lifecycle behavior.
@@ -289,7 +291,7 @@ Functions have versioned identifiers, declared input and output value kinds, che
 
 Host-language types do not cross directly into the language-neutral Runtime Core. Generated or handwritten bindings convert JavaScript, Swift, Kotlin/Java, Rust, C/C++, Go, .NET, or other host values into the versioned `MessageValue` model owned by 023 before evaluation.
 
-The reference implementation initially expects a closed portable value family including text, boolean, integer, canonical decimal, instant, local date, and local date-time concepts. Exact families, ranges, ownership, and wire encodings are 023 decisions that R0 implements. Missing is distinct from a null-like value, non-finite numeric values are never accepted through implicit coercion, and an ambiguous host date/time object requires explicit conversion.
+The reference implementation initially expects a closed portable value family including text, boolean, integer, canonical decimal, instant, local date, local date-time, and local time concepts. Exact families, ranges, ownership, and wire encodings are 023 decisions that R0 implements. Missing is distinct from a null-like value, non-finite numeric values are never accepted through implicit coercion, and an ambiguous host date/time value, such as a bare count from an epoch, requires explicit conversion.
 
 The accompanying parameter specification records requiredness, allowed value kind, interpolation/selector/function usage, and applicable constraints. Target-specific values or functions are allowed only when declared as Target Profile capabilities; artifact admission rejects their use on an incompatible target.
 
@@ -710,7 +712,7 @@ packages/
 
 - simple text and interpolation;
 - the Minimum Web Runtime Adapter cases: admission from verified bytes, mixed-Release and mismatched-pin rejection, eager readiness for `en` and `ja`, once-only argument admission with surrogate and limit checks, exact FSI/PDI text, typed failures, and the Runtime-backed side of the 026 Logical Render Equivalence relation;
-- portable text, boolean, integer, decimal, instant, local-date, and local-date-time argument admission;
+- portable text, boolean, integer, decimal, instant, local-date, local-date-time, and local-time argument admission;
 - declarations, selectors, exact and fallback variants;
 - built-in number/string and promoted function sets;
 - missing, unexpected, and incompatible arguments;
