@@ -1167,6 +1167,9 @@ impl Services {
         if self.places {
             names.push("placedIn");
         }
+        if self.helpers.contains(&Helper::ZoneOption) {
+            names.push("knownZone");
+        }
         if names.is_empty() {
             return String::new();
         }
@@ -1505,6 +1508,15 @@ export const dateTimeFormats = /* @__PURE__ */ (() => {
       return lastFormat
     }
   }
+})()
+export const knownZone = /* @__PURE__ */ (() => {
+  const DateTimeFormat = Intl.DateTimeFormat
+  return zone =>
+    zone === \"input\" ||
+    remembered(\"z,\" + zone, () => {
+      new DateTimeFormat(\"en\", { timeZone: zone })
+      return true
+    }) === true
 })()
 export const placedIn = /* @__PURE__ */ (() => {
   const { apply } = Reflect
@@ -1949,9 +1961,10 @@ const MONEY: &str = "function money(formats, value, options, priced, slot, fallb
 }
 ";
 
-/// `timeZone` a call gives: text, which the date and time service checks
-/// when it is created. Anything else is a bad option, and ignored, as is
-/// text with `,` or `=`: no time zone has them, and the services key their
+/// `timeZone` a call gives: `input`, or a time zone the date and time
+/// service knows, checked before it takes the place of one the value
+/// resolved through. Anything else is a bad option, and ignored, as is text
+/// with `,` or `=`: no time zone has them, and the services key their
 /// caches by option values written between them.
 const ZONE_OPTION: &str = "function zoneOption(value, slot, context) {
   if (typeof value === \"string\") {
@@ -1959,7 +1972,7 @@ const ZONE_OPTION: &str = "function zoneOption(value, slot, context) {
     for (let at = 0; at < value.length && plain; at += 1) {
       plain = value[at] !== \",\" && value[at] !== \"=\"
     }
-    if (plain) {
+    if (plain && knownZone(value)) {
       return value
     }
   }

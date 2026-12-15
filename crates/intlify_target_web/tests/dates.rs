@@ -260,14 +260,33 @@ fn override_options_a_call_gives_are_checked() {
         printed[0],
         json!([isolated(printed[1].as_str().unwrap()), []])
     );
-    // `maybe` is no hour12, and Mars/Olympus no time zone: the expression
-    // formats in the context's time zone without them.
+    // Mars/Olympus is no time zone the service knows, and `maybe` no
+    // hour12: each is a bad option where it is read, in the order they are
+    // written, and the expression formats in the context's time zone
+    // without them.
     assert_eq!(
         printed[2],
         json!([
             isolated(printed[3].as_str().unwrap()),
-            [["bad-option", 1], ["bad-option", 0]]
+            [["bad-option", 2], ["bad-option", 1]]
         ])
+    );
+}
+
+#[test]
+fn a_time_zone_a_call_gives_that_no_service_knows_leaves_the_one_resolved_before() {
+    // Slots: `$at`, `$base`, `$override`.
+    let printed = checked(
+        ".local $d = {$at :time timeZone=$base}\n{{{$d :time timeZone=$override}}}",
+        "const ms = Date.UTC(2026, 11, 14, 15, 4)\n\
+         console.log(JSON.stringify([\n\
+           call([instant(ms), 'Asia/Tokyo', 'Mars/Olympus'], 'UTC'),\n\
+           en({ hour: 'numeric', minute: 'numeric', timeZone: 'Asia/Tokyo' }, ms),\n\
+         ]))",
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), [["bad-option", 2]]])
     );
 }
 
