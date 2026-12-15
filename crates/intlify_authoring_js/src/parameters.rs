@@ -1,7 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Reading the parameter object of one `intent()` use site.
+//! Reading the parameter object of one `intent()` use site, and the mapping
+//! of one `intentNodes()` use site, which has the same form.
 //!
 //! The second argument names the external parameters a use site supplies.
 //! Only a plain object literal can be read without running code: each property
@@ -15,7 +16,7 @@
 //! decided by `intlify_authoring`: missing, extra and duplicate names are its
 //! diagnostics, not this module's.
 
-use intlify_authoring::{OccurrenceRole, ParameterBinding, ReasonFamily};
+use intlify_authoring::{Detail, OccurrenceRole, ParameterBinding, ReasonFamily};
 use oxc_ast::ast::{Argument, Expression, ObjectPropertyKind, PropertyKey, PropertyKind};
 use oxc_span::GetSpan;
 
@@ -27,7 +28,37 @@ use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
 use crate::syntax::transparent;
 
-/// Read one use site's parameter object.
+/// The details an object a use site supplies is refused with: a parameter
+/// object's, or a mapping's.
+pub(crate) struct ObjectDetails {
+    opaque: fn() -> Detail,
+    spread: fn() -> Detail,
+    accessor: fn() -> Detail,
+    key: fn() -> Detail,
+    prototype: fn() -> Detail,
+}
+
+/// The details of a parameter object.
+pub(crate) const PARAMETERS: ObjectDetails = ObjectDetails {
+    opaque: detail::parameters_opaque,
+    spread: detail::parameter_spread,
+    accessor: detail::parameter_accessor,
+    key: detail::parameter_key,
+    prototype: detail::parameter_prototype,
+};
+
+/// The details of the mapping from markup names to the functions that
+/// create their elements.
+pub(crate) const ELEMENTS: ObjectDetails = ObjectDetails {
+    opaque: detail::elements_opaque,
+    spread: detail::element_spread,
+    accessor: detail::element_accessor,
+    key: detail::element_key,
+    prototype: detail::element_prototype,
+};
+
+/// Read one use site's parameter object, or its mapping, reporting with
+/// `details`.
 ///
 /// Returns `None` when the object cannot be read. Every reason is reported,
 /// not only the first, so an author sees each property that needs changing.
@@ -36,11 +67,12 @@ pub(crate) fn read(
     text: &str,
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
+    details: &ObjectDetails,
 ) -> Result<Option<Vec<ParameterBinding>>, ProducerFailure> {
     let unsupported = ReasonFamily::AuthoringFormUnsupported;
     let Some(Expression::ObjectExpression(object)) = argument.as_expression().map(transparent)
     else {
-        reporter.at(unsupported, detail::parameters_opaque(), argument.span())?;
+        reporter.at(unsupported, (details.opaque)(), argument.span())?;
         return Ok(None);
     };
 
@@ -50,13 +82,13 @@ pub(crate) fn read(
         let property = match property {
             ObjectPropertyKind::ObjectProperty(property) => property,
             ObjectPropertyKind::SpreadProperty(spread) => {
-                reporter.at(unsupported, detail::parameter_spread(), spread.span)?;
+                reporter.at(unsupported, (details.spread)(), spread.span)?;
                 readable = false;
                 continue;
             }
         };
         if property.kind != PropertyKind::Init || property.method {
-            reporter.at(unsupported, detail::parameter_accessor(), property.span)?;
+            reporter.at(unsupported, (details.accessor)(), property.span)?;
             readable = false;
             continue;
         }
@@ -82,14 +114,14 @@ pub(crate) fn read(
             }
         };
         let Some(name) = name else {
-            reporter.at(unsupported, detail::parameter_key(), property.span)?;
+            reporter.at(unsupported, (details.key)(), property.span)?;
             readable = false;
             continue;
         };
         // `__proto__: value` sets the object's prototype rather than creating
         // a property. The shorthand `{ __proto__ }` is an ordinary property.
         if name == "__proto__" && !property.shorthand {
-            reporter.at(unsupported, detail::parameter_prototype(), property.span)?;
+            reporter.at(unsupported, (details.prototype)(), property.span)?;
             readable = false;
             continue;
         }
@@ -143,7 +175,7 @@ mod tests {
             panic!("{text:?} is one call");
         };
         let mut reporter = reporter(text);
-        let bindings = read(&call.arguments[0], text, limits, &mut reporter)?;
+        let bindings = read(&call.arguments[0], text, limits, &mut reporter, &PARAMETERS)?;
         let bindings = bindings.map(|bindings| {
             bindings
                 .iter()

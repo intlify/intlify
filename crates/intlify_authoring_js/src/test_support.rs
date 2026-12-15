@@ -73,6 +73,27 @@ pub(crate) fn profile() -> JsAuthoringProfile {
         .expect("a consistent binding set")
 }
 
+/// The imports of a fixture that also assembles DOM nodes.
+pub(crate) const NODES_PRELUDE: &str = "import { intent, mf2, noIntent } from 'fixture-authoring'\nimport { intentNodes } from 'fixture-authoring/dom'\n";
+
+/// The fixture profile with the intrinsic that assembles DOM nodes, from a
+/// second module.
+pub(crate) fn nodes_profile() -> JsAuthoringProfile {
+    let [intent, mf2, no_intent] = intrinsics();
+    JsAuthoringProfile::new()
+        .with_bindings([
+            intent,
+            mf2,
+            no_intent,
+            IntrinsicBinding::new(
+                "fixture-authoring/dom",
+                "intentNodes",
+                Intrinsic::IntentNodes,
+            ),
+        ])
+        .expect("a consistent binding set")
+}
+
 /// A snapshot that names exactly `bytes`, at revision "1".
 pub(crate) fn snapshot(unit: &str, grammar: Grammar, bytes: &[u8]) -> SourceSnapshot {
     SourceSnapshot::new(

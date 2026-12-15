@@ -194,6 +194,27 @@ pub mod detail {
         Detail::literal("parameter-missing")
     }
 
+    /// A use that assembles the message into DOM nodes has no element for
+    /// one of its markup names.
+    #[must_use]
+    pub fn markup_element_missing() -> Detail {
+        Detail::literal("markup-element-missing")
+    }
+
+    /// A use assembles a message into DOM nodes whose open and close markup
+    /// do not nest.
+    #[must_use]
+    pub fn markup_unnested() -> Detail {
+        Detail::literal("markup-unnested")
+    }
+
+    /// A message with markup is formatted to text and never assembled into
+    /// DOM nodes, so its markup is never shown.
+    #[must_use]
+    pub fn markup_not_assembled() -> Detail {
+        Detail::literal("markup-not-assembled")
+    }
+
     /// The use site supplied a name the message does not require.
     #[must_use]
     pub fn parameter_extra() -> Detail {

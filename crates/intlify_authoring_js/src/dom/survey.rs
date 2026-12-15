@@ -318,7 +318,8 @@ impl Surveyor<'_> {
         self.found.origins.len() - 1
     }
 
-    /// Return whether `expression` is a direct `intent()` or `noIntent()`.
+    /// Return whether `expression` is a direct `intent()`, `intentNodes()`,
+    /// or `noIntent()`, which the explicit forms read.
     fn is_explicit(&self, expression: &Expression<'_>) -> bool {
         let Expression::CallExpression(call) = transparent(expression) else {
             return false;
@@ -331,7 +332,12 @@ impl Surveyor<'_> {
         };
         self.symbol(callee)
             .and_then(|symbol| self.intrinsics.get(symbol))
-            .is_some_and(|intrinsic| matches!(intrinsic, Intrinsic::Intent | Intrinsic::NoIntent))
+            .is_some_and(|intrinsic| {
+                matches!(
+                    intrinsic,
+                    Intrinsic::Intent | Intrinsic::IntentNodes | Intrinsic::NoIntent
+                )
+            })
     }
 
     /// Return whether `expression` is an `mf2` tagged template.

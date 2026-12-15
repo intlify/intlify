@@ -42,6 +42,44 @@ pub fn import_form_unsupported() -> Detail {
     Detail::literal("import-form-unsupported")
 }
 
+/// `intentNodes()` has no source or no mapping, a spread argument, or more
+/// than three arguments.
+#[must_use]
+pub fn intent_nodes_arguments() -> Detail {
+    Detail::literal("intent-nodes-arguments")
+}
+
+/// The mapping of an `intentNodes()` call is not an object literal.
+#[must_use]
+pub fn elements_opaque() -> Detail {
+    Detail::literal("elements-opaque")
+}
+
+/// The mapping of an `intentNodes()` call spreads another object.
+#[must_use]
+pub fn element_spread() -> Detail {
+    Detail::literal("element-spread")
+}
+
+/// The mapping of an `intentNodes()` call has an accessor or a method.
+#[must_use]
+pub fn element_accessor() -> Detail {
+    Detail::literal("element-accessor")
+}
+
+/// The mapping of an `intentNodes()` call has a name that is not static.
+#[must_use]
+pub fn element_key() -> Detail {
+    Detail::literal("element-key")
+}
+
+/// The mapping of an `intentNodes()` call sets its prototype with
+/// `__proto__:`.
+#[must_use]
+pub fn element_prototype() -> Detail {
+    Detail::literal("element-prototype")
+}
+
 /// `intent()` has no source, a spread argument, or more than two arguments.
 #[must_use]
 pub fn intent_arguments() -> Detail {
@@ -335,6 +373,12 @@ mod tests {
             (intrinsic_use_unsupported(), "intrinsic-use-unsupported"),
             (import_form_unsupported(), "import-form-unsupported"),
             (intent_arguments(), "intent-arguments"),
+            (intent_nodes_arguments(), "intent-nodes-arguments"),
+            (elements_opaque(), "elements-opaque"),
+            (element_spread(), "element-spread"),
+            (element_accessor(), "element-accessor"),
+            (element_key(), "element-key"),
+            (element_prototype(), "element-prototype"),
             (conditional_selection(), "conditional-selection"),
             (module_reference(), "module-reference"),
             (declaration_alias(), "declaration-alias"),

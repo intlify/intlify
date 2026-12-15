@@ -693,7 +693,7 @@
     },
     "ReferenceFacts": {
       "additionalProperties": false,
-      "description": "One use site and the declarations it may use.\n\nThe declarations are a finite set: the first reference form names one or\nmore declarations in the same inventory, and a later extension may name\nseveral. The parameters keep the host's evaluation order, because that is\nthe order a later lowering has to preserve.",
+      "description": "One use site and the declarations it may use.\n\nThe declarations are a finite set: the first reference form names one or\nmore declarations in the same inventory, and a later extension may name\nseveral. The parameters keep the host's evaluation order, because that is\nthe order a later lowering has to preserve. The output form is written\nonly for parts, so an inventory of text uses reads as it always has.",
       "properties": {
         "declarations": {
           "items": {
@@ -704,6 +704,9 @@
         "occurrence": {
           "$ref": "#/definitions/Occurrence"
         },
+        "output": {
+          "$ref": "#/definitions/ReferenceOutput"
+        },
         "parameters": {
           "items": {
             "$ref": "#/definitions/ParameterBinding"
@@ -713,6 +716,21 @@
       },
       "required": ["occurrence", "declarations", "parameters"],
       "type": "object"
+    },
+    "ReferenceOutput": {
+      "description": "The form in which a use formats its declarations: text, or parts that a\nuse assembles into DOM nodes. It belongs to the use, so references to one\ndeclaration may differ in it, and it is part of no projection.",
+      "oneOf": [
+        {
+          "const": "text",
+          "description": "Text, for `intent()` and the automatic sinks.",
+          "type": "string"
+        },
+        {
+          "const": "parts",
+          "description": "Parts, for a use that assembles a message into DOM nodes.",
+          "type": "string"
+        }
+      ]
     },
     "RevisionZero": {
       "enum": ["0"],

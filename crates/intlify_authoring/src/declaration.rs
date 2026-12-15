@@ -28,7 +28,9 @@ use crate::message::{
     ExtractionSegment, InputSegment, MappingError, MessageFailure, MessageInput,
 };
 use crate::primitives::{ByteRange, NonemptyText, Occurrence, PrimitiveError};
-use crate::projection::{intent_projection, IntentProjection, Usage};
+use crate::projection::{
+    intent_projection, markup_names, markup_nests, IntentProjection, MessageProjection, Usage,
+};
 use crate::workspace::AnalysisWorkspace;
 
 /// Which basis established a declaration's source locale.
@@ -886,6 +888,52 @@ pub fn compare_parameters(
     matched
 }
 
+/// Compare a use that assembles `message` into DOM nodes with the message:
+/// `elements`, the names of its mapping, has to name every markup of the
+/// message, and the message's open and close markup have to nest, as
+/// elements do. A mapping may also name markup the message does not use.
+///
+/// As with parameters, records go to `report` one at a time, at the use
+/// site, `occurrence`, and the return value says whether the use matched.
+pub fn compare_elements(
+    message: &MessageProjection,
+    elements: &[String],
+    occurrence: &Occurrence,
+    report: &mut impl FnMut(Diagnostic),
+) -> bool {
+    let record = |family: ReasonFamily, detail: Detail| {
+        Diagnostic::new(
+            Stage::ContextResolution,
+            DiagnosticOrigin::Authoring(family),
+            Severity::Error,
+            occurrence.clone(),
+        )
+        .with_detail(detail)
+    };
+    let supplied: BTreeSet<&str> = elements.iter().map(String::as_str).collect();
+    let mut matched = true;
+    for name in markup_names(message) {
+        if !supplied.contains(name) {
+            matched = false;
+            report(
+                record(
+                    ReasonFamily::AuthoringParameterMismatch,
+                    detail::markup_element_missing(),
+                )
+                .with_parameter(name),
+            );
+        }
+    }
+    if !markup_nests(message) {
+        matched = false;
+        report(record(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::markup_unnested(),
+        ));
+    }
+    matched
+}
+
 fn authoring(stage: Stage, family: ReasonFamily, input: &DeclarationInput<'_>) -> Diagnostic {
     Diagnostic::new(
         stage,
@@ -981,6 +1029,67 @@ mod tests {
         }
         assert!(!exact.exhausted());
         assert_eq!(exact.into_reported().len(), 2);
+    }
+
+    /// A record as these tests read it: its family, its detail, and the
+    /// parameter it names.
+    type Record = (&'static str, &'static str, Option<String>);
+
+    /// Whether a mapping naming `elements` matches the MF2 `source`, and
+    /// each record it reports.
+    fn elements_compared(source: &str, elements: &[&str]) -> (bool, Vec<Record>) {
+        let occurrence = diagnostic()
+            .occurrence()
+            .expect("a classified site")
+            .clone();
+        let analysis = analyze_message(
+            MessageInput::Mf2(source),
+            &occurrence,
+            &crate::limits::tests::generous(),
+            &mut AnalysisWorkspace::new(),
+        )
+        .expect("the analysis runs");
+        let message = analysis.facts().expect("an understood message").message();
+        let elements: Vec<String> = elements.iter().map(|name| (*name).to_owned()).collect();
+        let mut records = Vec::new();
+        let matched = compare_elements(message, &elements, &occurrence, &mut |record| {
+            records.push((
+                record.origin().code(),
+                record.detail().map_or("", Detail::as_str),
+                record.parameter().map(str::to_owned),
+            ));
+        });
+        (matched, records)
+    }
+
+    #[test]
+    fn every_markup_name_of_the_message_has_to_be_in_the_mapping() {
+        // Each name is compared: the first one being there says nothing of
+        // the next.
+        assert_eq!(
+            elements_compared("{#a}x{/a} {#b}y{/b}", &["a"]),
+            (
+                false,
+                vec![(
+                    "authoring-parameter-mismatch",
+                    "markup-element-missing",
+                    Some("b".to_owned())
+                )]
+            )
+        );
+        // A mapping may also name markup the message does not use.
+        assert_eq!(elements_compared("{#a}x{/a}", &["a", "b"]), (true, vec![]));
+    }
+
+    #[test]
+    fn markup_that_does_not_nest_is_a_form_an_assembling_use_cannot_take() {
+        assert_eq!(
+            elements_compared("{#a}x{#b}y{/a}z{/b}", &["a", "b"]),
+            (
+                false,
+                vec![("authoring-form-unsupported", "markup-unnested", None)]
+            )
+        );
     }
 }
 

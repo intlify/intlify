@@ -12,9 +12,13 @@
 //! could not be established is not a fact either; the declaration's own
 //! diagnostics say why, so the use adds none.
 
+use std::collections::BTreeMap;
+
 use intlify_authoring::{
-    compare_parameters, resolve_declarations_with_cancellation, AuthoringContext, DeclarationFacts,
-    DeclarationInput, DeclarationMetadata, Exclusion, MessageInput, Outcome, ReferenceFacts,
+    compare_elements, compare_parameters, detail, markup_names,
+    resolve_declarations_with_cancellation, AuthoringContext, DeclarationFacts, DeclarationInput,
+    DeclarationMetadata, Diagnostic, DiagnosticOrigin, Exclusion, MessageInput, Outcome,
+    ReasonFamily, ReferenceFacts, ReferenceOutput, Severity, Stage,
 };
 
 use super::annotation::Annotation;
@@ -116,7 +120,11 @@ fn declaration_inputs(declarations: &[Declared]) -> Vec<DeclarationInput<'_>> {
 
 /// The reference facts of the uses whose declarations were all established,
 /// in canonical order. A use of shared declarations is kept only when its
-/// own parameters match every one of them.
+/// own parameters match every one of them, and a use that assembles DOM
+/// nodes only when its mapping names every markup of each of them, whose
+/// open and close markup nest. A declaration with markup that a use formats
+/// to text and no use assembles is reported as a warning at the
+/// declaration, since its markup is never shown.
 fn settle_uses<'f, C>(
     uses: Vec<Used>,
     facts_of: impl Fn(usize) -> Option<&'f DeclarationFacts>,
@@ -127,6 +135,9 @@ where
     C: Fn() -> bool + ?Sized,
 {
     let mut references = Vec::new();
+    // Whether some use formats each declaration to text, and whether some
+    // use assembles it, by its index.
+    let mut outputs: BTreeMap<usize, (bool, bool)> = BTreeMap::new();
     for used in uses {
         if cancelled() {
             return Err(ProducerFailure::Cancelled);
@@ -139,36 +150,79 @@ where
         else {
             continue;
         };
+        let mut overflow = None;
+        let mut matched = true;
+        let mut report = |record| {
+            if overflow.is_none() {
+                overflow = reporter.push(record).err();
+            }
+        };
         if used.shared {
-            let mut overflow = None;
-            let mut matched = true;
             for target in &targets {
                 matched &= compare_parameters(
                     &target.projection().parameters,
                     &used.parameters,
                     &used.occurrence,
-                    &mut |record| {
-                        if overflow.is_none() {
-                            overflow = reporter.push(record).err();
-                        }
-                    },
+                    &mut report,
                 );
             }
-            if let Some(failure) = overflow {
-                return Err(failure);
-            }
-            if !matched {
-                continue;
+        }
+        if let Some(elements) = &used.elements {
+            for target in &targets {
+                matched &= compare_elements(
+                    &target.projection().message,
+                    elements,
+                    &used.occurrence,
+                    &mut report,
+                );
             }
         }
-        references.push(ReferenceFacts::new(
-            used.occurrence,
-            targets
-                .iter()
-                .map(|target| target.occurrence().clone())
-                .collect(),
-            used.parameters,
-        ));
+        if let Some(failure) = overflow {
+            return Err(failure);
+        }
+        if !matched {
+            continue;
+        }
+        for declaration in &used.declarations {
+            let output = outputs.entry(*declaration).or_default();
+            if used.elements.is_some() {
+                output.1 = true;
+            } else {
+                output.0 = true;
+            }
+        }
+        let output = if used.elements.is_some() {
+            ReferenceOutput::Parts
+        } else {
+            ReferenceOutput::Text
+        };
+        references.push(
+            ReferenceFacts::new(
+                used.occurrence,
+                targets
+                    .iter()
+                    .map(|target| target.occurrence().clone())
+                    .collect(),
+                used.parameters,
+            )
+            .with_output(output),
+        );
+    }
+    for (declaration, (text, parts)) in outputs {
+        let Some(facts) = facts_of(declaration) else {
+            continue;
+        };
+        if text && !parts && !markup_names(&facts.projection().message).is_empty() {
+            reporter.push(
+                Diagnostic::new(
+                    Stage::ContextResolution,
+                    DiagnosticOrigin::Authoring(ReasonFamily::AuthoringFormUnsupported),
+                    Severity::Warning,
+                    facts.occurrence().clone(),
+                )
+                .with_detail(detail::markup_not_assembled()),
+            )?;
+        }
     }
     references.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
     Ok(references)

@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use intlify_authoring::test_context::{admit_inventory, LocaleRule, TestContext};
 use intlify_authoring::{
     intent_revision, AnalysisWorkspace, AuthoringFailure, AuthoringInventory, AuthoringLimitKind,
-    Completeness, InventoryArtifact, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
+    Completeness, Detail, InventoryArtifact, OccurrenceRole, Outcome, SourceBytes, UnitOutcome,
 };
 use intlify_authoring_js::{
     admit_units, analyze_scope, analyze_unit, analyze_unit_with_cancellation, assemble_inventory,
@@ -768,7 +768,25 @@ fn host_declarations_reach_the_committed_independent_revision_vectors() {
         let analysis =
             support::try_analyze_in(&context, Grammar::JsModule, &text, &profile(), &limits())
                 .unwrap();
-        assert_eq!(analysis.diagnostics(), [], "{id}");
+        // `intent()` formats its message to text, so a message with markup
+        // is warned of, as its markup is never shown; nothing else is.
+        let expected: &[&str] = if id == "markup" {
+            &["markup-not-assembled"]
+        } else {
+            &[]
+        };
+        let details: Vec<&str> = analysis
+            .diagnostics()
+            .iter()
+            .filter_map(|record| record.detail().map(Detail::as_str))
+            .collect();
+        assert_eq!(details, expected, "{id}");
+        assert_eq!(
+            analysis.diagnostics().len(),
+            expected.len(),
+            "{id}: {:?}",
+            analysis.diagnostics()
+        );
         let facts = &analysis.inspection_facts().declarations()[0];
         assert_eq!(
             serde_json::to_value(facts.projection()).unwrap(),

@@ -393,12 +393,14 @@ fn failed(
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
+    use intlify_authoring::{AuthoringFailure, AuthoringLimitKind, ReferenceOutput};
 
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{admit, at, context, profile, PRELUDE, UNIT};
+    use crate::test_support::{
+        admit, at, context, nodes_profile, profile, NODES_PRELUDE, PRELUDE, UNIT,
+    };
 
     fn analyzed_with(
         profile: &JsAuthoringProfile,
@@ -629,5 +631,191 @@ mod tests {
                 AuthoringLimitKind::Diagnostics
             )))
         );
+    }
+
+    /// The analysis of a unit that may assemble DOM nodes, `text` after its
+    /// imports.
+    fn assembled(text: &str) -> UnitAnalysis {
+        let text = [NODES_PRELUDE, text].concat();
+        analyzed_with(&nodes_profile(), text.as_bytes(), &generous()).expect("the analysis runs")
+    }
+
+    #[test]
+    fn an_assembling_use_takes_the_four_message_forms_and_records_parts() {
+        for text in [
+            "intentNodes('Read {#link}docs{/link}', { link })\n",
+            "intentNodes(mf2`Read {#link}docs{/link}`, { link })\n",
+            "const help = mf2`Read {#link}docs{/link}`\nintentNodes(help, { link })\n",
+            "const a = mf2`Read {#link}docs{/link}`\nconst b = mf2`See {#link}help{/link}`\nintentNodes(flag ? a : b, { link })\n",
+        ] {
+            let analysis = assembled(text);
+            assert_eq!(details(&analysis), Vec::<&str>::new(), "{text}");
+            let references = analysis.inspection_facts().references();
+            assert_eq!(references.len(), 1, "{text}");
+            assert_eq!(references[0].output(), ReferenceOutput::Parts, "{text}");
+        }
+        let analysis = assembled("intent('Save')\n");
+        assert_eq!(
+            analysis.inspection_facts().references()[0].output(),
+            ReferenceOutput::Text
+        );
+    }
+
+    #[test]
+    fn the_mapping_names_every_markup_of_every_message_the_use_may_show() {
+        let analysis = assembled(
+            "const a = mf2`{#link}docs{/link}`\nconst b = mf2`{#b}help{/b}`\nintentNodes(flag ? a : b, { link })\n",
+        );
+        assert_eq!(details(&analysis), ["markup-element-missing"]);
+        assert_eq!(analysis.diagnostics()[0].parameter(), Some("b"));
+        assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+        // The use is not established.
+        assert!(analysis.inspection_facts().references().is_empty());
+        // The mapping may name markup the message does not use.
+        let analysis = assembled("intentNodes('{#link}docs{/link}', { link, strong })\n");
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn an_assembled_message_nests_its_markup_as_elements_do() {
+        let analysis = assembled("intentNodes('{#a}x{#b}y{/a}z{/b}', { a, b })\n");
+        assert_eq!(details(&analysis), ["markup-unnested"]);
+        assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+        assert!(analysis.inspection_facts().references().is_empty());
+    }
+
+    #[test]
+    fn a_message_with_markup_that_no_use_assembles_is_warned_of() {
+        let analysis = assembled("const help = mf2`Read {#link}docs{/link}`\nintent(help)\n");
+        assert_eq!(details(&analysis), ["markup-not-assembled"]);
+        assert_ne!(analysis.outcome(), UnitOutcome::Blocked);
+        // Text needs no nesting, and the warning is all it gets.
+        let analysis = assembled("intent('{#a}x{/b}')\n");
+        assert_eq!(details(&analysis), ["markup-not-assembled"]);
+        // Once a use assembles the message, a text use is intended.
+        let analysis = assembled(
+            "const help = mf2`Read {#link}docs{/link}`\nintent(help)\nintentNodes(help, { link })\n",
+        );
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn each_message_with_markup_a_text_use_may_show_is_warned_of() {
+        // A choice may show either message, so the second is warned of as
+        // the first would be.
+        let analysis = assembled(
+            "const a = mf2`plain`\nconst b = mf2`{#link}docs{/link}`\nintent(flag ? a : b)\n",
+        );
+        assert_eq!(details(&analysis), ["markup-not-assembled"]);
+        // Two such messages are two warnings, each of a form, not of a
+        // mismatch.
+        let analysis =
+            assembled("const a = mf2`{#b}x{/b}`\nconst c = mf2`{#i}y{/i}`\nintent(a)\nintent(c)\n");
+        assert_eq!(
+            details(&analysis),
+            ["markup-not-assembled", "markup-not-assembled"]
+        );
+        for record in analysis.diagnostics() {
+            assert_eq!(record.origin().code(), "authoring-form-unsupported");
+            assert_eq!(record.severity(), intlify_authoring::Severity::Warning);
+        }
+    }
+
+    #[test]
+    fn the_records_of_markup_count_against_the_same_bound_as_every_other() {
+        let bounded = |text: &str, diagnostics: u64| {
+            let mut limits = generous();
+            limits.authoring.diagnostics = diagnostics;
+            let text = [NODES_PRELUDE, text].concat();
+            analyzed_with(&nodes_profile(), text.as_bytes(), &limits)
+        };
+        // A mapping that cannot be read, and a warning of markup no use
+        // assembles: with no room left the analysis stops rather than drop
+        // either.
+        for (text, detail) in [
+            ("intentNodes('{#a}x{/a}', elements)\n", "elements-opaque"),
+            ("intent('{#a}x{/a}')\n", "markup-not-assembled"),
+        ] {
+            assert_eq!(details(&bounded(text, 1).unwrap()), [detail], "{text}");
+            assert_eq!(
+                bounded(text, 0),
+                Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
+                    AuthoringLimitKind::Diagnostics
+                ))),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_mapping_is_read_as_a_parameter_object_is() {
+        for (text, detail) in [
+            ("intentNodes('{#a}x{/a}', elements)\n", "elements-opaque"),
+            (
+                "intentNodes('{#a}x{/a}', { ...elements })\n",
+                "element-spread",
+            ),
+            ("intentNodes('{#a}x{/a}', { a() {} })\n", "element-accessor"),
+            ("intentNodes('{#a}x{/a}', { [name]: a })\n", "element-key"),
+            (
+                "intentNodes('{#a}x{/a}', { __proto__: a })\n",
+                "element-prototype",
+            ),
+            ("intentNodes('{#a}x{/a}')\n", "intent-nodes-arguments"),
+            (
+                "intentNodes('{#a}x{/a}', { a }, {}, extra)\n",
+                "intent-nodes-arguments",
+            ),
+        ] {
+            assert_eq!(details(&assembled(text)), [detail], "{text}");
+        }
+        // A parameter object comes third.
+        let analysis = assembled("intentNodes('{#a}{$name}{/a}', { a }, { name })\n");
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_wrong_number_of_arguments_is_reported_where_it_is_written() {
+        // An extra argument is reported where it is written, and missing
+        // ones at the call.
+        for (text, needle) in [
+            ("intentNodes('{#a}x{/a}', { a }, {}, extra)\n", "extra"),
+            ("intentNodes('{#a}x{/a}')\n", "intentNodes('{#a}x{/a}')"),
+        ] {
+            let analysis = assembled(text);
+            assert_eq!(details(&analysis), ["intent-nodes-arguments"], "{text}");
+            let range = analysis.diagnostics()[0]
+                .location()
+                .range()
+                .expect("a range");
+            assert_eq!(
+                (range.start(), range.end()),
+                at(&[NODES_PRELUDE, text].concat(), needle),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_assembling_use_cannot_be_excluded() {
+        let analysis = assembled("noIntent(intentNodes('{#a}x{/a}', { a }), 'not text')\n");
+        assert_eq!(details(&analysis), ["explicit-forms-nested"]);
+    }
+
+    #[test]
+    fn an_assembling_use_assigned_to_a_sink_is_not_the_sinks_text() {
+        // Its value is nodes, which a type checker refuses at a text sink;
+        // the sink leaves the use to the explicit form.
+        let text = [
+            NODES_PRELUDE,
+            "const box = document.querySelector('#box')\nbox.textContent = intentNodes('{#a}x{/a}', { a })\n",
+        ]
+        .concat();
+        let profile = nodes_profile().with_dom_globals([crate::profile::DomGlobal::Document]);
+        let analysis = analyzed_with(&profile, text.as_bytes(), &generous()).unwrap();
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+        let references = analysis.inspection_facts().references();
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].output(), ReferenceOutput::Parts);
     }
 }

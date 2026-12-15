@@ -9,9 +9,11 @@
 //! translations while a genuine wording change always does.
 
 pub(crate) mod build;
+mod markup;
 mod model;
 mod revision;
 
+pub use markup::{markup_names, markup_nests};
 pub use model::{
     Attribute, CatchAllKey, CatchAllTag, Declaration, Expression, ExpressionTag, Function,
     InputDeclaration, InputTag, IntentProjection, LiteralKey, LiteralTag, LiteralValue,

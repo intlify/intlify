@@ -43,6 +43,9 @@ pub(crate) struct Used {
     /// compared on their own rather than as the declaration's.
     pub(crate) shared: bool,
     pub(crate) parameters: Vec<ParameterBinding>,
+    /// The names of the mapping a use that assembles its declarations into
+    /// DOM nodes gives, or `None` for a use that formats them to text.
+    pub(crate) elements: Option<Vec<String>>,
 }
 
 /// Everything recognized in one unit.
