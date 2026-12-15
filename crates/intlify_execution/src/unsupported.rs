@@ -52,6 +52,25 @@ pub enum Unsupported {
     /// A function other than `:currency` formats a parameter the source
     /// takes as an amount.
     AmountParameter(String),
+    /// A date and time function formats a parameter the source does not
+    /// take as a Date-time.
+    NotDateTime(String),
+    /// A function other than the date and time functions formats, or an
+    /// option reads, a parameter the source takes as a Date-time.
+    DateTimeParameter(String),
+    /// A date and time option that shapes the result takes a variable.
+    ShapeVariable {
+        /// The function, without the colon.
+        function: String,
+        /// The option.
+        option: String,
+    },
+    /// `timeZone=input` annotates a literal without an offset, which has no
+    /// time zone of its own.
+    InputTimeZone(String),
+    /// A selector is formatted with a date and time function, which does
+    /// not select.
+    DateSelector(String),
     /// A translation applies a function to a parameter that the source
     /// does not apply to it.
     FunctionOf {
@@ -145,6 +164,26 @@ impl fmt::Display for Unsupported {
             Self::MeaningOption { name, option } => write!(
                 f,
                 "the translation writes the {option} of ${name} differently from the source, which fixes what its value means"
+            ),
+            Self::NotDateTime(name) => write!(
+                f,
+                "the source message does not format ${name} as a date or a time, so a date and time function cannot format it"
+            ),
+            Self::DateTimeParameter(name) => write!(
+                f,
+                "the source message formats ${name} as a date or a time, so only :date, :time, and :datetime can read it"
+            ),
+            Self::ShapeVariable { function, option } => write!(
+                f,
+                "the option {option} of :{function} shapes the result, so it takes only a literal"
+            ),
+            Self::InputTimeZone(literal) => write!(
+                f,
+                "the literal |{literal}| has no time zone of its own, so timeZone=input cannot take it"
+            ),
+            Self::DateSelector(name) => write!(
+                f,
+                "the selector ${name} is formatted as a date or a time, which does not select"
             ),
             Self::AmountParameter(name) => write!(
                 f,

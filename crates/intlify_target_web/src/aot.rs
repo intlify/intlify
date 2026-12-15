@@ -50,9 +50,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, CurrencyDisplay, CurrencySign, Format, Formatting, Function, Grouping, Isolation, Key,
-    Literal, NumberFormat, Offset, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode,
-    RoundingPriority, RuntimeOptions, Select, TrailingZeroDisplay,
+    Body, CurrencyDisplay, CurrencySign, DateFields, DateFunction, DateLength, DateTimeFormat,
+    Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Offset, Operand,
+    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
+    Select, TimePrecision, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -380,6 +381,7 @@ impl Writer<'_> {
         let kind = match &declaration.function {
             Some(Format::Text) => "string",
             Some(Format::Number(format)) if format.function == Function::Currency => "currency",
+            Some(Format::DateTime(_)) => "date",
             _ => "number",
         };
         match declaration.function.as_ref().and_then(offset_of) {
@@ -539,6 +541,18 @@ impl Writer<'_> {
                     self.services.helpers.insert(Helper::CurrencyOption);
                     format!("currencyOption({value}, {slot}, context)")
                 }
+                OptionName::TimeZone => {
+                    self.services.helpers.insert(Helper::ZoneOption);
+                    format!("zoneOption({value}, {slot}, context)")
+                }
+                OptionName::Hour12 => {
+                    self.services.helpers.insert(Helper::Hour12Option);
+                    format!("hour12Option({value}, {slot}, context)")
+                }
+                OptionName::Calendar => {
+                    self.services.helpers.insert(Helper::CalendarOption);
+                    format!("calendarOption({value}, {slot}, context)")
+                }
                 OptionName::CurrencySign => {
                     self.keyword_option(&value, &CurrencySign::ALL.map(CurrencySign::as_str), &slot)
                 }
@@ -606,6 +620,15 @@ impl Writer<'_> {
                 Literal::Text(text) => quote(text),
                 // MF2's number literal is a JavaScript one.
                 Literal::Number(number) => number.clone(),
+                Literal::DateTime(value) => format!(
+                    "{{ __proto__: null, kind: {}, ms: {}, zone: {} }}",
+                    value.kind.code(),
+                    value.ms,
+                    value
+                        .zone
+                        .as_deref()
+                        .map_or_else(|| "undefined".to_owned(), quote)
+                ),
             },
         }
     }
@@ -638,6 +661,10 @@ impl Writer<'_> {
             }) => {
                 self.services.helpers.insert(Helper::Priced);
                 format!("priced({value}, {slot}, context)")
+            }
+            Format::DateTime(_) => {
+                self.services.helpers.insert(Helper::Dated);
+                format!("dated({value}, {slot}, context)")
             }
         }
     }
@@ -693,6 +720,7 @@ impl Writer<'_> {
             let kind = match &placeholder.format {
                 Formatting::Text => "string",
                 Formatting::Number(format) if format.function == Function::Currency => "currency",
+                Formatting::DateTime(_) => "date",
                 _ => "number",
             };
             let _ = writeln!(out, "{indent}const x{index} = {value}");
@@ -736,6 +764,31 @@ impl Writer<'_> {
             }
             None => format!("\"{isolate}\""),
         };
+        if let Formatting::DateTime(format) = &placeholder.format {
+            self.services.helpers.insert(Helper::When);
+            // A floating value shown with a time zone is placed in it.
+            let place = if format.options.time_zone_style.is_some() {
+                self.services.places = true;
+                "placedIn"
+            } else {
+                "null"
+            };
+            let formats = self.services.date_families(self.locale, format);
+            let options = options.as_deref().unwrap_or("null");
+            let zone = format
+                .options
+                .time_zone
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), quote);
+            let shows = match format.function {
+                DateFunction::Date => 1,
+                DateFunction::Time => 2,
+                DateFunction::DateTime => 3,
+            };
+            return format!(
+                "{opening} + when({formats}, {value}, {options}, {zone}, {shows}, {place}, {slot}, {fallback}, context) + \"\\u2069\""
+            );
+        }
         if let Formatting::Number(format) = &placeholder.format {
             if format.function == Function::Currency {
                 // An amount's currency, or one a call gives, is known only
@@ -759,6 +812,7 @@ impl Writer<'_> {
         }
         let resolved = options.is_some() && Self::resolves(placeholder);
         let formatted = match &placeholder.format {
+            Formatting::DateTime(_) => unreachable!("a date and time placeholder returned above"),
             // `text` checks the value itself, which also applies `:string`.
             Formatting::Text => {
                 self.services.helpers.insert(Helper::Text);
@@ -868,6 +922,16 @@ enum Helper {
     Priced,
     /// A placeholder formats a currency.
     Money,
+    /// A call gives `timeZone` a value.
+    ZoneOption,
+    /// A call gives `hour12` a value.
+    Hour12Option,
+    /// A call gives `calendar` a value.
+    CalendarOption,
+    /// A declaration applies a date and time function.
+    Dated,
+    /// A placeholder formats a date, a time, or both.
+    When,
     /// A call gives `u:id` a value.
     IdOption,
     /// A selector matches text keys.
@@ -911,6 +975,11 @@ impl Helper {
             Self::FractionOption => FRACTION_OPTION,
             Self::Priced => PRICED,
             Self::Money => MONEY,
+            Self::ZoneOption => ZONE_OPTION,
+            Self::Hour12Option => HOUR12_OPTION,
+            Self::CalendarOption => CALENDAR_OPTION,
+            Self::Dated => DATED,
+            Self::When => WHEN,
             Self::IdOption => ID_OPTION,
             Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
@@ -966,13 +1035,15 @@ fn flagged(prepared: &Prepared) -> Vec<bool> {
 }
 
 /// The condition that `value`, the operand of an expression, has a value
-/// of `kind`: `string` or `number`, or for `currency` a number or an
-/// amount.
+/// of `kind`: `string` or `number`, for `currency` a number or an amount,
+/// and for `date` a Date-time, which is an object.
 fn has_value(value: &str, kind: &str) -> String {
-    if kind == "currency" {
-        format!("(typeof {value} === \"number\" || ({value} !== null && typeof {value} === \"object\"))")
-    } else {
-        format!("typeof {value} === \"{kind}\"")
+    match kind {
+        "currency" => format!(
+            "(typeof {value} === \"number\" || ({value} !== null && typeof {value} === \"object\"))"
+        ),
+        "date" => format!("({value} !== null && typeof {value} === \"object\")"),
+        _ => format!("typeof {value} === \"{kind}\""),
     }
 }
 
@@ -1012,6 +1083,11 @@ struct Services {
     /// Each number format family for options a call gives, by the arguments
     /// of its fixed options, numbered in first use.
     number_families: BTreeMap<String, usize>,
+    /// Each date and time format family, by the arguments of its fixed
+    /// options, numbered in first use.
+    date_families: BTreeMap<String, usize>,
+    /// Whether a floating value is placed in a time zone.
+    places: bool,
     /// Each plural rules family for options a call gives, by the arguments
     /// of its fixed options, numbered in first use.
     plural_families: BTreeMap<String, usize>,
@@ -1047,6 +1123,15 @@ impl Services {
         format!("numbers{index}")
     }
 
+    /// The name of the function giving the date and time format for
+    /// `locale` and `format` in a time zone, with the options a call gives.
+    fn date_families(&mut self, locale: &str, format: &DateTimeFormat) -> String {
+        let arguments = arguments(locale, &date_format_options(format));
+        let next = self.date_families.len();
+        let index = *self.date_families.entry(arguments).or_insert(next);
+        format!("dates{index}")
+    }
+
     /// The name of the function giving the plural rules for `locale`,
     /// `format`, and the options a call gives.
     fn plural_families(&mut self, locale: &str, format: &NumberFormat) -> String {
@@ -1071,6 +1156,12 @@ impl Services {
         }
         if !self.plural_families.is_empty() {
             names.push("pluralCategories");
+        }
+        if !self.date_families.is_empty() {
+            names.push("dateTimeFormats");
+        }
+        if self.places {
+            names.push("placedIn");
         }
         if names.is_empty() {
             return String::new();
@@ -1109,6 +1200,9 @@ impl Services {
         }
         for (arguments, index) in by_index(&self.plural_families) {
             let _ = writeln!(out, "const plurals{index} = pluralCategories({arguments})");
+        }
+        for (arguments, index) in by_index(&self.date_families) {
+            let _ = writeln!(out, "const dates{index} = dateTimeFormats({arguments})");
         }
         for helper in &self.helpers {
             out.push_str(helper.source());
@@ -1214,6 +1308,9 @@ const ignoring = /* @__PURE__ */ (() => {
       ) {
         return true
       }
+    }
+    if (options.calendar !== undefined && resolved.calendar !== options.calendar) {
+      return true
     }
     return options.useGrouping === \"min2\" && typeof resolved.useGrouping === \"boolean\"
   }
@@ -1372,6 +1469,91 @@ export const pluralCategories = /* @__PURE__ */ (() => {
       }
       return lastSelect
     }
+  }
+})()
+export const dateTimeFormats = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const DateTimeFormat = Intl.DateTimeFormat
+  const formatOf = Object.getOwnPropertyDescriptor(DateTimeFormat.prototype, \"format\").get
+  const resolvedOf = DateTimeFormat.prototype.resolvedOptions
+  return (locale, written) => {
+    const fixed = { __proto__: null, ...written }
+    let lastKey
+    let lastFormat
+    return (zone, extra) => {
+      const options = copied(fixed, extra)
+      options.timeZone = zone
+      const key = \"d,\" + keyOf(locale, options)
+      if (key !== lastKey) {
+        lastFormat = remembered(key, () => {
+          const service = new DateTimeFormat(locale, options)
+          const format = apply(formatOf, service, [])
+          const ignores = ignoring(service, resolvedOf, options)
+          return (ms, slot, context) => {
+            if (ignores) {
+              context.fail(\"unsupported-operation\", slot)
+            }
+            return format(ms)
+          }
+        })
+        lastKey = lastFormat === undefined ? undefined : key
+      }
+      return lastFormat
+    }
+  }
+})()
+export const placedIn = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const DateTimeFormat = Intl.DateTimeFormat
+  const partsOf = DateTimeFormat.prototype.formatToParts
+  // The offset from UTC of the zone at an instant, in milliseconds, read
+  // from its name as GMT and a sign, hours, minutes, and any seconds.
+  const offsetAt = (zone, ms) => {
+    const service = remembered(\"z,\" + zone, () => new DateTimeFormat(\"en-US\", {
+      __proto__: null,
+      timeZone: zone,
+      timeZoneName: \"longOffset\",
+      numberingSystem: \"latn\"
+    }))
+    if (service === undefined || !(ms >= -8640000000000000 && ms <= 8640000000000000)) {
+      return undefined
+    }
+    const parts = apply(partsOf, service, [ms])
+    for (let at = 0; at < parts.length; at += 1) {
+      if (parts[at].type === \"timeZoneName\") {
+        const text = parts[at].value
+        let seconds = 0
+        let field = 0
+        let scale = 3600
+        for (let index = 4; index <= text.length; index += 1) {
+          if (index === text.length || text[index] === \":\") {
+            seconds += field * scale
+            scale /= 60
+            field = 0
+          } else {
+            field = field * 10 + +text[index]
+          }
+        }
+        return text[3] === \"+\" ? seconds * 1000 : -seconds * 1000
+      }
+    }
+    return undefined
+  }
+  return (zone, wall) => {
+    const before = offsetAt(zone, wall - 86400000)
+    const after = offsetAt(zone, wall + 86400000)
+    if (before === undefined || after === undefined) {
+      return undefined
+    }
+    // Read with the offset a day before and the one a day after. A time
+    // the zone repeats reads with both, and the offset before, the larger,
+    // gives the earlier instant; one it skips reads with neither, and the
+    // offset before moves it forward by the skip.
+    const byBefore = wall - before
+    const byAfter = wall - after
+    const fitsBefore = byBefore + offsetAt(zone, byBefore) === wall
+    const fitsAfter = byAfter + offsetAt(zone, byAfter) === wall
+    return fitsAfter && !fitsBefore ? byAfter : byBefore
   }
 })()
 ";
@@ -1760,6 +1942,151 @@ const MONEY: &str = "function money(formats, value, options, priced, slot, fallb
 }
 ";
 
+/// `timeZone` a call gives: text, which the date and time service checks
+/// when it is created. Anything else is a bad option, and ignored, as is
+/// text with `,` or `=`: no time zone has them, and the services key their
+/// caches by option values written between them.
+const ZONE_OPTION: &str = "function zoneOption(value, slot, context) {
+  if (typeof value === \"string\") {
+    let plain = true
+    for (let at = 0; at < value.length && plain; at += 1) {
+      plain = value[at] !== \",\" && value[at] !== \"=\"
+    }
+    if (plain) {
+      return value
+    }
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// `hour12` a call gives: `true` or `false`, written as text. Anything else
+/// is a bad option, and ignored.
+const HOUR12_OPTION: &str = "function hour12Option(value, slot, context) {
+  if (value === \"true\" || value === \"false\") {
+    return value === \"true\"
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// `calendar` a call gives: a Unicode calendar identifier, subtags of three
+/// to eight ASCII letters and digits, given back in lowercase, with the
+/// aliases `islamicc` and `ethiopic-amete-alem` as the names `Intl` resolves
+/// them to. Anything else is a bad option, and ignored. Only the indexes the
+/// string has are read.
+const CALENDAR_OPTION: &str = "function calendarOption(value, slot, context) {
+  if (typeof value === \"string\" && value.length > 0) {
+    const lower = \"abcdefghijklmnopqrstuvwxyz0123456789\"
+    const upper = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\"
+    let calendar = \"\"
+    let length = 0
+    let fits = true
+    for (let at = 0; at < value.length && fits; at += 1) {
+      if (value[at] === \"-\") {
+        fits = length >= 3 && length <= 8
+        length = 0
+        calendar += \"-\"
+      } else {
+        fits = false
+        for (let letter = 0; letter < 36 && !fits; letter += 1) {
+          if (value[at] === lower[letter] || value[at] === upper[letter]) {
+            calendar += lower[letter]
+            fits = true
+          }
+        }
+        length += 1
+      }
+    }
+    if (fits && length >= 3 && length <= 8) {
+      if (calendar === \"islamicc\") {
+        return \"islamic-civil\"
+      }
+      return calendar === \"ethiopic-amete-alem\" ? \"ethioaa\" : calendar
+    }
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// The value of a declaration that applies a date and time function: a
+/// Date-time the binding gave or the message writes. Anything else is a bad
+/// operand.
+const DATED: &str = "function dated(value, slot, context) {
+  if (value === undefined || (value !== null && typeof value === \"object\" && value.kind !== undefined)) {
+    return value
+  }
+  context.fail(\"bad-operand\", slot)
+  return undefined
+}
+";
+
+/// A date, a time, or both as a placeholder: `formats` a family of date and
+/// time formats, `zone` the `timeZone` the message writes or `null`,
+/// `shows` 1 for a date, 2 for a time, and 3 for both, and `place` the
+/// function placing a floating value in a time zone, given when the
+/// expression shows one, or `null`. The time zone is the one a call gives,
+/// the one the message writes, or the format context's; `input` is an
+/// instant's own, and a bad operand for a floating value, which then takes
+/// the context's. An instant is shown in its time zone and a floating value
+/// with its own fields, unless it is placed. A floating time under a date or
+/// a time zone is a bad operand. A time zone a call gives that the service
+/// refuses is a bad option, and the message's is used. A value `Intl` cannot
+/// format, beyond the range of a `Date`, is an unsupported operation.
+const WHEN: &str =
+    "function when(formats, value, options, zone, shows, place, slot, fallback, context) {
+  if (value === undefined) {
+    return fallback
+  }
+  if (value === null || typeof value !== \"object\" || value.kind === undefined) {
+    context.fail(\"bad-operand\", slot)
+    return fallback
+  }
+  const kind = value.kind
+  if (kind === 3 && (shows !== 2 || place !== null)) {
+    context.fail(\"bad-operand\", slot)
+    return fallback
+  }
+  const named = name => {
+    if (name === \"input\") {
+      if (kind === 0) {
+        return value.zone === undefined ? \"UTC\" : value.zone
+      }
+      context.fail(\"bad-operand\", slot)
+      return context.timeZone
+    }
+    return name === null ? context.timeZone : name
+  }
+  // Only the time zone of the options a call gives can stop the service:
+  // `hour12` and `calendar` are checked before. The service of any other
+  // time zone sets the call's aside.
+  const byCall = options !== null && options.timeZone !== undefined
+  let zoneOf = named(byCall ? options.timeZone : zone)
+  let format = formats(zoneOf, options)
+  if (format === undefined && byCall) {
+    context.fail(\"bad-option\", slot)
+    zoneOf = named(zone)
+    format = formats(zoneOf, options)
+  }
+  let ms = value.ms
+  if (kind !== 0 && format !== undefined) {
+    if (place === null) {
+      format = formats(\"UTC\", options)
+    } else {
+      ms = place(zoneOf, ms)
+    }
+  }
+  if (format === undefined || !(ms >= -8640000000000000 && ms <= 8640000000000000)) {
+    context.fail(\"unsupported-operation\", slot)
+    return fallback
+  }
+  return format(ms, slot, context)
+}
+";
+
 /// `u:id` a call gives: text or a number, which plain text does not show.
 /// Anything else is a bad option, and ignored.
 const ID_OPTION: &str = "function idOption(value, slot, context) {
@@ -2042,6 +2369,63 @@ fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
         out.push(("signDisplay", quote(sign.as_str())));
     }
     out.extend(rounding_options(format));
+    out
+}
+
+/// The options of `Intl.DateTimeFormat` for `format`, as the reference
+/// implementation maps MF2's: a date's fields as numeric year and day, a
+/// month by its length, and a weekday; a time's precision as numeric hour,
+/// minute, and second; and the time zone style, `hour12`, and `calendar` as
+/// they are. The time zone is given where the value is formatted.
+fn date_format_options(format: &DateTimeFormat) -> Vec<(&'static str, String)> {
+    let options = &format.options;
+    let mut out = Vec::new();
+    if format.function.shows_date() {
+        let fields = options.fields.unwrap_or(DateFields::YearMonthDay).as_str();
+        let length = options.length.unwrap_or(DateLength::Medium);
+        let has = |field: &str| fields.split('-').any(|part| part == field);
+        if has("year") {
+            out.push(("year", quote("numeric")));
+        }
+        if has("month") {
+            let month = match length {
+                DateLength::Long => "long",
+                DateLength::Medium => "short",
+                DateLength::Short => "numeric",
+            };
+            out.push(("month", quote(month)));
+        }
+        if has("day") {
+            out.push(("day", quote("numeric")));
+        }
+        if has("weekday") {
+            let weekday = if length == DateLength::Long {
+                "long"
+            } else {
+                "short"
+            };
+            out.push(("weekday", quote(weekday)));
+        }
+    }
+    if format.function.shows_time() {
+        let precision = options.precision.unwrap_or(TimePrecision::Minute);
+        out.push(("hour", quote("numeric")));
+        if precision != TimePrecision::Hour {
+            out.push(("minute", quote("numeric")));
+        }
+        if precision == TimePrecision::Second {
+            out.push(("second", quote("numeric")));
+        }
+        if let Some(style) = options.time_zone_style {
+            out.push(("timeZoneName", quote(style.as_str())));
+        }
+        if let Some(hour12) = options.hour12 {
+            out.push(("hour12", hour12.to_string()));
+        }
+    }
+    if let Some(calendar) = &options.calendar {
+        out.push(("calendar", quote(calendar)));
+    }
     out
 }
 
@@ -2708,6 +3092,8 @@ mod tests {
             "pluralCategory",
             "numberFormats",
             "pluralCategories",
+            "dateTimeFormats",
+            "placedIn",
         ] {
             assert!(
                 services.contains(&format!("export const {name} = /* @__PURE__ */ (() => {{")),

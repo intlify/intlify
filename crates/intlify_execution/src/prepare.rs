@@ -22,14 +22,15 @@ use intlify_authoring::{
 
 use unicode_normalization::UnicodeNormalization;
 
+use crate::dates::date_time_literal;
 use crate::model::{
-    Body, Category, Declaration, Format, Formatting, Function, Isolation, Key, Kind, Literal,
-    NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared, RuntimeOptions,
-    Select, Selector, VariableOption, Variant,
+    Body, Category, DateFunction, DateTimeFormat, DateTimeOptions, Declaration, Format, Formatting,
+    Function, Isolation, Key, Kind, Literal, NumberFormat, NumberOptions, Operand, OptionName,
+    Part, Placeholder, Prepared, RuntimeOptions, Select, Selector, VariableOption, Variant,
 };
 use crate::options::{
-    composed, direction, in_order, number_options, set_names, set_option, unicode_options,
-    Variables,
+    composed, composed_date, date_options, date_set_names, direction, in_order, number_options,
+    set_date_option, set_names, set_option, unicode_options, Variables,
 };
 use crate::unsupported::Unsupported;
 
@@ -56,11 +57,13 @@ pub fn source_kinds(
                 reader.numbers.contains(&slot),
                 reader.strings.contains(&slot),
                 reader.amounts.contains(&slot),
+                reader.dates.contains(&slot),
             ) {
-                (false, false, false) => Ok(Kind::TextOrNumber),
-                (true, false, false) => Ok(Kind::Number),
-                (false, true, false) => Ok(Kind::Text),
-                (false, false, true) => Ok(Kind::Amount),
+                (false, false, false, false) => Ok(Kind::TextOrNumber),
+                (true, false, false, false) => Ok(Kind::Number),
+                (false, true, false, false) => Ok(Kind::Text),
+                (false, false, true, false) => Ok(Kind::Amount),
+                (false, false, false, true) => Ok(Kind::DateTime),
                 _ => Err(Unsupported::Kinds(parameters[slot].clone())),
             }
         })
@@ -173,7 +176,7 @@ pub fn compare_translation(
     for used in &read_translation.uses {
         let function_of = || Unsupported::FunctionOf {
             name: parameters[used.slot].clone(),
-            function: used.function.as_str().to_owned(),
+            function: used.function.to_owned(),
         };
         if source_uses(used.slot).next().is_none() {
             // The source leaves it unannotated or formats it as text: a
@@ -207,7 +210,7 @@ pub fn compare_translation(
         if !kept {
             return Err(Unsupported::Unannotated {
                 name: parameters[slot].clone(),
-                function: first.function.as_str().to_owned(),
+                function: first.function.to_owned(),
             });
         }
         if let Some(failure) = changed(slot, &as_it_is) {
@@ -257,6 +260,17 @@ struct Meaning {
     currency: Option<String>,
 }
 
+/// How a function takes a literal operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taken {
+    /// As text.
+    Text,
+    /// As MF2's number literal.
+    Number,
+    /// As MF2's date/time literal.
+    DateTime,
+}
+
 /// Where the `select` of a numeric value comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum SelectFrom {
@@ -304,6 +318,8 @@ struct Reader<'m> {
     strings: BTreeSet<usize>,
     /// The slots `:currency` applies to without a currency, as amounts.
     amounts: BTreeSet<usize>,
+    /// The slots a date and time function applies to.
+    dates: BTreeSet<usize>,
     /// The slots a numeric function with `select=ordinal` applies to.
     ordinals: BTreeSet<usize>,
     /// The slot each selector on a parameter selects on, and whether by
@@ -315,22 +331,22 @@ struct Reader<'m> {
     raw: BTreeSet<usize>,
 }
 
-/// A numeric function a message applies to a parameter, and what the
+/// A function a message applies to a parameter, by name, and what the
 /// options that fix a value's meaning made of the value it resolves to:
 /// every `add=1` or `subtract=$n` of `:offset` on its way, and the last
 /// `currency=USD` or `currency=$code` of `:currency`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Use {
     slot: usize,
-    function: Function,
+    function: &'static str,
     meaning: Meaning,
 }
 
 impl Use {
     /// Whether the function is one of the two that format a plain number,
     /// which a translation may use in place of each other.
-    const fn plain(&self) -> bool {
-        matches!(self.function, Function::Number | Function::Integer)
+    fn plain(&self) -> bool {
+        matches!(self.function, "number" | "integer")
     }
 }
 
@@ -374,6 +390,7 @@ impl<'m> Reader<'m> {
             numbers: BTreeSet::new(),
             strings: BTreeSet::new(),
             amounts: BTreeSet::new(),
+            dates: BTreeSet::new(),
             ordinals: BTreeSet::new(),
             selections: Vec::new(),
             uses: Vec::new(),
@@ -426,14 +443,18 @@ impl<'m> Reader<'m> {
                 (local.name.clone(), self.expression(&local.expression)?)
             }
         };
-        let numeric = matches!(
-            read.applied,
+        let taken = match &read.applied {
             Some(Applied {
                 format: Format::Number(_),
                 ..
-            })
-        );
-        let operand = self.operand_of(&read.binding, numeric);
+            }) => Taken::Number,
+            Some(Applied {
+                format: Format::DateTime(_),
+                ..
+            }) => Taken::DateTime,
+            _ => Taken::Text,
+        };
+        let operand = self.operand_of(&read.binding, taken);
         let index = self.declarations.len();
         // A declaration resolves options of its own when a call gives some,
         // or when it does not take all those of the value it annotates;
@@ -541,17 +562,20 @@ impl<'m> Reader<'m> {
     }
 
     /// What an expression reads of `binding`: its operand, or, for a value
-    /// that is a literal, the literal as a number when a numeric function
-    /// applies to it and as text otherwise. Declarations that only rename a
-    /// literal are not read.
-    fn operand_of(&mut self, binding: &Binding, numeric: bool) -> Operand {
+    /// that is a literal, the literal as the function that applies to it
+    /// takes it: a number for a numeric function, a Date-time for a date
+    /// and time function, and text otherwise. Declarations that only rename
+    /// a literal are not read.
+    fn operand_of(&mut self, binding: &Binding, taken: Taken) -> Operand {
         let Some(literal) = &binding.literal else {
             return binding.operand;
         };
-        self.literals.push(if numeric {
-            Literal::Number(literal.clone())
-        } else {
-            Literal::Text(literal.clone())
+        self.literals.push(match taken {
+            Taken::Number => Literal::Number(literal.clone()),
+            // A date and time function took it only once it was one.
+            Taken::DateTime => date_time_literal(literal)
+                .map_or_else(|| Literal::Text(literal.clone()), Literal::DateTime),
+            Taken::Text => Literal::Text(literal.clone()),
         });
         Operand::Literal(self.literals.len() - 1)
     }
@@ -574,6 +598,7 @@ impl<'m> Reader<'m> {
             "percent" => Some(Function::Percent),
             "offset" => Some(Function::Offset),
             "currency" => Some(Function::Currency),
+            "date" | "time" | "datetime" => return self.annotate_date(binding, name, function),
             "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
@@ -594,6 +619,9 @@ impl<'m> Reader<'m> {
             }
             if kind == Some(Kind::Amount) {
                 return Err(Unsupported::AmountParameter(parameter()));
+            }
+            if kind == Some(Kind::DateTime) {
+                return Err(Unsupported::DateTimeParameter(parameter()));
             }
             if let Some(option) = function
                 .options
@@ -622,6 +650,9 @@ impl<'m> Reader<'m> {
         }
         if kind == Some(Kind::Amount) && numeric != Function::Currency {
             return Err(Unsupported::AmountParameter(parameter()));
+        }
+        if kind == Some(Kind::DateTime) {
+            return Err(Unsupported::DateTimeParameter(parameter()));
         }
         // A currency value is not a numeric operand of the other functions.
         if previous.is_some_and(|previous| previous.function == Function::Currency)
@@ -725,7 +756,7 @@ impl<'m> Reader<'m> {
         if let Some(slot) = binding.slot {
             self.uses.push(Use {
                 slot,
-                function: numeric,
+                function: numeric.as_str(),
                 meaning: meaning.clone(),
             });
         }
@@ -756,6 +787,7 @@ impl<'m> Reader<'m> {
         let mut own = Vec::with_capacity(variables.len());
         for (option, variable) in variables {
             let bound = self.resolve(&variable)?;
+            self.not_a_date(&bound, &variable)?;
             match &bound.literal {
                 Some(literal) => match option {
                     OptionName::Direction => *isolation = direction(literal)?.or(*isolation),
@@ -793,6 +825,9 @@ impl<'m> Reader<'m> {
             Operand::Parameter(slot) => (format!("${}", self.parameters[slot]), false),
             Operand::Literal(index) => match &self.literals[index] {
                 Literal::Text(text) | Literal::Number(text) => (text.clone(), true),
+                // A Date-time is refused as an option value before it is
+                // written; it is written all the same, never failing.
+                Literal::DateTime(value) => (format!("{value:?}"), true),
             },
             Operand::Declared(_) => unreachable!("every declaration read was followed"),
         };
@@ -801,6 +836,126 @@ impl<'m> Reader<'m> {
             read.push_str(offset);
         }
         (read, literal)
+    }
+
+    /// The date and time function `function`, named `name`, applied to
+    /// `binding`: a Date-time it formats with its options, which only a
+    /// later date and time function annotates again, carrying only the
+    /// override options.
+    fn annotate_date(
+        &mut self,
+        binding: &Binding,
+        name: &str,
+        function: &SourceFunction,
+    ) -> Result<Applied, Unsupported> {
+        let date = match function.name.as_str() {
+            "date" => DateFunction::Date,
+            "time" => DateFunction::Time,
+            _ => DateFunction::DateTime,
+        };
+        let previous = match &binding.format {
+            None => None,
+            Some(Format::DateTime(previous)) => Some(previous.options.clone()),
+            Some(_) => return Err(Unsupported::Reannotated(name.to_owned())),
+        };
+        let kind = self
+            .kinds
+            .zip(binding.slot)
+            .map(|(kinds, slot)| kinds[slot]);
+        if kind.is_some_and(|kind| kind != Kind::DateTime) {
+            return Err(Unsupported::NotDateTime(
+                self.parameters[binding.slot.unwrap_or_default()].clone(),
+            ));
+        }
+        let literal = match &binding.literal {
+            Some(text) => {
+                Some(date_time_literal(text).ok_or_else(|| Unsupported::BadOperand(text.clone()))?)
+            }
+            None => None,
+        };
+        let (mut isolation, mut variables) = unicode_options(&function.options)?;
+        let (mut own, date_variables) = date_options(date, &function.options)?;
+        variables.extend(date_variables);
+        variables.sort_by_key(|(option, _)| {
+            function
+                .options
+                .iter()
+                .position(|written| written.name == option.as_str())
+        });
+        let own_variables = self.date_variables(variables, &mut own, &mut isolation, date)?;
+        if own.time_zone.as_deref() == Some("input")
+            && literal.as_ref().is_some_and(|value| value.zone.is_none())
+        {
+            return Err(Unsupported::InputTimeZone(
+                binding.literal.clone().unwrap_or_default(),
+            ));
+        }
+        let dropped = date_set_names(&own);
+        let options = match &previous {
+            None => own,
+            Some(previous) => composed_date(previous, &own),
+        };
+        self.dates.extend(binding.slot);
+        if let Some(slot) = binding.slot {
+            self.uses.push(Use {
+                slot,
+                function: date.as_str(),
+                meaning: binding.meaning.clone(),
+            });
+        }
+        let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
+        Ok(Applied {
+            format: Format::DateTime(DateTimeFormat {
+                function: date,
+                options,
+            }),
+            isolation,
+            select: SelectFrom::Default,
+            runtime,
+            meaning: binding.meaning.clone(),
+        })
+    }
+
+    /// The override options `variables` of the date and time function
+    /// `date` set when the expression is resolved; a variable that only
+    /// renames a literal sets its option as the literal does.
+    fn date_variables(
+        &self,
+        variables: Variables,
+        fixed: &mut DateTimeOptions,
+        isolation: &mut Option<Isolation>,
+        date: DateFunction,
+    ) -> Result<Vec<VariableOption>, Unsupported> {
+        let mut own = Vec::with_capacity(variables.len());
+        for (option, variable) in variables {
+            let bound = self.resolve(&variable)?;
+            self.not_a_date(&bound, &variable)?;
+            match &bound.literal {
+                Some(literal) => match option {
+                    OptionName::Direction => *isolation = direction(literal)?.or(*isolation),
+                    OptionName::Id => {}
+                    _ => set_date_option(fixed, date, option.as_str(), literal)?,
+                },
+                None => own.push(VariableOption {
+                    option,
+                    operand: bound.operand,
+                }),
+            }
+        }
+        Ok(own)
+    }
+
+    /// Refuse `bound`, the value of `variable`, as an option value when it
+    /// is a Date-time.
+    fn not_a_date(&self, bound: &Binding, variable: &str) -> Result<(), Unsupported> {
+        let date_kind = self
+            .kinds
+            .zip(bound.slot)
+            .is_some_and(|(kinds, slot)| kinds[slot] == Kind::DateTime);
+        if date_kind || matches!(bound.format, Some(Format::DateTime(_))) {
+            return Err(Unsupported::DateTimeParameter(variable.to_owned()));
+        }
+        Ok(())
     }
 
     /// Whether the options a declaration resolves at a call, and those it
@@ -830,6 +985,9 @@ impl<'m> Reader<'m> {
             if format.function == Function::Currency {
                 return Err(Unsupported::CurrencySelector(name.to_owned()));
             }
+        }
+        if let Some(Format::DateTime(_)) = &binding.format {
+            return Err(Unsupported::DateSelector(name.to_owned()));
         }
         if binding.select == SelectFrom::Operand {
             return Err(Unsupported::InheritedSelect(name.to_owned()));
@@ -922,6 +1080,7 @@ impl<'m> Reader<'m> {
         let format = match format {
             Some(Format::Text) => Formatting::Text,
             Some(Format::Number(format)) => Formatting::Number(format),
+            Some(Format::DateTime(format)) => Formatting::DateTime(format),
             None if binding.literal.is_some() => Formatting::Text,
             None => match self
                 .kinds
@@ -934,10 +1093,19 @@ impl<'m> Reader<'m> {
                     function: Function::Currency,
                     options: NumberOptions::default(),
                 }),
+                Some(Kind::DateTime) => Formatting::DateTime(DateTimeFormat {
+                    function: DateFunction::DateTime,
+                    options: DateTimeOptions::default(),
+                }),
                 Some(Kind::TextOrNumber) | None => Formatting::ByType,
             },
         };
-        let operand = self.operand_of(&binding, matches!(format, Formatting::Number(_)));
+        let taken = match &format {
+            Formatting::Number(_) => Taken::Number,
+            Formatting::DateTime(_) => Taken::DateTime,
+            _ => Taken::Text,
+        };
+        let operand = self.operand_of(&binding, taken);
         Placeholder {
             operand,
             source,
@@ -1056,8 +1224,9 @@ fn is_integer(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::model::{
-        CurrencyDisplay, CurrencySign, FractionDigits, Grouping, NumberOptions, Offset,
-        RoundingMode, Select, SignDisplay,
+        CurrencyDisplay, CurrencySign, DateFields, DateLength, DateTimeKind, DateTimeValue,
+        FractionDigits, Grouping, NumberOptions, Offset, RoundingMode, Select, SignDisplay,
+        TimePrecision, TimeZoneStyle,
     };
     use crate::test_support::analyzed;
 
@@ -1122,6 +1291,29 @@ mod tests {
             Formatting::ByType,
             false,
         )
+    }
+
+    /// The first placeholder of `prepared`, a pattern.
+    fn first_placeholder(prepared: Prepared) -> Placeholder {
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        parts
+            .into_iter()
+            .find_map(|part| match part {
+                Part::Placeholder(placeholder) => Some(placeholder),
+                Part::Text(_) => None,
+            })
+            .expect("a placeholder")
+    }
+
+    /// The date and time format of the first placeholder of the source
+    /// `mf2`.
+    fn date_format(mf2: &str) -> DateTimeFormat {
+        let Formatting::DateTime(format) = first_placeholder(source(mf2).unwrap()).format else {
+            panic!("a date and time");
+        };
+        format
     }
 
     #[test]
@@ -1197,8 +1389,8 @@ mod tests {
     #[test]
     fn finding_kinds_fails_where_reading_the_message_fails() {
         assert_eq!(
-            kinds_of("{$date :datetime}"),
-            Err(Unsupported::Function("datetime".to_owned()))
+            kinds_of("{$size :unit unit=meter}"),
+            Err(Unsupported::Function("unit".to_owned()))
         );
     }
 
@@ -1827,6 +2019,327 @@ mod tests {
         assert_eq!(
             format.options.fraction_digits,
             Some(FractionDigits::Digits(0))
+        );
+    }
+
+    #[test]
+    fn date_and_time_functions_make_their_parameter_a_date_time() {
+        assert_eq!(kinds_of("{$at :date}"), Ok(vec![Kind::DateTime]));
+        assert_eq!(
+            kinds_of("{$at :time} {$at :datetime}"),
+            Ok(vec![Kind::DateTime])
+        );
+        assert_eq!(
+            kinds_of(".local $d = {$at}\n{{{$d :date}}}"),
+            Ok(vec![Kind::DateTime])
+        );
+        // A variable an option reads is no date.
+        assert_eq!(
+            kinds_of("{$at :time timeZone=$zone}"),
+            Ok(vec![Kind::DateTime, Kind::TextOrNumber])
+        );
+        // One parameter both a date and something else has no kind.
+        for mf2 in [
+            "{$at :date} {$at :number}",
+            "{$at :date} {$at :string}",
+            "{$at :date} {$at :currency}",
+        ] {
+            assert_eq!(
+                kinds_of(mf2),
+                Err(Unsupported::Kinds("at".to_owned())),
+                "{mf2}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_date_placeholder_formats_with_its_options() {
+        assert_eq!(
+            date_format(
+                "{$at :datetime dateFields=month-day dateLength=long timePrecision=second \
+                 timeZoneStyle=short timeZone=|Asia/Tokyo| hour12=false calendar=Japanese}"
+            ),
+            DateTimeFormat {
+                function: DateFunction::DateTime,
+                options: DateTimeOptions {
+                    fields: Some(DateFields::MonthDay),
+                    length: Some(DateLength::Long),
+                    precision: Some(TimePrecision::Second),
+                    time_zone_style: Some(TimeZoneStyle::Short),
+                    time_zone: Some("Asia/Tokyo".to_owned()),
+                    hour12: Some(false),
+                    calendar: Some("japanese".to_owned()),
+                },
+            }
+        );
+        assert_eq!(
+            date_format("{$at :date fields=weekday length=short}"),
+            DateTimeFormat {
+                function: DateFunction::Date,
+                options: DateTimeOptions {
+                    fields: Some(DateFields::Weekday),
+                    length: Some(DateLength::Short),
+                    ..DateTimeOptions::default()
+                },
+            }
+        );
+        assert_eq!(
+            date_format("{$at :time precision=hour}"),
+            DateTimeFormat {
+                function: DateFunction::Time,
+                options: DateTimeOptions {
+                    precision: Some(TimePrecision::Hour),
+                    ..DateTimeOptions::default()
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn a_date_function_takes_its_own_options_with_the_values_mf2_gives() {
+        for (mf2, function, option) in [
+            ("{$at :date precision=second}", "date", "precision"),
+            ("{$at :date hour12=true}", "date", "hour12"),
+            ("{$at :date timeZoneStyle=long}", "date", "timeZoneStyle"),
+            ("{$at :time fields=year-month-day}", "time", "fields"),
+            (
+                "{$at :datetime fields=year-month-day}",
+                "datetime",
+                "fields",
+            ),
+            ("{$at :datetime length=long}", "datetime", "length"),
+        ] {
+            assert_eq!(
+                source(mf2).err(),
+                Some(Unsupported::Option {
+                    function: function.to_owned(),
+                    option: option.to_owned(),
+                }),
+                "{mf2}"
+            );
+        }
+        for (function, option, value) in [
+            ("date", "fields", "year-day"),
+            ("date", "length", "full"),
+            ("date", "timeZone", "Mars/Olympus"),
+            ("date", "timeZone", "+24:00"),
+            ("date", "calendar", "ab"),
+            ("time", "hour12", "yes"),
+            ("time", "precision", "minutes"),
+            ("time", "timeZoneStyle", "full"),
+        ] {
+            assert_eq!(
+                source(&format!("{{$at :{function} {option}=|{value}|}}")).err(),
+                Some(Unsupported::OptionValue {
+                    option: option.to_owned(),
+                    value: value.to_owned(),
+                }),
+                "{function} {option}={value}"
+            );
+        }
+        // The options that shape the text take only a literal.
+        for (mf2, function, option) in [
+            ("{$at :date fields=$f}", "date", "fields"),
+            ("{$at :time timeZoneStyle=$s}", "time", "timeZoneStyle"),
+            ("{$at :datetime dateLength=$l}", "datetime", "dateLength"),
+        ] {
+            assert_eq!(
+                source(mf2).err(),
+                Some(Unsupported::ShapeVariable {
+                    function: function.to_owned(),
+                    option: option.to_owned(),
+                }),
+                "{mf2}"
+            );
+        }
+    }
+
+    #[test]
+    fn override_options_take_variables_and_renamed_literals() {
+        // The parameters are `at`, `c`, `h`, and `zone`, in that order.
+        let placeholder =
+            first_placeholder(source("{$at :time timeZone=$zone hour12=$h calendar=$c}").unwrap());
+        assert_eq!(
+            placeholder.runtime.own,
+            vec![
+                VariableOption {
+                    option: OptionName::TimeZone,
+                    operand: Operand::Parameter(3),
+                },
+                VariableOption {
+                    option: OptionName::Hour12,
+                    operand: Operand::Parameter(2),
+                },
+                VariableOption {
+                    option: OptionName::Calendar,
+                    operand: Operand::Parameter(1),
+                },
+            ]
+        );
+        // A variable that only renames a literal sets its option as the
+        // literal does, and is checked as one.
+        assert_eq!(
+            date_format(
+                ".local $z = {|asia/tokyo|}\n.local $c = {|IslamicC|}\n\
+                 {{{$at :time timeZone=$z calendar=$c}}}"
+            )
+            .options,
+            DateTimeOptions {
+                time_zone: Some("asia/tokyo".to_owned()),
+                calendar: Some("islamic-civil".to_owned()),
+                ..DateTimeOptions::default()
+            }
+        );
+        assert_eq!(
+            source(".local $z = {|Mars/Olympus|}\n{{{$at :time timeZone=$z}}}").err(),
+            Some(Unsupported::OptionValue {
+                option: "timeZone".to_owned(),
+                value: "Mars/Olympus".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_date_literal_is_read_as_mf2_writes_it() {
+        assert_eq!(
+            source("{|2026-12-14T09:30:00+09:00| :time} {|2026-12-14| :date}")
+                .unwrap()
+                .literals,
+            vec![
+                Literal::DateTime(DateTimeValue {
+                    kind: DateTimeKind::Instant,
+                    ms: 1_797_208_200_000,
+                    zone: Some("+09:00".to_owned()),
+                }),
+                Literal::DateTime(DateTimeValue {
+                    kind: DateTimeKind::LocalDate,
+                    ms: 1_797_206_400_000,
+                    zone: None,
+                }),
+            ]
+        );
+        assert_eq!(
+            source(".local $d = {|2026-12-14T09:30:00| :datetime}\n{{{$d}}}")
+                .unwrap()
+                .literals,
+            vec![Literal::DateTime(DateTimeValue {
+                kind: DateTimeKind::LocalDateTime,
+                ms: 1_797_240_600_000,
+                zone: None,
+            })]
+        );
+        for literal in ["2026-02-29", "tomorrow", "2026-12-14T09:30"] {
+            assert_eq!(
+                source(&format!("{{|{literal}| :date}}")).err(),
+                Some(Unsupported::BadOperand(literal.to_owned())),
+                "{literal}"
+            );
+        }
+        // `input` is the value's own time zone, which only an instant has.
+        assert_eq!(
+            source("{|2026-12-14T09:30:00| :time timeZone=input}").err(),
+            Some(Unsupported::InputTimeZone("2026-12-14T09:30:00".to_owned()))
+        );
+        assert!(source("{|2026-12-14T09:30:00Z| :time timeZone=input}").is_ok());
+        // A parameter's value is checked when the message is formatted.
+        assert!(source("{$at :time timeZone=input}").is_ok());
+    }
+
+    #[test]
+    fn date_annotations_compose_only_the_override_options() {
+        assert_eq!(
+            date_format(
+                ".local $d = {$at :datetime dateFields=weekday timePrecision=second \
+                 timeZone=UTC hour12=true calendar=japanese}\n{{{$d :time precision=hour}}}"
+            ),
+            DateTimeFormat {
+                function: DateFunction::Time,
+                options: DateTimeOptions {
+                    precision: Some(TimePrecision::Hour),
+                    time_zone: Some("UTC".to_owned()),
+                    hour12: Some(true),
+                    calendar: Some("japanese".to_owned()),
+                    ..DateTimeOptions::default()
+                },
+            }
+        );
+        assert_eq!(
+            date_format(
+                ".local $d = {$at :time timeZone=UTC}\n{{{$d :time timeZone=|Asia/Tokyo|}}}"
+            )
+            .options
+            .time_zone
+            .as_deref(),
+            Some("Asia/Tokyo")
+        );
+        // Without an annotation of its own, a placeholder formats as the
+        // declaration does.
+        assert_eq!(
+            date_format(".local $d = {$at :date length=long}\n{{{$d}}}"),
+            DateTimeFormat {
+                function: DateFunction::Date,
+                options: DateTimeOptions {
+                    length: Some(DateLength::Long),
+                    ..DateTimeOptions::default()
+                },
+            }
+        );
+        // Numbers, text, and dates do not annotate each other's values.
+        for (mf2, name) in [
+            (".local $d = {$at :date}\n{{{$d :number}}}", "d"),
+            (".local $d = {$at :date}\n{{{$d :string}}}", "d"),
+            (".local $n = {$x :number}\n{{{$n :time}}}", "n"),
+        ] {
+            assert_eq!(
+                source(mf2).err(),
+                Some(Unsupported::Reannotated(name.to_owned())),
+                "{mf2}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_date_is_neither_a_selector_nor_an_option_value() {
+        assert_eq!(
+            source(".input {$at :date}\n.match $at\n* {{x}}").err(),
+            Some(Unsupported::DateSelector("at".to_owned()))
+        );
+        assert_eq!(
+            source(".local $d = {$at :date}\n{{{$n :number minimumFractionDigits=$d}}}").err(),
+            Some(Unsupported::DateTimeParameter("d".to_owned()))
+        );
+        assert_eq!(
+            translated(
+                "{$n :number minimumFractionDigits=$at}",
+                &[Kind::DateTime, Kind::Number]
+            )
+            .err(),
+            Some(Unsupported::DateTimeParameter("at".to_owned()))
+        );
+        // Text and number functions refuse a Date-time parameter, and date
+        // functions a parameter of another kind.
+        for mf2 in ["{$at :number}", "{$at :string}", "{$at :percent}"] {
+            assert_eq!(
+                translated(mf2, &[Kind::DateTime]).err(),
+                Some(Unsupported::DateTimeParameter("at".to_owned())),
+                "{mf2}"
+            );
+        }
+        for kind in [Kind::Number, Kind::TextOrNumber, Kind::Text, Kind::Amount] {
+            assert_eq!(
+                translated("{$n :date}", &[kind]).err(),
+                Some(Unsupported::NotDateTime("n".to_owned())),
+                "{kind:?}"
+            );
+        }
+        // A Date-time parameter read without a function formats as
+        // `:datetime` does.
+        assert_eq!(
+            first_placeholder(translated("{$at}", &[Kind::DateTime]).unwrap()).format,
+            Formatting::DateTime(DateTimeFormat {
+                function: DateFunction::DateTime,
+                options: DateTimeOptions::default(),
+            })
         );
     }
 
@@ -2569,8 +3082,8 @@ mod tests {
     fn everything_outside_the_profile_is_named() {
         for (mf2, reason) in [
             (
-                "Updated {$at :datetime}",
-                Unsupported::Function("datetime".to_owned()),
+                "Walked {$distance :unit unit=meter}",
+                Unsupported::Function("unit".to_owned()),
             ),
             (
                 "{$name :string u:dir=sideways}",
@@ -2660,8 +3173,8 @@ mod tests {
     fn the_first_reason_in_reading_order_is_given() {
         // A declaration is read before the body.
         assert_eq!(
-            source(".input {$a :datetime}\n{{{#b}}}"),
-            Err(Unsupported::Function("datetime".to_owned()))
+            source(".input {$a :unit unit=meter}\n{{{#b}}}"),
+            Err(Unsupported::Function("unit".to_owned()))
         );
         // Selectors are read before variants.
         assert_eq!(

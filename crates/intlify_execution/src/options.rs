@@ -19,9 +19,11 @@
 
 use intlify_authoring::{Opt, Value};
 
+use crate::dates::{calendar_identifier, is_time_zone_option};
 use crate::model::{
-    CurrencyDisplay, CurrencySign, FractionDigits, Function, Grouping, Isolation, NumberOptions,
-    Offset, OptionName, RoundingMode, RoundingPriority, Select, SignDisplay, TrailingZeroDisplay,
+    CurrencyDisplay, CurrencySign, DateFields, DateFunction, DateLength, DateTimeOptions,
+    FractionDigits, Function, Grouping, Isolation, NumberOptions, Offset, OptionName, RoundingMode,
+    RoundingPriority, Select, SignDisplay, TimePrecision, TimeZoneStyle, TrailingZeroDisplay,
     ROUNDING_INCREMENTS,
 };
 use crate::unsupported::Unsupported;
@@ -240,6 +242,132 @@ pub(crate) fn set_names(read: &NumberOptions) -> Vec<OptionName> {
         (read.currency_sign.is_some(), OptionName::CurrencySign),
         (read.currency_display.is_some(), OptionName::CurrencyDisplay),
         (read.fraction_digits.is_some(), OptionName::FractionDigits),
+    ]
+    .into_iter()
+    .filter_map(|(set, name)| set.then_some(name))
+    .collect()
+}
+
+/// Whether the date and time function `date` takes the option `name`.
+fn date_takes(date: DateFunction, name: &str) -> bool {
+    match date {
+        DateFunction::Date => matches!(name, "fields" | "length" | "timeZone" | "calendar"),
+        DateFunction::Time => matches!(
+            name,
+            "precision" | "timeZoneStyle" | "timeZone" | "hour12" | "calendar"
+        ),
+        DateFunction::DateTime => matches!(
+            name,
+            "dateFields"
+                | "dateLength"
+                | "timePrecision"
+                | "timeZoneStyle"
+                | "timeZone"
+                | "hour12"
+                | "calendar"
+        ),
+    }
+}
+
+/// Read the options of the date and time function `date`: those set with a
+/// literal, and the override options whose value a variable gives. An
+/// option that shapes the result takes only a literal.
+pub(crate) fn date_options(
+    date: DateFunction,
+    options: &[Opt],
+) -> Result<(DateTimeOptions, Variables), Unsupported> {
+    let mut read = DateTimeOptions::default();
+    let mut variables = Vec::new();
+    for option in options {
+        let name = option.name.as_str();
+        if is_unicode(name) {
+            continue;
+        }
+        if !date_takes(date, name) {
+            return Err(Unsupported::Option {
+                function: date.as_str().to_owned(),
+                option: name.to_owned(),
+            });
+        }
+        match &option.value {
+            Value::Literal(literal) => set_date_option(&mut read, date, name, &literal.value)?,
+            Value::Variable(variable) => match OptionName::from_name(name) {
+                Some(
+                    option @ (OptionName::TimeZone | OptionName::Hour12 | OptionName::Calendar),
+                ) => variables.push((option, variable.name.clone())),
+                _ => {
+                    return Err(Unsupported::ShapeVariable {
+                        function: date.as_str().to_owned(),
+                        option: name.to_owned(),
+                    })
+                }
+            },
+        }
+    }
+    Ok((read, variables))
+}
+
+/// Set the option `name` of the date and time function `date` from the
+/// literal `value`.
+pub(crate) fn set_date_option(
+    read: &mut DateTimeOptions,
+    date: DateFunction,
+    name: &str,
+    value: &str,
+) -> Result<(), Unsupported> {
+    let bad = || Unsupported::OptionValue {
+        option: name.to_owned(),
+        value: value.to_owned(),
+    };
+    match name {
+        "fields" | "dateFields" => {
+            read.fields =
+                Some(keyword(&DateFields::ALL, DateFields::as_str, value).ok_or_else(bad)?);
+        }
+        "length" | "dateLength" => {
+            read.length =
+                Some(keyword(&DateLength::ALL, DateLength::as_str, value).ok_or_else(bad)?);
+        }
+        "precision" | "timePrecision" => {
+            read.precision =
+                Some(keyword(&TimePrecision::ALL, TimePrecision::as_str, value).ok_or_else(bad)?);
+        }
+        "timeZoneStyle" => {
+            read.time_zone_style =
+                Some(keyword(&TimeZoneStyle::ALL, TimeZoneStyle::as_str, value).ok_or_else(bad)?);
+        }
+        "timeZone" if is_time_zone_option(value) => read.time_zone = Some(value.to_owned()),
+        "hour12" if value == "true" || value == "false" => read.hour12 = Some(value == "true"),
+        "calendar" => read.calendar = Some(calendar_identifier(value).ok_or_else(bad)?),
+        "timeZone" | "hour12" => return Err(bad()),
+        _ => {
+            return Err(Unsupported::Option {
+                function: date.as_str().to_owned(),
+                option: name.to_owned(),
+            })
+        }
+    }
+    Ok(())
+}
+
+/// The options of a date and time function applied to a value that resolved
+/// through one with `previous`: only the override options carry, and `own`
+/// override them, as MF2 composes them.
+pub(crate) fn composed_date(previous: &DateTimeOptions, own: &DateTimeOptions) -> DateTimeOptions {
+    DateTimeOptions {
+        time_zone: own.time_zone.clone().or_else(|| previous.time_zone.clone()),
+        hour12: own.hour12.or(previous.hour12),
+        calendar: own.calendar.clone().or_else(|| previous.calendar.clone()),
+        ..own.clone()
+    }
+}
+
+/// The names of the override options `read` sets with a literal.
+pub(crate) fn date_set_names(read: &DateTimeOptions) -> Vec<OptionName> {
+    [
+        (read.time_zone.is_some(), OptionName::TimeZone),
+        (read.hour12.is_some(), OptionName::Hour12),
+        (read.calendar.is_some(), OptionName::Calendar),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))

@@ -581,6 +581,7 @@ const fn taken(kind: Kind) -> &'static str {
         Kind::Number => "a number",
         Kind::TextOrNumber => "text or a number",
         Kind::Amount => "an amount",
+        Kind::DateTime => "a date or a time",
     }
 }
 
@@ -1077,7 +1078,8 @@ mod tests {
         ));
         // When the greeting is outside the profile as well, that comes first:
         // translating it now would only have to be done again.
-        let (_dir, config) = with_ja(&APP.replace("Hello {$name}!", "Hello {$name :datetime}!"));
+        let (_dir, config) =
+            with_ja(&APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!"));
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
             Err(BuildFailure::Unsupported(message)) if message.locale == "en"
@@ -1498,42 +1500,42 @@ mod tests {
 
     #[test]
     fn a_source_message_outside_the_profile_is_placed_where_it_is_declared() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         let failure = source_messages(&config).unwrap_err();
         assert_eq!(failure.place().map(|place| place.line), Some(3));
         assert!(
             failure
                 .to_string()
-                .ends_with("in en: the function :datetime is not supported yet"),
+                .ends_with("in en: the function :unit is not supported yet"),
             "{failure}"
         );
     }
 
     #[test]
     fn a_message_outside_the_profile_stops_the_build() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("datetime".to_owned())
+            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("unit".to_owned())
         ));
     }
 
     #[test]
     fn a_message_outside_the_profile_is_placed_and_named() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
         let text = failure.to_string();
         assert!(
-            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :datetime}!`  in en: "),
+            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :unit unit=meter}!`  in en: "),
             "{text}"
         );
         assert!(
-            text.ends_with("in en: the function :datetime is not supported yet"),
+            text.ends_with("in en: the function :unit is not supported yet"),
             "{text}"
         );
     }

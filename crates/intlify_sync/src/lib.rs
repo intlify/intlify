@@ -131,6 +131,9 @@ pub enum ParameterKind {
     TextOrNumber,
     /// An amount of money: a finite number with its currency.
     Amount,
+    /// A date, a time, or both.
+    #[serde(rename = "date-time")]
+    DateTime,
 }
 
 impl From<Kind> for ParameterKind {
@@ -140,6 +143,7 @@ impl From<Kind> for ParameterKind {
             Kind::Number => Self::Number,
             Kind::TextOrNumber => Self::TextOrNumber,
             Kind::Amount => Self::Amount,
+            Kind::DateTime => Self::DateTime,
         }
     }
 }
@@ -151,6 +155,7 @@ impl From<ParameterKind> for Kind {
             ParameterKind::Number => Self::Number,
             ParameterKind::TextOrNumber => Self::TextOrNumber,
             ParameterKind::Amount => Self::Amount,
+            ParameterKind::DateTime => Self::DateTime,
         }
     }
 }
@@ -877,9 +882,19 @@ mod tests {
 
     #[test]
     fn kinds_convert_both_ways() {
-        for kind in [Kind::Text, Kind::Number, Kind::TextOrNumber, Kind::Amount] {
+        for kind in [
+            Kind::Text,
+            Kind::Number,
+            Kind::TextOrNumber,
+            Kind::Amount,
+            Kind::DateTime,
+        ] {
             assert_eq!(Kind::from(ParameterKind::from(kind)), kind);
         }
+        assert_eq!(
+            serde_json::to_string(&ParameterKind::DateTime).unwrap(),
+            "\"date-time\""
+        );
         assert_eq!(
             serde_json::to_string(&ParameterKind::TextOrNumber).unwrap(),
             "\"text-or-number\""
