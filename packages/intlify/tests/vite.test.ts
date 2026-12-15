@@ -33,10 +33,9 @@ function plugin(
     localeModule: vi.fn<NativeBinding['localeModule']>(
       (_config, _profile, locale) => `module:${locale}`
     ),
-    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => 'catalog'),
+    catalogModule: vi.fn<NativeBinding['catalogModule']>(() => ({ code: 'catalog', warnings: [] })),
     servicesModule: vi.fn<NativeBinding['servicesModule']>(() => 'services'),
     untranslated: vi.fn<NativeBinding['untranslated']>(() => ['a in ja']),
-    warnings: vi.fn<NativeBinding['warnings']>(() => []),
     devUpdate: vi.fn<NativeBinding['devUpdate']>(() => '1 continued, 0 allocated, 0 retired')
   }
   const instance = intlify({ profile: 'web-app', ...options }, () => native)
@@ -241,14 +240,19 @@ describe('load', () => {
 
   test('a build warns of the diagnostics that stop nothing when it loads the catalog', () => {
     const { native, hook } = plugin()
-    native.warnings.mockImplementation(() => ["src/app.ts:3:15  'label'  attribute-value-dynamic"])
+    native.catalogModule.mockImplementation(() => ({
+      code: 'catalog',
+      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"]
+    }))
     const warned: string[] = []
     const code = hook('load').call(
       { warn: (message: string) => warned.push(message) },
       '\0virtual:intlify/locales'
     )
     expect(code).toBe('catalog')
-    expect(native.warnings).toHaveBeenCalledWith(config, 'web-app', false)
+    // One preparation gives the catalog and its warnings.
+    expect(native.catalogModule).toHaveBeenCalledOnce()
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false)
     expect(warned).toEqual([
       "1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
@@ -266,10 +270,13 @@ describe('load', () => {
 
   test('the dev server reports the diagnostics that stop nothing once for the same list', () => {
     const { native, hook, logged } = plugin({}, 'serve')
-    native.warnings.mockImplementation(() => ["src/app.ts:3:15  'label'  attribute-value-dynamic"])
+    native.catalogModule.mockImplementation(() => ({
+      code: 'catalog',
+      warnings: ["src/app.ts:3:15  'label'  attribute-value-dynamic"]
+    }))
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
-    expect(native.warnings).toHaveBeenCalledWith(config, 'web-app', true)
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true)
     expect(logged).toEqual([
       "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])

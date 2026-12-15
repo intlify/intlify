@@ -129,8 +129,7 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const code = native().catalogModule(config, profile, development)
-          const lines = native().warnings(config, profile, development)
+          const { code, warnings: lines } = native().catalogModule(config, profile, development)
           if (development) {
             warnedAbout = reportWarnings(devServer, lines, warnedAbout)
           } else if (lines.length > 0) {

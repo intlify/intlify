@@ -137,32 +137,35 @@ pub fn services_module() -> String {
     intlify_workflow::build::services_module()
 }
 
-/// The module that lists each requested locale's module.
+/// The module that lists each requested locale's module, with the
+/// diagnostics of the same build that stop nothing.
+#[napi(object)]
+pub struct CatalogModule {
+    /// The module's code.
+    pub code: String,
+    /// The diagnostics of the analysis that stop nothing, one line each: the
+    /// place and text they are about, and what they report.
+    pub warnings: Vec<String>,
+}
+
+/// The module that lists each requested locale's module, and the warnings
+/// of the build that made it, from one preparation of the project.
 #[napi]
 pub fn catalog_module(
     env: Env,
     config: String,
     profile: Option<String>,
     development: Option<bool>,
-) -> Result<String> {
-    Ok(prepared(&env, &config, profile.as_deref(), development)?.catalog_module())
-}
-
-/// The diagnostics of the analysis that stop nothing, one line each: the
-/// place and text they are about, and what they report.
-#[napi]
-pub fn warnings(
-    env: Env,
-    config: String,
-    profile: Option<String>,
-    development: Option<bool>,
-) -> Result<Vec<String>> {
+) -> Result<CatalogModule> {
     let build = prepared(&env, &config, profile.as_deref(), development)?;
-    Ok(build
-        .warnings()
-        .iter()
-        .map(|warning| format!("{}  {}", warning.place, warning.reason))
-        .collect())
+    Ok(CatalogModule {
+        code: build.catalog_module(),
+        warnings: build
+            .warnings()
+            .iter()
+            .map(|warning| format!("{}  {}", warning.place, warning.reason))
+            .collect(),
+    })
 }
 
 /// The messages a development build shows as source text, one line each,

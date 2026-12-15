@@ -58,14 +58,20 @@ export interface NativeBinding {
    */
   servicesModule(): string
   /**
-   * Generate the module listing each locale's module.
+   * Generate the module listing each locale's module, and list the
+   * diagnostics of the analysis that stop nothing, from one preparation of
+   * the project.
    *
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param development - Whether this is a development build.
-   * @returns The module's code.
+   * @returns The module's code, and one line per warning: the place and text it is about, and what it reports.
    */
-  catalogModule(config: string, profile: string | null, development: boolean): string
+  catalogModule(
+    config: string,
+    profile: string | null,
+    development: boolean
+  ): { readonly code: string; readonly warnings: string[] }
   /**
    * List what a development build shows as source text.
    *
@@ -74,15 +80,6 @@ export interface NativeBinding {
    * @returns One line per untranslated message and locale.
    */
   untranslated(config: string, profile: string | null): string[]
-  /**
-   * List the diagnostics of the analysis that stop nothing.
-   *
-   * @param config - The configuration file's path.
-   * @param profile - The profile to use, or `null` when the file declares one.
-   * @param development - Whether this is a development build.
-   * @returns One line per warning: the place and text it is about, and what it reports.
-   */
-  warnings(config: string, profile: string | null, development: boolean): string[]
   /**
    * Update the identity registry in a development session.
    *
