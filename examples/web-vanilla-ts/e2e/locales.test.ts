@@ -191,6 +191,7 @@ test('switching back to en renders the English text again', async () => {
 describe('the inbox shows the plural form its count needs', () => {
   test.each<{ locale: string; button: string; count: number; text: string }>([
     { locale: 'en', button: 'English', count: 0, text: 'No messages' },
+    { locale: 'en', button: 'English', count: -1, text: 'No messages' },
     { locale: 'en', button: 'English', count: 1, text: '\u20681\u2069 message' },
     { locale: 'en', button: 'English', count: 21, text: '\u206821\u2069 messages' },
     { locale: 'en', button: 'English', count: 1234, text: '\u20681,234\u2069 messages' },
@@ -380,6 +381,7 @@ describe('the member sentence follows the role', () => {
 describe('the seats take the form their count needs', () => {
   test.each<{ locale: string; button: string; count: number; text: string }>([
     { locale: 'en', button: 'English', count: 1, text: 'Seats used: \u20681\u2069' },
+    { locale: 'en', button: 'English', count: -1, text: 'Seats used: \u20680\u2069' },
     { locale: 'ja', button: '日本語', count: 1, text: '使用中の席: \u20681\u2069' },
     { locale: 'ru', button: 'Русский', count: 1, text: 'Занято \u20681\u2069 место' },
     { locale: 'ru', button: 'Русский', count: 3, text: 'Занято \u20683\u2069 места' },
@@ -434,6 +436,7 @@ describe('the price is written in the currency the account pays in', () => {
 describe('the viewers besides the first are counted with :offset', () => {
   test.each<{ locale: string; button: string; count: number; text: string }>([
     { locale: 'en', button: 'English', count: 0, text: 'No one is viewing this invoice.' },
+    { locale: 'en', button: 'English', count: -1, text: 'No one is viewing this invoice.' },
     {
       locale: 'en',
       button: 'English',

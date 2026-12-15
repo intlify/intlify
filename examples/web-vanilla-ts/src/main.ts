@@ -27,24 +27,24 @@ const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
 /**
  * How many messages the page shows: the count input's number, or none while
- * it holds no number.
+ * it holds no number or a negative one.
  *
  * @returns The count.
  */
 function messages(): number {
   const value = count.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /**
  * How many seats the workspace uses: the seats input's number, or none while
- * it holds no number.
+ * it holds no number or a negative one.
  *
  * @returns The count.
  */
 function seats(): number {
   const value = used.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /** The plan's price in each currency the page offers. */
@@ -52,13 +52,13 @@ const PRICES: Readonly<Record<string, number>> = { USD: 1234.5, EUR: 1150, JPY: 
 
 /**
  * How many people view the invoice: the viewers input's number, or none
- * while it holds no number.
+ * while it holds no number or a negative one.
  *
  * @returns The count.
  */
 function viewers(): number {
   const value = viewing.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /**
