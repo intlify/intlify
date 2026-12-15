@@ -10,6 +10,12 @@
       "mf2Source": "Сохранение изменений"
     },
     {
+      "intentId": "252f2fd218b881357965e2d68d8b7a88",
+      "intentRevision": "sha256:56d550d36429182f50431625503c596161f25d36125732f6fd94bb1dd9878d17",
+      "definitionLocale": "ru",
+      "mf2Source": ".input {$used :number}\n.match $used\none {{Занято {$used} место}}\nfew {{Занято {$used} места}}\nmany {{Занято {$used} мест}}\n* {{Занято {$used} места}}"
+    },
+    {
       "intentId": "3600f88a3201470fc8c0fdc35a163ce5",
       "intentRevision": "sha256:7fa3930460efebf6b4dcbf6c44040144546abd53301d405eb95666d43a62fa54",
       "definitionLocale": "ru",
@@ -98,6 +104,12 @@
       "intentRevision": "sha256:027208082ea7ee1ad0408eefd2fd54e6b000aaf2aa3dec9fa983590f60ef0305",
       "definitionLocale": "ru",
       "mf2Source": "Выполнено"
+    },
+    {
+      "intentId": "f07dcf69149ed3c998240903d8e15aea",
+      "intentRevision": "sha256:dbe7bff89ceb3ad11194f5796885767a666fe168e90693bd8df3a0ba5a81cd27",
+      "definitionLocale": "ru",
+      "mf2Source": ".input {$role :string}\n.match $role\nadmin {{{$name} управляет этим пространством.}}\nmember {{{$name} — участник.}}\n* {{{$name} — гость.}}"
     },
     {
       "intentId": "fd169315614ff3ef30687fadc95fa778",

@@ -24,7 +24,9 @@ const EN = {
   badge: 'Ready',
   status: 'All changes saved',
   hint: '',
-  note: 'Done'
+  note: 'Done',
+  member: '\u2068Ada\u2069 is a member.',
+  seats: 'Seats used: \u20687\u2069'
 }
 
 /** The same elements in Japanese. */
@@ -41,7 +43,9 @@ const JA = {
   badge: '準備完了',
   status: 'すべての変更を保存しました',
   hint: '',
-  note: '完了'
+  note: '完了',
+  member: '\u2068Ada\u2069 さんはメンバーです。',
+  seats: '使用中の席: \u20687\u2069'
 }
 
 /** The same elements in Russian. */
@@ -58,7 +62,9 @@ const RU = {
   badge: 'Готово',
   status: 'Все изменения сохранены',
   hint: '',
-  note: 'Выполнено'
+  note: 'Выполнено',
+  member: '\u2068Ada\u2069 — участник.',
+  seats: 'Занято \u20687\u2069 мест'
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -283,4 +289,73 @@ test('the clear button empties the search field', async () => {
   await field.fill('invoice')
   await page.getByRole('button', { name: 'Clear the search' }).click()
   expect((field.element() as HTMLInputElement).value).toBe('')
+})
+
+/**
+ * Chooses the member's role, as a visitor does.
+ *
+ * @param role - The role's value.
+ */
+function choose(role: string): void {
+  const select = document.querySelector<HTMLSelectElement>('#role')!
+  select.value = role
+  select.dispatchEvent(new Event('change'))
+}
+
+/**
+ * Enters how many seats are used, as a visitor does.
+ *
+ * @param count - The count to enter.
+ */
+function enterSeats(count: number): void {
+  const input = document.querySelector<HTMLInputElement>('#used')!
+  input.value = String(count)
+  input.dispatchEvent(new Event('input'))
+}
+
+describe('the member sentence follows the role', () => {
+  test.each<{ locale: string; button: string; role: string; text: string }>([
+    {
+      locale: 'en',
+      button: 'English',
+      role: 'admin',
+      text: '\u2068Ada\u2069 manages this workspace.'
+    },
+    { locale: 'en', button: 'English', role: 'guest', text: '\u2068Ada\u2069 is a guest.' },
+    {
+      locale: 'ja',
+      button: '日本語',
+      role: 'admin',
+      text: '\u2068Ada\u2069 さんはこのワークスペースの管理者です。'
+    },
+    { locale: 'ja', button: '日本語', role: 'guest', text: '\u2068Ada\u2069 さんはゲストです。' },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      role: 'admin',
+      text: '\u2068Ada\u2069 управляет этим пространством.'
+    },
+    { locale: 'ru', button: 'Русский', role: 'guest', text: '\u2068Ada\u2069 — гость.' }
+  ])('$role in $locale', async ({ locale, button, role, text }) => {
+    await rendered()
+    await switchTo(button, locale)
+    choose(role)
+    await expect.poll(() => document.getElementById('member')?.textContent).toBe(text)
+  })
+})
+
+describe('the seats take the form their count needs', () => {
+  test.each<{ locale: string; button: string; count: number; text: string }>([
+    { locale: 'en', button: 'English', count: 1, text: 'Seats used: \u20681\u2069' },
+    { locale: 'ja', button: '日本語', count: 1, text: '使用中の席: \u20681\u2069' },
+    { locale: 'ru', button: 'Русский', count: 1, text: 'Занято \u20681\u2069 место' },
+    { locale: 'ru', button: 'Русский', count: 3, text: 'Занято \u20683\u2069 места' },
+    { locale: 'ru', button: 'Русский', count: 5, text: 'Занято \u20685\u2069 мест' },
+    { locale: 'ru', button: 'Русский', count: 21, text: 'Занято \u206821\u2069 место' }
+  ])('$count in $locale', async ({ locale, button, count, text }) => {
+    await rendered()
+    await switchTo(button, locale)
+    enterSeats(count)
+    await expect.poll(() => document.getElementById('seats')?.textContent).toBe(text)
+  })
 })

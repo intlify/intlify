@@ -80,13 +80,30 @@
             "identity": "web-vanilla-ts"
           },
           "unit": "src.main.ts",
-          "revision": "51b278be864c9c44",
+          "revision": "ea99503a348ed7c3",
           "grammar": {
             "identity": "intlify-grammar-ts-module",
             "revision": "0"
           },
-          "byteLength": "1679",
-          "utf8Digest": "sha256:51b278be864c9c4433d9be9aeca153a0b58a4ef7f54afd7bf505327b6b3b49e4"
+          "byteLength": "2538",
+          "utf8Digest": "sha256:ea99503a348ed7c338d6761683d6c4ad9d8dece50cae4cf15236143bfbe9588a"
+        },
+        "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "unit": "src.members.ts",
+          "revision": "0da46609947c454d",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "971",
+          "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
         },
         "outcome": "checked"
       },
@@ -637,6 +654,210 @@
             "source": {
               "start": "868",
               "end": "939"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.members.ts",
+            "revision": "0da46609947c454d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "971",
+            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+          },
+          "range": {
+            "start": "214",
+            "end": "354"
+          },
+          "role": "mf2-declaration"
+        },
+        "mf2Source": ".input {$role :string}\n.match $role\nadmin {{{$name} manages this workspace.}}\nmember {{{$name} is a member.}}\n* {{{$name} is a guest.}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [
+              {
+                "kind": "input",
+                "name": "role",
+                "function": {
+                  "name": "string",
+                  "options": []
+                },
+                "attributes": []
+              }
+            ],
+            "body": {
+              "kind": "match",
+              "selectors": [
+                "role"
+              ],
+              "variants": [
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "admin"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " manages this workspace."
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "member"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " is a member."
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "catch-all"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " is a guest."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "name",
+            "role"
+          ],
+          "description": "Who the member is, by their role in the workspace"
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "135"
+            },
+            "source": {
+              "start": "218",
+              "end": "353"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.members.ts",
+            "revision": "0da46609947c454d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "971",
+            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+          },
+          "range": {
+            "start": "936",
+            "end": "957"
+          },
+          "role": "intent-literal"
+        },
+        "mf2Source": "Seats used: {$used}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Seats used: "
+                },
+                {
+                  "kind": "expression",
+                  "operand": {
+                    "kind": "variable",
+                    "name": "used"
+                  },
+                  "attributes": []
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "used"
+          ]
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "19"
+            },
+            "source": {
+              "start": "937",
+              "end": "956"
             }
           }
         ]
@@ -1933,6 +2154,174 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
+            "unit": "src.members.ts",
+            "revision": "0da46609947c454d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "971",
+            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+          },
+          "range": {
+            "start": "872",
+            "end": "906"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.members.ts",
+              "revision": "0da46609947c454d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "971",
+              "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+            },
+            "range": {
+              "start": "214",
+              "end": "354"
+            },
+            "role": "mf2-declaration"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.members.ts",
+                "revision": "0da46609947c454d",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "971",
+                "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+              },
+              "range": {
+                "start": "893",
+                "end": "897"
+              },
+              "role": "parameter-expression"
+            }
+          },
+          {
+            "name": "role",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.members.ts",
+                "revision": "0da46609947c454d",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "971",
+                "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+              },
+              "range": {
+                "start": "899",
+                "end": "903"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.members.ts",
+            "revision": "0da46609947c454d",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "971",
+            "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+          },
+          "range": {
+            "start": "929",
+            "end": "968"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.members.ts",
+              "revision": "0da46609947c454d",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "971",
+              "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+            },
+            "range": {
+              "start": "936",
+              "end": "957"
+            },
+            "role": "intent-literal"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "used",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.members.ts",
+                "revision": "0da46609947c454d",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "971",
+                "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+              },
+              "range": {
+                "start": "961",
+                "end": "965"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
             "unit": "src.search.ts",
             "revision": "0a552aa52ad2502d",
             "grammar": {
@@ -2469,5 +2858,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:2592563b81439946d8b372236dbea09e046daf7b3adf1e3a1f11092153bce16e"
+  "integrityDigest": "sha256:2b1e92a51b1ef02e6e744b7e55a61bacf8f700c2c7c980702c58660077bf5e8e"
 }
