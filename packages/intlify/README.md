@@ -22,6 +22,27 @@ inbox.textContent = intent(inboxCount, { count })
 
 The source message decides which parameters are numbers: pass a finite `number` to a placeholder the message formats with `:number` or `:integer`, and a string to any other. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message whose locale it would refuse.
 
+## When a value fails
+
+A value a message cannot take fails the expressions that read it: `undefined` or `null` for a name the call gives, or a value of another kind, such as a string where the message formats a number. What a call does then is chosen when the Localizer is created:
+
+```ts
+import { createLocalizer } from 'intlify/runtime'
+
+const localizer = await createLocalizer({
+  locale: 'ja',
+  errors: 'report',
+  onError(error) {
+    telemetry.send({ type: error.type, parameter: error.parameter, use: error.use })
+  }
+})
+```
+
+- `errors: 'throw'` throws the first failure as a `MessageError`, and the call shows nothing.
+- `errors: 'report'` shows the text with each failed expression as its fallback value, such as `{$count}`, isolated like any value, and chooses the catch-all variant where the message selects on that value. It then gives each failure to `onError`, or, without a handler, writes each distinct failure to the console once.
+
+Without `errors`, the build decides: the dev server, and the tests run on it, throw, and a production build (`vite build`) reports, whatever its mode. Giving `onError` does not change that. A `MessageError` holds the MF2 error type (`unresolved-variable`, `bad-operand`, `bad-selector` or `unsupported-operation`, when the browser's `Intl` cannot create what the message asks for), the parameter, the locale, and the number the build gave the call, never the value. A failure is reported once for each expression that reads the value, so a declaration that fails is reported once, and a value only an unchosen variant reads fails nothing. Parameters that do not fit the message, such as a name it does not take, one it needs left out, or something other than a plain object, throw either way.
+
 ## Text chosen by state
 
 A conditional expression can choose the text an element shows, and every text it may show is translated:
