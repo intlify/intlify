@@ -641,6 +641,8 @@ fn locale_modules(
                 prepared,
                 parameters: message.parameters.clone(),
                 locale: definition.locale.clone(),
+                text: true,
+                markup: None,
             });
         }
         let module = emit_locale_module(locale, &entries, SERVICES_MODULE).map_err(|refused| {
@@ -764,6 +766,7 @@ fn sites_by_unit(
                     Site::DeclarationUse {
                         call: range(facts.occurrence()),
                         use_index,
+                        assembles: false,
                     },
                 );
                 continue;
@@ -782,10 +785,12 @@ fn sites_by_unit(
                 call: range(facts.occurrence()),
                 handle,
                 use_index,
+                assembles: false,
             },
             _ => Site::DeclarationUse {
                 call: range(facts.occurrence()),
                 use_index,
+                assembles: false,
             },
         };
         push(facts.occurrence(), site);
@@ -846,7 +851,7 @@ impl Build {
         if unit.sites.is_empty() && !imports_values_from(code, source_type, INTRINSICS_MODULE) {
             return Ok(None);
         }
-        lower_module(code, source_type, INTRINSICS_MODULE, &unit.sites)
+        lower_module(code, source_type, &[INTRINSICS_MODULE], &unit.sites)
             .map(Some)
             .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }

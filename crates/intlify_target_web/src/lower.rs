@@ -47,7 +47,8 @@ pub enum Site {
         /// The use's number.
         use_index: usize,
     },
-    /// An `intent()` call with an inline literal: the call is replaced.
+    /// An `intent()` call with an inline literal, or an `intentNodes()`
+    /// call when it `assembles`: the call is replaced.
     InlineIntent {
         /// The call.
         call: Range<usize>,
@@ -55,14 +56,19 @@ pub enum Site {
         handle: usize,
         /// The use's number.
         use_index: usize,
+        /// Whether the use assembles the message into DOM nodes.
+        assembles: bool,
     },
-    /// An `intent()` call naming a local `mf2` declaration: the call is
-    /// replaced and the read of the declaration kept.
+    /// An `intent()` call naming a local `mf2` declaration, or an
+    /// `intentNodes()` call when it `assembles`: the call is replaced and
+    /// the read of the declaration kept.
     DeclarationUse {
         /// The call.
         call: Range<usize>,
         /// The use's number.
         use_index: usize,
+        /// Whether the use assembles the message into DOM nodes.
+        assembles: bool,
     },
     /// An `mf2` tagged template: replaced with the message's handle.
     Mf2Declaration {
@@ -93,11 +99,11 @@ impl fmt::Display for LoweringFailure {
     }
 }
 
-/// Lower `source`, whose intrinsics come from `module`.
+/// Lower `source`, whose intrinsics are imported from `modules`.
 pub fn lower_module(
     source: &str,
     source_type: SourceType,
-    module: &str,
+    modules: &[&str],
     sites: &[Site],
 ) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
@@ -105,17 +111,32 @@ pub fn lower_module(
     let TopLevel {
         mut edits,
         insert_at,
-    } = top_level(source, &program, module, sites)?;
+    } = top_level(source, &program, modules, sites)?;
     let mut calls = Calls::default();
     calls.visit_program(&program);
     let names = Names::new(source);
-    let (binding, format, handles) = (
-        names.fresh("binding"),
-        names.fresh("format"),
-        names.fresh("handles"),
-    );
+    let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
+    // Each of the binding's entries is bound only where a use calls it: the
+    // formatting entry where a use formats to text, and the assembling one
+    // where a use assembles.
+    let used = |assembling: bool| {
+        sites.iter().any(|site| match site {
+            Site::UiLiteral { .. } => !assembling,
+            Site::InlineIntent { assembles, .. } | Site::DeclarationUse { assembles, .. } => {
+                *assembles == assembling
+            }
+            Site::Mf2Declaration { .. } | Site::Exclusion { .. } => false,
+        })
+    };
+    let format = used(false).then(|| names.fresh("format"));
+    let nodes = used(true).then(|| names.fresh("nodes"));
+    let called = Called {
+        format: format.as_deref().unwrap_or_default(),
+        nodes: nodes.as_deref().unwrap_or_default(),
+        handles: &handles,
+    };
     for site in sites {
-        edits.push(site_edit(site, &calls, &format, &handles)?);
+        edits.push(site_edit(site, &calls, &called)?);
     }
     // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
     // but two sites never cross.
@@ -124,8 +145,15 @@ pub fn lower_module(
         source,
         &edits,
         insert_at,
-        &prologue(&binding, &format, &handles),
+        &prologue(&binding, format.as_deref(), nodes.as_deref(), &handles),
     )
+}
+
+/// The names the lowered module calls the binding's members by.
+struct Called<'n> {
+    format: &'n str,
+    nodes: &'n str,
+    handles: &'n str,
 }
 
 /// Parse `source`, which has to parse without a diagnostic.
@@ -162,7 +190,7 @@ struct TopLevel {
 fn top_level(
     source: &str,
     program: &Program<'_>,
-    module: &str,
+    modules: &[&str],
     sites: &[Site],
 ) -> Result<TopLevel, LoweringFailure> {
     let mf2_ranges: BTreeSet<(usize, usize)> = sites
@@ -180,7 +208,7 @@ fn top_level(
         let span = statement.span();
         let intrinsic = matches!(
             statement,
-            Statement::ImportDeclaration(import) if import.source.value == module
+            Statement::ImportDeclaration(import) if modules.contains(&import.source.value.as_str())
         );
         match statement {
             Statement::ImportDeclaration(_) if intrinsic => {
@@ -194,7 +222,8 @@ fn top_level(
                 return Err(failure(
                     span.start,
                     &format!(
-                        "only imports from `{module}` are supported, not from `{}`",
+                        "only imports from `{}` are supported, not from `{}`",
+                        modules.join("` and `"),
                         import.source.value
                     ),
                 ));
@@ -250,12 +279,23 @@ fn top_level(
 }
 
 /// The edit that replaces one site.
-fn site_edit(
-    site: &Site,
-    calls: &Calls,
-    format: &str,
-    handles: &str,
-) -> Result<Edit, LoweringFailure> {
+fn site_edit(site: &Site, calls: &Calls, called: &Called<'_>) -> Result<Edit, LoweringFailure> {
+    let Called {
+        format,
+        nodes,
+        handles,
+    } = *called;
+    // What follows the message and the use's number: the parameter object,
+    // or for an assembling use the mapping and then the parameter object,
+    // each as written, so each is evaluated once and in its order.
+    let rest = |arguments: &[Range<usize>], assembles: bool| {
+        let mut parts = Vec::new();
+        for argument in arguments.iter().skip(1).take(if assembles { 2 } else { 1 }) {
+            parts.push(Part::Text(", ".to_owned()));
+            parts.push(Part::Source(argument.clone()));
+        }
+        parts
+    };
     Ok(match site {
         Site::UiLiteral {
             range,
@@ -271,35 +311,36 @@ fn site_edit(
             call,
             handle,
             use_index,
+            assembles,
         } => {
             let arguments = calls.arguments(call)?;
+            let callee = if *assembles { nodes } else { format };
             let mut parts = vec![Part::Text(format!(
-                "{format}({handles}[{handle}], {use_index}"
+                "{callee}({handles}[{handle}], {use_index}"
             ))];
-            if let Some(parameters) = arguments.get(1) {
-                parts.push(Part::Text(", ".to_owned()));
-                parts.push(Part::Source(parameters.clone()));
-            }
+            parts.extend(rest(arguments, *assembles));
             parts.push(Part::Text(")".to_owned()));
             Edit {
                 range: call.clone(),
                 parts,
             }
         }
-        Site::DeclarationUse { call, use_index } => {
+        Site::DeclarationUse {
+            call,
+            use_index,
+            assembles,
+        } => {
             let arguments = calls.arguments(call)?;
             let declaration = arguments
                 .first()
                 .ok_or_else(|| failure(call.start as u32, "`intent()` names no declaration"))?;
+            let callee = if *assembles { nodes } else { format };
             let mut parts = vec![
-                Part::Text(format!("{format}(")),
+                Part::Text(format!("{callee}(")),
                 Part::Source(declaration.clone()),
                 Part::Text(format!(", {use_index}")),
             ];
-            if let Some(parameters) = arguments.get(1) {
-                parts.push(Part::Text(", ".to_owned()));
-                parts.push(Part::Source(parameters.clone()));
-            }
+            parts.extend(rest(arguments, *assembles));
             parts.push(Part::Text(")".to_owned()));
             Edit {
                 range: call.clone(),
@@ -380,9 +421,16 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
         })
 }
 
-fn prologue(binding: &str, format: &str, handles: &str) -> String {
+fn prologue(binding: &str, format: Option<&str>, nodes: Option<&str>, handles: &str) -> String {
+    let entry = |name: Option<&str>, member: &str| {
+        name.map_or_else(String::new, |name| {
+            format!("  const {name} = {binding}.{member}\n")
+        })
+    };
     format!(
-        "export function createApplication({binding}) {{\n  const {format} = {binding}.format\n  const {handles} = {binding}.handles\n"
+        "export function createApplication({binding}) {{\n{}{}  const {handles} = {binding}.handles\n",
+        entry(format, "format"),
+        entry(nodes, "nodes")
     )
 }
 
@@ -519,10 +567,12 @@ mod tests {
                 call: range(APP, "intent('Welcome')"),
                 handle: 1,
                 use_index: 1,
+                assembles: false,
             },
             Site::DeclarationUse {
                 call: range(APP, "intent(greeting, { name })"),
                 use_index: 2,
+                assembles: false,
             },
             Site::Exclusion {
                 call: range(APP, "noIntent('Intlify', 'Product name')"),
@@ -533,14 +583,14 @@ mod tests {
     #[test]
     fn a_module_without_a_final_line_break_closes_the_factory_on_its_own_line() {
         let source = APP.trim_end();
-        let lowered = lower_module(source, SourceType::ts(), "intlify", &sites()).unwrap();
+        let lowered = lower_module(source, SourceType::ts(), &["intlify"], &sites()).unwrap();
         assert!(lowered.ends_with("  first.title = ('Intlify')\n}\n  return { render }\n}\n"));
     }
 
     #[test]
     fn the_module_becomes_a_factory_with_each_site_replaced() {
         assert_eq!(
-            lower_module(APP, SourceType::ts(), "intlify", &sites()).unwrap(),
+            lower_module(APP, SourceType::ts(), &["intlify"], &sites()).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -570,7 +620,7 @@ mod tests {
             .into_iter()
             .map(|site| shift(site, &source))
             .collect();
-        let lowered = lower_module(&source, SourceType::ts(), "intlify", &sites).unwrap();
+        let lowered = lower_module(&source, SourceType::ts(), &["intlify"], &sites).unwrap();
         assert!(lowered.contains("const format1 = binding.format"));
         assert!(lowered.contains("save.textContent = format1(handles[0], 0)"));
     }
@@ -595,14 +645,21 @@ mod tests {
                 call,
                 handle,
                 use_index,
+                assembles,
             } => Site::InlineIntent {
                 call: moved(&call),
                 handle,
                 use_index,
+                assembles,
             },
-            Site::DeclarationUse { call, use_index } => Site::DeclarationUse {
+            Site::DeclarationUse {
+                call,
+                use_index,
+                assembles,
+            } => Site::DeclarationUse {
                 call: moved(&call),
                 use_index,
+                assembles,
             },
             Site::Exclusion { call } => Site::Exclusion { call: moved(&call) },
         }
@@ -634,14 +691,14 @@ mod tests {
             ),
         ] {
             assert!(
-                lower_module(source, SourceType::ts(), "intlify", &[]).is_err(),
+                lower_module(source, SourceType::ts(), &["intlify"], &[]).is_err(),
                 "{label}"
             );
         }
         assert!(lower_module(
             "export function render( {}\n",
             SourceType::ts(),
-            "intlify",
+            &["intlify"],
             &[]
         )
         .is_err());
@@ -652,7 +709,7 @@ mod tests {
         let wrong = [Site::Exclusion {
             call: range(APP, "'Intlify'"),
         }];
-        assert!(lower_module(APP, SourceType::ts(), "intlify", &wrong).is_err());
+        assert!(lower_module(APP, SourceType::ts(), &["intlify"], &wrong).is_err());
     }
 
     #[test]
@@ -677,25 +734,29 @@ mod tests {
                     "intent(mf2`Hello {$name}!`, { name: intent('Ada') })",
                 ),
                 use_index: 0,
+                assembles: false,
             },
             Site::InlineIntent {
                 call: range(source, "intent('Ada')"),
                 handle: 1,
                 use_index: 1,
+                assembles: false,
             },
             Site::InlineIntent {
                 call: range(source, "intent('Hi {$who}!', { who: intent('Grace') })"),
                 handle: 2,
                 use_index: 2,
+                assembles: false,
             },
             Site::InlineIntent {
                 call: range(source, "intent('Grace')"),
                 handle: 3,
                 use_index: 3,
+                assembles: false,
             },
         ];
         assert_eq!(
-            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -732,10 +793,11 @@ mod tests {
             Site::DeclarationUse {
                 call: range(source, "intent(greeting, { name })"),
                 use_index: 0,
+                assembles: false,
             },
         ];
         assert_eq!(
-            lower_module(source, SourceType::ts(), "intlify", &sites).unwrap(),
+            lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
                 "export function createApplication(binding) {\n",
@@ -769,7 +831,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, SourceType::ts(), "intlify", &crossing)
+            lower_module(APP, SourceType::ts(), &["intlify"], &crossing)
                 .unwrap_err()
                 .reason,
             "two sites overlap"
@@ -781,6 +843,7 @@ mod tests {
                 call: range(APP, "intent('Welcome')"),
                 handle: 1,
                 use_index: 1,
+                assembles: false,
             },
             Site::UiLiteral {
                 range: range(APP, "'Welcome'"),
@@ -789,7 +852,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, SourceType::ts(), "intlify", &dropped)
+            lower_module(APP, SourceType::ts(), &["intlify"], &dropped)
                 .unwrap_err()
                 .reason,
             "a site lies inside text that another site replaces"
@@ -832,5 +895,208 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    /// A module whose help sentence is assembled into DOM nodes twice: in
+    /// place, and from its declaration with parameters.
+    const NODES: &str = concat!(
+        "import { intent, mf2 } from 'intlify'\n",
+        "import { intentNodes } from 'intlify/dom'\n",
+        "\n",
+        "const help = mf2`Read the {#link}guide{/link}, {$name}.`\n",
+        "\n",
+        "export function render(name: string, nodes: number): void {\n",
+        "  const link = () => document.createElement('a')\n",
+        "  document.body.append(intentNodes('{#b}Hi{/b}', { b: link }))\n",
+        "  document.body.append(intentNodes(help, { link }, { name }))\n",
+        "  document.title = intent('Help')\n",
+        "}\n",
+    );
+
+    fn assembling_sites() -> Vec<Site> {
+        vec![
+            Site::Mf2Declaration {
+                range: range(NODES, "mf2`Read the {#link}guide{/link}, {$name}.`"),
+                handle: 0,
+            },
+            Site::InlineIntent {
+                call: range(NODES, "intentNodes('{#b}Hi{/b}', { b: link })"),
+                handle: 1,
+                use_index: 0,
+                assembles: true,
+            },
+            Site::DeclarationUse {
+                call: range(NODES, "intentNodes(help, { link }, { name })"),
+                use_index: 1,
+                assembles: true,
+            },
+            Site::InlineIntent {
+                call: range(NODES, "intent('Help')"),
+                handle: 2,
+                use_index: 2,
+                assembles: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn an_assembling_use_calls_the_bindings_nodes_with_its_mapping_and_parameters() {
+        let lowered = lower_module(
+            NODES,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &assembling_sites(),
+        )
+        .unwrap();
+        assert_eq!(
+            lowered,
+            concat!(
+                "export function createApplication(binding) {\n",
+                "  const format = binding.format\n",
+                "  const nodes1 = binding.nodes\n",
+                "  const handles = binding.handles\n",
+                "\n",
+                "const help = handles[0]\n",
+                "\n",
+                "function render(name: string, nodes: number): void {\n",
+                "  const link = () => document.createElement('a')\n",
+                "  document.body.append(nodes1(handles[1], 0, { b: link }))\n",
+                "  document.body.append(nodes1(help, 1, { link }, { name }))\n",
+                "  document.title = format(handles[2], 2)\n",
+                "}\n",
+                "  return { render }\n",
+                "}\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_module_imports_only_from_the_modules_it_is_given() {
+        // Without the DOM entry, its import is application code.
+        assert!(lower_module(NODES, SourceType::ts(), &["intlify"], &assembling_sites()).is_err());
+        // An import from any other module is refused, naming each module
+        // given.
+        let failure = lower_module(
+            "import { intent } from 'intlify'\nimport { helper } from './helper'\n",
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            failure.to_string().starts_with(
+                "only imports from `intlify` and `intlify/dom` are supported, not from `./helper`"
+            ),
+            "{failure}"
+        );
+        // Without an assembling use, no name is bound for the entry.
+        let text_only: Vec<Site> = assembling_sites()
+            .into_iter()
+            .filter(|site| {
+                !matches!(
+                    site,
+                    Site::InlineIntent {
+                        assembles: true,
+                        ..
+                    } | Site::DeclarationUse {
+                        assembles: true,
+                        ..
+                    }
+                )
+            })
+            .collect();
+        let source = NODES
+            .replace(
+                "  document.body.append(intentNodes('{#b}Hi{/b}', { b: link }))\n",
+                "",
+            )
+            .replace(
+                "  document.body.append(intentNodes(help, { link }, { name }))\n",
+                "",
+            );
+        let sites: Vec<Site> = text_only
+            .into_iter()
+            .map(|site| match site {
+                Site::Mf2Declaration { handle, .. } => Site::Mf2Declaration {
+                    range: range(&source, "mf2`Read the {#link}guide{/link}, {$name}.`"),
+                    handle,
+                },
+                Site::InlineIntent {
+                    handle, use_index, ..
+                } => Site::InlineIntent {
+                    call: range(&source, "intent('Help')"),
+                    handle,
+                    use_index,
+                    assembles: false,
+                },
+                other => other,
+            })
+            .collect();
+        let lowered = lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &sites,
+        )
+        .unwrap();
+        assert!(!lowered.contains("binding.nodes"));
+        assert!(!lowered.contains("intlify/dom"));
+    }
+
+    #[test]
+    fn a_module_binds_only_the_entries_its_uses_call() {
+        let source = NODES.replace("  document.title = intent('Help')\n", "");
+        let sites: Vec<Site> = assembling_sites()
+            .into_iter()
+            .filter(|site| {
+                !matches!(
+                    site,
+                    Site::InlineIntent {
+                        assembles: false,
+                        ..
+                    }
+                )
+            })
+            .map(|site| match site {
+                Site::Mf2Declaration { handle, .. } => Site::Mf2Declaration {
+                    range: range(&source, "mf2`Read the {#link}guide{/link}, {$name}.`"),
+                    handle,
+                },
+                Site::InlineIntent {
+                    handle,
+                    use_index,
+                    assembles,
+                    ..
+                } => Site::InlineIntent {
+                    call: range(&source, "intentNodes('{#b}Hi{/b}', { b: link })"),
+                    handle,
+                    use_index,
+                    assembles,
+                },
+                Site::DeclarationUse {
+                    use_index,
+                    assembles,
+                    ..
+                } => Site::DeclarationUse {
+                    call: range(&source, "intentNodes(help, { link }, { name })"),
+                    use_index,
+                    assembles,
+                },
+                other => other,
+            })
+            .collect();
+        let lowered = lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &sites,
+        )
+        .unwrap();
+        assert!(lowered.starts_with(concat!(
+            "export function createApplication(binding) {\n",
+            "  const nodes1 = binding.nodes\n",
+            "  const handles = binding.handles\n",
+        )));
+        assert!(!lowered.contains("binding.format"));
     }
 }

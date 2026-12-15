@@ -1,9 +1,10 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Markup in the text output of generated locale modules, run in Node
-//! beside the services module: a message's markup shows nothing, while its
-//! variable options resolve as MF2 resolves markup, failing alike.
+//! Markup in the text and parts output of generated locale modules, run in
+//! Node beside the services module: text shows none of a message's markup,
+//! parts carry it with its options, and its variable options resolve alike
+//! in both, as MF2 resolves markup.
 
 use std::fs;
 use std::process::Command;
@@ -74,6 +75,8 @@ fn message(source: &str, translation: Option<&str>, locale: &str) -> LocaleMessa
         prepared: prepare(&definition, &parameters, &kinds).unwrap(),
         parameters,
         locale: locale.to_owned(),
+        text: true,
+        markup: None,
     }
 }
 
@@ -114,6 +117,35 @@ fn checked(source: &str, check: &str) -> Value {
                const text = messages[0](slots, {{ fail: (type, slot) => failures.push([type, slot]), timeZone: 'UTC' }})\n\
                return [text, failures]\n\
              }}\n\
+             {check}\n"
+        ),
+    )
+}
+
+/// `message` as a use that assembles it, and only such a use, asks for it.
+fn assembled(mut message: LocaleMessage, markup: &[&str]) -> LocaleMessage {
+    message.text = false;
+    message.markup = Some(markup.iter().map(|name| (*name).to_owned()).collect());
+    message
+}
+
+/// What `check` prints, run after the module of `messages` in English
+/// loads, with `call(index, slots)` giving the parts of message `index`, or
+/// its text where it has no parts, and the failures of a call, and
+/// `text(index, slots)` the same with its text.
+fn printed(messages: &[LocaleMessage], check: &str) -> Value {
+    let module = emit_locale_module("en", messages, "./services.mjs").unwrap();
+    run(
+        &[("module", module)],
+        &format!(
+            "const module = await import('./module.mjs')\n\
+             const formatted = (functions, index, slots) => {{\n\
+               const failures = []\n\
+               const output = functions[index](slots, {{ fail: (type, slot) => failures.push([type, slot]), timeZone: 'UTC' }})\n\
+               return [output, failures]\n\
+             }}\n\
+             const call = (index, slots) => formatted(module.parts, index, slots)\n\
+             const text = (index, slots) => formatted(module.messages, index, slots)\n\
              {check}\n"
         ),
     )
@@ -201,6 +233,265 @@ fn a_declaration_a_markup_option_reads_is_evaluated_once_in_reading_order() {
         json!([
             format!("{} docs {}", isolated("{$n}"), isolated("{$u}")),
             [["bad-operand", 0], ["bad-operand", 1], ["bad-option", 1]]
+        ])
+    );
+}
+
+#[test]
+fn parts_list_text_values_and_markup_in_pattern_order() {
+    let printed = printed(
+        &[assembled(
+            message(
+                "Read the {#link href=|/docs| target=_blank}documentation{/link}{#icon/} or {#b}{$name}{/b}.",
+                None,
+                "en",
+            ),
+            &["b", "icon", "link"],
+        )],
+        "console.log(JSON.stringify(call(0, ['Ada'])))",
+    );
+    // Each text run and each value is its own string, the value with its
+    // isolating characters; markup is not isolated.
+    assert_eq!(
+        printed,
+        json!([
+            [
+                "Read the ",
+                [0, "link", ["href", "/docs", "target", "_blank"]],
+                "documentation",
+                [1, "link"],
+                [2, "icon"],
+                " or ",
+                [0, "b"],
+                isolated("Ada"),
+                [1, "b"],
+                "."
+            ],
+            []
+        ])
+    );
+}
+
+#[test]
+fn a_variable_option_of_markup_carries_the_value_or_is_left_out() {
+    let printed = printed(
+        &[assembled(
+            message("{#link href=$url rel=nofollow}docs{/link}", None, "en"),
+            &["link"],
+        )],
+        "const failed = slots => call(0, slots)[0][0][2][1] === undefined\n\
+         console.log(JSON.stringify([call(0, ['/docs']), call(0, [5]), call(0, [undefined]), call(0, [null]), failed([null]), failed([true])]))",
+    );
+    // A number stays a number; an option whose value fails is `undefined`,
+    // not the value, which the binding leaves out, and the markup keeps its
+    // others. JSON writes `undefined` in an array as `null`, so the last two
+    // ask JavaScript.
+    let parts = |href: Value| {
+        json!([
+            [0, "link", ["href", href, "rel", "nofollow"]],
+            "docs",
+            [1, "link"]
+        ])
+    };
+    assert_eq!(
+        printed,
+        json!([
+            [parts(json!("/docs")), []],
+            [parts(json!(5)), []],
+            [
+                parts(Value::Null),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+            [parts(Value::Null), [["bad-option", 0]]],
+            true,
+            true
+        ])
+    );
+}
+
+#[test]
+fn a_message_in_both_forms_joins_its_parts_for_its_text() {
+    let mut both = message(
+        ".local $u = {$url :string}\n{{{$n :number} {#link href=$u}docs{/link} {$u}}}",
+        None,
+        "en",
+    );
+    both.markup = Some(vec!["link".to_owned()]);
+    let printed = printed(
+        &[both],
+        "console.log(JSON.stringify([call(0, [null, 5]), text(0, [null, 5]), text(0, [2, '/a'])]))",
+    );
+    let fallback = isolated("{$n}");
+    // One evaluation gives both: the same failures, in reading order, and
+    // the text is the strings of the parts.
+    let failures = json!([["bad-operand", 0], ["bad-operand", 1], ["bad-option", 1]]);
+    assert_eq!(
+        printed,
+        json!([
+            [
+                [
+                    fallback.clone(),
+                    " ",
+                    [0, "link", ["href", Value::Null]],
+                    "docs",
+                    [1, "link"],
+                    " ",
+                    isolated("{$u}")
+                ],
+                failures.clone()
+            ],
+            [format!("{fallback} docs {}", isolated("{$u}")), failures],
+            [format!("{} docs {}", isolated("2"), isolated("/a")), []]
+        ])
+    );
+}
+
+#[test]
+fn parts_record_failures_in_reading_order_across_declarations() {
+    // Slots: `$n`, `$x`, `$y`. Each declaration is evaluated where a
+    // placeholder first reads it, after the parts before it, twice here.
+    let printed = printed(
+        &[assembled(
+            message(
+                ".local $a = {$x :string}\n.local $b = {$y :string}\n{{{$n :number} {#b}{$a}{/b} {$b}}}",
+                None,
+                "en",
+            ),
+            &["b"],
+        )],
+        "console.log(JSON.stringify([call(0, [null, 5, 6]), call(0, [1, 'x', 'y'])]))",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            [
+                [
+                    isolated("{$n}"),
+                    " ",
+                    [0, "b"],
+                    isolated("{$a}"),
+                    [1, "b"],
+                    " ",
+                    isolated("{$b}")
+                ],
+                [["bad-operand", 0], ["bad-operand", 1], ["bad-operand", 2]]
+            ],
+            [
+                [
+                    isolated("1"),
+                    " ",
+                    [0, "b"],
+                    isolated("x"),
+                    [1, "b"],
+                    " ",
+                    isolated("y")
+                ],
+                []
+            ]
+        ])
+    );
+}
+
+#[test]
+fn text_keeps_what_comes_before_each_declaration_it_evaluates() {
+    // Slots: `$n`, `$x`, `$y`. As parts are, text is written up to each
+    // declaration a placeholder first reads, twice here.
+    let printed = checked(
+        ".local $a = {$x :string}\n.local $b = {$y :string}\n{{{$n :number} {#b}{$a}{/b} {$b}}}",
+        "console.log(JSON.stringify([call([null, 5, 6]), call([1, 'x', 'y'])]))",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            [
+                format!(
+                    "{} {} {}",
+                    isolated("{$n}"),
+                    isolated("{$a}"),
+                    isolated("{$b}")
+                ),
+                [["bad-operand", 0], ["bad-operand", 1], ["bad-operand", 2]]
+            ],
+            [
+                format!("{} {} {}", isolated("1"), isolated("x"), isolated("y")),
+                []
+            ]
+        ])
+    );
+}
+
+#[test]
+fn parts_of_a_message_with_variants_come_from_the_selected_variant() {
+    let printed = printed(
+        &[assembled(
+            message(
+                ".input {$count :number}\n.match $count\none {{{#b}One{/b} item}}\n* {{{#b}{$count}{/b} items}}",
+                None,
+                "en",
+            ),
+            &["b"],
+        )],
+        "console.log(JSON.stringify([call(0, [1]), call(0, [3])]))",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            [[[0, "b"], "One", [1, "b"], " item"], []],
+            [[[0, "b"], isolated("3"), [1, "b"], " items"], []]
+        ])
+    );
+}
+
+#[test]
+fn only_the_forms_a_message_is_used_in_are_generated() {
+    let text_only = message("{#b}Bold{/b}", None, "en");
+    let parts_only = assembled(message("{#i}Italic{/i}", None, "en"), &["i"]);
+    let mut unused = message("Unused", None, "en");
+    unused.text = false;
+    let module = emit_locale_module(
+        "en",
+        &[text_only.clone(), parts_only, unused],
+        "./services.mjs",
+    )
+    .unwrap();
+    assert!(module.contains("export const messages = [message0, null, null]\n"));
+    assert!(module.contains("export const parts = [null, parts1, null]\n"));
+    assert!(module.contains("export const markup = [null, [\"i\"], null]\n"));
+    assert!(!module.contains("function parts0") && !module.contains("function message1"));
+    assert!(!module.contains("Unused"));
+    // A module no use assembles exports no parts and ships no parts code.
+    let module = emit_locale_module("en", &[text_only], "./services.mjs").unwrap();
+    assert!(!module.contains("parts") && !module.contains("markup"));
+    assert!(!module.contains("marked("));
+}
+
+#[test]
+fn markup_and_option_names_stay_data() {
+    let printed = printed(
+        &[assembled(
+            message(
+                "{#__proto__ constructor=|x| __proto__=$v}a{/__proto__}{#constructor/}",
+                None,
+                "en",
+            ),
+            &["__proto__", "constructor"],
+        )],
+        "console.log(JSON.stringify(call(0, ['</a><script>'])))",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            [
+                [
+                    0,
+                    "__proto__",
+                    ["constructor", "x", "__proto__", "</a><script>"]
+                ],
+                "a",
+                [1, "__proto__"],
+                [2, "constructor"]
+            ],
+            []
         ])
     );
 }

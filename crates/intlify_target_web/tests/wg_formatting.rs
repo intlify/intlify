@@ -278,6 +278,8 @@ fn build(case: &Case) -> Result<(String, Vec<String>), Stop> {
             prepared,
             parameters: parameters.clone(),
             locale: case.locale.clone(),
+            text: true,
+            markup: None,
         }],
         "./services.mjs",
     )
