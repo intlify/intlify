@@ -68,12 +68,20 @@ const CURRENCY_OPTIONS: [&str; 12] = [
 ];
 
 /// Whether `function` takes the option `name`; [`set_option`] knows the
-/// options `:number` takes.
+/// options `:number` takes, none of which belongs to another function only.
 fn takes(function: Function, name: &str) -> bool {
     match function {
         Function::Number => !matches!(
             name,
-            "add" | "subtract" | "currency" | "currencySign" | "currencyDisplay" | "fractionDigits"
+            "add"
+                | "subtract"
+                | "currency"
+                | "currencySign"
+                | "currencyDisplay"
+                | "fractionDigits"
+                | "timeZone"
+                | "hour12"
+                | "calendar"
         ),
         Function::Currency => CURRENCY_OPTIONS.contains(&name),
         Function::Integer => INTEGER_OPTIONS.contains(&name),
@@ -1129,5 +1137,30 @@ mod tests {
             number_options(Function::Number, &[select]),
             Err(Unsupported::SelectVariable)
         );
+    }
+
+    #[test]
+    fn a_numeric_function_takes_no_date_option_from_a_variable() {
+        for name in ["timeZone", "hour12", "calendar"] {
+            let option = Opt {
+                name: name.to_owned(),
+                value: Value::Variable(VariableValue {
+                    kind: VariableTag::Value,
+                    name: "given".to_owned(),
+                }),
+            };
+            for function in [
+                Function::Number,
+                Function::Integer,
+                Function::Percent,
+                Function::Currency,
+            ] {
+                assert_eq!(
+                    number_options(function, std::slice::from_ref(&option)),
+                    Err(unknown(function, name)),
+                    "{name} of {function:?}"
+                );
+            }
+        }
     }
 }
