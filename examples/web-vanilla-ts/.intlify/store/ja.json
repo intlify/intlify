@@ -46,6 +46,12 @@
       "mf2Source": "お待ちください"
     },
     {
+      "intentId": "8335cbd8a82a5430a429ed73629322ff",
+      "intentRevision": "sha256:01185217eaadeed25cd525e88b500b51a0cb51246162953f5ea63d4d99d58d58",
+      "definitionLocale": "ja",
+      "mf2Source": "更新: {$when :datetime}"
+    },
+    {
       "intentId": "8ae51745661a4101615e62c77a8c6159",
       "intentRevision": "sha256:b6d99ce53e3d1acef271e109c17f09297abae85be84fc4370c2609cb252a7ad2",
       "definitionLocale": "ja",
@@ -92,6 +98,12 @@
       "intentRevision": "sha256:822eed5987c9330f8242d5227881722ffcf79ead674b52a370fb088ff982ff92",
       "definitionLocale": "ja",
       "mf2Source": "保存"
+    },
+    {
+      "intentId": "d95dd9f2bcdaf4416c84dca89b98157b",
+      "intentRevision": "sha256:d6367a54100f654bbcd504d8f65226c9232e91dcb375e5c4259ccb1611bafe83",
+      "definitionLocale": "ja",
+      "mf2Source": "期日: {$due :date fields=year-month-day-weekday length=long}"
     },
     {
       "intentId": "db3b75732e1e02d3e663264aebc89514",
