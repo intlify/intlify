@@ -276,6 +276,9 @@ struct Binding {
     runtime: Option<usize>,
     /// What the options that fix a value's meaning made of it on its way.
     meaning: Meaning,
+    /// The literal the value was read from, through declarations that
+    /// annotate it or only rename it, if any.
+    constant: Option<String>,
 }
 
 /// What the options that fix a value's meaning made of it, through every
@@ -537,6 +540,7 @@ impl<'m> Reader<'m> {
             select,
             runtime: carried,
             meaning,
+            constant: read.binding.constant,
         };
         self.declared.insert(name, binding);
         Ok(())
@@ -563,6 +567,7 @@ impl<'m> Reader<'m> {
                     select: SelectFrom::Default,
                     runtime: None,
                     meaning: Meaning::default(),
+                    constant: Some(literal.value.clone()),
                 },
                 literal.value.as_str(),
             ),
@@ -595,6 +600,7 @@ impl<'m> Reader<'m> {
                 select: SelectFrom::Default,
                 runtime: None,
                 meaning: Meaning::default(),
+                constant: None,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
@@ -905,12 +911,9 @@ impl<'m> Reader<'m> {
                 self.parameters[binding.slot.unwrap_or_default()].clone(),
             ));
         }
-        let literal = match &binding.literal {
-            Some(text) => {
-                Some(date_time_literal(text).ok_or_else(|| Unsupported::BadOperand(text.clone()))?)
-            }
-            None => None,
-        };
+        if let Some(text) = &binding.literal {
+            date_time_literal(text).ok_or_else(|| Unsupported::BadOperand(text.clone()))?;
+        }
         let (mut isolation, mut variables) = unicode_options(&function.options)?;
         let (mut own, date_variables) = date_options(date, &function.options)?;
         variables.extend(date_variables);
@@ -921,12 +924,15 @@ impl<'m> Reader<'m> {
                 .position(|written| written.name == option.as_str())
         });
         let own_variables = self.date_variables(variables, &mut own, &mut isolation, date)?;
-        if own.time_zone.as_deref() == Some("input")
-            && literal.as_ref().is_some_and(|value| value.zone.is_none())
-        {
-            return Err(Unsupported::InputTimeZone(
-                binding.literal.clone().unwrap_or_default(),
-            ));
+        // The literal a value was read from has no time zone of its own
+        // without an offset, whether the expression reads it or a
+        // declaration that annotates it.
+        if own.time_zone.as_deref() == Some("input") {
+            if let Some(constant) = &binding.constant {
+                if date_time_literal(constant).is_some_and(|value| value.zone.is_none()) {
+                    return Err(Unsupported::InputTimeZone(constant.clone()));
+                }
+            }
         }
         let dropped = date_set_names(&own);
         let options = match &previous {
@@ -2300,8 +2306,18 @@ mod tests {
             Some(Unsupported::InputTimeZone("2026-12-14T09:30:00".to_owned()))
         );
         assert!(source("{|2026-12-14T09:30:00Z| :time timeZone=input}").is_ok());
+        // So it is where a declaration annotates the literal first.
+        assert_eq!(
+            source(".local $d = {|2026-12-14| :date}\n{{{$d :date timeZone=input}}}").err(),
+            Some(Unsupported::InputTimeZone("2026-12-14".to_owned()))
+        );
+        assert!(source(
+            ".local $d = {|2026-12-14T09:30:00+09:00| :datetime}\n{{{$d :datetime timeZone=input}}}"
+        )
+        .is_ok());
         // A parameter's value is checked when the message is formatted.
         assert!(source("{$at :time timeZone=input}").is_ok());
+        assert!(source(".local $d = {$at :date}\n{{{$d :date timeZone=input}}}").is_ok());
     }
 
     #[test]
