@@ -1749,6 +1749,16 @@ fn currency_formats_a_number_in_the_currency_an_option_names() {
             ],
         ])
     );
+    // Slots: `$code`, `$n`, `$p`. Options a call gives that `Intl` refuses
+    // together leave the currency it gives, which fits.
+    assert_eq!(
+        outcomes(
+            "{$n :currency currency=$code roundingIncrement=5 roundingPriority=$p}",
+            &["['USD', 7, 'morePrecision']"],
+            ""
+        ),
+        json!([[isolated("$7.00"), [["bad-option", 1]]]])
+    );
 }
 
 #[test]

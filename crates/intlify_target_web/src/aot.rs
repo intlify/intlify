@@ -1720,7 +1720,7 @@ const PRICED: &str = "function priced(value, slot, context) {
 /// formatted with `formats`, a family of currency formats. A number without
 /// a currency is a bad operand. Options a call gave that the platform
 /// refuses together are a bad option, and the value is formatted without
-/// them.
+/// them, but in the currency it is in, which fits whatever does not.
 const MONEY: &str = "function money(formats, value, options, priced, slot, fallback, context) {
   let amount = value
   let given = options
@@ -1745,7 +1745,7 @@ const MONEY: &str = "function money(formats, value, options, priced, slot, fallb
     let format = formats(given)
     if (format === undefined && options !== null) {
       context.fail(\"bad-option\", slot)
-      format = formats(given === options ? null : { __proto__: null, currency: given.currency })
+      format = formats(given.currency === undefined ? null : { __proto__: null, currency: given.currency })
     }
     if (format !== undefined) {
       return format(amount, slot, context)
