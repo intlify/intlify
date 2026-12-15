@@ -20,7 +20,38 @@ one {{{$count} message}}
 inbox.textContent = intent(inboxCount, { count })
 ```
 
-The source message decides which parameters are numbers: pass a finite `number` to a placeholder the message formats with `:number` or `:integer`, and a string to any other. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message whose locale it would refuse.
+The source message decides what each parameter takes. A placeholder the message formats with `:number` or `:integer` takes a finite `number`, one it formats with `:string` takes a string, and one it leaves unannotated takes either and writes it by its type: a string as it is, and a number as `:number` would. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message that may format a number in a locale it would refuse, which includes one with a placeholder left unannotated.
+
+A number is written with the locale's grouping, so a year or an identifier passed as a number reads like `2,026`. Pass it as a string, or format it with `useGrouping=never`:
+
+```ts
+const copyright = mf2`© {$year}`
+footer.textContent = intent(copyright, { year: String(year) })
+
+const order = mf2`Order {$id :integer useGrouping=never}`
+```
+
+A literal works as an operand too: `{42 :number}` formats the number 42, and `{|a b|}` the text `a b`. A number literal a numeric function cannot read, such as `{|horse| :number}`, stops the build. Attributes, such as `{$name @translate=no}`, never change the text.
+
+An option may take its value from a variable, a parameter as in `{$amount :number minimumFractionDigits=$digits}` or a declaration such as `.input {$digits :integer}`, except `select`, which takes only a literal. A declaration an option reads is evaluated only when the expression's own value has not failed. The variable's value has to be one the option takes: a whole number in range, or one written as digits, for a digit option, and one of the option's keywords otherwise. Any other value, `undefined` included, is reported as a `bad-option` failure, as [When a value fails](#when-a-value-fails) describes, and the option is left out while the rest of the expression formats. Formats for such options are created when a call needs them and kept in a cache of at most 256, shared by every module.
+
+A placeholder is isolated with U+2068 and U+2069, unless `u:dir` names a direction: `{$name :string u:dir=rtl}` isolates the name as right to left.
+
+## Text chosen by a value
+
+`:string` chooses a variant by the value's text, in NFC, with the catch-all for any other:
+
+```ts
+const memberRole = mf2`.input {$role :string}
+.match $role
+admin {{{$name} manages this workspace.}}
+member {{{$name} is a member.}}
+* {{{$name} is a guest.}}`
+
+member.textContent = intent(memberRole, { name, role })
+```
+
+A translation may choose by other keys, or not choose at all, but `:string` stays: a parameter the source formats as text takes no numeric function, and one it formats as a number takes no `:string`. A parameter the source leaves unannotated may take either; `intlify import` takes a translation that formats it as a number, and warns, since a call may give it text.
 
 ## When a value fails
 
