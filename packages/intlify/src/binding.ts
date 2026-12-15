@@ -390,6 +390,24 @@ function mismatchOf(value: unknown, kind: ParameterKind, name: string): string |
   return wellFormed(value) ? undefined : 'holds an unpaired surrogate'
 }
 
+/** Why a value is not an amount when it is no object to read one from. */
+const NOT_AN_AMOUNT = 'is not an amount, an object with a value and a currency'
+
+/**
+ * The amount `value` is, or why it is not one, as `readAmount` reads it. A
+ * value that throws as it is read, as a revoked proxy does, is not one.
+ *
+ * @param value - The call's value, neither `undefined` nor `null`.
+ * @returns The amount, or the reason.
+ */
+function amountOf(value: unknown): AmountValue | string {
+  try {
+    return readAmount(value)
+  } catch {
+    return NOT_AN_AMOUNT
+  }
+}
+
 /**
  * The amount `value` is, or why it is not one: a plain object whose own
  * data properties are `value`, a finite number, and `currency`, three ASCII
@@ -399,9 +417,9 @@ function mismatchOf(value: unknown, kind: ParameterKind, name: string): string |
  * @param value - The call's value, neither `undefined` nor `null`.
  * @returns The amount, or the reason.
  */
-function amountOf(value: unknown): AmountValue | string {
+function readAmount(value: unknown): AmountValue | string {
   if (typeof value !== 'object' || value === null || isArray(value)) {
-    return 'is not an amount, an object with a value and a currency'
+    return NOT_AN_AMOUNT
   }
   const prototype = getPrototypeOf(value)
   if (prototype !== objectPrototype && prototype !== null) {

@@ -446,6 +446,36 @@ describe('slotValues', () => {
         },
         currency: 'USD'
       }
+    },
+    {
+      kind: 'a revoked proxy',
+      value: (() => {
+        const { proxy, revoke } = Proxy.revocable({ value: 5, currency: 'USD' }, {})
+        revoke()
+        return proxy
+      })()
+    },
+    {
+      kind: 'a proxy whose prototype throws',
+      value: new Proxy(
+        { value: 5, currency: 'USD' },
+        {
+          getPrototypeOf() {
+            throw new Error('no prototype')
+          }
+        }
+      )
+    },
+    {
+      kind: 'a proxy whose members throw',
+      value: new Proxy(
+        { value: 5, currency: 'USD' },
+        {
+          getOwnPropertyDescriptor() {
+            throw new Error('no members')
+          }
+        }
+      )
     }
   ])('marks $kind for an amount as a value of another kind', ({ value }) => {
     expect(slotValues(['price'], ['amount'], { price: value }, 0)).toEqual([null])
