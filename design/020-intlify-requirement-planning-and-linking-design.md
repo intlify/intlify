@@ -152,11 +152,13 @@ An empty requirement set is valid when checked roots and complete source/applica
 | --- | --- |
 | Basis | Exact application/project context, Selection Scope, one selected group and its complete target set, source handoff, topology partition, operation/adapter revisions, and consumed policy/locale/binding inputs |
 | Requirements | Canonically ordered complete Intent ID/revision/requested-locale keys, checked surface-class coverage decision, source locale, and source-equal versus non-source-equal state |
-| Applicability | Exact contributing reference occurrences, Target IDs, graph/unit bindings, and source-verified reachability reasons |
+| Applicability | Exact contributing reference occurrences with their output forms, Target IDs, graph/unit bindings, and source-verified reachability reasons |
 | Source fulfillment | Deterministic derivation basis from the checked Intent/declaration and adopted compiler specification to its source definition; not a source-admission result |
 | Outcome and dependencies | Full-scope completion, required retained inputs/evidence, typed dependencies, and component diagnostics independent of optional presentation |
 
 The plan has no selected definition locale, current approval/selection state, satisfied/missing flag, Store snapshot dependency, or Provider job list. Changing only Store contents or governance decisions leaves its logical contents unchanged when its declared planning inputs are fixed. Source, profile, policy, applicability, or topology changes still require their own revalidation.
+
+Each contributing use keeps the output form that 016 records for it: text, or parts for a use that assembles its message into DOM nodes. The form is not part of the requirement key. A message formatted to text at one use and assembled at another has one requirement per requested locale and one selected definition for both, and changing a use's form changes neither the Intent revision nor the requirement set. 024 reads the forms of each placed message's uses to generate only the output functions they ask for.
 
 A source-equal row remains in the plan even when required source approval is absent, and never creates Provider work. Non-source-equal demand is not itself a Provider job: 022 compares the plan with its pinned Store base and explicit synchronization policy/refresh inputs. It retains equivalent originating applicability when deduplicating work. Planning neither searches another Store nor predicts how many jobs an arbitrary Store state will require.
 
@@ -197,7 +199,7 @@ The complete bundle has these logical parts:
 | Basis | Exact current Requirement Plan and source handoff, Profile/bindings, selected group, pinned Store snapshot, governing owner specifications, and source/selection admission inputs |
 | Selections | Exactly one source or localized definition for each requirement key, with definition locale, complete artifact identity/body, and exact validation/governance evidence |
 | Placements | Separate canonical `(requirement, Target ID, graph/unit)` associations derived from the admitted applicability and `duplicate` policy |
-| Reference handoff | Every reachable source occurrence and parameter/evaluation mapping linked to its selected Intent requirement and target placements; exclusions and checked non-applicability remain available |
+| Reference handoff | Every reachable source occurrence, its output form, and its parameter/evaluation mapping linked to its selected Intent requirement and target placements; exclusions and checked non-applicability remain available |
 | Outcome and dependencies | Complete required enumeration, retained source/artifact/evidence storage, typed dependency associations, and owner-preserving diagnostics |
 
 Multiple reference uses in the same target/unit share one definition placement while retaining their distinct reference associations. Logical deduplication does not authorize deleting host evaluations or reordering parameter expressions. Unreachable checked declarations and unselected historical candidates are omitted from output demand, not deleted from their owning inventory or Store.
@@ -283,7 +285,7 @@ The adopting implementation pins finite workloads, actual owner/result schemas, 
 | --- | --- |
 | Group and context | Single-group omission, exact multi-group selection, unknown/multiple/subset selectors, mismatched context/bindings, target-locale subsets, and test versus production input |
 | Scope and reachability | Complete versus partial/blocked/truncated handoff, accounted-for roots and uses, unsupported host evidence, missing targets, exclusions, valid empty demand, and unreferenced live declarations |
-| Identity and demand | Equal text at separate IDs stays separate; several uses/targets share one requirement; changed source locale, semantic revision, surface coverage, and requested-locale applicability |
+| Identity and demand | Equal text at separate IDs stays separate; several uses/targets share one requirement, including uses with different output forms, each form retained; changed source locale, semantic revision, surface coverage, and requested-locale applicability |
 | Delivery | Explicit one-node graphs; exact target partition; shared graph for both targets; missing/duplicate/conflicting bindings; unsupported broader topology; no filename-inferred unit |
 | Store independence | Different empty/populated/governance snapshots do not change a fixed-input Requirement Plan; source-equal rows remain even without source approval |
 | Source fulfillment | Exact compiler-derived source and policy evidence; required missing/stale approval blocks link, not planning; no source payload publication or source Selection Decision |
@@ -327,6 +329,7 @@ The existing 016 Phase 1–2 semantics/Producer work does not wait for Store-bac
 | 020-009 | Register full dependencies and use a no-cache reference under 026 | Permits bounded reuse without stale evidence, hidden work, or premature low-level optimization |
 | 020-010 | Leave missing codecs, policy bodies, target admission, and publication with their owners | The local algorithm is not an alternate artifact, Store, or Runtime architecture |
 | 020-011 | Make every alternative of a conditional use a requirement where the use applies | A runtime branch is not evaluated at build time, and each alternative must be translated before any can render |
+| 020-012 | Retain each contributing use's output form in the applicability and reference handoff, outside the requirement key | One selected definition serves a message's text and parts uses, and 024 generates only the output functions that the uses of a placement ask for |
 
 ## Deferred Follow-Up Notes
 

@@ -252,10 +252,11 @@ The JavaScript distribution is one npm package named `intlify`. Application code
 | Entry | Role | Constraint |
 | --- | --- | --- |
 | `intlify` | 016's authoring intrinsics `intent`, `mf2`, and `noIntent` | Exports authoring intrinsics only, so lowering can remove a whole import from this entry. It never exports a value that exists at run time |
+| `intlify/dom` | 016's intrinsic that assembles a message's markup into DOM nodes | Exports that intrinsic only, so lowering can remove a whole import from this entry, and keeps the `intlify` entry free of DOM types. It never exports a value that exists at run time |
 | `intlify/runtime` | The application-facing execution API that creates locale-bound formatting contexts | Its exported names stay with 027; none is reserved here |
 | `intlify/vite` | The Vite build integration | Its options are not reserved |
 
-A build integration admits exactly the exports of the `intlify` entry as 016's intrinsic module/export mapping. A re-export or another specifier is not recognized by implication. A later entry, such as a framework integration or another bundler, is added to this table by the design that owns it. The existing `@intlify/*` packages, the package that carries the command line, native binding packaging, versioning, and the release flow are outside this section.
+A build integration admits exactly the exports of the `intlify` and `intlify/dom` entries as 016's intrinsic module/export mapping. A re-export or another specifier is not recognized by implication. A later entry, such as a framework integration or another bundler, is added to this table by the design that owns it. The existing `@intlify/*` packages, the package that carries the command line, native binding packaging, versioning, and the release flow are outside this section.
 
 ## Failures, Limits, and Disclosure
 
@@ -338,6 +339,7 @@ An implementation plan should deliver private codecs/fixtures, acquisition and r
 | 029-014 | Show the entries a derived edit replaced at a stopped declaration's place as candidates for an explicit continuation, and let one invocation prepare, confirm the named choices, and publish | A developer can keep an ID through an edit the verifier cannot prove, while only an explicit, confirmed choice continues it |
 | 029-015 | Narrow a changed run with the same number of lines on both sides line by line when deriving an edit | Two adjacent edits that each keep their IDs are not merged into one replacement the verifier cannot read, while the derivation still decides nothing about continuity |
 | 029-016 | Also show the entries an update removed with an equal semantic projection as candidates, and let the same invocation allocate a new ID or restore a retired one explicitly | A moved message keeps its ID through one explicit choice, and a stopped declaration can take a new ID without deleting and re-adding its text |
+| 029-017 | Add the `intlify/dom` entry for 016's intrinsic that assembles markup into DOM nodes, and admit its exports with the `intlify` entry's as intrinsics | The authoring entry stays free of DOM types, and a build integration still recognizes only the entries this table names |
 
 ## Deferred Follow-Up Notes
 
