@@ -30,7 +30,9 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::OwnerIdentity;
 use intlify_execution::{prepare, Kind};
 use intlify_planning::{Requirement, Selections};
-use intlify_store::{replace_file, validate_candidate, CandidateFailure, Store, Translation};
+use intlify_store::{
+    replace_file, validate_candidate, CandidateFailure, CandidateWarning, Store, Translation,
+};
 use serde::{Deserialize, Serialize};
 
 const FORMAT: &str = "intlify-local-work-set";
@@ -428,6 +430,16 @@ pub fn read_filled(path: &Path) -> Result<Vec<WorkItem>, SyncFailure> {
     Ok(file.items)
 }
 
+/// The translations a filled work set answers, with what each asks of a call
+/// that its source does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// The translations to select.
+    pub translations: Vec<Translation>,
+    /// Each item whose candidate asks something of a call, and what.
+    pub warnings: Vec<(Subject, CandidateWarning)>,
+}
+
 /// Answer the current work set from filled entries. Every item needs the
 /// entry with exactly its key and a valid candidate, and every entry has to
 /// answer an item; otherwise nothing is returned to select.
@@ -435,7 +447,7 @@ pub fn answer(
     owner: &OwnerIdentity,
     current: &[WorkItem],
     filled: &[WorkItem],
-) -> Result<Vec<Translation>, SyncFailure> {
+) -> Result<Answer, SyncFailure> {
     let mut entries: BTreeMap<Requirement, &WorkItem> = BTreeMap::new();
     let mut rejections = Vec::new();
     for entry in filled {
@@ -450,18 +462,33 @@ pub fn answer(
         }
     }
     let mut translations = Vec::with_capacity(current.len());
+    let mut warnings = Vec::new();
     for item in current {
         let requirement = item.requirement();
         match entries.remove(&requirement) {
             None => rejections.push(Rejection::Missing(item.subject())),
             Some(entry) => {
-                match validate_candidate(owner, &item.names(), &item.kinds(), &entry.candidate) {
-                    Ok(_) => translations.push(Translation {
-                        intent_id: item.intent_id.clone(),
-                        intent_revision: item.intent_revision.clone(),
-                        definition_locale: item.locale.clone(),
-                        mf2_source: entry.candidate.clone(),
-                    }),
+                match validate_candidate(
+                    owner,
+                    &item.source,
+                    &item.names(),
+                    &item.kinds(),
+                    &entry.candidate,
+                ) {
+                    Ok(validated) => {
+                        warnings.extend(
+                            validated
+                                .warnings
+                                .into_iter()
+                                .map(|warning| (item.subject(), warning)),
+                        );
+                        translations.push(Translation {
+                            intent_id: item.intent_id.clone(),
+                            intent_revision: item.intent_revision.clone(),
+                            definition_locale: item.locale.clone(),
+                            mf2_source: entry.candidate.clone(),
+                        });
+                    }
                     Err(failure) => rejections.push(Rejection::Invalid(item.subject(), failure)),
                 }
             }
@@ -473,7 +500,10 @@ pub fn answer(
             .map(|entry| Rejection::Unsolicited(entry.subject())),
     );
     if rejections.is_empty() {
-        Ok(translations)
+        Ok(Answer {
+            translations,
+            warnings,
+        })
     } else {
         Err(SyncFailure::Rejected(rejections))
     }
@@ -595,7 +625,13 @@ mod tests {
         );
         // Filled again, both items are answered.
         let answers = filled(&items, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
-        assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 2);
+        assert_eq!(
+            answer(&owner(), &items, &answers)
+                .unwrap()
+                .translations
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -640,7 +676,30 @@ mod tests {
                 ".input {$count :number}\n.match $count\n0 {{ありません}}\n* {{{$count} 件}}",
             )],
         );
-        assert_eq!(answer(&owner(), &items, &answers).unwrap().len(), 1);
+        assert_eq!(
+            answer(&owner(), &items, &answers)
+                .unwrap()
+                .translations
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_candidate_that_formats_an_unannotated_parameter_as_a_number_is_answered_with_a_warning() {
+        let mut used = message("d", "Used by {$name}", &["name"]);
+        used.kinds = vec![Kind::TextOrNumber];
+        let items = derive_work_set(&[used], &locales(), "en", &Store::new(&owner()));
+        let answers = filled(&items, &[("d", "{$name :number} が使用中")]);
+        let answered = answer(&owner(), &items, &answers).unwrap();
+        assert_eq!(answered.translations.len(), 1);
+        assert_eq!(
+            answered.warnings,
+            vec![(
+                items[0].subject(),
+                CandidateWarning::NumberFunction("name".to_owned())
+            )]
+        );
     }
 
     #[test]
@@ -660,7 +719,7 @@ mod tests {
         let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut reversed = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         reversed.reverse();
-        let translations = answer(&owner(), &current, &reversed).unwrap();
+        let translations = answer(&owner(), &current, &reversed).unwrap().translations;
         assert_eq!(translations.len(), 2);
         assert_eq!(translations[0].intent_id, "a");
         assert_eq!(translations[0].mf2_source, "保存");

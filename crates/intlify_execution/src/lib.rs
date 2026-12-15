@@ -39,5 +39,5 @@ pub use model::{
     Literal, NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared,
     RuntimeOptions, Select, Selector, SignDisplay, VariableOption, Variant,
 };
-pub use prepare::{prepare, source_kinds};
+pub use prepare::{compare_translation, prepare, source_kinds};
 pub use unsupported::Unsupported;

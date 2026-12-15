@@ -40,6 +40,9 @@ pub enum Unsupported {
     Reannotated(String),
     /// A selector takes its `select` from the value its function annotates.
     InheritedSelect(String),
+    /// A translation and its source disagree on whether a parameter is an
+    /// ordinal number, which `select=ordinal` says.
+    Ordinal(String),
     /// A numeric function applies to a parameter the source message uses as
     /// text.
     TextParameter(String),
@@ -82,6 +85,10 @@ impl fmt::Display for Unsupported {
             Self::Reannotated(name) => write!(
                 f,
                 "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"
+            ),
+            Self::Ordinal(name) => write!(
+                f,
+                "the translation and the source disagree on whether ${name} is an ordinal number (select=ordinal)"
             ),
             Self::InheritedSelect(name) => write!(
                 f,
@@ -157,6 +164,10 @@ mod tests {
             (
                 Unsupported::Reannotated("count".to_owned()),
                 "$count already resolved through another kind of function; :string and the numeric functions do not annotate each other's values",
+            ),
+            (
+                Unsupported::Ordinal("rank".to_owned()),
+                "the translation and the source disagree on whether $rank is an ordinal number (select=ordinal)",
             ),
             (
                 Unsupported::InheritedSelect("bad".to_owned()),

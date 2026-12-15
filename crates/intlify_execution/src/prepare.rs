@@ -25,7 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::model::{
     Body, Category, Declaration, Format, Formatting, Function, Isolation, Key, Kind, Literal,
     NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared, RuntimeOptions,
-    Selector, VariableOption, Variant,
+    Select, Selector, VariableOption, Variant,
 };
 use crate::options::{
     composed, direction, in_order, number_options, set_names, set_option, unicode_options,
@@ -97,6 +97,49 @@ pub fn prepare(
     })
 }
 
+/// Compare a translation with its source message, both under
+/// `parameters`, the source's canonical parameter names, by the rules a
+/// translation keeps beyond the kinds [`prepare`] checks: it selects on a
+/// parameter by ordinal rules where the source does, and sets
+/// `select=ordinal` on none the source does not. It gives the parameters
+/// the source leaves unannotated that the translation formats with a
+/// numeric function, which a call may give text that fails in this locale
+/// alone.
+///
+/// # Errors
+///
+/// Returns why reading either message fails, or [`Unsupported::Ordinal`]
+/// for the first parameter the two disagree on.
+pub fn compare_translation(
+    source: &MessageProjection,
+    translation: &MessageProjection,
+    parameters: &[String],
+) -> Result<Vec<String>, Unsupported> {
+    let mut read_source = Reader::new(parameters, None);
+    read_source.message(source)?;
+    let mut read_translation = Reader::new(parameters, None);
+    read_translation.message(translation)?;
+    let ordinal = |slot: usize| read_source.ordinals.contains(&slot);
+    for &(slot, selects_ordinal) in &read_translation.selections {
+        if selects_ordinal != ordinal(slot) {
+            return Err(Unsupported::Ordinal(parameters[slot].clone()));
+        }
+    }
+    if let Some(&slot) = read_translation
+        .ordinals
+        .iter()
+        .find(|slot| !ordinal(**slot))
+    {
+        return Err(Unsupported::Ordinal(parameters[slot].clone()));
+    }
+    Ok(read_translation
+        .numbers
+        .iter()
+        .filter(|slot| !read_source.numbers.contains(slot) && !read_source.strings.contains(slot))
+        .map(|slot| parameters[*slot].clone())
+        .collect())
+}
+
 /// What a variable or a literal operand resolves to.
 #[derive(Debug, Clone)]
 struct Binding {
@@ -163,6 +206,11 @@ struct Reader<'m> {
     numbers: BTreeSet<usize>,
     /// The slots `:string` applies to.
     strings: BTreeSet<usize>,
+    /// The slots a numeric function with `select=ordinal` applies to.
+    ordinals: BTreeSet<usize>,
+    /// The slot each selector on a parameter selects on, and whether by
+    /// ordinal rules.
+    selections: Vec<(usize, bool)>,
 }
 
 impl<'m> Reader<'m> {
@@ -175,6 +223,8 @@ impl<'m> Reader<'m> {
             declarations: Vec::new(),
             numbers: BTreeSet::new(),
             strings: BTreeSet::new(),
+            ordinals: BTreeSet::new(),
+            selections: Vec::new(),
         }
     }
 
@@ -444,6 +494,9 @@ impl<'m> Reader<'m> {
             }
         };
         self.numbers.extend(binding.slot);
+        if options.select == Select::Ordinal && select == SelectFrom::Literal {
+            self.ordinals.extend(binding.slot);
+        }
         let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
         Ok(Applied {
             format: Format::Number(NumberFormat {
@@ -488,10 +541,14 @@ impl<'m> Reader<'m> {
     /// A selector on `name`, which has to resolve through a declaration that
     /// applies a function, and not take its `select` from the value that
     /// function annotates.
-    fn selector(&self, name: &str) -> Result<Selector, Unsupported> {
+    fn selector(&mut self, name: &str) -> Result<Selector, Unsupported> {
         let binding = self.resolve(name)?;
         if binding.select == SelectFrom::Operand {
             return Err(Unsupported::InheritedSelect(name.to_owned()));
+        }
+        if let (Some(slot), Some(Format::Number(format))) = (binding.slot, &binding.format) {
+            self.selections
+                .push((slot, format.options.select == Select::Ordinal));
         }
         match (binding.operand, binding.format) {
             (Operand::Declared(declaration), Some(format)) => Ok(Selector {
@@ -1463,6 +1520,70 @@ mod tests {
             }))
         );
         assert!(n.runtime.is_empty());
+    }
+
+    /// Compare the translation `candidate` with the source `mf2`.
+    fn compared(mf2: &str, candidate: &str) -> Result<Vec<String>, Unsupported> {
+        let (source, parameters) = analyzed(mf2);
+        let (translation, _) = analyzed(candidate);
+        compare_translation(&source, &translation, &parameters)
+    }
+
+    #[test]
+    fn a_translation_keeps_whether_a_parameter_is_an_ordinal() {
+        let ordinal = ".input {$rank :number select=ordinal}\n.match $rank\none {{{$rank} one}}\ntwo {{{$rank} two}}\nfew {{{$rank} few}}\n* {{{$rank} other}}";
+        // Not selecting on it at all is fine; selecting by other rules is not.
+        assert_eq!(compared(ordinal, "{$rank}番目"), Ok(vec![]));
+        assert_eq!(
+            compared(
+                ordinal,
+                ".input {$rank :integer select=ordinal}\n.match $rank\n* {{{$rank}.}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                ordinal,
+                ".input {$rank :number}\n.match $rank\n* {{{$rank}}}"
+            ),
+            Err(Unsupported::Ordinal("rank".to_owned()))
+        );
+        // A translation may not read a count as an ordinal.
+        assert_eq!(
+            compared("{$n :number} items", "{$n :number select=ordinal} 番目"),
+            Err(Unsupported::Ordinal("n".to_owned()))
+        );
+        // Plural and exact selection are interchangeable.
+        assert_eq!(
+            compared(
+                ".input {$n :number}\n.match $n\none {{one}}\n* {{many}}",
+                ".input {$n :number select=exact}\n.match $n\n1 {{一つ}}\n* {{たくさん}}"
+            ),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn a_numeric_function_on_a_parameter_the_source_leaves_unannotated_is_named() {
+        assert_eq!(
+            compared("Used by {$name}", "{$name :number} が使用中"),
+            Ok(vec!["name".to_owned()])
+        );
+        assert_eq!(
+            compared("Used by {$name}", ".input {$name :integer}\n{{{$name}}}"),
+            Ok(vec!["name".to_owned()])
+        );
+        assert_eq!(compared("Used by {$name}", "{$name :string}"), Ok(vec![]));
+        // A parameter the source formats as text is not left unannotated:
+        // `prepare` refuses a numeric function on it, so it is not named.
+        assert_eq!(
+            compared("Used by {$name :string}", "{$name :number} が使用中"),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared("{$n :number} left", "{$n :integer} 残り"),
+            Ok(vec![])
+        );
     }
 
     #[test]
