@@ -50,9 +50,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, CurrencyDisplay, CurrencySign, Format, Formatting, FractionDigits, Function, Grouping,
-    Isolation, Key, Literal, NumberFormat, Operand, OptionName, Part, Placeholder, Prepared,
-    RoundingMode, RoundingPriority, RuntimeOptions, Select, TrailingZeroDisplay,
+    Body, CurrencyDisplay, CurrencySign, Format, Formatting, Function, Grouping, Isolation, Key,
+    Literal, NumberFormat, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode,
+    RoundingPriority, RuntimeOptions, Select, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -1915,17 +1915,7 @@ fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
         }
     };
     digits("minimumIntegerDigits", options.minimum_integer_digits);
-    // `fractionDigits` of `:currency` sets both, or leaves both to the
-    // currency for `auto`.
-    let (minimum, maximum) = match (format.function, options.fraction_digits) {
-        (Function::Integer, _) => (options.minimum_fraction_digits, Some(0)),
-        (Function::Currency, Some(FractionDigits::Digits(digits))) => (Some(digits), Some(digits)),
-        (Function::Currency, Some(FractionDigits::Auto)) => (None, None),
-        _ => (
-            options.minimum_fraction_digits,
-            options.maximum_fraction_digits,
-        ),
-    };
+    let (minimum, maximum) = options.fraction_bounds(format.function);
     digits("minimumFractionDigits", minimum);
     digits("maximumFractionDigits", maximum);
     digits(

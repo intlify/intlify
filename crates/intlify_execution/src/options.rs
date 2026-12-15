@@ -108,7 +108,7 @@ pub(crate) fn number_options(
             }
         }
     }
-    in_order(&read)?;
+    in_order(&read, function)?;
     Ok((read, variables))
 }
 
@@ -343,19 +343,21 @@ pub(crate) fn composed(
         currency_display: own.currency_display.or(previous.currency_display),
         fraction_digits: own.fraction_digits.or(previous.fraction_digits),
     };
-    in_order(&read)?;
+    in_order(&read, function)?;
     Ok(read)
 }
 
-/// Whether `Intl` takes `options` together: no minimum exceeds its
-/// maximum, and a rounding increment other than 1 rounds fraction digits
-/// only, to one number of them. Without a maximum, the maximum fraction
-/// digits of such an increment are the minimum, as ECMA-402 now defaults
-/// them.
-pub(crate) fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
+/// Whether `Intl` takes `options` of `function` together: no minimum
+/// exceeds its maximum, and a rounding increment other than 1 rounds
+/// fraction digits only, to one number of them. Fraction digits are those
+/// `function` formats with, so `fractionDigits` of `:currency` sets both.
+/// Without a maximum, the maximum fraction digits of such an increment are
+/// the minimum, as ECMA-402 now defaults them.
+pub(crate) fn in_order(options: &NumberOptions, function: Function) -> Result<(), Unsupported> {
+    let (minimum_fraction, maximum_fraction) = options.fraction_bounds(function);
     ordered(
-        options.minimum_fraction_digits,
-        options.maximum_fraction_digits,
+        minimum_fraction,
+        maximum_fraction,
         "minimumFractionDigits",
         "maximumFractionDigits",
     )?;
@@ -384,10 +386,7 @@ pub(crate) fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
     {
         return with(format!("roundingPriority={}", priority.as_str()));
     }
-    match (
-        options.minimum_fraction_digits,
-        options.maximum_fraction_digits,
-    ) {
+    match (minimum_fraction, maximum_fraction) {
         (minimum, Some(maximum)) if minimum.unwrap_or(0) != maximum => with(format!(
             "minimumFractionDigits={} and maximumFractionDigits={maximum}, which differ",
             minimum.unwrap_or(0)
@@ -683,6 +682,44 @@ mod tests {
                 "{options:?}"
             );
         }
+    }
+
+    #[test]
+    fn currency_rounds_with_the_fraction_digits_it_formats_with() {
+        let previous = read(
+            Function::Number,
+            &[
+                ("minimumFractionDigits", "1"),
+                ("maximumFractionDigits", "2"),
+            ],
+        )
+        .unwrap();
+        for fraction_digits in ["2", "auto"] {
+            let own = read(
+                Function::Currency,
+                &[
+                    ("currency", "USD"),
+                    ("fractionDigits", fraction_digits),
+                    ("roundingIncrement", "5"),
+                ],
+            )
+            .unwrap();
+            assert!(
+                composed(&previous, &own, Function::Currency).is_ok(),
+                "{fraction_digits}"
+            );
+        }
+        let own = read(
+            Function::Currency,
+            &[("currency", "USD"), ("roundingIncrement", "5")],
+        )
+        .unwrap();
+        assert_eq!(
+            composed(&previous, &own, Function::Currency),
+            Err(Unsupported::IncrementWith(
+                "minimumFractionDigits=1 and maximumFractionDigits=2, which differ".to_owned()
+            ))
+        );
     }
 
     #[test]

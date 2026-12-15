@@ -592,7 +592,7 @@ impl<'m> Reader<'m> {
                 .position(|written| written.name == option.as_str())
         });
         let own_variables = self.variables(variables, &mut own, &mut isolation, numeric)?;
-        in_order(&own)?;
+        in_order(&own, numeric)?;
         if numeric == Function::Offset {
             // Exactly one of `add` and `subtract`, a literal or a variable.
             let variables = own_variables

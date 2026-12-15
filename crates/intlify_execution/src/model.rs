@@ -520,6 +520,24 @@ pub struct NumberOptions {
     pub fraction_digits: Option<FractionDigits>,
 }
 
+impl NumberOptions {
+    /// The minimum and maximum fraction digits `function` formats with under
+    /// these options: `:integer` none beyond the minimum, and `:currency`
+    /// both from its `fractionDigits`, or the currency's own for `auto`, in
+    /// place of those it took from the value it annotates.
+    #[must_use]
+    pub const fn fraction_bounds(&self, function: Function) -> (Option<u8>, Option<u8>) {
+        match (function, self.fraction_digits) {
+            (Function::Integer, _) => (self.minimum_fraction_digits, Some(0)),
+            (Function::Currency, Some(FractionDigits::Digits(digits))) => {
+                (Some(digits), Some(digits))
+            }
+            (Function::Currency, Some(FractionDigits::Auto)) => (None, None),
+            _ => (self.minimum_fraction_digits, self.maximum_fraction_digits),
+        }
+    }
+}
+
 /// The `currencySign` option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CurrencySign {
@@ -868,5 +886,38 @@ mod tests {
         ] {
             assert!(!with(options).integer_keys_apply());
         }
+    }
+
+    #[test]
+    fn fraction_bounds_are_those_the_function_formats_with() {
+        let options = NumberOptions {
+            minimum_fraction_digits: Some(1),
+            maximum_fraction_digits: Some(3),
+            ..NumberOptions::default()
+        };
+        assert_eq!(
+            options.fraction_bounds(Function::Number),
+            (Some(1), Some(3))
+        );
+        assert_eq!(
+            options.fraction_bounds(Function::Integer),
+            (Some(1), Some(0))
+        );
+        assert_eq!(
+            options.fraction_bounds(Function::Currency),
+            (Some(1), Some(3))
+        );
+        let digits = |fraction_digits| NumberOptions {
+            fraction_digits: Some(fraction_digits),
+            ..options.clone()
+        };
+        assert_eq!(
+            digits(FractionDigits::Digits(2)).fraction_bounds(Function::Currency),
+            (Some(2), Some(2))
+        );
+        assert_eq!(
+            digits(FractionDigits::Auto).fraction_bounds(Function::Currency),
+            (None, None)
+        );
     }
 }
