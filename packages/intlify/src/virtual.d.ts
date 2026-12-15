@@ -23,8 +23,18 @@ declare module 'virtual:intlify/locales' {
      * through.
      */
     readonly messages: readonly ((
-      slots: readonly (string | number)[],
-      context: { readonly fail: (type: string, slot: number) => void }
+      slots: readonly (string | number | null | undefined)[],
+      context: {
+        readonly fail: (
+          type:
+            | 'unresolved-variable'
+            | 'bad-operand'
+            | 'bad-option'
+            | 'bad-selector'
+            | 'unsupported-operation',
+          slot: number
+        ) => void
+      }
     ) => string)[]
   }
 
