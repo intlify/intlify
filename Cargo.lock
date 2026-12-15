@@ -810,6 +810,7 @@ dependencies = [
  "intlify_authoring",
  "intlify_shared_json",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

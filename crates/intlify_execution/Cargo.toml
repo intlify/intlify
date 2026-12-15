@@ -14,6 +14,8 @@ workspace = true
 # A message arrives as the decoded projection the authoring crate derives
 # from its MF2, so nothing here parses MF2 again.
 intlify_authoring = { path = "../intlify_authoring" }
+# `:string` keys compare in NFC, as the parser compares them.
+unicode-normalization = { workspace = true }
 
 [dev-dependencies]
 # Tests analyze MF2 into projections the way a candidate is analyzed, which

@@ -110,8 +110,9 @@ pub struct Parameter {
     /// Its canonical name.
     pub name: String,
     /// The kind of value it takes: a translation may format a `number`
-    /// parameter with `:number` or `:integer` and select on it, and inserts a
-    /// `text` parameter as it is.
+    /// parameter with `:number` or `:integer` and select on it, inserts a
+    /// `text` parameter as it is or with `:string`, and inserts a
+    /// `text-or-number` parameter by its value's type.
     pub kind: ParameterKind,
 }
 
@@ -123,6 +124,9 @@ pub enum ParameterKind {
     Text,
     /// A finite number.
     Number,
+    /// A string or a finite number.
+    #[serde(rename = "text-or-number")]
+    TextOrNumber,
 }
 
 impl From<Kind> for ParameterKind {
@@ -130,6 +134,7 @@ impl From<Kind> for ParameterKind {
         match kind {
             Kind::Text => Self::Text,
             Kind::Number => Self::Number,
+            Kind::TextOrNumber => Self::TextOrNumber,
         }
     }
 }
@@ -139,6 +144,7 @@ impl From<ParameterKind> for Kind {
         match kind {
             ParameterKind::Text => Self::Text,
             ParameterKind::Number => Self::Number,
+            ParameterKind::TextOrNumber => Self::TextOrNumber,
         }
     }
 }
@@ -808,9 +814,13 @@ mod tests {
 
     #[test]
     fn kinds_convert_both_ways() {
-        for kind in [Kind::Text, Kind::Number] {
+        for kind in [Kind::Text, Kind::Number, Kind::TextOrNumber] {
             assert_eq!(Kind::from(ParameterKind::from(kind)), kind);
         }
+        assert_eq!(
+            serde_json::to_string(&ParameterKind::TextOrNumber).unwrap(),
+            "\"text-or-number\""
+        );
     }
 
     #[test]

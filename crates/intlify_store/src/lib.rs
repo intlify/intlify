@@ -698,7 +698,7 @@ mod tests {
         for (mf2, reason) in [
             (
                 ".input {$count :string}\n.match $count\n* {{{$count} 件}}",
-                Unsupported::Function("string".to_owned()),
+                Unsupported::NumberParameter("count".to_owned()),
             ),
             (
                 "メッセージが {$count :datetime} 件あります",

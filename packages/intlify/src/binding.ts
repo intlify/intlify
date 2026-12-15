@@ -79,11 +79,12 @@ export class MessageError extends IntlifyError {
 }
 
 /**
- * The kind of a message's parameter, which its source message fixes: a
- * number when the source formats it with `:number` or `:integer`, and text
- * otherwise.
+ * The kind of a message's parameter, which its source message fixes by the
+ * function it applies: a number for `:number` or `:integer`, text for
+ * `:string`, and text or a number, which the message formats by its type,
+ * when it applies none.
  */
-export type ParameterKind = 'text' | 'number'
+export type ParameterKind = 'text' | 'number' | 'text-or-number'
 
 /**
  * A call's value as a generated message function takes it: a string or a
@@ -245,8 +246,9 @@ function reasonOf(type: MessageErrorType, name: string, mismatch: string | undef
 
 /**
  * Check a call's values against its message's parameter names and kinds, and
- * give them in slot order. A text parameter takes a string, and a number
- * parameter a finite number; nothing is converted. A value that is
+ * give them in slot order. A text parameter takes a string, a number
+ * parameter a finite number, and a parameter that takes either a string or
+ * a finite number; nothing is converted. A value that is
  * `undefined` or `null` is given as `undefined`, and a value of another kind
  * as `null`, so the message resolves each expression reading it to its
  * fallback value.
@@ -341,14 +343,14 @@ function checkValues(
  * @returns The reason, or `undefined`.
  */
 function mismatchOf(value: unknown, kind: ParameterKind, name: string): string | undefined {
-  if (kind === 'number') {
+  if (kind === 'number' || (kind === 'text-or-number' && typeof value === 'number')) {
     return typeof value === 'number' && finite(value) ? undefined : 'is not a finite number'
   }
   if (typeof value === 'number') {
-    return `is a number, but the message takes text; write {$${name} :number} in the message to pass a number`
+    return `is a number, but the message formats it as text with {$${name} :string}`
   }
   if (typeof value !== 'string') {
-    return 'is not a string'
+    return kind === 'text' ? 'is not a string' : 'is neither a string nor a finite number'
   }
   return wellFormed(value) ? undefined : 'holds an unpaired surrogate'
 }

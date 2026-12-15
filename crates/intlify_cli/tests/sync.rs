@@ -284,9 +284,10 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
         .iter()
         .find(|item| item["source"] == "Used by {$name}")
         .unwrap();
+    // The source leaves `name` unannotated, so it takes text or a number.
     assert_eq!(
         used["parameters"],
-        serde_json::json!([{ "name": "name", "kind": "text" }])
+        serde_json::json!([{ "name": "name", "kind": "text-or-number" }])
     );
 
     let stores = |dir: &Path| {
@@ -301,14 +302,17 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
             "{$name :number} が使用中".to_owned()
         }
     });
+    // `:string` cannot format a number; a numeric function on a parameter
+    // the source leaves unannotated is taken.
     let import = intlify(dir.path(), &["import"]);
     assert_eq!(import.exit_code, 1);
-    for reason in [
-        "the candidate cannot be built: the function :string is not supported yet",
-        "the candidate cannot be built: the source message uses $name as text, so a numeric function cannot format it",
-    ] {
-        assert!(import.stderr.contains(reason), "{reason} in {}", import.stderr);
-    }
+    let reason = "the candidate cannot be built: the source message formats $count as a number, so :string cannot format it";
+    assert!(
+        import.stderr.contains(reason),
+        "{reason} in {}",
+        import.stderr
+    );
+    assert!(!import.stderr.contains("$name"), "{}", import.stderr);
     assert_eq!(stores(dir.path()), before);
 
     fill_work_set(dir.path(), |source, locale| {

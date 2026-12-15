@@ -127,7 +127,7 @@ describe('bindingFor, when a value fails', () => {
       ['bad-operand', 'name', 'en', 2]
     ])
     expect(errors[0].message).toBe(
-      'use 2: the value of name is a number, but the message takes text; write {$name :number} in the message to pass a number (bad-operand)'
+      'use 2: the value of name is a number, but the message formats it as text with {$name :string} (bad-operand)'
     )
   })
 
@@ -349,6 +349,29 @@ describe('slotValues', () => {
   ])('marks $kind for a number name as a value of another kind', ({ value }) => {
     expect(slotValues(['count'], ['number'], { count: value }, 0)).toEqual([null])
   })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'a string', value: 'Ada' },
+    { kind: 'an empty string', value: '' },
+    { kind: 'a finite number', value: -12.5 },
+    { kind: 'zero', value: 0 }
+  ])('accepts $kind for a name that takes text or a number', ({ value }) => {
+    expect(slotValues(['name'], ['text-or-number'], { name: value }, 0)).toEqual([value])
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'NaN', value: Number.NaN },
+    { kind: 'an infinity', value: Number.POSITIVE_INFINITY },
+    { kind: 'a boolean', value: false },
+    { kind: 'a bigint', value: 3n },
+    { kind: 'a string object', value: new String('x') },
+    { kind: 'a lone surrogate', value: '\ud800' }
+  ])(
+    'marks $kind for a name that takes text or a number as a value of another kind',
+    ({ value }) => {
+      expect(slotValues(['name'], ['text-or-number'], { name: value }, 0)).toEqual([null])
+    }
+  )
 
   test.each<{ kind: string; value: unknown }>([
     { kind: 'undefined', value: undefined },

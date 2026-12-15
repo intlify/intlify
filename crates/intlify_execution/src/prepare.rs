@@ -20,38 +20,45 @@ use intlify_authoring::{
     MessageProjection, PatternPart, Value, Variant as SourceVariant, VariantKey,
 };
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::model::{
-    Body, Category, Declaration, Function, Key, Kind, NumberFormat, Operand, Part, Placeholder,
-    Prepared, Selector, Variant,
+    Body, Category, Declaration, Format, Formatting, Function, Key, Kind, NumberFormat, Operand,
+    Part, Placeholder, Prepared, Selector, Variant,
 };
 use crate::options::number_options;
 use crate::unsupported::Unsupported;
 
 /// The kind of each of `parameters`, the canonical parameter names of the
-/// source `message`: number when the message applies `:number` or
-/// `:integer` to it, directly or through renaming declarations, and text
-/// otherwise.
+/// source `message`, by the function the message applies to it, directly or
+/// through renaming declarations: number for `:number` or `:integer`, text
+/// for `:string`, and text or number when it applies none.
 ///
 /// # Errors
 ///
 /// Returns why the message is outside the profile when reading it fails
 /// before every kind is known, such as a placeholder naming a variable that
-/// is neither declared nor a parameter.
+/// is neither declared nor a parameter, or when it formats one parameter
+/// both as text and as a number.
 pub fn source_kinds(
     message: &MessageProjection,
     parameters: &[String],
 ) -> Result<Vec<Kind>, Unsupported> {
     let mut reader = Reader::new(parameters, None);
     reader.message(message)?;
-    Ok((0..parameters.len())
+    (0..parameters.len())
         .map(|slot| {
-            if reader.numbers.contains(&slot) {
-                Kind::Number
-            } else {
-                Kind::Text
+            match (
+                reader.numbers.contains(&slot),
+                reader.strings.contains(&slot),
+            ) {
+                (true, true) => Err(Unsupported::Kinds(parameters[slot].clone())),
+                (true, false) => Ok(Kind::Number),
+                (false, true) => Ok(Kind::Text),
+                (false, false) => Ok(Kind::TextOrNumber),
             }
         })
-        .collect())
+        .collect()
 }
 
 /// Check `message` against the profile, with `parameters` its canonical
@@ -93,7 +100,7 @@ struct Binding {
     /// The slot of the parameter the variable stands for.
     slot: usize,
     /// The function the value resolved through, if any.
-    format: Option<NumberFormat>,
+    format: Option<Format>,
 }
 
 /// An expression as read: the variable its operand names, what that
@@ -101,7 +108,7 @@ struct Binding {
 struct Read {
     variable: String,
     binding: Binding,
-    applied: Option<NumberFormat>,
+    applied: Option<Format>,
 }
 
 /// One reading of a message.
@@ -114,6 +121,8 @@ struct Reader<'m> {
     declarations: Vec<Declaration>,
     /// The slots a numeric function applies to.
     numbers: BTreeSet<usize>,
+    /// The slots `:string` applies to.
+    strings: BTreeSet<usize>,
 }
 
 impl<'m> Reader<'m> {
@@ -124,6 +133,7 @@ impl<'m> Reader<'m> {
             declared: HashMap::new(),
             declarations: Vec::new(),
             numbers: BTreeSet::new(),
+            strings: BTreeSet::new(),
         }
     }
 
@@ -142,7 +152,7 @@ impl<'m> Reader<'m> {
                 let variants = matcher
                     .variants
                     .iter()
-                    .map(|variant| self.variant(variant))
+                    .map(|variant| self.variant(variant, &selectors))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Body::Match {
                     selectors,
@@ -231,33 +241,47 @@ impl<'m> Reader<'m> {
         binding: &Binding,
         name: &str,
         function: &SourceFunction,
-    ) -> Result<NumberFormat, Unsupported> {
+    ) -> Result<Format, Unsupported> {
         let numeric = match function.name.as_str() {
-            "number" => Function::Number,
-            "integer" => Function::Integer,
+            "number" => Some(Function::Number),
+            "integer" => Some(Function::Integer),
+            "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
         if binding.format.is_some() {
             return Err(Unsupported::Reannotated(name.to_owned()));
         }
-        if self
-            .kinds
-            .is_some_and(|kinds| kinds[binding.slot] == Kind::Text)
-        {
+        let kind = self.kinds.map(|kinds| kinds[binding.slot]);
+        let Some(numeric) = numeric else {
+            if kind == Some(Kind::Number) {
+                return Err(Unsupported::NumberParameter(
+                    self.parameters[binding.slot].clone(),
+                ));
+            }
+            if let Some(option) = function.options.first() {
+                return Err(Unsupported::Option {
+                    function: "string".to_owned(),
+                    option: option.name.clone(),
+                });
+            }
+            self.strings.insert(binding.slot);
+            return Ok(Format::Text);
+        };
+        if kind == Some(Kind::Text) {
             return Err(Unsupported::TextParameter(
                 self.parameters[binding.slot].clone(),
             ));
         }
         let options = number_options(numeric, &function.options)?;
         self.numbers.insert(binding.slot);
-        Ok(NumberFormat {
+        Ok(Format::Number(NumberFormat {
             function: numeric,
             options,
-        })
+        }))
     }
 
     /// A selector on `name`, which has to resolve through a declaration that
-    /// applies a numeric function.
+    /// applies a function.
     fn selector(&self, name: &str) -> Result<Selector, Unsupported> {
         let binding = self.resolve(name)?;
         match (binding.operand, binding.format) {
@@ -269,12 +293,17 @@ impl<'m> Reader<'m> {
         }
     }
 
-    fn variant(&mut self, variant: &SourceVariant) -> Result<Variant, Unsupported> {
+    fn variant(
+        &mut self,
+        variant: &SourceVariant,
+        selectors: &[Selector],
+    ) -> Result<Variant, Unsupported> {
         let keys = variant
             .keys
             .iter()
-            .map(|key| match key {
-                VariantKey::Literal(literal) => key_of(&literal.value),
+            .zip(selectors)
+            .map(|(key, selector)| match key {
+                VariantKey::Literal(literal) => key_of(&literal.value, &selector.format),
                 VariantKey::CatchAll(_) => Ok(Key::CatchAll),
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -304,9 +333,10 @@ impl<'m> Reader<'m> {
         Ok(read)
     }
 
-    /// The placeholder of `expression`: a number with its own annotation's
-    /// format or the one it resolved through, an unannotated number
-    /// parameter with `:number`'s defaults, or a text parameter as it is.
+    /// The placeholder of `expression`: formatted with its own annotation's
+    /// format or the one it resolved through, or, unannotated, by its
+    /// parameter's kind: a number with `:number`'s defaults, text as it is,
+    /// and a parameter that takes either by the value's type.
     fn placeholder(&self, expression: Read) -> Placeholder {
         let Read {
             variable,
@@ -314,11 +344,15 @@ impl<'m> Reader<'m> {
             applied,
         } = expression;
         let annotated = applied.is_some();
-        let format = applied.or(binding.format).or_else(|| {
-            self.kinds
-                .is_some_and(|kinds| kinds[binding.slot] == Kind::Number)
-                .then(NumberFormat::plain)
-        });
+        let format = match applied.or(binding.format) {
+            Some(Format::Text) => Formatting::Text,
+            Some(Format::Number(format)) => Formatting::Number(format),
+            None => match self.kinds.map(|kinds| kinds[binding.slot]) {
+                Some(Kind::Text) => Formatting::Text,
+                Some(Kind::Number) => Formatting::Number(NumberFormat::plain()),
+                Some(Kind::TextOrNumber) | None => Formatting::ByType,
+            },
+        };
         Placeholder {
             operand: binding.operand,
             variable,
@@ -328,8 +362,13 @@ impl<'m> Reader<'m> {
     }
 }
 
-/// The key a literal key value is: an integer, a plural category, or neither.
-fn key_of(value: &str) -> Result<Key, Unsupported> {
+/// The key a literal key value is under a selector of `format`: any text, in
+/// NFC, for `:string`, and for a numeric function an integer, a plural
+/// category, or neither.
+fn key_of(value: &str, format: &Format) -> Result<Key, Unsupported> {
+    if *format == Format::Text {
+        return Ok(Key::Text(value.nfc().collect()));
+    }
     if is_integer(value) {
         return Ok(Key::Integer(value.to_owned()));
     }
@@ -392,12 +431,7 @@ mod tests {
     }
 
     /// A placeholder reading `operand` through the variable `variable`.
-    fn placeholder(
-        operand: Operand,
-        variable: &str,
-        format: Option<NumberFormat>,
-        annotated: bool,
-    ) -> Part {
+    fn placeholder(operand: Operand, variable: &str, format: Formatting, annotated: bool) -> Part {
         Part::Placeholder(Placeholder {
             operand,
             variable: variable.to_owned(),
@@ -408,17 +442,48 @@ mod tests {
 
     /// A placeholder inserting the text parameter in `slot` as it is.
     fn value(slot: usize, variable: &str) -> Part {
-        placeholder(Operand::Parameter(slot), variable, None, false)
+        placeholder(Operand::Parameter(slot), variable, Formatting::Text, false)
+    }
+
+    /// A placeholder formatting the parameter in `slot` by the value's type.
+    fn by_type(slot: usize, variable: &str) -> Part {
+        placeholder(
+            Operand::Parameter(slot),
+            variable,
+            Formatting::ByType,
+            false,
+        )
     }
 
     #[test]
-    fn a_parameter_without_a_numeric_function_is_text() {
-        assert_eq!(kinds_of("Hello {$name}!"), Ok(vec![Kind::Text]));
+    fn a_parameter_without_an_annotation_takes_text_or_a_number() {
+        assert_eq!(kinds_of("Hello {$name}!"), Ok(vec![Kind::TextOrNumber]));
         assert_eq!(
             kinds_of(".input {$name}\n{{Hello {$name}!}}"),
-            Ok(vec![Kind::Text])
+            Ok(vec![Kind::TextOrNumber])
         );
         assert_eq!(kinds_of("Save"), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_string_annotation_makes_its_parameter_text() {
+        assert_eq!(kinds_of("Hello {$name :string}!"), Ok(vec![Kind::Text]));
+        assert_eq!(
+            kinds_of(".input {$role :string}\n.match $role\nadmin {{A}}\n* {{B}}"),
+            Ok(vec![Kind::Text])
+        );
+        assert_eq!(
+            kinds_of(".local $who = {$name}\n{{{$who :string}}}"),
+            Ok(vec![Kind::Text])
+        );
+    }
+
+    #[test]
+    fn a_parameter_formatted_as_text_and_as_a_number_has_no_kind() {
+        assert_eq!(
+            kinds_of("{$x :string} and {$x :number}"),
+            Err(Unsupported::Kinds("x".to_owned()))
+        );
     }
 
     #[test]
@@ -431,7 +496,7 @@ mod tests {
         );
         assert_eq!(
             kinds_of("{$count :number} by {$name}"),
-            Ok(vec![Kind::Number, Kind::Text])
+            Ok(vec![Kind::Number, Kind::TextOrNumber])
         );
     }
 
@@ -445,10 +510,10 @@ mod tests {
             kinds_of(".local $a = {$count}\n.local $b = {$a :integer}\n{{{$b}}}"),
             Ok(vec![Kind::Number])
         );
-        // A local that only renames leaves a text parameter text.
+        // A local that only renames annotates nothing.
         assert_eq!(
             kinds_of(".local $who = {$name}\n{{Hello {$who}!}}"),
-            Ok(vec![Kind::Text])
+            Ok(vec![Kind::TextOrNumber])
         );
     }
 
@@ -473,13 +538,13 @@ mod tests {
         assert_eq!(
             source("Hello {$name}, {$name}!"),
             Ok(Prepared {
-                kinds: vec![Kind::Text],
+                kinds: vec![Kind::TextOrNumber],
                 declarations: vec![],
                 body: Body::Pattern(vec![
                     text("Hello "),
-                    value(0, "name"),
+                    by_type(0, "name"),
                     text(", "),
-                    value(0, "name"),
+                    by_type(0, "name"),
                     text("!"),
                 ]),
             })
@@ -535,7 +600,7 @@ mod tests {
                     placeholder(
                         Operand::Parameter(0),
                         "size",
-                        Some(number(NumberOptions {
+                        Formatting::Number(number(NumberOptions {
                             minimum_fraction_digits: Some(2),
                             maximum_fraction_digits: Some(2),
                             ..NumberOptions::default()
@@ -560,14 +625,14 @@ mod tests {
                 placeholder(
                     Operand::Parameter(0),
                     "count",
-                    Some(NumberFormat::plain()),
+                    Formatting::Number(NumberFormat::plain()),
                     true,
                 ),
                 text(" = "),
                 placeholder(
                     Operand::Parameter(0),
                     "count",
-                    Some(NumberFormat::plain()),
+                    Formatting::Number(NumberFormat::plain()),
                     false,
                 ),
             ])
@@ -586,13 +651,18 @@ mod tests {
             prepared.declarations,
             vec![Declaration {
                 operand: Operand::Parameter(0),
-                function: Some(format.clone()),
+                function: Some(Format::Number(format.clone())),
             }]
         );
         assert_eq!(
             prepared.body,
             Body::Pattern(vec![
-                placeholder(Operand::Declared(0), "count", Some(format), false),
+                placeholder(
+                    Operand::Declared(0),
+                    "count",
+                    Formatting::Number(format),
+                    false
+                ),
                 text(" items"),
             ])
         );
@@ -609,7 +679,7 @@ mod tests {
             vec![
                 Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(truncated.clone()),
+                    function: Some(Format::Number(truncated.clone())),
                 },
                 Declaration {
                     operand: Operand::Declared(0),
@@ -626,7 +696,7 @@ mod tests {
             Body::Pattern(vec![placeholder(
                 Operand::Declared(2),
                 "m",
-                Some(truncated),
+                Formatting::Number(truncated),
                 false
             )])
         );
@@ -645,7 +715,7 @@ mod tests {
             prepared.declarations,
             vec![Declaration {
                 operand: Operand::Parameter(0),
-                function: Some(NumberFormat::plain()),
+                function: Some(Format::Number(NumberFormat::plain())),
             }]
         );
         assert_eq!(
@@ -655,7 +725,7 @@ mod tests {
                 placeholder(
                     Operand::Declared(0),
                     "foo",
-                    Some(NumberFormat::plain()),
+                    Formatting::Number(NumberFormat::plain()),
                     false
                 ),
             ])
@@ -675,17 +745,18 @@ mod tests {
             Body::Pattern(vec![placeholder(
                 Operand::Declared(0),
                 "y",
-                Some(integer(NumberOptions::default())),
+                Formatting::Number(integer(NumberOptions::default())),
                 true
             )])
         );
-        // An unannotated text parameter through a declaration stays text.
+        // A parameter without an annotation, through a declaration, is
+        // formatted by its value's type.
         let prepared = source(".input {$name}\n{{Hi {$name}}}").unwrap();
         assert_eq!(
             prepared.body,
             Body::Pattern(vec![
                 text("Hi "),
-                placeholder(Operand::Declared(0), "name", None, false),
+                placeholder(Operand::Declared(0), "name", Formatting::ByType, false),
             ])
         );
     }
@@ -714,11 +785,11 @@ mod tests {
             vec![
                 Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(ordinal.clone()),
+                    function: Some(Format::Number(ordinal.clone())),
                 },
                 Declaration {
                     operand: Operand::Parameter(1),
-                    function: Some(truncated.clone()),
+                    function: Some(Format::Number(truncated.clone())),
                 },
             ]
         );
@@ -727,11 +798,11 @@ mod tests {
             vec![
                 Selector {
                     declaration: 0,
-                    format: ordinal.clone(),
+                    format: Format::Number(ordinal.clone()),
                 },
                 Selector {
                     declaration: 1,
-                    format: truncated.clone(),
+                    format: Format::Number(truncated.clone()),
                 },
             ]
         );
@@ -749,24 +820,76 @@ mod tests {
         assert_eq!(
             variants[1].parts,
             vec![
-                placeholder(Operand::Declared(0), "count", Some(ordinal), false),
+                placeholder(
+                    Operand::Declared(0),
+                    "count",
+                    Formatting::Number(ordinal),
+                    false
+                ),
                 text("st of "),
-                placeholder(Operand::Declared(1), "n", Some(truncated), false),
+                placeholder(
+                    Operand::Declared(1),
+                    "n",
+                    Formatting::Number(truncated),
+                    false
+                ),
             ]
         );
     }
 
     #[test]
     fn keys_are_integers_categories_or_the_catch_all() {
+        let numeric = Format::Number(NumberFormat::plain());
         for key in ["0", "1", "-1", "42", "1000000"] {
-            assert_eq!(key_of(key), Ok(Key::Integer(key.to_owned())), "{key}");
+            assert_eq!(
+                key_of(key, &numeric),
+                Ok(Key::Integer(key.to_owned())),
+                "{key}"
+            );
         }
         for category in Category::ALL {
-            assert_eq!(key_of(category.as_str()), Ok(Key::Category(category)));
+            assert_eq!(
+                key_of(category.as_str(), &numeric),
+                Ok(Key::Category(category))
+            );
         }
         for key in ["-0", "01", "1.5", "1e3", "+1", "-", "", "One", "１", "a1"] {
-            assert_eq!(key_of(key), Err(Unsupported::Key(key.to_owned())), "{key}");
+            assert_eq!(
+                key_of(key, &numeric),
+                Err(Unsupported::Key(key.to_owned())),
+                "{key}"
+            );
         }
+    }
+
+    #[test]
+    fn a_string_selector_takes_any_key_in_nfc() {
+        for key in ["admin", "1", "one", "", "a b"] {
+            assert_eq!(
+                key_of(key, &Format::Text),
+                Ok(Key::Text(key.to_owned())),
+                "{key}"
+            );
+        }
+        // D with a dot below and a dot above, in either order or composed.
+        for key in ["D\u{323}\u{307}", "D\u{307}\u{323}", "\u{1e0c}\u{307}"] {
+            assert_eq!(
+                key_of(key, &Format::Text),
+                Ok(Key::Text("\u{1e0c}\u{307}".to_owned())),
+                "{key:?}"
+            );
+        }
+        let prepared =
+            source(".input {$role :string}\n.match $role\nadmin {{A}}\n* {{B}}").unwrap();
+        let Body::Match {
+            selectors,
+            variants,
+        } = prepared.body
+        else {
+            panic!("a match");
+        };
+        assert_eq!(selectors[0].format, Format::Text);
+        assert_eq!(variants[0].keys, vec![Key::Text("admin".to_owned())]);
     }
 
     #[test]
@@ -785,7 +908,7 @@ mod tests {
                 placeholder(
                     Operand::Parameter(0),
                     "count",
-                    Some(NumberFormat::plain()),
+                    Formatting::Number(NumberFormat::plain()),
                     false,
                 ),
                 text(" 件"),
@@ -817,19 +940,49 @@ mod tests {
     }
 
     #[test]
+    fn a_translation_may_not_format_a_number_parameter_as_text() {
+        assert_eq!(
+            translated("{$count :string}", &[Kind::Number]),
+            Err(Unsupported::NumberParameter("count".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_translation_may_annotate_a_parameter_the_source_leaves_unannotated() {
+        let kinds = [Kind::TextOrNumber];
+        assert_eq!(
+            translated("{$name :string}", &kinds).unwrap().body,
+            Body::Pattern(vec![placeholder(
+                Operand::Parameter(0),
+                "name",
+                Formatting::Text,
+                true
+            )])
+        );
+        assert_eq!(
+            translated("{$n :integer}", &kinds).unwrap().body,
+            Body::Pattern(vec![placeholder(
+                Operand::Parameter(0),
+                "n",
+                Formatting::Number(integer(NumberOptions::default())),
+                true
+            )])
+        );
+    }
+
+    #[test]
     fn everything_outside_the_profile_is_named() {
         for (mf2, reason) in [
-            (
-                ".input {$name :string}\n.match $name\nready {{Ready}}\n* {{Busy}}",
-                Unsupported::Function("string".to_owned()),
-            ),
             (
                 "Updated {$at :datetime}",
                 Unsupported::Function("datetime".to_owned()),
             ),
             (
-                "{$name :string}",
-                Unsupported::Function("string".to_owned()),
+                "{$name :string u:dir=rtl}",
+                Unsupported::Option {
+                    function: "string".to_owned(),
+                    option: "u:dir".to_owned(),
+                },
             ),
             ("The answer is {42 :number}.", Unsupported::LiteralOperand),
             (
@@ -875,8 +1028,8 @@ mod tests {
     fn the_first_reason_in_reading_order_is_given() {
         // A declaration is read before the body.
         assert_eq!(
-            source(".input {$a :string}\n{{{#b}}}"),
-            Err(Unsupported::Function("string".to_owned()))
+            source(".input {$a :datetime}\n{{{#b}}}"),
+            Err(Unsupported::Function("datetime".to_owned()))
         );
         // Selectors are read before variants.
         assert_eq!(
@@ -895,7 +1048,7 @@ mod tests {
     }
 
     #[test]
-    fn a_selector_without_a_numeric_function_is_named() {
+    fn a_selector_without_an_annotation_is_named() {
         let (message, parameters) = analyzed(".input {$count :number}\n.match $count\n* {{x}}");
         let mut message = message;
         // The parser requires an annotation; drop it to see the check.

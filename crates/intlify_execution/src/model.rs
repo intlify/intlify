@@ -3,13 +3,17 @@
 
 //! The prepared form of a message the profile admits.
 
-/// The kind of a parameter, which the source message fixes.
+/// The kind of a parameter, which the source message fixes: by the function
+/// the source annotates it with, or by its having none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
-    /// A string, inserted as it is.
+    /// A string, which `:string` takes.
     Text,
-    /// A finite number, formatted for the definition's locale.
+    /// A finite number, which `:number` and `:integer` take.
     Number,
+    /// A string or a finite number, which a placeholder without an
+    /// annotation formats by its type.
+    TextOrNumber,
 }
 
 impl Kind {
@@ -19,6 +23,7 @@ impl Kind {
         match self {
             Self::Text => "text",
             Self::Number => "number",
+            Self::TextOrNumber => "text-or-number",
         }
     }
 }
@@ -68,7 +73,17 @@ pub struct Declaration {
     pub operand: Operand,
     /// The function and options the expression applies, when it is
     /// annotated. Without one, the declaration only renames its operand.
-    pub function: Option<NumberFormat>,
+    pub function: Option<Format>,
+}
+
+/// A function an expression applies, which also says how its value is
+/// formatted and selected on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// `:string`: text, formatted as it is and selected on by string keys.
+    Text,
+    /// `:number` or `:integer`, with its options.
+    Number(NumberFormat),
 }
 
 /// The body of a prepared message.
@@ -85,13 +100,13 @@ pub enum Body {
     },
 }
 
-/// One selector of a message: the number it selects on.
+/// One selector of a message: the value it selects on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     /// The declaration whose value is selected on.
     pub declaration: usize,
     /// The function and options the value resolved through.
-    pub format: NumberFormat,
+    pub format: Format,
 }
 
 /// One variant of a message.
@@ -109,6 +124,9 @@ pub enum Key {
     /// An integer, written without leading zeros, which matches a value whose
     /// integer representation it is.
     Integer(String),
+    /// A key of a `:string` selector, in NFC, which matches a value that is
+    /// the same text in NFC.
+    Text(String),
     /// A plural category, which matches a value of that category.
     Category(Category),
     /// The catch-all `*`, which matches every value.
@@ -182,13 +200,24 @@ pub struct Placeholder {
     /// The variable the operand names, as written. When the value fails,
     /// the placeholder shows it as `{$name}`.
     pub variable: String,
-    /// How the value is formatted: as a number in this format, or as text,
-    /// inserted as it is, when absent.
-    pub format: Option<NumberFormat>,
+    /// How the value is formatted.
+    pub format: Formatting,
     /// Whether the placeholder's own annotation applies the format's
     /// function, rather than a declaration it reads or the parameter's
     /// kind.
     pub annotated: bool,
+}
+
+/// How a placeholder formats its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Formatting {
+    /// As text, inserted as it is.
+    Text,
+    /// By the value's type: text as it is, and a number as `:number` with no
+    /// options. A parameter the source leaves unannotated formats so.
+    ByType,
+    /// As a number in this format.
+    Number(NumberFormat),
 }
 
 /// How a number is formatted and selected on: the function and its options.
@@ -362,8 +391,12 @@ mod tests {
     #[test]
     fn names_are_the_spellings_of_the_specification() {
         assert_eq!(
-            [Kind::Text.as_str(), Kind::Number.as_str()],
-            ["text", "number"]
+            [
+                Kind::Text.as_str(),
+                Kind::Number.as_str(),
+                Kind::TextOrNumber.as_str()
+            ],
+            ["text", "number", "text-or-number"]
         );
         assert_eq!(
             [Function::Number.as_str(), Function::Integer.as_str()],

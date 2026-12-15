@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-/// Why a message is outside the number and plural profile.
+/// Why a message is outside the profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unsupported {
     /// A placeholder, declaration, or selector uses a function other than
@@ -41,6 +41,11 @@ pub enum Unsupported {
     /// A numeric function applies to a parameter the source message uses as
     /// text.
     TextParameter(String),
+    /// `:string` applies to a parameter the source message formats as a
+    /// number.
+    NumberParameter(String),
+    /// The source message formats a parameter both as text and as a number.
+    Kinds(String),
     /// A selector has no numeric annotation.
     Selector(String),
     /// A variant key is neither an integer nor a plural category.
@@ -82,8 +87,16 @@ impl fmt::Display for Unsupported {
                 f,
                 "the source message uses ${name} as text, so a numeric function cannot format it"
             ),
+            Self::NumberParameter(name) => write!(
+                f,
+                "the source message formats ${name} as a number, so :string cannot format it"
+            ),
+            Self::Kinds(name) => write!(
+                f,
+                "the source message formats ${name} both with :string and with a numeric function"
+            ),
             Self::Selector(name) => {
-                write!(f, "the selector ${name} has no :number or :integer annotation")
+                write!(f, "the selector ${name} has no annotation to select by")
             }
             Self::Key(key) => {
                 write!(f, "the key {key} is neither an integer nor a plural category")
@@ -145,8 +158,16 @@ mod tests {
                 "the source message uses $year as text, so a numeric function cannot format it",
             ),
             (
+                Unsupported::NumberParameter("count".to_owned()),
+                "the source message formats $count as a number, so :string cannot format it",
+            ),
+            (
+                Unsupported::Kinds("x".to_owned()),
+                "the source message formats $x both with :string and with a numeric function",
+            ),
+            (
                 Unsupported::Selector("count".to_owned()),
-                "the selector $count has no :number or :integer annotation",
+                "the selector $count has no annotation to select by",
             ),
             (
                 Unsupported::Key("1.5".to_owned()),

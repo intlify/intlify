@@ -63,37 +63,33 @@ const NOT_RUN: &[(&str, &str)] = &[];
 
 /// Tests that build but format as they expect only once a later increment
 /// lands, by file and position, with what they need.
-const LATER: &[(&str, &str)] = &[
-    (
-        "syntax.json#89",
-        "later: numbers given to unannotated parameters",
-    ),
-    (
-        "syntax.json#90",
-        "later: numbers given to unannotated parameters",
-    ),
-];
+const LATER: &[(&str, &str)] = &[];
 
 /// Tests run whose failures Intlify reports differently from what the
 /// corpus expects: the failures it reports, and why.
-const DIVERGENT: &[(&str, &[&str], &str)] = &[(
-    "fallback.json#3",
-    &["unresolved-variable"],
-    "the specification resolves an expression whose operand is a fallback value to a fallback value without calling the function (formatting.md, Function Resolution, step 1); the corpus also expects the bad operand the reference implementation reports when it calls `:number` with that value",
-)];
+const DIVERGENT: &[(&str, &[&str], &str)] = &[
+    (
+        "fallback.json#3",
+        &["unresolved-variable"],
+        "the specification resolves an expression whose operand is a fallback value to a fallback value without calling the function (formatting.md, Function Resolution, step 1); the corpus also expects the bad operand the reference implementation reports when it calls `:number` with that value",
+    ),
+    (
+        "functions/string.json#3",
+        &["unresolved-variable", "bad-selector"],
+        "the specification does not call `:string` with a fallback value, and a selector whose value is a fallback value emits a bad selector (errors.md, Error Handling); the reference implementation formats the fallback value as text and selects on it",
+    ),
+];
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 42),
-    ("runs, reporting failures as the specification says", 1),
+    ("runs", 47),
+    ("runs, reporting failures as the specification says", 2),
     ("the build stops, as expected", 192),
-    ("later: :string", 4),
     ("later: :offset, :percent and :currency", 6),
     ("later: :date, :time and :datetime", 2),
     ("later: literal operands", 158),
     ("later: attributes", 10),
     ("later: markup", 19),
-    ("later: numbers given to unannotated parameters", 2),
     ("not run: the corpus's test functions", 25),
 ];
 

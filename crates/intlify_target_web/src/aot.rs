@@ -49,7 +49,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder, Prepared, Select,
+    Body, Format, Formatting, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder,
+    Prepared, Select,
 };
 
 use crate::intl;
@@ -154,18 +155,14 @@ pub fn emit_locale_module(
     Ok(out)
 }
 
-/// Whether `prepared` constructs a locale service: a number it formats, or a
-/// selector that finds a plural category.
+/// Whether `prepared` constructs a locale service: a number it may format,
+/// which a placeholder that formats its value by its type may, or a selector
+/// that finds a plural category.
 fn uses_services(prepared: &Prepared) -> bool {
     let formats = |parts: &[Part]| {
-        parts.iter().any(|part| {
-            matches!(
-                part,
-                Part::Placeholder(Placeholder {
-                    format: Some(_),
-                    ..
-                })
-            )
+        parts.iter().any(|part| match part {
+            Part::Placeholder(placeholder) => placeholder.format != Formatting::Text,
+            Part::Text(_) => false,
         })
     };
     match &prepared.body {
@@ -174,10 +171,9 @@ fn uses_services(prepared: &Prepared) -> bool {
             selectors,
             variants,
         } => {
-            selectors
-                .iter()
-                .any(|selector| selector.format.options.select != Select::Exact)
-                || variants.iter().any(|variant| formats(&variant.parts))
+            selectors.iter().any(|selector| {
+                matches!(&selector.format, Format::Number(format) if format.options.select != Select::Exact)
+            }) || variants.iter().any(|variant| formats(&variant.parts))
         }
     }
 }
@@ -214,25 +210,31 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 let operand = Operand::Declared(selector.declaration);
                 writer.evaluate(operand, "  ", &mut out);
                 let slot = writer.prepared.slot_of(operand);
-                let rules = if selector.format.options.select == Select::Exact {
+                let declaration = selector.declaration;
+                let Format::Number(format) = &selector.format else {
+                    // A text selector matches its keys exactly, in NFC.
+                    writer.services.helpers.insert(Helper::TextKeyOf);
+                    let _ = writeln!(
+                        out,
+                        "  const key{position} = textKeyOf(v{declaration}, {slot}, context)"
+                    );
+                    integers.push(format!("key{position} ?? null"));
+                    categories.push("null".to_owned());
+                    continue;
+                };
+                let rules = if format.options.select == Select::Exact {
                     "null".to_owned()
                 } else {
-                    writer
-                        .services
-                        .plural_rules(writer.locale, &selector.format)
+                    writer.services.plural_rules(writer.locale, format)
                 };
                 writer.services.helpers.insert(Helper::CategoryOf);
                 let _ = writeln!(
                     out,
-                    "  const category{position} = categoryOf(v{}, {rules}, {slot}, context)",
-                    selector.declaration
+                    "  const category{position} = categoryOf(v{declaration}, {rules}, {slot}, context)"
                 );
-                integers.push(if selector.format.integer_keys_apply() {
+                integers.push(if format.integer_keys_apply() {
                     writer.services.helpers.insert(Helper::IntegerKey);
-                    format!(
-                        "category{position} === undefined ? null : integerKey(v{})",
-                        selector.declaration
-                    )
+                    format!("category{position} === undefined ? null : integerKey(v{declaration})")
                 } else {
                     "null".to_owned()
                 });
@@ -293,7 +295,7 @@ impl Writer<'_> {
         let slot = prepared.slot_of(declaration.operand);
         let mut value = self.read(declaration.operand);
         if let Some(format) = &declaration.function {
-            value = self.apply(format.function, &value, slot);
+            value = self.apply(format, &value, slot);
         }
         let _ = writeln!(out, "{indent}const v{index} = {value}");
         self.evaluated[index] = true;
@@ -316,14 +318,25 @@ impl Writer<'_> {
         }
     }
 
-    /// `function` applied to `value`, whose parameter is in `slot`.
-    fn apply(&mut self, function: Function, value: &str, slot: usize) -> String {
-        match function {
-            Function::Number => {
+    /// The function of `format` applied to `value`, whose parameter is in
+    /// `slot`.
+    fn apply(&mut self, format: &Format, value: &str, slot: usize) -> String {
+        match format {
+            Format::Text => {
+                self.services.helpers.insert(Helper::String);
+                format!("string({value}, {slot}, context)")
+            }
+            Format::Number(NumberFormat {
+                function: Function::Number,
+                ..
+            }) => {
                 self.services.helpers.insert(Helper::Numeric);
                 format!("numeric({value}, {slot}, context)")
             }
-            Function::Integer => {
+            Format::Number(NumberFormat {
+                function: Function::Integer,
+                ..
+            }) => {
                 self.services.helpers.insert(Helper::Integer);
                 format!("integer({value}, {slot}, context)")
             }
@@ -336,15 +349,23 @@ impl Writer<'_> {
         let mut value = self.read(placeholder.operand);
         let fallback = quote(&format!("{{${}}}", placeholder.variable));
         let formatted = match &placeholder.format {
-            None => {
+            // `text` checks the value itself, which also applies `:string`.
+            Formatting::Text => {
                 self.services.helpers.insert(Helper::Text);
                 format!("text({value}, {slot}, {fallback}, context)")
             }
-            Some(format) => {
+            Formatting::ByType => {
+                self.services.helpers.insert(Helper::Shown);
+                let formatter = self
+                    .services
+                    .number_format(self.locale, &NumberFormat::plain());
+                format!("shown({formatter}, {value}, {slot}, {fallback}, context)")
+            }
+            Formatting::Number(format) => {
                 // `number` checks the value itself; only `:integer` changes
                 // it before it is formatted.
                 if placeholder.annotated && format.function == Function::Integer {
-                    value = self.apply(Function::Integer, &value, slot);
+                    value = self.apply(&Format::Number(format.clone()), &value, slot);
                 }
                 self.services.helpers.insert(Helper::Number);
                 let formatter = self.services.number_format(self.locale, format);
@@ -400,14 +421,20 @@ impl Writer<'_> {
 enum Helper {
     /// An expression reads a parameter.
     Input,
+    /// A declaration applies `:string`.
+    String,
     /// A declaration applies `:number`.
     Numeric,
     /// An expression applies `:integer`.
     Integer,
     /// A placeholder inserts text.
     Text,
+    /// A placeholder formats a value by its type.
+    Shown,
     /// A placeholder formats a number.
     Number,
+    /// A selector matches text keys.
+    TextKeyOf,
     /// A selector finds a category.
     CategoryOf,
     /// A selector matches integer keys.
@@ -421,10 +448,13 @@ impl Helper {
     const fn source(self) -> &'static str {
         match self {
             Self::Input => INPUT,
+            Self::String => STRING,
             Self::Numeric => NUMERIC,
             Self::Integer => INTEGER,
             Self::Text => TEXT,
+            Self::Shown => SHOWN,
             Self::Number => NUMBER,
+            Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
             Self::IntegerKey => INTEGER_KEY,
             Self::Choose => CHOOSE,
@@ -487,6 +517,11 @@ impl Services {
         }
         if self.helpers.contains(&Helper::IntegerKey) {
             out.push_str("const { isInteger } = Number\nconst toBigInt = BigInt\n");
+        }
+        if self.helpers.contains(&Helper::TextKeyOf) {
+            out.push_str(
+                "const { apply } = Reflect\nconst normalize = String.prototype.normalize\n",
+            );
         }
         for (arguments, index) in by_index(&self.number_formats) {
             let _ = writeln!(out, "const number{index} = numberFormat({arguments})");
@@ -586,26 +621,39 @@ const INPUT: &str = "function input(slots, slot, context) {
 }
 ";
 
-/// `:number` applied in a declaration: a value of another kind is a bad
-/// operand, and a value that has already failed stays the fallback value.
-const NUMERIC: &str = "function numeric(value, slot, context) {
-  if (value === null) {
-    context.fail(\"bad-operand\", slot)
-    return undefined
+/// `:string` applied in a declaration. Anything but text is a bad operand:
+/// a value of another kind, or a number for a parameter that takes text or
+/// a number. A value that has already failed stays the fallback value.
+const STRING: &str = "function string(value, slot, context) {
+  if (value === undefined || typeof value === \"string\") {
+    return value
   }
-  return value
+  context.fail(\"bad-operand\", slot)
+  return undefined
+}
+";
+
+/// `:number` applied in a declaration. Anything but a number is a bad
+/// operand: a value of another kind, or text for a parameter that takes text
+/// or a number. A value that has already failed stays the fallback value.
+const NUMERIC: &str = "function numeric(value, slot, context) {
+  if (value === undefined || typeof value === \"number\") {
+    return value
+  }
+  context.fail(\"bad-operand\", slot)
+  return undefined
 }
 ";
 
 /// `:integer` applied to a value: truncated toward zero, with a negative
-/// zero as zero. A value of another kind is a bad operand, and a value that
+/// zero as zero. Anything but a number is a bad operand, and a value that
 /// has already failed stays the fallback value.
 const INTEGER: &str = "function integer(value, slot, context) {
-  if (value === null) {
-    context.fail(\"bad-operand\", slot)
+  if (value === undefined) {
     return undefined
   }
-  if (value === undefined) {
+  if (typeof value !== \"number\") {
+    context.fail(\"bad-operand\", slot)
     return undefined
   }
   const truncated = trunc(value)
@@ -614,12 +662,33 @@ const INTEGER: &str = "function integer(value, slot, context) {
 ";
 
 /// A text value as a placeholder inserts it, or the placeholder's fallback
-/// value when the value failed: a value of another kind is a bad operand.
+/// value when the value failed: anything but text is a bad operand.
 const TEXT: &str = "function text(value, slot, fallback, context) {
   if (typeof value === \"string\") {
     return value
   }
-  if (value === null) {
+  if (value !== undefined) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
+/// A value of a parameter that takes text or a number, as a placeholder
+/// without an annotation formats it: text as it is, and a number with
+/// `format`, `:number` with no options. A value of another kind is a bad
+/// operand, and a refused format an unsupported operation.
+const SHOWN: &str = "function shown(format, value, slot, fallback, context) {
+  if (typeof value === \"string\") {
+    return value
+  }
+  if (typeof value === \"number\") {
+    const formatted = format(value)
+    if (formatted !== undefined) {
+      return formatted
+    }
+    context.fail(\"unsupported-operation\", slot)
+  } else if (value !== undefined) {
     context.fail(\"bad-operand\", slot)
   }
   return fallback
@@ -627,8 +696,8 @@ const TEXT: &str = "function text(value, slot, fallback, context) {
 ";
 
 /// A number as a placeholder formats it, or the placeholder's fallback value
-/// when the value failed or the platform could not create the format: a
-/// value of another kind is a bad operand, and a refused format an
+/// when the value failed or the platform could not create the format:
+/// anything but a number is a bad operand, and a refused format an
 /// unsupported operation.
 const NUMBER: &str = "function number(format, value, slot, fallback, context) {
   if (typeof value === \"number\") {
@@ -637,10 +706,22 @@ const NUMBER: &str = "function number(format, value, slot, fallback, context) {
       return formatted
     }
     context.fail(\"unsupported-operation\", slot)
-  } else if (value === null) {
+  } else if (value !== undefined) {
     context.fail(\"bad-operand\", slot)
   }
   return fallback
+}
+";
+
+/// The key a text selector's value matches, the value in NFC, or `undefined`
+/// when the value has failed, which is a bad selector that matches only the
+/// catch-all. `String.prototype.normalize` is taken when the module loads.
+const TEXT_KEY_OF: &str = "function textKeyOf(value, slot, context) {
+  if (typeof value === \"string\") {
+    return apply(normalize, value, [\"NFC\"])
+  }
+  context.fail(\"bad-selector\", slot)
+  return undefined
 }
 ";
 
@@ -825,7 +906,7 @@ fn keys<'a>(variants: impl Iterator<Item = &'a [Key]>) -> String {
             let items: Vec<String> = keys
                 .iter()
                 .map(|key| match key {
-                    Key::Integer(value) => quote(value),
+                    Key::Integer(value) | Key::Text(value) => quote(value),
                     Key::Category(category) => quote(category.as_str()),
                     Key::CatchAll => "null".to_owned(),
                 })
@@ -877,7 +958,7 @@ mod tests {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
             variable: variable.to_owned(),
-            format: None,
+            format: Formatting::Text,
             annotated: false,
         })
     }
@@ -888,7 +969,7 @@ mod tests {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
             variable: variable.to_owned(),
-            format: Some(format),
+            format: Formatting::Number(format),
             annotated: true,
         })
     }
@@ -912,7 +993,7 @@ mod tests {
         let count = Part::Placeholder(Placeholder {
             operand: Operand::Declared(0),
             variable: "count".to_owned(),
-            format: Some(format.clone()),
+            format: Formatting::Number(format.clone()),
             annotated: false,
         });
         LocaleMessage {
@@ -920,12 +1001,12 @@ mod tests {
                 kinds: vec![Kind::Number],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(format.clone()),
+                    function: Some(Format::Number(format.clone())),
                 }],
                 body: Body::Match {
                     selectors: vec![Selector {
                         declaration: 0,
-                        format,
+                        format: Format::Number(format),
                     }],
                     variants: vec![
                         Variant {
@@ -1254,7 +1335,7 @@ mod tests {
                 kinds: vec![Kind::Number, Kind::Text],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(truncated.clone()),
+                    function: Some(Format::Number(truncated.clone())),
                 }],
                 body: Body::Pattern(vec![
                     shown(1, "name"),
@@ -1262,7 +1343,7 @@ mod tests {
                     Part::Placeholder(Placeholder {
                         operand: Operand::Declared(0),
                         variable: "count".to_owned(),
-                        format: Some(truncated),
+                        format: Formatting::Number(truncated),
                         annotated: false,
                     }),
                 ]),
@@ -1314,7 +1395,7 @@ mod tests {
         variants[1].parts = vec![Part::Placeholder(Placeholder {
             operand: Operand::Declared(1),
             variable: "who".to_owned(),
-            format: None,
+            format: Formatting::Text,
             annotated: false,
         })];
         let module = emit("en", &[message]);
@@ -1346,6 +1427,66 @@ mod tests {
         let end = line.rfind(", context)").unwrap();
         let literal: String = serde_json::from_str(&line[start..end]).unwrap();
         assert_eq!(literal, "{$x\" + alert(1) + \"}");
+    }
+
+    #[test]
+    fn a_value_formatted_by_its_type_takes_the_locale_number_format() {
+        let message = pattern(
+            vec![Part::Placeholder(Placeholder {
+                operand: Operand::Parameter(0),
+                variable: "n".to_owned(),
+                format: Formatting::ByType,
+                annotated: false,
+            })],
+            &["n"],
+            &[Kind::TextOrNumber],
+        );
+        let module = emit("en", std::slice::from_ref(&message));
+        assert!(module.contains("const number0 = numberFormat(\"en\")\n"));
+        assert!(module.contains(
+            "return \"\\u2068\" + shown(number0, input(slots, 0, context), 0, \"{$n}\", context) + \"\\u2069\""
+        ));
+        assert!(module.contains("export const kinds = [[\"text-or-number\"]]\n"));
+        // It may format a number, so a locale `Intl` refuses stops it.
+        let mut refused = message;
+        refused.locale = "x-demo".to_owned();
+        assert_eq!(
+            emit_locale_module("en", &[refused], SERVICES_AT),
+            Err(RefusedLocale {
+                message: 0,
+                locale: "x-demo".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn a_text_selector_matches_its_keys_with_the_normalize_it_took() {
+        let mut message = inbox("en", number(NumberOptions::default()));
+        message.prepared.kinds = vec![Kind::Text];
+        message.prepared.declarations[0].function = Some(Format::Text);
+        let Body::Match {
+            selectors,
+            variants,
+        } = &mut message.prepared.body
+        else {
+            unreachable!("the inbox message chooses");
+        };
+        selectors[0].format = Format::Text;
+        variants[0].keys = vec![Key::Text("admin".to_owned())];
+        variants[1].keys = vec![Key::Text("one".to_owned())];
+        for variant in variants.iter_mut() {
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
+        }
+        let module = emit("en", &[message]);
+        assert!(module.contains("const variants0 = [[\"admin\"], [\"one\"], [null]]\n"));
+        assert!(module.contains("  const v0 = string(input(slots, 0, context), 0, context)\n"));
+        assert!(module.contains("  const key0 = textKeyOf(v0, 0, context)\n"));
+        assert!(module.contains("  switch (choose(variants0, [key0 ?? null], [null])) {\n"));
+        assert!(module
+            .contains("const { apply } = Reflect\nconst normalize = String.prototype.normalize\n"));
+        // Text selection constructs no service.
+        assert!(!module.contains("pluralCategory"));
+        assert!(!module.contains("import "));
     }
 
     #[test]

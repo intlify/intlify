@@ -113,7 +113,20 @@ fn formats_after(
 /// call can leave one `undefined`. `before_load` runs before the modules
 /// load.
 fn outcomes(source: &str, calls: &[&str], before_load: &str) -> Value {
-    let module = emit_locale_module("en", &[message(source, None, "en")], SERVICES_AT).unwrap();
+    translated_outcomes(source, None, "en", calls, before_load)
+}
+
+/// What `outcomes` gives for the message of `source` defined by
+/// `translation` in `locale`.
+fn translated_outcomes(
+    source: &str,
+    translation: Option<&str>,
+    locale: &str,
+    calls: &[&str],
+    before_load: &str,
+) -> Value {
+    let module =
+        emit_locale_module(locale, &[message(source, translation, locale)], SERVICES_AT).unwrap();
     run(
         &[("module", module)],
         &format!(
@@ -707,5 +720,140 @@ fn a_service_the_platform_refuses_is_an_unsupported_operation() {
             format!("{} items", isolated("1")),
             [["unsupported-operation", 0], ["bad-selector", 0]]
         ]])
+    );
+}
+
+#[test]
+fn a_value_without_an_annotation_is_formatted_by_its_type() {
+    assert_eq!(
+        outcomes(
+            "{$n} left",
+            &["['three']", "[1234.5]", "[null]", "[undefined]"],
+            ""
+        ),
+        json!([
+            [format!("{} left", isolated("three")), []],
+            [format!("{} left", isolated("1,234.5")), []],
+            [format!("{} left", isolated("{$n}")), [["bad-operand", 0]]],
+            [
+                format!("{} left", isolated("{$n}")),
+                [["unresolved-variable", 0]]
+            ],
+        ])
+    );
+    // A number is written for the definition's locale.
+    assert_eq!(
+        translated_outcomes("{$n} left", Some("{$n} restant"), "fr", &["[1234.5]"], ""),
+        json!([[format!("{} restant", isolated("1\u{202f}234,5")), []]])
+    );
+}
+
+#[test]
+fn a_string_selector_matches_its_keys_in_nfc() {
+    let source = ".input {$role :string}\n.match $role\nadmin {{Admin}}\n|D\u{307}\u{323}| {{Dotted}}\n* {{Member}}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "['admin']",
+                "['Admin']",
+                "['\\u1e0c\\u0307']",
+                "['D\\u0323\\u0307']",
+                "[undefined]",
+            ],
+            ""
+        ),
+        json!([
+            ["Admin", []],
+            ["Member", []],
+            ["Dotted", []],
+            ["Dotted", []],
+            ["Member", [["unresolved-variable", 0], ["bad-selector", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn a_function_a_translation_adds_checks_the_value_where_it_applies() {
+    // The source leaves `n` unannotated, so the call may give text or a
+    // number; each function the translation adds takes only its own kind.
+    let source = "{$n} left";
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some("{$n :integer} restants"),
+            "fr",
+            &["[5.7]", "['5']"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("5")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :string}\n{{{$n} restants}}"),
+            "fr",
+            &["['cinq']", "[5]"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("cinq")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some("{$n :string} restants"),
+            "fr",
+            &["['cinq']", "[5]"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("cinq")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :number}\n{{{$n} restants}}"),
+            "fr",
+            &["[5]", "['cinq']"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("5")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    // A selector on that declaration finds no category for text.
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :number}\n.match $n\none {{un}}\n* {{autres}}"),
+            "fr",
+            &["[1]", "['cinq']"],
+            ""
+        ),
+        json!([
+            ["un", []],
+            ["autres", [["bad-operand", 0], ["bad-selector", 0]]],
+        ])
     );
 }
