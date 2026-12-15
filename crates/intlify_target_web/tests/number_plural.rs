@@ -1636,3 +1636,102 @@ fn an_amount_a_call_gives_that_does_not_fit_makes_the_offset_a_fallback_value() 
         ])
     );
 }
+
+#[test]
+fn currency_formats_an_amount_in_its_own_currency() {
+    let source = "{$price :currency}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "[{ value: 5, currency: 'USD' }]",
+                "[{ value: 1234.5, currency: 'JPY' }]",
+                "[undefined]",
+                "[null]"
+            ],
+            ""
+        ),
+        json!([
+            [isolated("$5.00"), []],
+            [isolated("¥1,235"), []],
+            [isolated("{$price}"), [["unresolved-variable", 0]]],
+            [isolated("{$price}"), [["bad-operand", 0]]],
+        ])
+    );
+    assert_eq!(
+        outcomes(
+            "{$price :currency currencySign=accounting}",
+            &["[{ value: -5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("($5.00)"), []]])
+    );
+    assert_eq!(
+        outcomes(
+            "{$price :currency trailingZeroDisplay=stripIfInteger}",
+            &["[{ value: 5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("$5"), []]])
+    );
+}
+
+#[test]
+fn currency_formats_a_number_in_the_currency_an_option_names() {
+    assert_eq!(
+        formats("{$n :currency currency=eur}", None, "en", &[json!([5])]),
+        [isolated("€5.00")]
+    );
+    // Slots: `$code`, `$n`. A number without a currency is a bad operand.
+    assert_eq!(
+        outcomes(
+            "{$n :currency currency=$code}",
+            &["['eur', 5]", "['euro', 5]", "[undefined, 5]"],
+            ""
+        ),
+        json!([
+            [isolated("€5.00"), []],
+            [isolated("{$n}"), [["bad-option", 0], ["bad-operand", 1]]],
+            [
+                isolated("{$n}"),
+                [
+                    ["unresolved-variable", 0],
+                    ["bad-option", 0],
+                    ["bad-operand", 1]
+                ]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn fraction_digits_set_both_or_leave_both_to_the_currency() {
+    assert_eq!(
+        outcomes(
+            "{$price :currency fractionDigits=0}",
+            &["[{ value: 5.5, currency: 'USD' }]"],
+            ""
+        ),
+        json!([[isolated("$6"), []]])
+    );
+    // Slots: `$d`, `$price`.
+    assert_eq!(
+        outcomes(
+            "{$price :currency fractionDigits=$d}",
+            &[
+                "[1, { value: 5.5, currency: 'USD' }]",
+                "[3, { value: 5.5, currency: 'USD' }]",
+                "['auto', { value: 5.5, currency: 'USD' }]",
+                "['many', { value: 5.5, currency: 'USD' }]"
+            ],
+            ""
+        ),
+        json!([
+            [isolated("$5.5"), []],
+            // Both digits are set: three, though USD writes two.
+            [isolated("$5.500"), []],
+            [isolated("$5.50"), []],
+            [isolated("$5.50"), [["bad-option", 0]]],
+        ])
+    );
+}

@@ -579,6 +579,7 @@ fn annotated(kind: Kind) -> &'static str {
         Kind::Text => "annotated with :string",
         Kind::Number => "annotated with :number or :integer",
         Kind::TextOrNumber => "left unannotated",
+        Kind::Amount => "annotated with :currency for an amount",
     }
 }
 

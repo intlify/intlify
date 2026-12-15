@@ -55,11 +55,13 @@ pub fn source_kinds(
             match (
                 reader.numbers.contains(&slot),
                 reader.strings.contains(&slot),
+                reader.amounts.contains(&slot),
             ) {
-                (true, true) => Err(Unsupported::Kinds(parameters[slot].clone())),
-                (true, false) => Ok(Kind::Number),
-                (false, true) => Ok(Kind::Text),
-                (false, false) => Ok(Kind::TextOrNumber),
+                (false, false, false) => Ok(Kind::TextOrNumber),
+                (true, false, false) => Ok(Kind::Number),
+                (false, true, false) => Ok(Kind::Text),
+                (false, false, true) => Ok(Kind::Amount),
+                _ => Err(Unsupported::Kinds(parameters[slot].clone())),
             }
         })
         .collect()
@@ -206,6 +208,8 @@ struct Reader<'m> {
     numbers: BTreeSet<usize>,
     /// The slots `:string` applies to.
     strings: BTreeSet<usize>,
+    /// The slots `:currency` applies to without a currency, as amounts.
+    amounts: BTreeSet<usize>,
     /// The slots a numeric function with `select=ordinal` applies to.
     ordinals: BTreeSet<usize>,
     /// The slot each selector on a parameter selects on, and whether by
@@ -223,6 +227,7 @@ impl<'m> Reader<'m> {
             declarations: Vec::new(),
             numbers: BTreeSet::new(),
             strings: BTreeSet::new(),
+            amounts: BTreeSet::new(),
             ordinals: BTreeSet::new(),
             selections: Vec::new(),
         }
@@ -413,6 +418,7 @@ impl<'m> Reader<'m> {
             "integer" => Some(Function::Integer),
             "percent" => Some(Function::Percent),
             "offset" => Some(Function::Offset),
+            "currency" => Some(Function::Currency),
             "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
@@ -430,6 +436,9 @@ impl<'m> Reader<'m> {
         let Some(numeric) = numeric else {
             if kind == Some(Kind::Number) {
                 return Err(Unsupported::NumberParameter(parameter()));
+            }
+            if kind == Some(Kind::Amount) {
+                return Err(Unsupported::AmountParameter(parameter()));
             }
             if let Some(option) = function
                 .options
@@ -454,6 +463,15 @@ impl<'m> Reader<'m> {
         };
         if kind == Some(Kind::Text) {
             return Err(Unsupported::TextParameter(parameter()));
+        }
+        if kind == Some(Kind::Amount) && numeric != Function::Currency {
+            return Err(Unsupported::AmountParameter(parameter()));
+        }
+        // A currency value is not a numeric operand of the other functions.
+        if previous.is_some_and(|previous| previous.function == Function::Currency)
+            && numeric != Function::Currency
+        {
+            return Err(Unsupported::Reannotated(name.to_owned()));
         }
         if let Some(literal) = &binding.literal {
             if !is_number_literal(literal) {
@@ -498,7 +516,7 @@ impl<'m> Reader<'m> {
                 OptionName::MinimumIntegerDigits,
                 OptionName::RoundingIncrement,
             ]),
-            Function::Number | Function::Offset => {}
+            Function::Number | Function::Offset | Function::Currency => {}
         }
         let (options, select) = match previous {
             None if set => (own, SelectFrom::Literal),
@@ -515,7 +533,31 @@ impl<'m> Reader<'m> {
                 (composed(&previous.options, &own, numeric)?, select)
             }
         };
-        self.numbers.extend(binding.slot);
+        if numeric == Function::Currency {
+            let priced = options.currency.is_some()
+                || own_variables
+                    .iter()
+                    .any(|variable| variable.option == OptionName::Currency)
+                || self.carries_currency(binding.runtime);
+            let operand = || match &binding.literal {
+                Some(literal) => format!("|{literal}|"),
+                None => format!("${}", parameter()),
+            };
+            match (kind, priced) {
+                (Some(Kind::Amount), true) => {
+                    return Err(Unsupported::CurrencyOverride(parameter()));
+                }
+                (Some(Kind::Amount), false) => {}
+                (Some(_), false) => return Err(Unsupported::NoCurrency(operand())),
+                (None, false) if binding.literal.is_some() => {
+                    return Err(Unsupported::NoCurrency(operand()));
+                }
+                (None, false) => self.amounts.extend(binding.slot),
+                (_, true) => self.numbers.extend(binding.slot),
+            }
+        } else {
+            self.numbers.extend(binding.slot);
+        }
         if options.select == Select::Ordinal && select == SelectFrom::Literal {
             self.ordinals.extend(binding.slot);
         }
@@ -560,11 +602,34 @@ impl<'m> Reader<'m> {
         Ok(own)
     }
 
+    /// Whether the options a declaration resolves at a call, and those it
+    /// carries in turn, include a currency.
+    fn carries_currency(&self, carrier: Option<usize>) -> bool {
+        let mut carrier = carrier;
+        while let Some(index) = carrier {
+            let runtime = &self.declarations[index].runtime;
+            if runtime
+                .own
+                .iter()
+                .any(|variable| variable.option == OptionName::Currency)
+            {
+                return true;
+            }
+            carrier = runtime.inherited;
+        }
+        false
+    }
+
     /// A selector on `name`, which has to resolve through a declaration that
     /// applies a function, and not take its `select` from the value that
     /// function annotates.
     fn selector(&mut self, name: &str) -> Result<Selector, Unsupported> {
         let binding = self.resolve(name)?;
+        if let Some(Format::Number(format)) = &binding.format {
+            if format.function == Function::Currency {
+                return Err(Unsupported::CurrencySelector(name.to_owned()));
+            }
+        }
         if binding.select == SelectFrom::Operand {
             return Err(Unsupported::InheritedSelect(name.to_owned()));
         }
@@ -661,6 +726,10 @@ impl<'m> Reader<'m> {
             {
                 Some(Kind::Text) => Formatting::Text,
                 Some(Kind::Number) => Formatting::Number(NumberFormat::plain()),
+                Some(Kind::Amount) => Formatting::Number(NumberFormat {
+                    function: Function::Currency,
+                    options: NumberOptions::default(),
+                }),
                 Some(Kind::TextOrNumber) | None => Formatting::ByType,
             },
         };
@@ -782,7 +851,10 @@ fn is_integer(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Grouping, NumberOptions, RoundingMode, Select, SignDisplay};
+    use crate::model::{
+        CurrencyDisplay, CurrencySign, FractionDigits, Grouping, NumberOptions, RoundingMode,
+        Select, SignDisplay,
+    };
     use crate::test_support::analyzed;
 
     fn kinds_of(mf2: &str) -> Result<Vec<Kind>, Unsupported> {
@@ -1436,6 +1508,122 @@ mod tests {
             panic!("a number");
         };
         assert_eq!(declared.options.offset, Some(1));
+    }
+
+    #[test]
+    fn currency_takes_an_amount_or_a_number_with_a_currency() {
+        assert_eq!(kinds_of("{$price :currency}"), Ok(vec![Kind::Amount]));
+        assert_eq!(
+            kinds_of("{$n :currency currency=usd}"),
+            Ok(vec![Kind::Number])
+        );
+        assert_eq!(
+            kinds_of("{$n :currency currency=$code}"),
+            Ok(vec![Kind::TextOrNumber, Kind::Number])
+        );
+        // One parameter both an amount and a number has no kind.
+        assert_eq!(
+            kinds_of("{$p :currency} or {$p :currency currency=EUR}"),
+            Err(Unsupported::Kinds("p".to_owned()))
+        );
+        let prepared = source("{$n :currency currency=usd}").unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(placeholder) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        let Formatting::Number(format) = &placeholder.format else {
+            panic!("a number");
+        };
+        assert_eq!(format.function, Function::Currency);
+        assert_eq!(format.options.currency.as_deref(), Some("USD"));
+    }
+
+    #[test]
+    fn currency_refuses_what_the_message_fixes_wrongly() {
+        for (mf2, kinds, reason) in [
+            (
+                "{$price :currency currency=EUR}",
+                &[Kind::Amount][..],
+                Unsupported::CurrencyOverride("price".to_owned()),
+            ),
+            (
+                "{$n :currency}",
+                &[Kind::Number],
+                Unsupported::NoCurrency("$n".to_owned()),
+            ),
+            (
+                "{$price :number}",
+                &[Kind::Amount],
+                Unsupported::AmountParameter("price".to_owned()),
+            ),
+            (
+                "{$price :string}",
+                &[Kind::Amount],
+                Unsupported::AmountParameter("price".to_owned()),
+            ),
+        ] {
+            assert_eq!(translated(mf2, kinds).err(), Some(reason), "{mf2}");
+        }
+        assert_eq!(
+            source("{42 :currency}").err(),
+            Some(Unsupported::NoCurrency("|42|".to_owned()))
+        );
+        assert_eq!(
+            source(".input {$p :currency}\n.match $p\n* {{x}}").err(),
+            Some(Unsupported::CurrencySelector("p".to_owned()))
+        );
+        assert_eq!(
+            source(".input {$p :currency}\n{{{$p :number}}}").err(),
+            Some(Unsupported::Reannotated("p".to_owned()))
+        );
+        for (option, value) in [
+            ("currencyDisplay", "never"),
+            ("currency", "EURO"),
+            ("currency", "E1R"),
+            ("fractionDigits", "x"),
+            ("currencySign", "negative"),
+        ] {
+            assert_eq!(
+                source(&format!("{{$p :currency {option}={value}}}")).err(),
+                Some(Unsupported::OptionValue {
+                    option: option.to_owned(),
+                    value: value.to_owned(),
+                }),
+                "{option}={value}"
+            );
+        }
+        assert_eq!(
+            source("{$p :number currency=EUR}").err(),
+            Some(Unsupported::Option {
+                function: "number".to_owned(),
+                option: "currency".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn currency_composes_its_options_across_annotations() {
+        let prepared = source(
+            ".input {$p :currency currencySign=accounting fractionDigits=0}\n{{{$p :currency currencyDisplay=code}}}",
+        )
+        .unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(placeholder) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        let Formatting::Number(format) = &placeholder.format else {
+            panic!("a number");
+        };
+        assert_eq!(format.options.currency_sign, Some(CurrencySign::Accounting));
+        assert_eq!(format.options.currency_display, Some(CurrencyDisplay::Code));
+        assert_eq!(
+            format.options.fraction_digits,
+            Some(FractionDigits::Digits(0))
+        );
     }
 
     #[test]

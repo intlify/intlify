@@ -9,11 +9,15 @@
 pub enum Kind {
     /// A string, which `:string` takes.
     Text,
-    /// A finite number, which `:number` and `:integer` take.
+    /// A finite number, which `:number`, `:integer`, `:percent`, `:offset`,
+    /// and `:currency` with a `currency` option take.
     Number,
     /// A string or a finite number, which a placeholder without an
     /// annotation formats by its type.
     TextOrNumber,
+    /// An amount of money: a finite number with its currency, which
+    /// `:currency` without a `currency` option takes.
+    Amount,
 }
 
 impl Kind {
@@ -24,6 +28,7 @@ impl Kind {
             Self::Text => "text",
             Self::Number => "number",
             Self::TextOrNumber => "text-or-number",
+            Self::Amount => "amount",
         }
     }
 }
@@ -162,6 +167,14 @@ pub enum OptionName {
     Add,
     /// `subtract` of `:offset`.
     Subtract,
+    /// `currency` of `:currency`.
+    Currency,
+    /// `currencySign`.
+    CurrencySign,
+    /// `currencyDisplay`.
+    CurrencyDisplay,
+    /// `fractionDigits` of `:currency`.
+    FractionDigits,
     /// `u:dir`.
     Direction,
     /// `u:id`.
@@ -170,7 +183,7 @@ pub enum OptionName {
 
 impl OptionName {
     /// Every option a variable may set.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 19] = [
         Self::MinimumIntegerDigits,
         Self::MinimumFractionDigits,
         Self::MaximumFractionDigits,
@@ -184,6 +197,10 @@ impl OptionName {
         Self::RoundingMode,
         Self::Add,
         Self::Subtract,
+        Self::Currency,
+        Self::CurrencySign,
+        Self::CurrencyDisplay,
+        Self::FractionDigits,
         Self::Direction,
         Self::Id,
     ];
@@ -205,6 +222,10 @@ impl OptionName {
             Self::RoundingMode => "roundingMode",
             Self::Add => "add",
             Self::Subtract => "subtract",
+            Self::Currency => "currency",
+            Self::CurrencySign => "currencySign",
+            Self::CurrencyDisplay => "currencyDisplay",
+            Self::FractionDigits => "fractionDigits",
             Self::Direction => "u:dir",
             Self::Id => "u:id",
         }
@@ -439,6 +460,8 @@ pub enum Function {
     Percent,
     /// `:offset`: the value with a small integer added or subtracted.
     Offset,
+    /// `:currency`: an amount, or a number in the currency an option names.
+    Currency,
 }
 
 impl Function {
@@ -450,6 +473,7 @@ impl Function {
             Self::Integer => "integer",
             Self::Percent => "percent",
             Self::Offset => "offset",
+            Self::Currency => "currency",
         }
     }
 }
@@ -486,6 +510,76 @@ pub struct NumberOptions {
     /// subtracts as a negative amount. It is applied to the value where
     /// `:offset` annotates it, and is not carried to later annotations.
     pub offset: Option<i16>,
+    /// `currency`: an ISO 4217 code of three letters, in capitals.
+    pub currency: Option<String>,
+    /// `currencySign`.
+    pub currency_sign: Option<CurrencySign>,
+    /// `currencyDisplay`.
+    pub currency_display: Option<CurrencyDisplay>,
+    /// `fractionDigits` of `:currency`: the currency's own, or this many.
+    pub fraction_digits: Option<FractionDigits>,
+}
+
+/// The `currencySign` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CurrencySign {
+    /// `standard`: a minus sign for a negative amount.
+    Standard,
+    /// `accounting`: the locale's accounting form, such as parentheses.
+    Accounting,
+}
+
+impl CurrencySign {
+    /// Every value.
+    pub const ALL: [Self; 2] = [Self::Standard, Self::Accounting];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Accounting => "accounting",
+        }
+    }
+}
+
+/// The `currencyDisplay` option, but for `never`, which the Web targets do
+/// not represent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CurrencyDisplay {
+    /// `symbol`: the currency's symbol, the default.
+    Symbol,
+    /// `narrowSymbol`: its narrow symbol.
+    NarrowSymbol,
+    /// `code`: its code.
+    Code,
+    /// `name`: its name.
+    Name,
+}
+
+impl CurrencyDisplay {
+    /// Every value.
+    pub const ALL: [Self; 4] = [Self::Symbol, Self::NarrowSymbol, Self::Code, Self::Name];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Symbol => "symbol",
+            Self::NarrowSymbol => "narrowSymbol",
+            Self::Code => "code",
+            Self::Name => "name",
+        }
+    }
+}
+
+/// The `fractionDigits` option of `:currency`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FractionDigits {
+    /// `auto`: the digits the currency uses.
+    Auto,
+    /// Exactly this many digits.
+    Digits(u8),
 }
 
 /// The values `roundingIncrement` takes.

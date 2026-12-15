@@ -20,8 +20,9 @@
 use intlify_authoring::{Opt, Value};
 
 use crate::model::{
-    Function, Grouping, Isolation, NumberOptions, OptionName, RoundingMode, RoundingPriority,
-    Select, SignDisplay, TrailingZeroDisplay, ROUNDING_INCREMENTS,
+    CurrencyDisplay, CurrencySign, FractionDigits, Function, Grouping, Isolation, NumberOptions,
+    OptionName, RoundingMode, RoundingPriority, Select, SignDisplay, TrailingZeroDisplay,
+    ROUNDING_INCREMENTS,
 };
 use crate::unsupported::Unsupported;
 
@@ -48,11 +49,31 @@ const PERCENT_OPTIONS: [&str; 9] = [
     "roundingMode",
 ];
 
+/// The options `:currency` takes.
+const CURRENCY_OPTIONS: [&str; 12] = [
+    "currency",
+    "currencySign",
+    "currencyDisplay",
+    "useGrouping",
+    "minimumIntegerDigits",
+    "fractionDigits",
+    "minimumSignificantDigits",
+    "maximumSignificantDigits",
+    "trailingZeroDisplay",
+    "roundingPriority",
+    "roundingIncrement",
+    "roundingMode",
+];
+
 /// Whether `function` takes the option `name`; [`set_option`] knows the
 /// options `:number` takes.
 fn takes(function: Function, name: &str) -> bool {
     match function {
-        Function::Number => !matches!(name, "add" | "subtract"),
+        Function::Number => !matches!(
+            name,
+            "add" | "subtract" | "currency" | "currencySign" | "currencyDisplay" | "fractionDigits"
+        ),
+        Function::Currency => CURRENCY_OPTIONS.contains(&name),
         Function::Integer => INTEGER_OPTIONS.contains(&name),
         Function::Percent => PERCENT_OPTIONS.contains(&name),
         Function::Offset => matches!(name, "add" | "subtract"),
@@ -150,6 +171,24 @@ pub(crate) fn set_option(
             let amount = i16::from(digits(value, 0, 99).ok_or_else(bad)?);
             read.offset = Some(if name == "add" { amount } else { -amount });
         }
+        "currency" => read.currency = Some(currency_code(value).ok_or_else(bad)?),
+        "currencySign" => {
+            read.currency_sign =
+                Some(keyword(&CurrencySign::ALL, CurrencySign::as_str, value).ok_or_else(bad)?);
+        }
+        // `never` is MF2's, but not a display the Web targets represent.
+        "currencyDisplay" => {
+            read.currency_display = Some(
+                keyword(&CurrencyDisplay::ALL, CurrencyDisplay::as_str, value).ok_or_else(bad)?,
+            );
+        }
+        "fractionDigits" => {
+            read.fraction_digits = Some(if value == "auto" {
+                FractionDigits::Auto
+            } else {
+                FractionDigits::Digits(digits(value, 0, 99).ok_or_else(bad)?)
+            });
+        }
         _ => return Err(unknown(function, name)),
     }
     Ok(())
@@ -193,6 +232,10 @@ pub(crate) fn set_names(read: &NumberOptions) -> Vec<OptionName> {
             OptionName::RoundingIncrement,
         ),
         (read.rounding_mode.is_some(), OptionName::RoundingMode),
+        (read.currency.is_some(), OptionName::Currency),
+        (read.currency_sign.is_some(), OptionName::CurrencySign),
+        (read.currency_display.is_some(), OptionName::CurrencyDisplay),
+        (read.fraction_digits.is_some(), OptionName::FractionDigits),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))
@@ -295,6 +338,10 @@ pub(crate) fn composed(
         rounding_mode: own.rounding_mode.or(previous.rounding_mode),
         // An offset is applied to the value, which carries it no further.
         offset: own.offset,
+        currency: own.currency.clone().or_else(|| previous.currency.clone()),
+        currency_sign: own.currency_sign.or(previous.currency_sign),
+        currency_display: own.currency_display.or(previous.currency_display),
+        fraction_digits: own.fraction_digits.or(previous.fraction_digits),
     };
     in_order(&read)?;
     Ok(read)
@@ -388,6 +435,12 @@ fn sign_display(value: &str) -> Option<SignDisplay> {
 /// The member of `values` spelled `value`.
 fn keyword<T: Copy>(values: &[T], spelling: fn(T) -> &'static str, value: &str) -> Option<T> {
     values.iter().copied().find(|item| spelling(*item) == value)
+}
+
+/// A currency code: three ASCII letters, in capitals whatever their case.
+fn currency_code(value: &str) -> Option<String> {
+    (value.len() == 3 && value.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .then(|| value.to_ascii_uppercase())
 }
 
 /// A rounding increment: one of the values `Intl` takes, written in digits.
@@ -499,6 +552,10 @@ mod tests {
                 rounding_increment: Some(1),
                 rounding_mode: Some(RoundingMode::HalfEven),
                 offset: None,
+                currency: None,
+                currency_sign: None,
+                currency_display: None,
+                fraction_digits: None,
             }
         );
     }

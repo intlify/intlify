@@ -50,9 +50,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Operand,
-    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
-    Select, TrailingZeroDisplay,
+    Body, CurrencyDisplay, CurrencySign, Format, Formatting, FractionDigits, Function, Grouping,
+    Isolation, Key, Literal, NumberFormat, Operand, OptionName, Part, Placeholder, Prepared,
+    RoundingMode, RoundingPriority, RuntimeOptions, Select, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -367,8 +367,9 @@ impl Writer<'_> {
             value = self.apply(format, &value, &slot);
         }
         let keyword = if flagged { "" } else { "const " };
-        let kind = match declaration.function {
+        let kind = match &declaration.function {
             Some(Format::Text) => "string",
+            Some(Format::Number(format)) if format.function == Function::Currency => "currency",
             _ => "number",
         };
         match declaration.function.as_ref().and_then(offset_of) {
@@ -449,13 +450,14 @@ impl Writer<'_> {
             let options = self.options(runtime);
             let _ = writeln!(
                 out,
-                "{indent}{keyword}{target} = typeof {value} === \"{kind}\" ? {options} : null"
+                "{indent}{keyword}{target} = {} ? {options} : null",
+                has_value(value, kind)
             );
             return;
         }
         let keyword = if declare { "let " } else { "" };
         let _ = writeln!(out, "{indent}{keyword}{target} = null");
-        let _ = writeln!(out, "{indent}if (typeof {value} === \"{kind}\") {{");
+        let _ = writeln!(out, "{indent}if ({}) {{", has_value(value, kind));
         // What the block evaluates, it may not: a later read evaluates it
         // again behind its flag.
         let before = self.evaluated.clone();
@@ -522,6 +524,23 @@ impl Writer<'_> {
                 OptionName::RoundingIncrement => {
                     self.services.helpers.insert(Helper::IncrementOption);
                     format!("incrementOption({value}, {slot}, context)")
+                }
+                OptionName::Currency => {
+                    self.services.helpers.insert(Helper::CurrencyOption);
+                    format!("currencyOption({value}, {slot}, context)")
+                }
+                OptionName::CurrencySign => {
+                    self.keyword_option(&value, &CurrencySign::ALL.map(CurrencySign::as_str), &slot)
+                }
+                OptionName::CurrencyDisplay => self.keyword_option(
+                    &value,
+                    &CurrencyDisplay::ALL.map(CurrencyDisplay::as_str),
+                    &slot,
+                ),
+                OptionName::FractionDigits => {
+                    self.services.helpers.insert(Helper::DigitsOption);
+                    self.services.helpers.insert(Helper::FractionOption);
+                    format!("fractionOption({value}, {slot}, context)")
                 }
                 OptionName::UseGrouping => {
                     self.services.helpers.insert(Helper::GroupingOption);
@@ -603,6 +622,13 @@ impl Writer<'_> {
                 self.services.helpers.insert(Helper::Integer);
                 format!("integer({value}, {slot}, context)")
             }
+            Format::Number(NumberFormat {
+                function: Function::Currency,
+                ..
+            }) => {
+                self.services.helpers.insert(Helper::Priced);
+                format!("priced({value}, {slot}, context)")
+            }
         }
     }
 
@@ -654,8 +680,9 @@ impl Writer<'_> {
             }
             let index = self.resolved;
             self.resolved += 1;
-            let kind = match placeholder.format {
+            let kind = match &placeholder.format {
                 Formatting::Text => "string",
+                Formatting::Number(format) if format.function == Function::Currency => "currency",
                 _ => "number",
             };
             let _ = writeln!(out, "{indent}const x{index} = {value}");
@@ -699,6 +726,20 @@ impl Writer<'_> {
             }
             None => format!("\"{isolate}\""),
         };
+        if let Formatting::Number(format) = &placeholder.format {
+            if format.function == Function::Currency {
+                // An amount's currency, or one a call gives, is known only
+                // at run time, so a currency always takes its service from
+                // a family.
+                self.services.helpers.insert(Helper::Money);
+                let formats = self.services.number_families(self.locale, format);
+                let options = options.as_deref().unwrap_or("null");
+                let priced = format.options.currency.is_some();
+                return format!(
+                    "{opening} + money({formats}, {value}, {options}, {priced}, {slot}, {fallback}, context) + \"\\u2069\""
+                );
+            }
+        }
         if let (Some(options), Formatting::Number(format)) = (&options, &placeholder.format) {
             self.services.helpers.insert(Helper::NumberWith);
             let formats = self.services.number_families(self.locale, format);
@@ -809,6 +850,14 @@ enum Helper {
     IncrementOption,
     /// `:offset` shifts a value.
     Offset,
+    /// A call gives `currency` a value.
+    CurrencyOption,
+    /// A call gives `fractionDigits` a value.
+    FractionOption,
+    /// A declaration applies `:currency`.
+    Priced,
+    /// A placeholder formats a currency.
+    Money,
     /// A call gives `u:id` a value.
     IdOption,
     /// A selector matches text keys.
@@ -846,6 +895,10 @@ impl Helper {
             Self::GroupingOption => GROUPING_OPTION,
             Self::IncrementOption => INCREMENT_OPTION,
             Self::Offset => OFFSET,
+            Self::CurrencyOption => CURRENCY_OPTION,
+            Self::FractionOption => FRACTION_OPTION,
+            Self::Priced => PRICED,
+            Self::Money => MONEY,
             Self::IdOption => ID_OPTION,
             Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
@@ -897,6 +950,17 @@ fn flagged(prepared: &Prepared) -> Vec<bool> {
         read_by(&declaration.runtime, &mut pending);
     }
     flagged
+}
+
+/// The condition that `value`, the operand of an expression, has a value
+/// of `kind`: `string` or `number`, or for `currency` a number or an
+/// amount.
+fn has_value(value: &str, kind: &str) -> String {
+    if kind == "currency" {
+        format!("(typeof {value} === \"number\" || ({value} !== null && typeof {value} === \"object\"))")
+    } else {
+        format!("typeof {value} === \"{kind}\"")
+    }
 }
 
 /// The amount `:offset` adds as written in `format`, or `null` when a call
@@ -1087,6 +1151,16 @@ function keyOf(locale, options) {
   return key
 }
 function normalized(options) {
+  if (options.fractionDigits !== undefined) {
+    if (options.fractionDigits === \"auto\") {
+      delete options.minimumFractionDigits
+      delete options.maximumFractionDigits
+    } else {
+      options.minimumFractionDigits = options.fractionDigits
+      options.maximumFractionDigits = options.fractionDigits
+    }
+    delete options.fractionDigits
+  }
   if (
     options.maximumFractionDigits === undefined &&
     (options.style === \"percent\" ||
@@ -1588,6 +1662,92 @@ const OFFSET: &str = "function offset(value, options, delta) {
 }
 ";
 
+/// `currency` a call gives: three ASCII letters, given back in capitals.
+/// Anything else is a bad option, and ignored. Only the indexes the string
+/// has are read.
+const CURRENCY_OPTION: &str = "function currencyOption(value, slot, context) {
+  if (typeof value === \"string\" && value.length === 3) {
+    const lower = \"abcdefghijklmnopqrstuvwxyz\"
+    const upper = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ\"
+    let code = \"\"
+    for (let at = 0; at < 3; at += 1) {
+      for (let letter = 0; letter < 26; letter += 1) {
+        if (value[at] === lower[letter] || value[at] === upper[letter]) {
+          code += upper[letter]
+        }
+      }
+    }
+    if (code.length === 3) {
+      return code
+    }
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// `fractionDigits` a call gives: `auto`, or a digit size option from 0 to
+/// 99. Anything else is a bad option, and ignored.
+const FRACTION_OPTION: &str = "function fractionOption(value, slot, context) {
+  return value === \"auto\" ? value : digitsOption(value, 0, 99, slot, context)
+}
+";
+
+/// The value of a declaration that applies `:currency`: an amount the
+/// binding gave, or a number, which the currency an option names prices.
+/// Anything else is a bad operand.
+const PRICED: &str = "function priced(value, slot, context) {
+  if (value === undefined || typeof value === \"number\" || (value !== null && typeof value === \"object\")) {
+    return value
+  }
+  context.fail(\"bad-operand\", slot)
+  return undefined
+}
+";
+
+/// A currency as a placeholder: an amount, in its own currency, or a
+/// number, in the currency the message writes (`priced`) or a call gives,
+/// formatted with `formats`, a family of currency formats. A number without
+/// a currency is a bad operand. Options a call gave that the platform
+/// refuses together are a bad option, and the value is formatted without
+/// them.
+const MONEY: &str = "function money(formats, value, options, priced, slot, fallback, context) {
+  let amount = value
+  let given = options
+  if (value !== null && typeof value === \"object\") {
+    amount = value.value
+    given = { __proto__: null }
+    if (options !== null) {
+      for (const name in options) {
+        given[name] = options[name]
+      }
+    }
+    given.currency = value.currency
+  } else if (
+    typeof value === \"number\" &&
+    !priced &&
+    (options === null || options.currency === undefined)
+  ) {
+    context.fail(\"bad-operand\", slot)
+    return fallback
+  }
+  if (typeof amount === \"number\") {
+    let format = formats(given)
+    if (format === undefined && options !== null) {
+      context.fail(\"bad-option\", slot)
+      format = formats(given === options ? null : { __proto__: null, currency: given.currency })
+    }
+    if (format !== undefined) {
+      return format(amount, slot, context)
+    }
+    context.fail(\"unsupported-operation\", slot)
+  } else if (value !== undefined) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
 /// `u:id` a call gives: text or a number, which plain text does not show.
 /// Anything else is a bad option, and ignored.
 const ID_OPTION: &str = "function idOption(value, slot, context) {
@@ -1755,16 +1915,19 @@ fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
         }
     };
     digits("minimumIntegerDigits", options.minimum_integer_digits);
-    digits("minimumFractionDigits", options.minimum_fraction_digits);
-    digits(
-        "maximumFractionDigits",
-        match format.function {
-            Function::Number | Function::Percent | Function::Offset => {
-                options.maximum_fraction_digits
-            }
-            Function::Integer => Some(0),
-        },
-    );
+    // `fractionDigits` of `:currency` sets both, or leaves both to the
+    // currency for `auto`.
+    let (minimum, maximum) = match (format.function, options.fraction_digits) {
+        (Function::Integer, _) => (options.minimum_fraction_digits, Some(0)),
+        (Function::Currency, Some(FractionDigits::Digits(digits))) => (Some(digits), Some(digits)),
+        (Function::Currency, Some(FractionDigits::Auto)) => (None, None),
+        _ => (
+            options.minimum_fraction_digits,
+            options.maximum_fraction_digits,
+        ),
+    };
+    digits("minimumFractionDigits", minimum);
+    digits("maximumFractionDigits", maximum);
     digits(
         "minimumSignificantDigits",
         options.minimum_significant_digits,
@@ -1798,8 +1961,21 @@ fn rounding_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
 /// The options of `Intl.NumberFormat` for `format`.
 fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
-    if format.function == Function::Percent {
-        out.push(("style", quote("percent")));
+    match format.function {
+        Function::Percent => out.push(("style", quote("percent"))),
+        Function::Currency => {
+            out.push(("style", quote("currency")));
+            if let Some(currency) = &format.options.currency {
+                out.push(("currency", quote(currency)));
+            }
+            if let Some(sign) = format.options.currency_sign {
+                out.push(("currencySign", quote(sign.as_str())));
+            }
+            if let Some(display) = format.options.currency_display {
+                out.push(("currencyDisplay", quote(display.as_str())));
+            }
+        }
+        Function::Number | Function::Integer | Function::Offset => {}
     }
     out.extend(digit_options(format));
     if let Some(grouping) = format.options.use_grouping {
@@ -2138,6 +2314,10 @@ mod tests {
             rounding_increment: Some(25),
             rounding_mode: Some(RoundingMode::HalfEven),
             offset: None,
+            currency: None,
+            currency_sign: None,
+            currency_display: None,
+            fraction_digits: None,
         });
         assert_eq!(
             arguments("en", &number_format_options(&format)),

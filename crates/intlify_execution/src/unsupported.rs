@@ -41,6 +41,17 @@ pub enum Unsupported {
     IncrementWith(String),
     /// `:offset` does not take exactly one of `add` and `subtract`.
     Offset,
+    /// `:currency` sets a currency on a parameter the source takes as an
+    /// amount, which carries its own.
+    CurrencyOverride(String),
+    /// `:currency` formats a number, a parameter or a literal, without a
+    /// currency.
+    NoCurrency(String),
+    /// A selector is formatted with `:currency`, which does not select.
+    CurrencySelector(String),
+    /// A function other than `:currency` formats a parameter the source
+    /// takes as an amount.
+    AmountParameter(String),
     /// `:string` annotates a value that resolved through a numeric function,
     /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
@@ -91,13 +102,29 @@ impl fmt::Display for Unsupported {
             Self::Offset => f.write_str(
                 "the function :offset takes exactly one of the options add and subtract",
             ),
+            Self::CurrencyOverride(name) => write!(
+                f,
+                "${name} is an amount, which carries its own currency, so :currency cannot set one"
+            ),
+            Self::NoCurrency(operand) => write!(
+                f,
+                "{operand} is a number, which :currency formats only with the option currency"
+            ),
+            Self::AmountParameter(name) => write!(
+                f,
+                "the source message formats ${name} as an amount, so only :currency can format it"
+            ),
+            Self::CurrencySelector(name) => write!(
+                f,
+                "the selector ${name} is formatted with :currency, which does not select"
+            ),
             Self::IncrementWith(conflict) => write!(
                 f,
                 "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with {conflict}"
             ),
             Self::Reannotated(name) => write!(
                 f,
-                "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"
+                "${name} already resolved through another kind of function; :string, :currency, and the other numeric functions do not annotate each other's values"
             ),
             Self::Ordinal(name) => write!(
                 f,
@@ -176,7 +203,31 @@ mod tests {
             ),
             (
                 Unsupported::Reannotated("count".to_owned()),
-                "$count already resolved through another kind of function; :string and the numeric functions do not annotate each other's values",
+                "$count already resolved through another kind of function; :string, :currency, and the other numeric functions do not annotate each other's values",
+            ),
+            (
+                Unsupported::Offset,
+                "the function :offset takes exactly one of the options add and subtract",
+            ),
+            (
+                Unsupported::CurrencyOverride("price".to_owned()),
+                "$price is an amount, which carries its own currency, so :currency cannot set one",
+            ),
+            (
+                Unsupported::NoCurrency("|42|".to_owned()),
+                "|42| is a number, which :currency formats only with the option currency",
+            ),
+            (
+                Unsupported::CurrencySelector("price".to_owned()),
+                "the selector $price is formatted with :currency, which does not select",
+            ),
+            (
+                Unsupported::AmountParameter("price".to_owned()),
+                "the source message formats $price as an amount, so only :currency can format it",
+            ),
+            (
+                Unsupported::IncrementWith("maximumSignificantDigits".to_owned()),
+                "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with maximumSignificantDigits",
             ),
             (
                 Unsupported::Ordinal("rank".to_owned()),

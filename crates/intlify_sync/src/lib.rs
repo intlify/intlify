@@ -129,6 +129,8 @@ pub enum ParameterKind {
     /// A string or a finite number.
     #[serde(rename = "text-or-number")]
     TextOrNumber,
+    /// An amount of money: a finite number with its currency.
+    Amount,
 }
 
 impl From<Kind> for ParameterKind {
@@ -137,6 +139,7 @@ impl From<Kind> for ParameterKind {
             Kind::Text => Self::Text,
             Kind::Number => Self::Number,
             Kind::TextOrNumber => Self::TextOrNumber,
+            Kind::Amount => Self::Amount,
         }
     }
 }
@@ -147,6 +150,7 @@ impl From<ParameterKind> for Kind {
             ParameterKind::Text => Self::Text,
             ParameterKind::Number => Self::Number,
             ParameterKind::TextOrNumber => Self::TextOrNumber,
+            ParameterKind::Amount => Self::Amount,
         }
     }
 }
@@ -873,7 +877,7 @@ mod tests {
 
     #[test]
     fn kinds_convert_both_ways() {
-        for kind in [Kind::Text, Kind::Number, Kind::TextOrNumber] {
+        for kind in [Kind::Text, Kind::Number, Kind::TextOrNumber, Kind::Amount] {
             assert_eq!(Kind::from(ParameterKind::from(kind)), kind);
         }
         assert_eq!(

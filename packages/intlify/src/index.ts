@@ -24,10 +24,24 @@ export interface MessageDeclaration {
 }
 
 /**
- * The values a message's `{$name}` placeholders take: a string, or a finite
- * number for a placeholder the message formats with `:number` or `:integer`.
+ * An amount of money: a finite number and its currency, a code of three
+ * letters such as `USD`.
  */
-export type MessageParameters = Readonly<Record<string, string | number>>
+export type Amount = {
+  /** The number. */
+  readonly value: number
+  /** The currency, as a code of three letters. */
+  readonly currency: string
+}
+
+/**
+ * The values a message's parameters take, as its source message fixes by
+ * the function it applies to each: a string for `:string`; a finite number
+ * for `:number`, `:integer`, `:percent`, `:offset`, and `:currency` with a
+ * currency; an {@link Amount} for `:currency` without one; and a string or
+ * a finite number for a parameter it leaves unannotated.
+ */
+export type MessageParameters = Readonly<Record<string, string | number | Amount>>
 
 /**
  * Localize UI text where it is used.
