@@ -134,6 +134,57 @@ pub fn compare_translation(
     {
         return Err(Unsupported::Ordinal(parameters[slot].clone()));
     }
+    let source_uses = |slot: usize| {
+        read_source
+            .uses
+            .iter()
+            .filter(move |used| used.slot == slot)
+    };
+    for used in &read_translation.uses {
+        let name = || parameters[used.slot].clone();
+        let function_of = || Unsupported::FunctionOf {
+            name: name(),
+            function: used.function.as_str().to_owned(),
+        };
+        if source_uses(used.slot).next().is_none() {
+            // The source leaves it unannotated or formats it as text: a
+            // translation may give it `:number` or `:integer`, with a
+            // warning, and no other numeric function.
+            if !used.plain() {
+                return Err(function_of());
+            }
+            continue;
+        }
+        let same = source_uses(used.slot)
+            .any(|source| source.function == used.function || (source.plain() && used.plain()));
+        if !same {
+            return Err(function_of());
+        }
+        if matches!(used.function, Function::Offset | Function::Currency)
+            && !source_uses(used.slot)
+                .any(|source| source.function == used.function && source.meaning == used.meaning)
+        {
+            return Err(Unsupported::MeaningOption {
+                name: name(),
+                option: if used.function == Function::Offset {
+                    "add or subtract".to_owned()
+                } else {
+                    "currency".to_owned()
+                },
+            });
+        }
+    }
+    for &slot in &read_translation.raw {
+        let mut uses = source_uses(slot).peekable();
+        if let Some(first) = uses.peek().copied() {
+            if !source_uses(slot).any(Use::plain) {
+                return Err(Unsupported::Unannotated {
+                    name: parameters[slot].clone(),
+                    function: first.function.as_str().to_owned(),
+                });
+            }
+        }
+    }
     Ok(read_translation
         .numbers
         .iter()
@@ -215,6 +266,57 @@ struct Reader<'m> {
     /// The slot each selector on a parameter selects on, and whether by
     /// ordinal rules.
     selections: Vec<(usize, bool)>,
+    /// Each numeric function the message applies to a parameter.
+    uses: Vec<Use>,
+    /// The slots a placeholder reads without a function.
+    raw: BTreeSet<usize>,
+}
+
+/// A numeric function a message applies to a parameter, with the options
+/// that fix what its value means as written: `add=1` or `subtract=$n` of
+/// `:offset`, and `currency=USD` or `currency=$code` of `:currency`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Use {
+    slot: usize,
+    function: Function,
+    meaning: Vec<String>,
+}
+
+impl Use {
+    /// Whether the function is one of the two that format a plain number,
+    /// which a translation may use in place of each other.
+    const fn plain(&self) -> bool {
+        matches!(self.function, Function::Number | Function::Integer)
+    }
+}
+
+/// The options among `options` that fix what a value means: a literal by
+/// its value, as is a variable that only renames one, and any other
+/// variable by its name.
+fn meaning_of(
+    options: &[intlify_authoring::Opt],
+    renamed: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let mut meaning: Vec<String> = options
+        .iter()
+        .filter(|option| matches!(option.name.as_str(), "add" | "subtract" | "currency"))
+        .map(|option| {
+            let value = match &option.value {
+                Value::Literal(literal) => Some(literal.value.clone()),
+                Value::Variable(variable) => renamed(&variable.name),
+            };
+            match (value, &option.value) {
+                (Some(value), _) if option.name == "currency" => {
+                    format!("currency={}", value.to_ascii_uppercase())
+                }
+                (Some(value), _) => format!("{}={value}", option.name),
+                (None, Value::Variable(variable)) => format!("{}=${}", option.name, variable.name),
+                (None, Value::Literal(_)) => unreachable!("a literal has a value"),
+            }
+        })
+        .collect();
+    meaning.sort();
+    meaning
 }
 
 impl<'m> Reader<'m> {
@@ -230,6 +332,8 @@ impl<'m> Reader<'m> {
             amounts: BTreeSet::new(),
             ordinals: BTreeSet::new(),
             selections: Vec::new(),
+            uses: Vec::new(),
+            raw: BTreeSet::new(),
         }
     }
 
@@ -561,6 +665,18 @@ impl<'m> Reader<'m> {
         if options.select == Select::Ordinal && select == SelectFrom::Literal {
             self.ordinals.extend(binding.slot);
         }
+        if let Some(slot) = binding.slot {
+            let meaning = meaning_of(&function.options, |name| {
+                self.declared
+                    .get(name)
+                    .and_then(|bound| bound.literal.clone())
+            });
+            self.uses.push(Use {
+                slot,
+                function: numeric,
+                meaning,
+            });
+        }
         let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
         Ok(Applied {
             format: Format::Number(NumberFormat {
@@ -700,6 +816,9 @@ impl<'m> Reader<'m> {
             applied,
         } = expression;
         let annotated = applied.is_some();
+        if !annotated && binding.format.is_none() && binding.literal.is_none() {
+            self.raw.extend(binding.slot);
+        }
         let (format, isolation, runtime) = match applied {
             Some(applied) => (
                 Some(applied.format),
@@ -1863,6 +1982,126 @@ mod tests {
             compared(
                 ".input {$n :number}\n.match $n\none {{one}}\n* {{many}}",
                 ".input {$n :number select=exact}\n.match $n\n1 {{一つ}}\n* {{たくさん}}"
+            ),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn a_translation_formats_a_parameter_with_the_sources_function() {
+        // `:number` and `:integer` take each other's place.
+        assert_eq!(
+            compared("{$n :integer} left", "{$n :number} 残り"),
+            Ok(vec![])
+        );
+        for (source, candidate, function) in [
+            ("{$share :percent}", "{$share :number}", "number"),
+            ("{$n :number} left", "{$n :percent} 残り", "percent"),
+            ("{$n :number} left", "{$n :offset add=1} 残り", "offset"),
+            ("Used by {$name}", "{$name :percent}", "percent"),
+        ] {
+            assert_eq!(
+                compared(source, candidate),
+                Err(Unsupported::FunctionOf {
+                    name: source
+                        .split('$')
+                        .nth(1)
+                        .unwrap()
+                        .split([' ', '}'])
+                        .next()
+                        .unwrap()
+                        .to_owned(),
+                    function: function.to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
+        // A value read through a declaration that applies the function is
+        // fine; one read without it is not.
+        assert_eq!(
+            compared(
+                "{$share :percent}",
+                ".local $p = {$share :percent}\n{{{$p} です}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared("{$share :percent}", "{$share} です"),
+            Err(Unsupported::Unannotated {
+                name: "share".to_owned(),
+                function: "percent".to_owned(),
+            })
+        );
+        // A plain number may stay unannotated when the source also uses
+        // `:offset` on it.
+        assert_eq!(
+            compared(
+                ".input {$n :integer}\n.local $o = {$n :offset subtract=1}\n{{{$n} {$o}}}",
+                "{$n} 件"
+            ),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn a_translation_keeps_the_options_that_fix_what_a_value_means() {
+        let offset = ".local $o = {$n :offset subtract=1}\n{{{$o} others}}";
+        assert_eq!(
+            compared(
+                offset,
+                ".local $o = {$n :offset subtract=1}\n{{ほか{$o}人}}"
+            ),
+            Ok(vec![])
+        );
+        for candidate in [
+            ".local $o = {$n :offset subtract=2}\n{{ほか{$o}人}}",
+            ".local $o = {$n :offset add=1}\n{{ほか{$o}人}}",
+        ] {
+            assert_eq!(
+                compared(offset, candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "add or subtract".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
+        assert_eq!(
+            compared("{$n :currency currency=usd}", "{$n :currency currency=USD}"),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                "{$n :currency currency=$code}",
+                "{$n :currency currency=$code}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                "{$n :currency currency=USD}",
+                ".local $c = {|usd|}\n{{{$n :currency currency=$c}}}"
+            ),
+            Ok(vec![])
+        );
+        for candidate in [
+            "{$n :currency currency=EUR}",
+            ".local $c = {|EUR|}\n{{{$n :currency currency=$c}}}",
+        ] {
+            assert_eq!(
+                compared("{$n :currency currency=USD}", candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "currency".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
+        // An amount carries its currency, which neither writes.
+        assert_eq!(
+            compared(
+                "{$price :currency}",
+                "{$price :currency currencyDisplay=code}"
             ),
             Ok(vec![])
         );

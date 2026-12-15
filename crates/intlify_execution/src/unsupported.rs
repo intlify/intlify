@@ -52,6 +52,30 @@ pub enum Unsupported {
     /// A function other than `:currency` formats a parameter the source
     /// takes as an amount.
     AmountParameter(String),
+    /// A translation applies a function to a parameter that the source
+    /// does not apply to it.
+    FunctionOf {
+        /// The parameter.
+        name: String,
+        /// The function, without the colon.
+        function: String,
+    },
+    /// A translation formats a parameter without the function the source
+    /// formats it with.
+    Unannotated {
+        /// The parameter.
+        name: String,
+        /// The source's function, without the colon.
+        function: String,
+    },
+    /// A translation writes an option that fixes what a value means
+    /// differently from the source.
+    MeaningOption {
+        /// The parameter.
+        name: String,
+        /// The option, such as `add or subtract`.
+        option: String,
+    },
     /// `:string` annotates a value that resolved through a numeric function,
     /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
@@ -109,6 +133,18 @@ impl fmt::Display for Unsupported {
             Self::NoCurrency(operand) => write!(
                 f,
                 "{operand} is a number, which :currency formats only with the option currency"
+            ),
+            Self::FunctionOf { name, function } => write!(
+                f,
+                "the translation formats ${name} with :{function}, which the source does not apply to it"
+            ),
+            Self::Unannotated { name, function } => write!(
+                f,
+                "the translation formats ${name} without :{function}, which the source formats it with"
+            ),
+            Self::MeaningOption { name, option } => write!(
+                f,
+                "the translation writes the {option} of ${name} differently from the source, which fixes what its value means"
             ),
             Self::AmountParameter(name) => write!(
                 f,
@@ -220,6 +256,27 @@ mod tests {
             (
                 Unsupported::CurrencySelector("price".to_owned()),
                 "the selector $price is formatted with :currency, which does not select",
+            ),
+            (
+                Unsupported::FunctionOf {
+                    name: "share".to_owned(),
+                    function: "number".to_owned(),
+                },
+                "the translation formats $share with :number, which the source does not apply to it",
+            ),
+            (
+                Unsupported::Unannotated {
+                    name: "share".to_owned(),
+                    function: "percent".to_owned(),
+                },
+                "the translation formats $share without :percent, which the source formats it with",
+            ),
+            (
+                Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "currency".to_owned(),
+                },
+                "the translation writes the currency of $n differently from the source, which fixes what its value means",
             ),
             (
                 Unsupported::AmountParameter("price".to_owned()),
