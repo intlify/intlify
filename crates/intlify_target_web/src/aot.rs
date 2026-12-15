@@ -51,9 +51,9 @@ use std::fmt::Write as _;
 
 use intlify_execution::{
     Body, CurrencyDisplay, CurrencySign, DateFields, DateFunction, DateLength, DateTimeFormat,
-    Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Offset, Operand,
-    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
-    Select, TimePrecision, TrailingZeroDisplay,
+    Format, Formatting, Function, Grouping, Isolation, Key, Literal, MarkupValue, NumberFormat,
+    Offset, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority,
+    RuntimeOptions, Select, TimePrecision, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -165,7 +165,7 @@ fn uses_services(prepared: &Prepared) -> bool {
     let formats = |parts: &[Part]| {
         parts.iter().any(|part| match part {
             Part::Placeholder(placeholder) => placeholder.format != Formatting::Text,
-            Part::Text(_) => false,
+            Part::Text(_) | Part::Markup(_) => false,
         })
     };
     match &prepared.body {
@@ -889,26 +889,51 @@ impl Writer<'_> {
         let mut pending: Vec<String> = Vec::new();
         let mut pending_placeholder = false;
         let mut started = false;
+        // What is written so far, before a declaration first read here is
+        // evaluated, so failures are recorded in reading order.
+        let flush = |pending: &mut Vec<String>, started: &mut bool, out: &mut String| {
+            let assign = if *started {
+                "written +="
+            } else {
+                "let written ="
+            };
+            let _ = writeln!(out, "{indent}{assign} {}", pending.join(" + "));
+            *started = true;
+            pending.clear();
+        };
         for part in parts {
             match part {
                 Part::Text(text) => pending.push(quote(text)),
                 Part::Placeholder(placeholder) => {
                     if self.evaluates(placeholder.operand) || Self::resolves(placeholder) {
                         if pending_placeholder {
-                            let assign = if started {
-                                "written +="
-                            } else {
-                                "let written ="
-                            };
-                            let _ = writeln!(out, "{indent}{assign} {}", pending.join(" + "));
-                            started = true;
-                            pending.clear();
+                            flush(&mut pending, &mut started, out);
                         }
                         self.evaluate(placeholder.operand, indent, out);
                     }
                     let expression = self.placeholder(placeholder, indent, out);
                     pending.push(expression);
                     pending_placeholder = true;
+                }
+                // Text output shows no markup, but its variable options
+                // resolve as they do in parts output, failing alike.
+                Part::Markup(markup) => {
+                    for option in &markup.options {
+                        let MarkupValue::Variable(operand) = option.value else {
+                            continue;
+                        };
+                        if self.evaluates(operand) {
+                            if pending_placeholder {
+                                flush(&mut pending, &mut started, out);
+                            }
+                            self.evaluate(operand, indent, out);
+                        }
+                        self.services.helpers.insert(Helper::Unmarked);
+                        let slot = slot_of(self.prepared, operand);
+                        let value = self.read(operand);
+                        pending.push(format!("unmarked({value}, {slot}, context)"));
+                        pending_placeholder = true;
+                    }
                 }
             }
         }
@@ -965,6 +990,8 @@ enum Helper {
     Priced,
     /// A placeholder formats a currency.
     Money,
+    /// A variable option of markup in text output.
+    Unmarked,
     /// A call gives `timeZone` a value.
     ZoneOption,
     /// A call gives `hour12` a value.
@@ -1020,6 +1047,7 @@ impl Helper {
             Self::FractionOption => FRACTION_OPTION,
             Self::Priced => PRICED,
             Self::Money => MONEY,
+            Self::Unmarked => UNMARKED,
             Self::ZoneOption => ZONE_OPTION,
             Self::Hour12Option => HOUR12_OPTION,
             Self::CalendarOption => CALENDAR_OPTION,
@@ -2000,6 +2028,17 @@ const MONEY: &str = "function money(formats, value, options, priced, slot, fallb
     context.fail(\"bad-operand\", slot)
   }
   return fallback
+}
+";
+
+/// A variable option of markup in text output, which shows no markup: a
+/// value that is neither text nor a number, `undefined` included, is a bad
+/// option, as MF2 resolves markup.
+const UNMARKED: &str = "function unmarked(value, slot, context) {
+  if (typeof value !== \"string\" && typeof value !== \"number\") {
+    context.fail(\"bad-option\", slot)
+  }
+  return \"\"
 }
 ";
 

@@ -131,8 +131,16 @@ pub enum Unsupported {
     DateLiteral(String),
     /// A placeholder has no operand.
     NoOperand,
-    /// The message holds markup.
-    Markup(String),
+    /// Markup, named here, has a `u:dir` option, which MF2 makes a bad
+    /// option of markup whatever its value.
+    MarkupDirection(String),
+    /// A variant of a translation, whose markup is written here, has markup
+    /// that no variant of the source has: other names, forms, or options,
+    /// or another number of them.
+    MarkupMismatch(String),
+    /// The open and close markup of a variant do not nest, which a message
+    /// assembled into DOM nodes needs.
+    MarkupUnnested,
     /// A placeholder names a variable that is neither declared nor one of the
     /// message's parameters.
     UnknownVariable(String),
@@ -264,7 +272,22 @@ impl fmt::Display for Unsupported {
                 "the literal |{literal}| is not a date or a date and time that exists as MF2 writes one, such as 2026-12-14 or 2026-12-14T09:30:00"
             ),
             Self::NoOperand => f.write_str("placeholders without an operand are not supported yet"),
-            Self::Markup(name) => write!(f, "the markup {{#{name}}} is not supported yet"),
+            Self::MarkupDirection(name) => write!(
+                f,
+                "the markup {{#{name}}} has a u:dir option, which MF2 makes a bad option of markup"
+            ),
+            Self::MarkupMismatch(markup) if markup.is_empty() => write!(
+                f,
+                "a variant has no markup, while every variant of the source message has some"
+            ),
+            Self::MarkupMismatch(markup) => write!(
+                f,
+                "a variant has the markup {markup}, which no variant of the source message has in the same names, forms, options, and number"
+            ),
+            Self::MarkupUnnested => write!(
+                f,
+                "the open and close markup of a variant do not nest, which a message assembled into DOM nodes needs"
+            ),
             Self::UnknownVariable(name) => write!(
                 f,
                 "the placeholder {{${name}}} is not one of the message's parameters"
@@ -409,8 +432,20 @@ mod tests {
                 "placeholders without an operand are not supported yet",
             ),
             (
-                Unsupported::Markup("b".to_owned()),
-                "the markup {#b} is not supported yet",
+                Unsupported::MarkupDirection("b".to_owned()),
+                "the markup {#b} has a u:dir option, which MF2 makes a bad option of markup",
+            ),
+            (
+                Unsupported::MarkupMismatch("{#b} {/b}".to_owned()),
+                "a variant has the markup {#b} {/b}, which no variant of the source message has in the same names, forms, options, and number",
+            ),
+            (
+                Unsupported::MarkupMismatch(String::new()),
+                "a variant has no markup, while every variant of the source message has some",
+            ),
+            (
+                Unsupported::MarkupUnnested,
+                "the open and close markup of a variant do not nest, which a message assembled into DOM nodes needs",
             ),
             (
                 Unsupported::UnknownVariable("from".to_owned()),

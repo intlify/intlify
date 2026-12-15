@@ -855,7 +855,7 @@ mod tests {
             ),
             (
                 "メッセージが {#b}{$count}{/b} 件あります",
-                Unsupported::Markup("b".to_owned()),
+                Unsupported::MarkupMismatch("{#b} {/b}".to_owned()),
             ),
         ] {
             assert_eq!(

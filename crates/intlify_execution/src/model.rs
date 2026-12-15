@@ -441,6 +441,50 @@ pub enum Part {
     Text(String),
     /// A placeholder, whose value is formatted into the text.
     Placeholder(Placeholder),
+    /// Markup, which text output omits and parts output lists.
+    Markup(Markup),
+}
+
+/// A markup part: its form, its name, and the options it resolves, `u:id`
+/// left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Markup {
+    /// Open, close, or standalone.
+    pub form: MarkupForm,
+    /// The name, as the message writes it.
+    pub name: String,
+    /// The options, in source order.
+    pub options: Vec<MarkupOption>,
+}
+
+/// Which side of a markup pair a part is, or a standalone markup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkupForm {
+    /// `{#name}`.
+    Open,
+    /// `{/name}`.
+    Close,
+    /// `{#name/}`.
+    Standalone,
+}
+
+/// One option of markup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkupOption {
+    /// The option's name.
+    pub name: String,
+    /// Its value.
+    pub value: MarkupValue,
+}
+
+/// The value of a markup option: a literal, which is text, or what a
+/// variable reads, whose value has to be text or a number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkupValue {
+    /// A literal, as text.
+    Literal(String),
+    /// A parameter or a declaration, read when the markup resolves.
+    Variable(Operand),
 }
 
 /// A placeholder: an expression whose value is formatted into the text.

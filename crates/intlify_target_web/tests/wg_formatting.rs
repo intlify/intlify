@@ -102,10 +102,9 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 180),
+    ("runs", 198),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 230),
-    ("later: markup", 19),
+    ("the build stops, as expected", 231),
     ("not run: the corpus's test functions", 25),
     (
         "not run: expects a number left unisolated, whose direction Intlify does not determine",
@@ -295,7 +294,6 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
             _ => None,
         },
         Unsupported::Option { option, .. } if option.starts_with("u:") => Some("later: u: options"),
-        Unsupported::Markup(_) => Some("later: markup"),
         _ => None,
     }
 }
