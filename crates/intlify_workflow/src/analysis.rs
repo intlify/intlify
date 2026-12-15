@@ -29,6 +29,10 @@ use crate::sources::CapturedUnit;
 /// The package whose root entry exports the authoring intrinsics.
 pub const INTRINSICS_MODULE: &str = "intlify";
 
+/// The package entry that exports the intrinsic assembling a message into
+/// DOM nodes.
+pub const DOM_INTRINSICS_MODULE: &str = "intlify/dom";
+
 /// The one surface class every declaration falls under.
 pub const SURFACE_CLASS: &str = "ui";
 
@@ -93,16 +97,17 @@ pub fn context_for(config: &ProjectConfig) -> Result<TestContext, AnalysisFailur
     .map_err(|_| AnalysisFailure::Context)
 }
 
-/// The profile that recognizes the intrinsics imported from the package and
-/// text assigned to receivers found through `document`.
+/// The profile that recognizes the intrinsics imported from the package's
+/// two entries and text assigned to receivers found through `document`.
 pub fn profile() -> JsAuthoringProfile {
     JsAuthoringProfile::new()
         .with_bindings([
             IntrinsicBinding::new(INTRINSICS_MODULE, "intent", Intrinsic::Intent),
             IntrinsicBinding::new(INTRINSICS_MODULE, "mf2", Intrinsic::Mf2),
             IntrinsicBinding::new(INTRINSICS_MODULE, "noIntent", Intrinsic::NoIntent),
+            IntrinsicBinding::new(DOM_INTRINSICS_MODULE, "intentNodes", Intrinsic::IntentNodes),
         ])
-        .expect("three intrinsics from one module are a consistent set")
+        .expect("four intrinsics from two modules are a consistent set")
         .with_dom_globals([DomGlobal::Document])
 }
 
