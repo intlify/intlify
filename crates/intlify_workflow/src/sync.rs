@@ -70,7 +70,7 @@ pub fn sync(config: &ProjectConfig) -> Result<usize, SyncError> {
 
 /// Validate the filled work set into the Store, select every translation at
 /// once, remove the file, and return how many translations were selected.
-pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
+pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
     let messages = source_messages(config).map_err(SyncError::Build)?;
     let mut store = read_store(config).map_err(SyncError::Store)?;
     let current = derive_work_set(
@@ -81,9 +81,9 @@ pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
     );
     let path = work_set_path(&config.root);
     let filled = read_filled(&path).map_err(SyncError::Sync)?;
-    let translations = answer(&config.owner, &current, &filled).map_err(SyncError::Sync)?;
-    let count = translations.len();
-    store.select(translations);
+    let answered = answer(&config.owner, &current, &filled).map_err(SyncError::Sync)?;
+    let count = answered.translations.len();
+    store.select(answered.translations);
     let locales: Vec<String> = config
         .requested_locales
         .iter()
@@ -94,7 +94,24 @@ pub fn import(config: &ProjectConfig) -> Result<usize, SyncError> {
         .write(&store_dir(&config.root), &locales)
         .map_err(SyncError::Store)?;
     export(&path, &[]).map_err(SyncError::Sync)?;
-    Ok(count)
+    Ok(Imported {
+        count,
+        warnings: answered
+            .warnings
+            .iter()
+            .map(|(subject, warning)| format!("{subject}: {warning}"))
+            .collect(),
+    })
+}
+
+/// What an import selected: how many translations, and a line for each
+/// that asks something of a call its source does not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Imported {
+    /// How many translations were selected.
+    pub count: usize,
+    /// One line for each warning, naming its item.
+    pub warnings: Vec<String>,
 }
 
 /// The project's Store, under its owner and requested locales.

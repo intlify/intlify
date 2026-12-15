@@ -24,7 +24,9 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
     MessageIntentBody, PreviousUpdate, RetainedSources,
 };
-use intlify_execution::{prepare as prepare_message, source_kinds, Kind, Unsupported};
+use intlify_execution::{
+    compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
+};
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
@@ -100,7 +102,7 @@ pub enum BuildFailure {
     /// A message is outside the execution profile.
     Unsupported(Box<UnsupportedMessage>),
     /// A use chooses among messages that take one of its parameters as
-    /// different kinds, so no value it passes fits every one of them.
+    /// different kinds, so a value one of them takes may fail in another.
     MixedKinds(Box<MixedKinds>),
     /// A module could not be lowered.
     Lowering(String, LoweringFailure),
@@ -142,6 +144,8 @@ pub struct MixedKinds {
     pub place: Place,
     /// The parameter.
     pub parameter: String,
+    /// The kinds two of the messages take it as.
+    pub kinds: [Kind; 2],
 }
 
 /// A declaration the registry does not establish.
@@ -230,7 +234,7 @@ impl fmt::Display for BuildFailure {
                     .map_or_else(|| message.intent_id.clone(), ToString::to_string);
                 write!(
                     f,
-                    "a message cannot be built:\n  {at}  in {}: it formats numbers or selects plural forms for {}, which Intl does not accept as a locale",
+                    "a message cannot be built:\n  {at}  in {}: it may format numbers or select plural forms for {}, which Intl does not accept as a locale",
                     message.locale, message.definition_locale
                 )
             }
@@ -248,8 +252,11 @@ impl fmt::Display for BuildFailure {
             },
             Self::MixedKinds(mixed) => write!(
                 f,
-                "a use cannot be built:\n  {}: ${} is a number in one message it may show and text in another; annotate it alike in each",
-                mixed.place, mixed.parameter
+                "a use cannot be built:\n  {}: ${} is {} in one message it may show and {} in another; annotate it alike in each",
+                mixed.place,
+                mixed.parameter,
+                annotated(mixed.kinds[0]),
+                annotated(mixed.kinds[1])
             ),
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
@@ -452,7 +459,7 @@ pub fn prepare_for(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
-    let warnings = warnings(&units, &analysis.diagnostics);
+    let mut warnings = warnings(&units, &analysis.diagnostics);
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -487,6 +494,12 @@ pub fn prepare_for(
     alternatives_agree(inventory, &handles, &messages, &kinds, &located)?;
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
     let modules = locale_modules(&linked, &messages, &kinds, &places)?;
+    warnings.extend(translations_agree(
+        &linked,
+        &messages,
+        &places,
+        &config.default_source_locale,
+    )?);
     let units = sites_by_unit(&units, inventory, &handles)?;
     Ok(Build {
         mode,
@@ -560,10 +573,19 @@ fn message_kinds(
         .collect()
 }
 
+/// How a source message annotates a parameter of `kind`.
+fn annotated(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Text => "annotated with :string",
+        Kind::Number => "annotated with :number or :integer",
+        Kind::TextOrNumber => "left unannotated",
+    }
+}
+
 /// Check that every use choosing among messages can pass the same values
 /// to each of them. A use already supplies the names each one requires;
-/// a parameter one message formats as a number and another shows as text
-/// would still fail in one of them, whichever the condition picks.
+/// a parameter the messages take as different kinds would take a value in
+/// one of them that fails in another, whichever the condition picks.
 fn alternatives_agree(
     inventory: &AuthoringInventory,
     handles: &BTreeMap<&Occurrence, usize>,
@@ -593,13 +615,15 @@ fn alternatives_agree(
             let Some(found) = kinds_of(alternative) else {
                 continue;
             };
-            let differs = expected
-                .iter()
-                .find(|(name, kind)| found.get(*name).is_some_and(|other| other != *kind));
-            if let Some((name, _)) = differs {
+            let differs = expected.iter().find_map(|(name, kind)| {
+                let other = *found.get(name)?;
+                (other != *kind).then_some((*name, *kind, other))
+            });
+            if let Some((name, kind, other)) = differs {
                 return Err(BuildFailure::MixedKinds(Box::new(MixedKinds {
                     place: places.of(facts.occurrence()),
-                    parameter: (*name).to_owned(),
+                    parameter: name.to_owned(),
+                    kinds: [kind, other],
                 })));
             }
         }
@@ -640,6 +664,42 @@ fn locale_modules(
         modules.insert(locale.clone(), module);
     }
     Ok(modules)
+}
+
+/// Check each selected translation against its source message, as
+/// `intlify import` does, since a Store can be edited by hand: a translation
+/// keeps the function its source applies to each parameter, the options that
+/// fix what a value means, and whether a number is an ordinal, or the build
+/// stops at the message. A numeric function on a parameter the source leaves
+/// unannotated is a warning, since a call may give the parameter text.
+fn translations_agree(
+    linked: &Linked,
+    messages: &[Message],
+    places: &BTreeMap<String, Place>,
+    source_locale: &str,
+) -> Result<Vec<Warning>, BuildFailure> {
+    let mut warnings = Vec::new();
+    for definitions in &linked.definitions {
+        for (message, definition) in messages.iter().zip(definitions) {
+            if definition.locale == source_locale {
+                continue;
+            }
+            let numeric =
+                compare_translation(&message.source, &definition.message, &message.parameters)
+                    .map_err(|reason| outside(places, message, &definition.locale, reason))?;
+            let Some(place) = places.get(&message.intent_id) else {
+                continue;
+            };
+            warnings.extend(numeric.into_iter().map(|name| Warning {
+                place: place.clone(),
+                reason: format!(
+                    "the {locale} translation formats ${name} with a numeric function, which the source leaves unannotated, so a call that gives it text fails in {locale} alone",
+                    locale = definition.locale
+                ),
+            }));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Each unit's build by its path: its bytes and the sites its lowering
@@ -933,7 +993,7 @@ mod tests {
         let module = build.locale_module("en").unwrap();
         assert!(module.contains("export const locale = \"en\""));
         assert!(module.contains(
-            "return \"Hello \" + \"\\u2068\" + text(input(slots, 0, context), 0, \"{$name}\", context) + \"\\u2069\" + \"!\""
+            "return \"Hello \" + \"\\u2068\" + shown(number0, input(slots, 0, context), 0, \"{$name}\", context) + \"\\u2069\" + \"!\""
         ));
         let save = handle_of(module, "return \"Save\"");
         let welcome = handle_of(module, "return \"Welcome\"");
@@ -1015,7 +1075,7 @@ mod tests {
         ));
         // When the greeting is outside the profile as well, that comes first:
         // translating it now would only have to be done again.
-        let (_dir, config) = with_ja(&APP.replace("Hello {$name}!", "Hello {$name :string}!"));
+        let (_dir, config) = with_ja(&APP.replace("Hello {$name}!", "Hello {$name :datetime}!"));
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
             Err(BuildFailure::Unsupported(message)) if message.locale == "en"
@@ -1060,8 +1120,47 @@ mod tests {
         assert_eq!(
             failure.to_string(),
             "a use cannot be built:\n  src/app.ts:13:23  intent(name ? greeting : count, { name }): \
-             $name is a number in one message it may show and text in another; annotate it alike in each"
+             $name is left unannotated in one message it may show and annotated with :number or \
+             :integer in another; annotate it alike in each"
         );
+    }
+
+    #[test]
+    fn a_choice_between_a_parameter_left_unannotated_and_one_formatted_as_text_stops_the_build() {
+        let app = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name}!`\nconst label = mf2`{$name :string} here`\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(name ? label : greeting, { name })",
+            );
+        let (_dir, config) = project(&app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            failure.to_string().ends_with(
+                "$name is left unannotated in one message it may show and annotated with \
+                 :string in another; annotate it alike in each"
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_choice_among_messages_that_take_a_parameter_alike_builds() {
+        // `:number` and `:integer` both take a number.
+        let app = APP
+            .replace(
+                "const greeting = mf2`Hello {$name}!`\n",
+                "const greeting = mf2`Hello {$name :number}!`\nconst count = mf2`{$name :integer} left`\n",
+            )
+            .replace(
+                "intent(greeting, { name })",
+                "intent(name ? greeting : count, { name })",
+            );
+        let (_dir, config) = project(&app);
+        assert!(prepare(&config, &BTreeMap::new()).is_ok());
     }
 
     #[test]
@@ -1298,7 +1397,10 @@ mod tests {
 
     #[test]
     fn a_number_for_a_locale_intl_refuses_stops_the_build() {
-        let app = APP.replace("intent('Welcome')", "intent('{$n :number} new', { n: 2 })");
+        // The greeting formats no number, so only the new message stops.
+        let app = APP
+            .replace("intent('Welcome')", "intent('{$n :number} new', { n: 2 })")
+            .replace("Hello {$name}!", "Hello {$name :string}!");
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         let place = failure.place().expect("the failure is placed");
@@ -1311,15 +1413,22 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.ends_with("it formats numbers or selects plural forms for x-demo, which Intl does not accept as a locale"),
+            text.ends_with("it may format numbers or select plural forms for x-demo, which Intl does not accept as a locale"),
             "{text}"
         );
         // A tag the engine has no data for is still one it accepts, and a
-        // message that formats no number needs no locale service.
+        // message that formats no number needs no locale service. A
+        // placeholder without an annotation may format a number.
         let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"en-x-demo\""), &app);
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
-        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
+        let text = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &text);
         assert!(prepare(&config, &BTreeMap::new()).is_ok());
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), APP);
+        assert!(matches!(
+            prepare(&config, &BTreeMap::new()),
+            Err(BuildFailure::Locale(_))
+        ));
     }
 
     #[test]
@@ -1360,54 +1469,54 @@ mod tests {
             .find(|message| message.parameters.len() == 2)
             .unwrap();
         assert_eq!(counted.parameters, ["count", "name"]);
-        assert_eq!(counted.kinds, [Kind::Number, Kind::Text]);
+        assert_eq!(counted.kinds, [Kind::Number, Kind::TextOrNumber]);
     }
 
     #[test]
     fn a_source_message_outside_the_profile_is_placed_where_it_is_declared() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
         let (_dir, config) = project(&app);
         let failure = source_messages(&config).unwrap_err();
         assert_eq!(failure.place().map(|place| place.line), Some(3));
         assert!(
             failure
                 .to_string()
-                .ends_with("in en: the function :string is not supported yet"),
+                .ends_with("in en: the function :datetime is not supported yet"),
             "{failure}"
         );
     }
 
     #[test]
     fn a_message_outside_the_profile_stops_the_build() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
         let (_dir, config) = project(&app);
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("string".to_owned())
+            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("datetime".to_owned())
         ));
     }
 
     #[test]
     fn a_message_outside_the_profile_is_placed_and_named() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :string}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
         let (_dir, config) = project(&app);
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
         let text = failure.to_string();
         assert!(
-            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :string}!`  in en: "),
+            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :datetime}!`  in en: "),
             "{text}"
         );
         assert!(
-            text.ends_with("in en: the function :string is not supported yet"),
+            text.ends_with("in en: the function :datetime is not supported yet"),
             "{text}"
         );
     }
 
     #[test]
     fn a_translation_is_checked_under_the_kinds_its_source_fixes() {
-        let (dir, _config) = project(APP);
+        let (dir, _config) = project(&APP.replace("Hello {$name}!", "Hello {$name :string}!"));
         let path = dir.path().join("intlify.config.json");
         fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
         let config = read_config(&path, None).unwrap();
@@ -1450,6 +1559,95 @@ mod tests {
         assert_eq!(
             message.reason,
             Unsupported::TextParameter("name".to_owned())
+        );
+    }
+
+    /// Write the Japanese Store of the project in `dir` with each of its
+    /// messages translated by `translate`, and request Japanese too.
+    fn translated_into_ja(
+        dir: &tempfile::TempDir,
+        translate: impl Fn(&SourceMessage) -> String,
+    ) -> ProjectConfig {
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let translations: Vec<serde_json::Value> = source_messages(&config)
+            .unwrap()
+            .iter()
+            .map(|message| {
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": "ja",
+                    "mf2Source": translate(message),
+                })
+            })
+            .collect();
+        fs::create_dir_all(dir.path().join(".intlify/store")).unwrap();
+        fs::write(
+            dir.path().join(".intlify/store/ja.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "format": "intlify-local-store",
+                "revision": "0",
+                "locale": "ja",
+                "translations": translations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        config
+    }
+
+    #[test]
+    fn a_translation_edited_to_change_an_ordinal_stops_the_build() {
+        let app = APP
+            .replace("Hello {$name}!", "{$count :number} items")
+            .replace(
+                "intent(greeting, { name })",
+                "intent(greeting, { count: name.length })",
+            );
+        let (dir, _config) = project(&app);
+        // The Store is edited by hand to select by ordinal categories, which
+        // `intlify import` refuses.
+        let config = translated_into_ja(&dir, |message| {
+            if message.parameters.is_empty() {
+                "訳".to_owned()
+            } else {
+                ".input {$count :number select=ordinal}\n.match $count\none {{{$count} 件目}}\n* {{{$count} 件目}}"
+                    .to_owned()
+            }
+        });
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the translation is not refused: {failure}");
+        };
+        assert_eq!(message.locale, "ja");
+        assert_eq!(message.reason, Unsupported::Ordinal("count".to_owned()));
+        assert!(message.place.is_some());
+    }
+
+    #[test]
+    fn a_numeric_function_on_a_parameter_the_source_leaves_unannotated_warns() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, |message| {
+            if message.parameters.is_empty() {
+                "訳".to_owned()
+            } else {
+                "{$name :number} さん".to_owned()
+            }
+        });
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let warnings: Vec<(String, &str)> = build
+            .warnings()
+            .iter()
+            .map(|warning| (warning.place.location(), warning.reason.as_str()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(
+                "src/app.ts:3:18".to_owned(),
+                "the ja translation formats $name with a numeric function, which the source leaves unannotated, so a call that gives it text fails in ja alone"
+            )]
         );
     }
 

@@ -284,9 +284,10 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
         .iter()
         .find(|item| item["source"] == "Used by {$name}")
         .unwrap();
+    // The source leaves `name` unannotated, so it takes text or a number.
     assert_eq!(
         used["parameters"],
-        serde_json::json!([{ "name": "name", "kind": "text" }])
+        serde_json::json!([{ "name": "name", "kind": "text-or-number" }])
     );
 
     let stores = |dir: &Path| {
@@ -301,14 +302,17 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
             "{$name :number} が使用中".to_owned()
         }
     });
+    // `:string` cannot format a number; a numeric function on a parameter
+    // the source leaves unannotated is taken.
     let import = intlify(dir.path(), &["import"]);
     assert_eq!(import.exit_code, 1);
-    for reason in [
-        "the candidate cannot be built: the function :string is not supported yet",
-        "the candidate cannot be built: the source message uses $name as text, so a numeric function cannot format it",
-    ] {
-        assert!(import.stderr.contains(reason), "{reason} in {}", import.stderr);
-    }
+    let reason = "the candidate cannot be built: the source message formats $count as a number, so :string cannot format it";
+    assert!(
+        import.stderr.contains(reason),
+        "{reason} in {}",
+        import.stderr
+    );
+    assert!(!import.stderr.contains("$name"), "{}", import.stderr);
     assert_eq!(stores(dir.path()), before);
 
     fill_work_set(dir.path(), |source, locale| {
@@ -319,13 +323,32 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
             (true, _) => {
                 ".input {$count :number}\n.match $count\none {{{$count} непрочитанное}}\nfew {{{$count} непрочитанных}}\nmany {{{$count} непрочитанных}}\n* {{{$count} непрочитанного}}"
             }
-            (false, "ja") => "{$name} が使用中",
+            (false, "ja") => "{$name :number} が使用中",
             (false, _) => "Использует {$name}",
         }
         .to_owned()
     });
     let import = intlify(dir.path(), &["import"]);
     assert_eq!(import.exit_code, 0, "{}", import.stderr);
+    // A numeric function on a parameter the source leaves unannotated is
+    // taken, with a warning on standard error.
+    assert!(
+        import.stdout.starts_with("Imported 4 translation(s)"),
+        "{}",
+        import.stdout
+    );
+    assert!(
+        import.stderr.starts_with(
+            "warning: 1 translation(s) ask something of a call that the source does not:\n  "
+        ),
+        "{}",
+        import.stderr
+    );
+    assert!(
+        import.stderr.contains("  in ja: the source leaves $name unannotated, so a call may give it text, which the candidate formats with a numeric function and fails in this locale alone\n"),
+        "{}",
+        import.stderr
+    );
     assert!(locale_module(dir.path(), "ja").contains("\"未読なし\""));
     let ru = locale_module(dir.path(), "ru");
     assert!(ru.contains("\"many\""));

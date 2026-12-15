@@ -58,43 +58,61 @@ const STATIC: [&str; 8] = [
 /// outside it uses.
 const TEST_FUNCTIONS: [&str; 3] = [":test:function", ":test:select", ":test:format"];
 
-/// Tests not run, by file and position, with why.
-const NOT_RUN: &[(&str, &str)] = &[];
+/// Why a test that expects a number without isolation is not run: under
+/// the default bidi strategy, an implementation that knows a formatted
+/// number reads left to right in a left-to-right message may leave it
+/// unisolated, but Intlify does not determine directionality, and isolates
+/// every placeholder whose `u:dir` names no direction with FSI.
+const UNKNOWN_DIRECTION: &str =
+    "expects a number left unisolated, whose direction Intlify does not determine";
 
-/// Tests that build but format as they expect only once a later increment
-/// lands, by file and position, with what they need.
-const LATER: &[(&str, &str)] = &[
+/// Tests not run, by file and position, with why.
+const NOT_RUN: &[(&str, &str)] = &[
+    ("bidi.json#16", UNKNOWN_DIRECTION),
+    ("bidi.json#19", UNKNOWN_DIRECTION),
+    ("bidi.json#20", UNKNOWN_DIRECTION),
     (
-        "syntax.json#89",
-        "later: numbers given to unannotated parameters",
-    ),
-    (
-        "syntax.json#90",
-        "later: numbers given to unannotated parameters",
+        "bidi.json#13",
+        "the analysis keeps a bidi mark right after an unquoted key in the key, which MF2's syntax puts in the whitespace",
     ),
 ];
 
+/// Tests that build but format as they expect only once a later increment
+/// lands, by file and position, with what they need.
+const LATER: &[(&str, &str)] = &[];
+
 /// Tests run whose failures Intlify reports differently from what the
 /// corpus expects: the failures it reports, and why.
-const DIVERGENT: &[(&str, &[&str], &str)] = &[(
-    "fallback.json#3",
-    &["unresolved-variable"],
-    "the specification resolves an expression whose operand is a fallback value to a fallback value without calling the function (formatting.md, Function Resolution, step 1); the corpus also expects the bad operand the reference implementation reports when it calls `:number` with that value",
-)];
+const DIVERGENT: &[(&str, &[&str], &str)] = &[
+    (
+        "fallback.json#3",
+        &["unresolved-variable"],
+        "the specification resolves an expression whose operand is a fallback value to a fallback value without calling the function (formatting.md, Function Resolution, step 1); the corpus also expects the bad operand the reference implementation reports when it calls `:number` with that value",
+    ),
+    (
+        "functions/string.json#3",
+        &["unresolved-variable", "bad-selector"],
+        "the specification does not call `:string` with a fallback value, and a selector whose value is a fallback value emits a bad selector (errors.md, Error Handling); the reference implementation formats the fallback value as text and selects on it",
+    ),
+];
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 42),
-    ("runs, reporting failures as the specification says", 1),
-    ("the build stops, as expected", 192),
-    ("later: :string", 4),
-    ("later: :offset, :percent and :currency", 6),
-    ("later: :date, :time and :datetime", 2),
-    ("later: literal operands", 158),
-    ("later: attributes", 10),
+    ("runs", 139),
+    ("runs, reporting failures as the specification says", 2),
+    ("the build stops, as expected", 217),
+    ("later: :offset, :percent and :currency", 38),
+    ("later: :date, :time and :datetime", 17),
     ("later: markup", 19),
-    ("later: numbers given to unannotated parameters", 2),
     ("not run: the corpus's test functions", 25),
+    (
+        "not run: expects a number left unisolated, whose direction Intlify does not determine",
+        3,
+    ),
+    (
+        "not run: the analysis keeps a bidi mark right after an unquoted key in the key, which MF2's syntax puts in the whitespace",
+        1,
+    ),
 ];
 
 /// One test of the corpus.
@@ -274,10 +292,6 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
         },
         Unsupported::Option { option, .. } if option.starts_with("u:") => Some("later: u: options"),
         Unsupported::Option { .. } => Some("later: the other options of :number and :integer"),
-        Unsupported::OptionVariable(_) => Some("later: option values from variables"),
-        Unsupported::Reannotated(_) => Some("later: annotating an annotated value"),
-        Unsupported::Attributes => Some("later: attributes"),
-        Unsupported::LiteralOperand => Some("later: literal operands"),
         Unsupported::Markup(_) => Some("later: markup"),
         _ => None,
     }

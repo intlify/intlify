@@ -5,7 +5,7 @@
 
 use std::fmt;
 
-/// Why a message is outside the number and plural profile.
+/// Why a message is outside the profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unsupported {
     /// A placeholder, declaration, or selector uses a function other than
@@ -18,8 +18,8 @@ pub enum Unsupported {
         /// The option.
         option: String,
     },
-    /// An option's value is a variable.
-    OptionVariable(String),
+    /// `select` takes a variable.
+    SelectVariable,
     /// An option's value is not one the option admits.
     OptionValue {
         /// The option.
@@ -35,20 +35,28 @@ pub enum Unsupported {
         /// The option that should not be the lesser.
         maximum: String,
     },
-    /// A value that already resolved through `:number` or `:integer` is
-    /// annotated again.
+    /// `:string` annotates a value that resolved through a numeric function,
+    /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
+    /// A selector takes its `select` from the value its function annotates.
+    InheritedSelect(String),
+    /// A translation and its source disagree on whether a parameter is an
+    /// ordinal number, which `select=ordinal` says.
+    Ordinal(String),
     /// A numeric function applies to a parameter the source message uses as
     /// text.
     TextParameter(String),
+    /// `:string` applies to a parameter the source message formats as a
+    /// number.
+    NumberParameter(String),
+    /// The source message formats a parameter both as text and as a number.
+    Kinds(String),
     /// A selector has no numeric annotation.
     Selector(String),
     /// A variant key is neither an integer nor a plural category.
     Key(String),
-    /// An expression or declaration carries attributes.
-    Attributes,
-    /// A placeholder's or declaration's operand is a literal.
-    LiteralOperand,
+    /// A numeric function applies to a literal that is not a number.
+    BadOperand(String),
     /// A placeholder has no operand.
     NoOperand,
     /// The message holds markup.
@@ -65,9 +73,9 @@ impl fmt::Display for Unsupported {
             Self::Option { function, option } => {
                 write!(f, "the option {option} of :{function} is not supported yet")
             }
-            Self::OptionVariable(option) => {
-                write!(f, "the option {option} takes a variable, which is not supported yet")
-            }
+            Self::SelectVariable => f.write_str(
+                "the option select takes a variable, but its variants are written for one way of selecting, so it takes only a literal",
+            ),
             Self::OptionValue { option, value } => {
                 write!(f, "the option {option}={value} is not supported")
             }
@@ -76,20 +84,37 @@ impl fmt::Display for Unsupported {
             }
             Self::Reannotated(name) => write!(
                 f,
-                "${name} already resolved through :number or :integer; annotating it again is not supported yet"
+                "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"
+            ),
+            Self::Ordinal(name) => write!(
+                f,
+                "the translation and the source disagree on whether ${name} is an ordinal number (select=ordinal)"
+            ),
+            Self::InheritedSelect(name) => write!(
+                f,
+                "the selector ${name} takes select from the value its function annotates, which MF2 does not select on"
             ),
             Self::TextParameter(name) => write!(
                 f,
                 "the source message uses ${name} as text, so a numeric function cannot format it"
             ),
+            Self::NumberParameter(name) => write!(
+                f,
+                "the source message formats ${name} as a number, so :string cannot format it"
+            ),
+            Self::Kinds(name) => write!(
+                f,
+                "the source message formats ${name} both with :string and with a numeric function"
+            ),
             Self::Selector(name) => {
-                write!(f, "the selector ${name} has no :number or :integer annotation")
+                write!(f, "the selector ${name} has no annotation to select by")
             }
             Self::Key(key) => {
                 write!(f, "the key {key} is neither an integer nor a plural category")
             }
-            Self::Attributes => f.write_str("attributes are not supported yet"),
-            Self::LiteralOperand => f.write_str("literal operands are not supported yet"),
+            Self::BadOperand(literal) => {
+                write!(f, "the literal |{literal}| is not a number a numeric function takes")
+            }
             Self::NoOperand => f.write_str("placeholders without an operand are not supported yet"),
             Self::Markup(name) => write!(f, "the markup {{#{name}}} is not supported yet"),
             Self::UnknownVariable(name) => write!(
@@ -119,8 +144,8 @@ mod tests {
                 "the option minimumFractionDigits of :integer is not supported yet",
             ),
             (
-                Unsupported::OptionVariable("maximumFractionDigits".to_owned()),
-                "the option maximumFractionDigits takes a variable, which is not supported yet",
+                Unsupported::SelectVariable,
+                "the option select takes a variable, but its variants are written for one way of selecting, so it takes only a literal",
             ),
             (
                 Unsupported::OptionValue {
@@ -138,24 +163,39 @@ mod tests {
             ),
             (
                 Unsupported::Reannotated("count".to_owned()),
-                "$count already resolved through :number or :integer; annotating it again is not supported yet",
+                "$count already resolved through another kind of function; :string and the numeric functions do not annotate each other's values",
+            ),
+            (
+                Unsupported::Ordinal("rank".to_owned()),
+                "the translation and the source disagree on whether $rank is an ordinal number (select=ordinal)",
+            ),
+            (
+                Unsupported::InheritedSelect("bad".to_owned()),
+                "the selector $bad takes select from the value its function annotates, which MF2 does not select on",
             ),
             (
                 Unsupported::TextParameter("year".to_owned()),
                 "the source message uses $year as text, so a numeric function cannot format it",
             ),
             (
+                Unsupported::NumberParameter("count".to_owned()),
+                "the source message formats $count as a number, so :string cannot format it",
+            ),
+            (
+                Unsupported::Kinds("x".to_owned()),
+                "the source message formats $x both with :string and with a numeric function",
+            ),
+            (
                 Unsupported::Selector("count".to_owned()),
-                "the selector $count has no :number or :integer annotation",
+                "the selector $count has no annotation to select by",
             ),
             (
                 Unsupported::Key("1.5".to_owned()),
                 "the key 1.5 is neither an integer nor a plural category",
             ),
-            (Unsupported::Attributes, "attributes are not supported yet"),
             (
-                Unsupported::LiteralOperand,
-                "literal operands are not supported yet",
+                Unsupported::BadOperand("horse".to_owned()),
+                "the literal |horse| is not a number a numeric function takes",
             ),
             (
                 Unsupported::NoOperand,

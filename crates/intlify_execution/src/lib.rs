@@ -1,20 +1,23 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The number and plural execution profile.
+//! The execution profile of MF2's default functions.
 //!
 //! The profile extends plain text and string placeholders with numbers and
 //! selection: `.input` and `.local` declarations, `.match` with one or more
-//! selectors, and the functions `:number` and `:integer` with a closed set of
-//! literal options. Anything else in a message, such as `:string`, markup, or
-//! a placeholder whose operand is a literal, is unsupported and named.
+//! selectors, `:string`, and the functions `:number` and `:integer` with a
+//! closed set of literal options. Anything else in a message, such as
+//! markup, or a placeholder whose operand is a literal, is unsupported and
+//! named.
 //!
-//! The source message fixes the kind of each parameter: a parameter is a
-//! number when the source applies `:number` or `:integer` to it, directly or
-//! through `.local` declarations that only rename it, and text otherwise. A
-//! translation keeps those kinds. It may format a number parameter with
-//! other options, select on it, or leave it out of a variant, but it may not
-//! apply a numeric function to a text parameter.
+//! The source message fixes the kind of each parameter by the function it
+//! applies, directly or through `.local` declarations that only rename it: a
+//! number for `:number` or `:integer`, text for `:string`, and text or a
+//! number, formatted by its type, when it applies none. A translation keeps
+//! those kinds. It may format a number parameter with other options, select
+//! on it, or leave it out of a variant, and annotate a parameter the source
+//! leaves unannotated, but it may not apply a numeric function to a text
+//! parameter or `:string` to a number parameter.
 //!
 //! [`source_kinds`] reads the kinds from a source message, and [`prepare`]
 //! checks a source or translated message against the profile under those
@@ -32,8 +35,9 @@ mod test_support;
 mod unsupported;
 
 pub use model::{
-    Body, Category, Declaration, Function, Grouping, Key, Kind, NumberFormat, NumberOptions,
-    Operand, Part, Placeholder, Prepared, Select, Selector, SignDisplay, Variant,
+    Body, Category, Declaration, Format, Formatting, Function, Grouping, Isolation, Key, Kind,
+    Literal, NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared,
+    RuntimeOptions, Select, Selector, SignDisplay, VariableOption, Variant,
 };
-pub use prepare::{prepare, source_kinds};
+pub use prepare::{compare_translation, prepare, source_kinds};
 pub use unsupported::Unsupported;

@@ -3,13 +3,17 @@
 
 //! The prepared form of a message the profile admits.
 
-/// The kind of a parameter, which the source message fixes.
+/// The kind of a parameter, which the source message fixes: by the function
+/// the source annotates it with, or by its having none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
-    /// A string, inserted as it is.
+    /// A string, which `:string` takes.
     Text,
-    /// A finite number, formatted for the definition's locale.
+    /// A finite number, which `:number` and `:integer` take.
     Number,
+    /// A string or a finite number, which a placeholder without an
+    /// annotation formats by its type.
+    TextOrNumber,
 }
 
 impl Kind {
@@ -19,6 +23,7 @@ impl Kind {
         match self {
             Self::Text => "text",
             Self::Number => "number",
+            Self::TextOrNumber => "text-or-number",
         }
     }
 }
@@ -28,6 +33,9 @@ impl Kind {
 pub struct Prepared {
     /// The kind of each parameter, in canonical parameter order.
     pub kinds: Vec<Kind>,
+    /// Each literal an expression reads, as the function applied to it
+    /// takes it.
+    pub literals: Vec<Literal>,
     /// Each declaration, in source order. A target evaluates one when an
     /// expression first reads it, and at most once per call.
     pub declarations: Vec<Declaration>,
@@ -37,27 +45,41 @@ pub struct Prepared {
 
 impl Prepared {
     /// The slot of the parameter whose value `operand` reads, directly or
-    /// through declarations.
+    /// through declarations, or `None` when it reads a literal.
     #[must_use]
-    pub fn slot_of(&self, operand: Operand) -> usize {
+    pub fn slot_of(&self, operand: Operand) -> Option<usize> {
         let mut operand = operand;
         loop {
             match operand {
-                Operand::Parameter(slot) => return slot,
+                Operand::Parameter(slot) => return Some(slot),
                 Operand::Declared(index) => operand = self.declarations[index].operand,
+                Operand::Literal(_) => return None,
             }
         }
     }
 }
 
 /// What an expression's operand reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operand {
     /// The call's value of the parameter in this slot.
     Parameter(usize),
     /// The value of the declaration at this position, which reads an
-    /// earlier one or a parameter.
+    /// earlier one, a parameter, or a literal.
     Declared(usize),
+    /// The literal at this position.
+    Literal(usize),
+}
+
+/// A literal operand, as the function applied to it takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Literal {
+    /// Text, already decoded: the operand of `:string` or of an expression
+    /// without a function.
+    Text(String),
+    /// A finite number, written as MF2's number literal: the operand of a
+    /// numeric function.
+    Number(String),
 }
 
 /// One `.input` or `.local` declaration: the expression its variable
@@ -68,7 +90,129 @@ pub struct Declaration {
     pub operand: Operand,
     /// The function and options the expression applies, when it is
     /// annotated. Without one, the declaration only renames its operand.
-    pub function: Option<NumberFormat>,
+    pub function: Option<Format>,
+    /// The options of its value a call gives. When there are any, a target
+    /// resolves them where it evaluates the declaration, and every
+    /// expression that reads its value takes them from there.
+    pub runtime: RuntimeOptions,
+}
+
+/// The options of an expression's value that a call gives through
+/// variables, resolved at each call when the expression's operand has a
+/// value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct RuntimeOptions {
+    /// The declaration whose resolved options the value it annotates
+    /// carries, if any.
+    pub inherited: Option<usize>,
+    /// The inherited options the expression does not take: those its own
+    /// annotation sets with a literal, and those `:integer` does not take.
+    pub dropped: Vec<OptionName>,
+    /// The options the expression's own annotation reads from variables, in
+    /// source order.
+    pub own: Vec<VariableOption>,
+}
+
+impl RuntimeOptions {
+    /// Whether the value has no options a call gives.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.inherited.is_none() && self.own.is_empty()
+    }
+}
+
+/// An option a variable sets: the value of a parameter, or of a
+/// declaration, which is read only when the expression's operand has a
+/// value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VariableOption {
+    /// The option.
+    pub option: OptionName,
+    /// What the option reads: a parameter or a declaration, never a literal,
+    /// which sets the option when the message is prepared.
+    pub operand: Operand,
+}
+
+/// An option a variable may set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OptionName {
+    /// `minimumIntegerDigits`.
+    MinimumIntegerDigits,
+    /// `minimumFractionDigits`.
+    MinimumFractionDigits,
+    /// `maximumFractionDigits`.
+    MaximumFractionDigits,
+    /// `minimumSignificantDigits`.
+    MinimumSignificantDigits,
+    /// `maximumSignificantDigits`.
+    MaximumSignificantDigits,
+    /// `useGrouping`.
+    UseGrouping,
+    /// `signDisplay`.
+    SignDisplay,
+    /// `u:dir`.
+    Direction,
+    /// `u:id`.
+    Id,
+}
+
+impl OptionName {
+    /// Every option a variable may set.
+    pub const ALL: [Self; 9] = [
+        Self::MinimumIntegerDigits,
+        Self::MinimumFractionDigits,
+        Self::MaximumFractionDigits,
+        Self::MinimumSignificantDigits,
+        Self::MaximumSignificantDigits,
+        Self::UseGrouping,
+        Self::SignDisplay,
+        Self::Direction,
+        Self::Id,
+    ];
+
+    /// The option's name, as MF2 and `Intl` spell it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MinimumIntegerDigits => "minimumIntegerDigits",
+            Self::MinimumFractionDigits => "minimumFractionDigits",
+            Self::MaximumFractionDigits => "maximumFractionDigits",
+            Self::MinimumSignificantDigits => "minimumSignificantDigits",
+            Self::MaximumSignificantDigits => "maximumSignificantDigits",
+            Self::UseGrouping => "useGrouping",
+            Self::SignDisplay => "signDisplay",
+            Self::Direction => "u:dir",
+            Self::Id => "u:id",
+        }
+    }
+
+    /// The option named `name`, if a variable may set it.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|option| option.as_str() == name)
+    }
+
+    /// Whether setting the option keeps integer keys from matching.
+    #[must_use]
+    pub const fn keeps_integer_keys_from_matching(self) -> bool {
+        matches!(
+            self,
+            Self::MinimumIntegerDigits
+                | Self::MinimumFractionDigits
+                | Self::MinimumSignificantDigits
+                | Self::MaximumSignificantDigits
+        )
+    }
+}
+
+/// A function an expression applies, which also says how its value is
+/// formatted and selected on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// `:string`: text, formatted as it is and selected on by string keys.
+    Text,
+    /// `:number` or `:integer`, with its options.
+    Number(NumberFormat),
 }
 
 /// The body of a prepared message.
@@ -85,13 +229,16 @@ pub enum Body {
     },
 }
 
-/// One selector of a message: the number it selects on.
+/// One selector of a message: the value it selects on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
     /// The declaration whose value is selected on.
     pub declaration: usize,
     /// The function and options the value resolved through.
-    pub format: NumberFormat,
+    pub format: Format,
+    /// The declaration whose resolved options the value carries, if a call
+    /// gives any.
+    pub runtime: Option<usize>,
 }
 
 /// One variant of a message.
@@ -109,6 +256,9 @@ pub enum Key {
     /// An integer, written without leading zeros, which matches a value whose
     /// integer representation it is.
     Integer(String),
+    /// A key of a `:string` selector, in NFC, which matches a value that is
+    /// the same text in NFC.
+    Text(String),
     /// A plural category, which matches a value of that category.
     Category(Category),
     /// The catch-all `*`, which matches every value.
@@ -179,16 +329,45 @@ pub enum Part {
 pub struct Placeholder {
     /// What the expression reads.
     pub operand: Operand,
-    /// The variable the operand names, as written. When the value fails,
-    /// the placeholder shows it as `{$name}`.
-    pub variable: String,
-    /// How the value is formatted: as a number in this format, or as text,
-    /// inserted as it is, when absent.
-    pub format: Option<NumberFormat>,
+    /// What the placeholder shows between braces when its value fails: the
+    /// variable its operand names, as written, such as `$name`, or its
+    /// literal operand between bars, such as `|42|`.
+    pub source: String,
+    /// The isolate the value is shown in.
+    pub isolation: Isolation,
+    /// How the value is formatted.
+    pub format: Formatting,
     /// Whether the placeholder's own annotation applies the format's
     /// function, rather than a declaration it reads or the parameter's
     /// kind.
     pub annotated: bool,
+    /// The options of its value a call gives.
+    pub runtime: RuntimeOptions,
+}
+
+/// The isolate a placeholder shows its value in: the one `u:dir` names, or
+/// first-strong isolation when it names none or `auto` or `inherit`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Isolation {
+    /// U+2068 FIRST STRONG ISOLATE.
+    #[default]
+    FirstStrong,
+    /// U+2066 LEFT-TO-RIGHT ISOLATE, for `u:dir=ltr`.
+    LeftToRight,
+    /// U+2067 RIGHT-TO-LEFT ISOLATE, for `u:dir=rtl`.
+    RightToLeft,
+}
+
+/// How a placeholder formats its value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Formatting {
+    /// As text, inserted as it is.
+    Text,
+    /// By the value's type: text as it is, and a number as `:number` with no
+    /// options. A parameter the source leaves unannotated formats so.
+    ByType,
+    /// As a number in this format.
+    Number(NumberFormat),
 }
 
 /// How a number is formatted and selected on: the function and its options.
@@ -362,8 +541,12 @@ mod tests {
     #[test]
     fn names_are_the_spellings_of_the_specification() {
         assert_eq!(
-            [Kind::Text.as_str(), Kind::Number.as_str()],
-            ["text", "number"]
+            [
+                Kind::Text.as_str(),
+                Kind::Number.as_str(),
+                Kind::TextOrNumber.as_str()
+            ],
+            ["text", "number", "text-or-number"]
         );
         assert_eq!(
             [Function::Number.as_str(), Function::Integer.as_str()],

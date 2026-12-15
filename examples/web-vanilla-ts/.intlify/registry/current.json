@@ -37,13 +37,27 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.main.ts",
-      "revision": "51b278be864c9c44",
+      "revision": "ea99503a348ed7c3",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "1679",
-      "utf8Digest": "sha256:51b278be864c9c4433d9be9aeca153a0b58a4ef7f54afd7bf505327b6b3b49e4"
+      "byteLength": "2538",
+      "utf8Digest": "sha256:ea99503a348ed7c338d6761683d6c4ad9d8dece50cae4cf15236143bfbe9588a"
+    },
+    {
+      "owner": {
+        "kind": "application",
+        "identity": "web-vanilla-ts"
+      },
+      "unit": "src.members.ts",
+      "revision": "0da46609947c454d",
+      "grammar": {
+        "identity": "intlify-grammar-ts-module",
+        "revision": "0"
+      },
+      "byteLength": "971",
+      "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
     },
     {
       "owner": {

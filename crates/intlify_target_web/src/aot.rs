@@ -12,10 +12,11 @@
 //! never throws for a value. Where a value fails, the function records the
 //! MF2 error of the expression with `context.fail(type, slot)`, the
 //! expression resolves to its fallback value, such as `{$count}` for the
-//! variable it names as written, and the rest of the message formats as
-//! usual; the runtime decides afterwards whether the call fails or returns
-//! the text. A function records nothing else and calls nothing an
-//! application gives it.
+//! variable it names as written or `{|42|}` for a literal, and the rest of
+//! the message formats as usual; the runtime decides afterwards whether the
+//! call fails or returns the text. A failure of an expression that reads a
+//! literal names the slot `-1`. A function records nothing else and calls
+//! nothing an application gives it.
 //!
 //! The function follows MF2's resolution. A declaration is evaluated where
 //! the code first reads it, and at most once on each path, so a failure in
@@ -49,7 +50,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder, Prepared, Select,
+    Body, Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Operand,
+    OptionName, Part, Placeholder, Prepared, RuntimeOptions, Select,
 };
 
 use crate::intl;
@@ -154,18 +156,14 @@ pub fn emit_locale_module(
     Ok(out)
 }
 
-/// Whether `prepared` constructs a locale service: a number it formats, or a
-/// selector that finds a plural category.
+/// Whether `prepared` constructs a locale service: a number it may format,
+/// which a placeholder that formats its value by its type may, or a selector
+/// that finds a plural category.
 fn uses_services(prepared: &Prepared) -> bool {
     let formats = |parts: &[Part]| {
-        parts.iter().any(|part| {
-            matches!(
-                part,
-                Part::Placeholder(Placeholder {
-                    format: Some(_),
-                    ..
-                })
-            )
+        parts.iter().any(|part| match part {
+            Part::Placeholder(placeholder) => placeholder.format != Formatting::Text,
+            Part::Text(_) => false,
         })
     };
     match &prepared.body {
@@ -174,10 +172,9 @@ fn uses_services(prepared: &Prepared) -> bool {
             selectors,
             variants,
         } => {
-            selectors
-                .iter()
-                .any(|selector| selector.format.options.select != Select::Exact)
-                || variants.iter().any(|variant| formats(&variant.parts))
+            selectors.iter().any(|selector| {
+                matches!(&selector.format, Format::Number(format) if format.options.select != Select::Exact)
+            }) || variants.iter().any(|variant| formats(&variant.parts))
         }
     }
 }
@@ -189,11 +186,14 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
         locale: &message.locale,
         services,
         evaluated: vec![false; message.prepared.declarations.len()],
+        flagged: flagged(&message.prepared),
+        resolved: 0,
     };
     let mut out = String::new();
     match &message.prepared.body {
         Body::Pattern(parts) => {
             let _ = writeln!(out, "function message{index}(slots, context) {{");
+            writer.hoist(&mut out);
             writer.pattern(parts, "  ", &mut out);
             out.push_str("}\n");
         }
@@ -208,31 +208,61 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 keys(variants.iter().map(|variant| &variant.keys[..]))
             );
             let _ = writeln!(out, "function message{index}(slots, context) {{");
+            writer.hoist(&mut out);
             let mut integers = Vec::with_capacity(selectors.len());
             let mut categories = Vec::with_capacity(selectors.len());
             for (position, selector) in selectors.iter().enumerate() {
                 let operand = Operand::Declared(selector.declaration);
                 writer.evaluate(operand, "  ", &mut out);
-                let slot = writer.prepared.slot_of(operand);
-                let rules = if selector.format.options.select == Select::Exact {
+                let slot = slot_of(writer.prepared, operand);
+                let declaration = selector.declaration;
+                let Format::Number(format) = &selector.format else {
+                    // A text selector matches its keys exactly, in NFC.
+                    writer.services.helpers.insert(Helper::TextKeyOf);
+                    let _ = writeln!(
+                        out,
+                        "  const key{position} = textKeyOf(v{declaration}, {slot}, context)"
+                    );
+                    integers.push(format!("key{position} ?? null"));
+                    categories.push("null".to_owned());
+                    continue;
+                };
+                if let Some(carrier) = selector.runtime {
+                    // The options a call gave the value select too.
+                    let rules = if format.options.select == Select::Exact {
+                        "null".to_owned()
+                    } else {
+                        writer.services.plural_families(writer.locale, format)
+                    };
+                    writer.services.helpers.insert(Helper::CategoryWith);
+                    let _ = writeln!(
+                        out,
+                        "  const category{position} = categoryWith(v{declaration}, o{carrier}, {rules}, {slot}, context)"
+                    );
+                    integers.push(if format.integer_keys_apply() {
+                        writer.services.helpers.insert(Helper::IntegerKeyWith);
+                        format!(
+                            "category{position} === undefined ? null : integerKeyWith(v{declaration}, o{carrier})"
+                        )
+                    } else {
+                        "null".to_owned()
+                    });
+                    categories.push(format!("category{position} ?? null"));
+                    continue;
+                }
+                let rules = if format.options.select == Select::Exact {
                     "null".to_owned()
                 } else {
-                    writer
-                        .services
-                        .plural_rules(writer.locale, &selector.format)
+                    writer.services.plural_rules(writer.locale, format)
                 };
                 writer.services.helpers.insert(Helper::CategoryOf);
                 let _ = writeln!(
                     out,
-                    "  const category{position} = categoryOf(v{}, {rules}, {slot}, context)",
-                    selector.declaration
+                    "  const category{position} = categoryOf(v{declaration}, {rules}, {slot}, context)"
                 );
-                integers.push(if selector.format.integer_keys_apply() {
+                integers.push(if format.integer_keys_apply() {
                     writer.services.helpers.insert(Helper::IntegerKey);
-                    format!(
-                        "category{position} === undefined ? null : integerKey(v{})",
-                        selector.declaration
-                    )
+                    format!("category{position} === undefined ? null : integerKey(v{declaration})")
                 } else {
                     "null".to_owned()
                 });
@@ -275,11 +305,34 @@ struct Writer<'a> {
     services: &'a mut Services,
     /// Whether each declaration is already evaluated on this path.
     evaluated: Vec<bool>,
+    /// Whether each declaration is evaluated behind a flag, as `flagged`
+    /// finds them.
+    flagged: Vec<bool>,
+    /// How many placeholders have resolved options of their own so far.
+    resolved: usize,
 }
 
 impl Writer<'_> {
+    /// Write, at the top of the function, the variables of each declaration
+    /// evaluated behind a flag: its value, its options when a call gives
+    /// any, and the flag.
+    fn hoist(&self, out: &mut String) {
+        for (index, declaration) in self.prepared.declarations.iter().enumerate() {
+            if self.flagged[index] {
+                let options = if declaration.runtime.is_empty() {
+                    String::new()
+                } else {
+                    format!(", o{index}")
+                };
+                let _ = writeln!(out, "  let v{index}{options}, e{index} = false");
+            }
+        }
+    }
+
     /// Write the statements evaluating what `operand` reads that this path
-    /// has not evaluated yet, each declaration after the one it reads.
+    /// has not evaluated yet, each declaration after the one it reads. A
+    /// declaration evaluated behind a flag is evaluated where the flag says
+    /// it is not yet, so it is evaluated once however the path reached it.
     fn evaluate(&mut self, operand: Operand, indent: &str, out: &mut String) {
         let Operand::Declared(index) = operand else {
             return;
@@ -289,14 +342,150 @@ impl Writer<'_> {
         }
         let prepared = self.prepared;
         let declaration = &prepared.declarations[index];
-        self.evaluate(declaration.operand, indent, out);
-        let slot = prepared.slot_of(declaration.operand);
+        let flagged = self.flagged[index];
+        let inner = if flagged {
+            let _ = writeln!(out, "{indent}if (e{index} === false) {{");
+            let _ = writeln!(out, "{indent}  e{index} = true");
+            format!("{indent}  ")
+        } else {
+            indent.to_owned()
+        };
+        self.evaluate(declaration.operand, &inner, out);
+        let slot = slot_of(prepared, declaration.operand);
         let mut value = self.read(declaration.operand);
         if let Some(format) = &declaration.function {
-            value = self.apply(format.function, &value, slot);
+            value = self.apply(format, &value, &slot);
         }
-        let _ = writeln!(out, "{indent}const v{index} = {value}");
+        let keyword = if flagged { "" } else { "const " };
+        let _ = writeln!(out, "{inner}{keyword}v{index} = {value}");
+        if !declaration.runtime.is_empty() {
+            let kind = match declaration.function {
+                Some(Format::Text) => "string",
+                _ => "number",
+            };
+            self.resolve_options(
+                &format!("o{index}"),
+                !flagged,
+                &format!("v{index}"),
+                kind,
+                &declaration.runtime,
+                &inner,
+                out,
+            );
+        }
+        if flagged {
+            let _ = writeln!(out, "{indent}}}");
+        }
         self.evaluated[index] = true;
+    }
+
+    /// Write, after `indent`, the statements that set `target`, declared
+    /// unless `declared` is false, to the options `runtime` resolves when
+    /// `value` is a `kind`, and to `null` when it is not: MF2 resolves an
+    /// expression's options only once its operand has a value. A
+    /// declaration an option reads that this path has not evaluated is
+    /// evaluated there, behind its flag.
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_options(
+        &mut self,
+        target: &str,
+        declare: bool,
+        value: &str,
+        kind: &str,
+        runtime: &RuntimeOptions,
+        indent: &str,
+        out: &mut String,
+    ) {
+        let pending: Vec<usize> = runtime
+            .own
+            .iter()
+            .filter_map(|variable| match variable.operand {
+                Operand::Declared(index) if !self.evaluated[index] => Some(index),
+                _ => None,
+            })
+            .collect();
+        if pending.is_empty() {
+            let keyword = if declare { "const " } else { "" };
+            let options = self.options(runtime);
+            let _ = writeln!(
+                out,
+                "{indent}{keyword}{target} = typeof {value} === \"{kind}\" ? {options} : null"
+            );
+            return;
+        }
+        let keyword = if declare { "let " } else { "" };
+        let _ = writeln!(out, "{indent}{keyword}{target} = null");
+        let _ = writeln!(out, "{indent}if (typeof {value} === \"{kind}\") {{");
+        // What the block evaluates, it may not: a later read evaluates it
+        // again behind its flag.
+        let before = self.evaluated.clone();
+        let inner = format!("{indent}  ");
+        for index in pending {
+            self.evaluate(Operand::Declared(index), &inner, out);
+        }
+        let options = self.options(runtime);
+        let _ = writeln!(out, "{inner}{target} = {options}");
+        let _ = writeln!(out, "{indent}}}");
+        self.evaluated = before;
+    }
+
+    /// The expression resolving `runtime`: the options carried from the
+    /// declaration it inherits, less those it drops, and each of its own a
+    /// call gives that holds a value the option takes.
+    fn options(&mut self, runtime: &RuntimeOptions) -> String {
+        self.services.helpers.insert(Helper::OptionsOf);
+        let inherited = runtime
+            .inherited
+            .map_or_else(|| "null".to_owned(), |carrier| format!("o{carrier}"));
+        let dropped: Vec<String> = runtime
+            .dropped
+            .iter()
+            .map(|option| quote(option.as_str()))
+            .collect();
+        let mut own = Vec::with_capacity(runtime.own.len() * 2);
+        for variable in &runtime.own {
+            let slot = slot_of(self.prepared, variable.operand);
+            let value = self.read(variable.operand);
+            let checked = match variable.option {
+                OptionName::MinimumIntegerDigits
+                | OptionName::MinimumSignificantDigits
+                | OptionName::MaximumSignificantDigits => {
+                    self.services.helpers.insert(Helper::DigitsOption);
+                    format!("digitsOption({value}, 1, 21, {slot}, context)")
+                }
+                OptionName::MinimumFractionDigits | OptionName::MaximumFractionDigits => {
+                    self.services.helpers.insert(Helper::DigitsOption);
+                    format!("digitsOption({value}, 0, 99, {slot}, context)")
+                }
+                OptionName::SignDisplay => {
+                    self.services.helpers.insert(Helper::KeywordOption);
+                    format!(
+                        "keywordOption({value}, [\"auto\", \"always\", \"exceptZero\", \"negative\", \"never\"], {slot}, context)"
+                    )
+                }
+                OptionName::UseGrouping => {
+                    self.services.helpers.insert(Helper::GroupingOption);
+                    format!("groupingOption({value}, {slot}, context)")
+                }
+                OptionName::Direction => {
+                    self.services.helpers.insert(Helper::KeywordOption);
+                    format!(
+                        "keywordOption({value}, [\"ltr\", \"rtl\", \"auto\", \"inherit\"], {slot}, context)"
+                    )
+                }
+                OptionName::Id => {
+                    self.services.helpers.insert(Helper::IdOption);
+                    format!("idOption({value}, {slot}, context)")
+                }
+            };
+            own.push(quote(variable.option.as_str()));
+            own.push(checked);
+        }
+        format!(
+            "optionsOf({inherited}, [{}], [{}])",
+            dropped.join(", "),
+            own.join(", ")
+        )
     }
 
     /// Whether reading `operand` evaluates a declaration first.
@@ -305,7 +494,8 @@ impl Writer<'_> {
     }
 
     /// The expression reading `operand`: the parameter's value, which is an
-    /// unresolved variable when the call gave none, or the declaration's.
+    /// unresolved variable when the call gave none, the declaration's, or the
+    /// literal, as a string or as a number.
     fn read(&mut self, operand: Operand) -> String {
         match operand {
             Operand::Parameter(slot) => {
@@ -313,45 +503,134 @@ impl Writer<'_> {
                 format!("input(slots, {slot}, context)")
             }
             Operand::Declared(index) => format!("v{index}"),
+            Operand::Literal(index) => match &self.prepared.literals[index] {
+                Literal::Text(text) => quote(text),
+                // MF2's number literal is a JavaScript one.
+                Literal::Number(number) => number.clone(),
+            },
         }
     }
 
-    /// `function` applied to `value`, whose parameter is in `slot`.
-    fn apply(&mut self, function: Function, value: &str, slot: usize) -> String {
-        match function {
-            Function::Number => {
+    /// The function of `format` applied to `value`, whose parameter is in
+    /// `slot`.
+    fn apply(&mut self, format: &Format, value: &str, slot: &str) -> String {
+        match format {
+            Format::Text => {
+                self.services.helpers.insert(Helper::String);
+                format!("string({value}, {slot}, context)")
+            }
+            Format::Number(NumberFormat {
+                function: Function::Number,
+                ..
+            }) => {
                 self.services.helpers.insert(Helper::Numeric);
                 format!("numeric({value}, {slot}, context)")
             }
-            Function::Integer => {
+            Format::Number(NumberFormat {
+                function: Function::Integer,
+                ..
+            }) => {
                 self.services.helpers.insert(Helper::Integer);
                 format!("integer({value}, {slot}, context)")
             }
         }
     }
 
-    /// The expression of `placeholder`, between U+2068 and U+2069.
-    fn placeholder(&mut self, placeholder: &Placeholder) -> String {
-        let slot = self.prepared.slot_of(placeholder.operand);
+    /// Whether `placeholder` resolves options of its own, which it does in
+    /// statements of its own before the text is concatenated.
+    fn resolves(placeholder: &Placeholder) -> bool {
+        !placeholder.runtime.own.is_empty() || !placeholder.runtime.dropped.is_empty()
+    }
+
+    /// The expression of `placeholder`, between its isolate and U+2069.
+    /// One that resolves options of its own first writes, after `indent`,
+    /// the statements that read its value and then resolve them.
+    fn placeholder(&mut self, placeholder: &Placeholder, indent: &str, out: &mut String) -> String {
+        let slot = slot_of(self.prepared, placeholder.operand);
         let mut value = self.read(placeholder.operand);
-        let fallback = quote(&format!("{{${}}}", placeholder.variable));
+        let fallback = quote(&format!("{{{}}}", placeholder.source));
+        let integer = placeholder.annotated
+            && matches!(&placeholder.format, Formatting::Number(format) if format.function == Function::Integer);
+        let options = if Self::resolves(placeholder) {
+            if integer {
+                value = self.apply(
+                    &Format::Number(NumberFormat {
+                        function: Function::Integer,
+                        options: intlify_execution::NumberOptions::default(),
+                    }),
+                    &value,
+                    &slot,
+                );
+            }
+            let index = self.resolved;
+            self.resolved += 1;
+            let kind = match placeholder.format {
+                Formatting::Text => "string",
+                _ => "number",
+            };
+            let _ = writeln!(out, "{indent}const x{index} = {value}");
+            self.resolve_options(
+                &format!("y{index}"),
+                true,
+                &format!("x{index}"),
+                kind,
+                &placeholder.runtime,
+                indent,
+                out,
+            );
+            value = format!("x{index}");
+            Some(format!("y{index}"))
+        } else {
+            placeholder
+                .runtime
+                .inherited
+                .map(|carrier| format!("o{carrier}"))
+        };
+        let isolate = match placeholder.isolation {
+            Isolation::FirstStrong => "\\u2068",
+            Isolation::LeftToRight => "\\u2066",
+            Isolation::RightToLeft => "\\u2067",
+        };
+        let opening = match &options {
+            Some(options) => {
+                self.services.helpers.insert(Helper::Isolate);
+                format!("isolate({options}, \"{isolate}\")")
+            }
+            None => format!("\"{isolate}\""),
+        };
+        if let (Some(options), Formatting::Number(format)) = (&options, &placeholder.format) {
+            self.services.helpers.insert(Helper::NumberWith);
+            let formats = self.services.number_families(self.locale, format);
+            return format!(
+                "{opening} + numberWith({formats}, {value}, {options}, {slot}, {fallback}, context) + \"\\u2069\""
+            );
+        }
+        let resolved = options.is_some() && Self::resolves(placeholder);
         let formatted = match &placeholder.format {
-            None => {
+            // `text` checks the value itself, which also applies `:string`.
+            Formatting::Text => {
                 self.services.helpers.insert(Helper::Text);
                 format!("text({value}, {slot}, {fallback}, context)")
             }
-            Some(format) => {
+            Formatting::ByType => {
+                self.services.helpers.insert(Helper::Shown);
+                let formatter = self
+                    .services
+                    .number_format(self.locale, &NumberFormat::plain());
+                format!("shown({formatter}, {value}, {slot}, {fallback}, context)")
+            }
+            Formatting::Number(format) => {
                 // `number` checks the value itself; only `:integer` changes
-                // it before it is formatted.
-                if placeholder.annotated && format.function == Function::Integer {
-                    value = self.apply(Function::Integer, &value, slot);
+                // it before it is formatted, unless it already did.
+                if integer && !resolved {
+                    value = self.apply(&Format::Number(format.clone()), &value, &slot);
                 }
                 self.services.helpers.insert(Helper::Number);
                 let formatter = self.services.number_format(self.locale, format);
                 format!("number({formatter}, {value}, {slot}, {fallback}, context)")
             }
         };
-        format!("\"\\u2068\" + {formatted} + \"\\u2069\"")
+        format!("{opening} + {formatted} + \"\\u2069\"")
     }
 
     /// Write the statements of a pattern, ending in its `return`. The
@@ -365,7 +644,7 @@ impl Writer<'_> {
             match part {
                 Part::Text(text) => pending.push(quote(text)),
                 Part::Placeholder(placeholder) => {
-                    if self.evaluates(placeholder.operand) {
+                    if self.evaluates(placeholder.operand) || Self::resolves(placeholder) {
                         if pending_placeholder {
                             let assign = if started {
                                 "written +="
@@ -378,7 +657,8 @@ impl Writer<'_> {
                         }
                         self.evaluate(placeholder.operand, indent, out);
                     }
-                    pending.push(self.placeholder(placeholder));
+                    let expression = self.placeholder(placeholder, indent, out);
+                    pending.push(expression);
                     pending_placeholder = true;
                 }
             }
@@ -400,18 +680,42 @@ impl Writer<'_> {
 enum Helper {
     /// An expression reads a parameter.
     Input,
+    /// A declaration applies `:string`.
+    String,
     /// A declaration applies `:number`.
     Numeric,
     /// An expression applies `:integer`.
     Integer,
     /// A placeholder inserts text.
     Text,
+    /// A placeholder formats a value by its type.
+    Shown,
     /// A placeholder formats a number.
     Number,
+    /// A placeholder formats a number with options a call gives.
+    NumberWith,
+    /// A placeholder's isolate may come from a `u:dir` a call gives.
+    Isolate,
+    /// A call gives an option a value.
+    OptionsOf,
+    /// A call gives a digit size option a value.
+    DigitsOption,
+    /// A call gives a keyword option a value.
+    KeywordOption,
+    /// A call gives `useGrouping` a value.
+    GroupingOption,
+    /// A call gives `u:id` a value.
+    IdOption,
+    /// A selector matches text keys.
+    TextKeyOf,
     /// A selector finds a category.
     CategoryOf,
+    /// A selector finds a category with options a call gives.
+    CategoryWith,
     /// A selector matches integer keys.
     IntegerKey,
+    /// A selector matches integer keys unless options a call gives prevent it.
+    IntegerKeyWith,
     /// A message chooses among variants.
     Choose,
 }
@@ -421,15 +725,76 @@ impl Helper {
     const fn source(self) -> &'static str {
         match self {
             Self::Input => INPUT,
+            Self::String => STRING,
             Self::Numeric => NUMERIC,
             Self::Integer => INTEGER,
             Self::Text => TEXT,
+            Self::Shown => SHOWN,
             Self::Number => NUMBER,
+            Self::NumberWith => NUMBER_WITH,
+            Self::Isolate => ISOLATE,
+            Self::OptionsOf => OPTIONS_OF,
+            Self::DigitsOption => DIGITS_OPTION,
+            Self::KeywordOption => KEYWORD_OPTION,
+            Self::GroupingOption => GROUPING_OPTION,
+            Self::IdOption => ID_OPTION,
+            Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
+            Self::CategoryWith => CATEGORY_WITH,
             Self::IntegerKey => INTEGER_KEY,
+            Self::IntegerKeyWith => INTEGER_KEY_WITH,
             Self::Choose => CHOOSE,
         }
     }
+}
+
+/// Whether each declaration of `prepared` is evaluated behind a flag: each
+/// an option reads, which is evaluated only when the expression's operand
+/// has a value, and each such a declaration reads. Each is declared at the
+/// top of the function, so a later read finds what that evaluation set.
+fn flagged(prepared: &Prepared) -> Vec<bool> {
+    fn read_by(runtime: &RuntimeOptions, pending: &mut Vec<usize>) {
+        for variable in &runtime.own {
+            if let Operand::Declared(index) = variable.operand {
+                pending.push(index);
+            }
+        }
+    }
+    let mut pending = Vec::new();
+    for declaration in &prepared.declarations {
+        read_by(&declaration.runtime, &mut pending);
+    }
+    let patterns: Vec<&[Part]> = match &prepared.body {
+        Body::Pattern(parts) => vec![parts],
+        Body::Match { variants, .. } => variants.iter().map(|variant| &variant.parts[..]).collect(),
+    };
+    for part in patterns.into_iter().flatten() {
+        if let Part::Placeholder(placeholder) = part {
+            read_by(&placeholder.runtime, &mut pending);
+        }
+    }
+    let mut flagged = vec![false; prepared.declarations.len()];
+    while let Some(index) = pending.pop() {
+        if flagged[index] {
+            continue;
+        }
+        flagged[index] = true;
+        let declaration = &prepared.declarations[index];
+        if let Operand::Declared(operand) = declaration.operand {
+            pending.push(operand);
+        }
+        pending.extend(declaration.runtime.inherited);
+        read_by(&declaration.runtime, &mut pending);
+    }
+    flagged
+}
+
+/// The slot a failure of an expression reading `operand` names: the
+/// parameter's, or `-1` for a literal, which names none.
+fn slot_of(prepared: &Prepared, operand: Operand) -> String {
+    prepared
+        .slot_of(operand)
+        .map_or_else(|| "-1".to_owned(), |slot| slot.to_string())
 }
 
 /// The locale services and helpers a module declares once.
@@ -439,6 +804,12 @@ struct Services {
     number_formats: BTreeMap<String, usize>,
     /// Each plural rules by its arguments, numbered in first use.
     plural_rules: BTreeMap<String, usize>,
+    /// Each number format family for options a call gives, by the arguments
+    /// of its fixed options, numbered in first use.
+    number_families: BTreeMap<String, usize>,
+    /// Each plural rules family for options a call gives, by the arguments
+    /// of its fixed options, numbered in first use.
+    plural_families: BTreeMap<String, usize>,
     /// The helpers the module's messages call.
     helpers: BTreeSet<Helper>,
 }
@@ -462,6 +833,24 @@ impl Services {
         format!("plural{index}")
     }
 
+    /// The name of the function giving the number format for `locale`,
+    /// `format`, and the options a call gives.
+    fn number_families(&mut self, locale: &str, format: &NumberFormat) -> String {
+        let arguments = arguments(locale, &number_format_options(format));
+        let next = self.number_families.len();
+        let index = *self.number_families.entry(arguments).or_insert(next);
+        format!("numbers{index}")
+    }
+
+    /// The name of the function giving the plural rules for `locale`,
+    /// `format`, and the options a call gives.
+    fn plural_families(&mut self, locale: &str, format: &NumberFormat) -> String {
+        let arguments = arguments(locale, &plural_rules_options(format));
+        let next = self.plural_families.len();
+        let index = *self.plural_families.entry(arguments).or_insert(next);
+        format!("plurals{index}")
+    }
+
     /// The import of the services used from `module`, or nothing when the
     /// module uses none.
     fn import(&self, module: &str) -> String {
@@ -471,6 +860,12 @@ impl Services {
         }
         if !self.plural_rules.is_empty() {
             names.push("pluralCategory");
+        }
+        if !self.number_families.is_empty() {
+            names.push("numberFormats");
+        }
+        if !self.plural_families.is_empty() {
+            names.push("pluralCategories");
         }
         if names.is_empty() {
             return String::new();
@@ -485,14 +880,33 @@ impl Services {
         if self.helpers.contains(&Helper::Integer) {
             out.push_str("const { trunc } = Math\n");
         }
-        if self.helpers.contains(&Helper::IntegerKey) {
-            out.push_str("const { isInteger } = Number\nconst toBigInt = BigInt\n");
+        if self.helpers.contains(&Helper::IntegerKey)
+            || self.helpers.contains(&Helper::IntegerKeyWith)
+            || self.helpers.contains(&Helper::DigitsOption)
+        {
+            out.push_str("const { isInteger } = Number\n");
+        }
+        if self.helpers.contains(&Helper::IntegerKey)
+            || self.helpers.contains(&Helper::IntegerKeyWith)
+        {
+            out.push_str("const toBigInt = BigInt\n");
+        }
+        if self.helpers.contains(&Helper::TextKeyOf) {
+            out.push_str(
+                "const { apply } = Reflect\nconst normalize = String.prototype.normalize\n",
+            );
         }
         for (arguments, index) in by_index(&self.number_formats) {
             let _ = writeln!(out, "const number{index} = numberFormat({arguments})");
         }
         for (arguments, index) in by_index(&self.plural_rules) {
             let _ = writeln!(out, "const plural{index} = pluralCategory({arguments})");
+        }
+        for (arguments, index) in by_index(&self.number_families) {
+            let _ = writeln!(out, "const numbers{index} = numberFormats({arguments})");
+        }
+        for (arguments, index) in by_index(&self.plural_families) {
+            let _ = writeln!(out, "const plurals{index} = pluralCategories({arguments})");
         }
         for helper in &self.helpers {
             out.push_str(helper.source());
@@ -513,19 +927,20 @@ impl Services {
 /// the platform refuses to create a service, the function returns
 /// `undefined`, and tries again on the next call.
 ///
-/// The constructors, the `format` getter, `select`, and `Reflect.apply` are
-/// taken when the module loads. Each call copies the options it is given,
-/// their own properties only, into an object without a prototype, which is
-/// what the key is read from and the engine is given; the caches have no
-/// prototype either.
+/// An expression whose options a call gives takes its service from
+/// `numberFormats` or `pluralCategories` instead, with the options the call
+/// resolved. Their services are keyed by values known only at run time, so
+/// they are kept in one cache of at most 256 services, which drops the one
+/// used least recently when it is full; each expression also keeps the last
+/// service it took, for a call with the same options.
+///
+/// Each export is one expression marked pure, so a bundle keeps only the
+/// services its locale modules import. The constructors, the `format`
+/// getter, `select`, and `Reflect.apply` are taken when the module loads.
+/// Each call copies the options it is given, their own properties only,
+/// into an object without a prototype, which is what the key is read from
+/// and the engine is given; the caches have no prototype either.
 const SERVICES: &str = "// Generated by intlify. Do not edit.
-const { apply } = Reflect
-const NumberFormat = Intl.NumberFormat
-const PluralRules = Intl.PluralRules
-const formatOf = Object.getOwnPropertyDescriptor(NumberFormat.prototype, \"format\").get
-const selectOf = PluralRules.prototype.select
-const formats = { __proto__: null }
-const rules = { __proto__: null }
 function keyOf(locale, options) {
   let key = locale
   for (const name in options) {
@@ -533,36 +948,132 @@ function keyOf(locale, options) {
   }
   return key
 }
-export function numberFormat(locale, written) {
-  const options = { __proto__: null, ...written }
-  const key = keyOf(locale, options)
-  let format
-  return value => {
-    if (format === undefined) {
+function copied(fixed, extra) {
+  const options = { __proto__: null }
+  for (const name in fixed) {
+    options[name] = fixed[name]
+  }
+  if (extra !== null) {
+    for (const name in extra) {
+      if (name !== \"u:dir\" && name !== \"u:id\") {
+        options[name] = extra[name]
+      }
+    }
+  }
+  return options
+}
+const remembered = /* @__PURE__ */ (() => {
+  const entries = { __proto__: null }
+  let count = 0
+  let clock = 0
+  return (key, create) => {
+    let entry = entries[key]
+    if (entry === undefined) {
+      let service
       try {
-        format = formats[key] ??= apply(formatOf, new NumberFormat(locale, options), [])
+        service = create()
       } catch {
         return undefined
       }
-    }
-    return format(value)
-  }
-}
-export function pluralCategory(locale, written) {
-  const options = { __proto__: null, ...written }
-  const key = keyOf(locale, options)
-  let selector
-  return value => {
-    if (selector === undefined) {
-      try {
-        selector = rules[key] ??= new PluralRules(locale, options)
-      } catch {
-        return undefined
+      if (count === 256) {
+        let oldest
+        for (const name in entries) {
+          if (oldest === undefined || entries[name].used < entries[oldest].used) {
+            oldest = name
+          }
+        }
+        delete entries[oldest]
+      } else {
+        count += 1
       }
+      entry = entries[key] = { __proto__: null, service, used: 0 }
     }
-    return apply(selectOf, selector, [value])
+    clock += 1
+    entry.used = clock
+    return entry.service
   }
-}
+})()
+export const numberFormat = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const NumberFormat = Intl.NumberFormat
+  const formatOf = Object.getOwnPropertyDescriptor(NumberFormat.prototype, \"format\").get
+  const formats = { __proto__: null }
+  return (locale, written) => {
+    const options = { __proto__: null, ...written }
+    const key = keyOf(locale, options)
+    let format
+    return value => {
+      if (format === undefined) {
+        try {
+          format = formats[key] ??= apply(formatOf, new NumberFormat(locale, options), [])
+        } catch {
+          return undefined
+        }
+      }
+      return format(value)
+    }
+  }
+})()
+export const pluralCategory = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const PluralRules = Intl.PluralRules
+  const selectOf = PluralRules.prototype.select
+  const rules = { __proto__: null }
+  return (locale, written) => {
+    const options = { __proto__: null, ...written }
+    const key = keyOf(locale, options)
+    let selector
+    return value => {
+      if (selector === undefined) {
+        try {
+          selector = rules[key] ??= new PluralRules(locale, options)
+        } catch {
+          return undefined
+        }
+      }
+      return apply(selectOf, selector, [value])
+    }
+  }
+})()
+export const numberFormats = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const NumberFormat = Intl.NumberFormat
+  const formatOf = Object.getOwnPropertyDescriptor(NumberFormat.prototype, \"format\").get
+  return (locale, written) => {
+    const fixed = { __proto__: null, ...written }
+    let lastKey
+    let lastFormat
+    return extra => {
+      const options = copied(fixed, extra)
+      const key = \"n,\" + keyOf(locale, options)
+      if (key !== lastKey) {
+        lastFormat = remembered(key, () => apply(formatOf, new NumberFormat(locale, options), []))
+        lastKey = lastFormat === undefined ? undefined : key
+      }
+      return lastFormat
+    }
+  }
+})()
+export const pluralCategories = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const PluralRules = Intl.PluralRules
+  const selectOf = PluralRules.prototype.select
+  return (locale, written) => {
+    const fixed = { __proto__: null, ...written }
+    let lastKey
+    let lastSelect
+    return extra => {
+      const options = copied(fixed, extra)
+      const key = \"p,\" + keyOf(locale, options)
+      if (key !== lastKey) {
+        const selector = remembered(key, () => new PluralRules(locale, options))
+        lastSelect = selector === undefined ? undefined : value => apply(selectOf, selector, [value])
+        lastKey = lastSelect === undefined ? undefined : key
+      }
+      return lastSelect
+    }
+  }
+})()
 ";
 
 /// Emit the ECMAScript module of the locale services every locale module
@@ -586,26 +1097,39 @@ const INPUT: &str = "function input(slots, slot, context) {
 }
 ";
 
-/// `:number` applied in a declaration: a value of another kind is a bad
-/// operand, and a value that has already failed stays the fallback value.
-const NUMERIC: &str = "function numeric(value, slot, context) {
-  if (value === null) {
-    context.fail(\"bad-operand\", slot)
-    return undefined
+/// `:string` applied in a declaration. Anything but text is a bad operand:
+/// a value of another kind, or a number for a parameter that takes text or
+/// a number. A value that has already failed stays the fallback value.
+const STRING: &str = "function string(value, slot, context) {
+  if (value === undefined || typeof value === \"string\") {
+    return value
   }
-  return value
+  context.fail(\"bad-operand\", slot)
+  return undefined
+}
+";
+
+/// `:number` applied in a declaration. Anything but a number is a bad
+/// operand: a value of another kind, or text for a parameter that takes text
+/// or a number. A value that has already failed stays the fallback value.
+const NUMERIC: &str = "function numeric(value, slot, context) {
+  if (value === undefined || typeof value === \"number\") {
+    return value
+  }
+  context.fail(\"bad-operand\", slot)
+  return undefined
 }
 ";
 
 /// `:integer` applied to a value: truncated toward zero, with a negative
-/// zero as zero. A value of another kind is a bad operand, and a value that
+/// zero as zero. Anything but a number is a bad operand, and a value that
 /// has already failed stays the fallback value.
 const INTEGER: &str = "function integer(value, slot, context) {
-  if (value === null) {
-    context.fail(\"bad-operand\", slot)
+  if (value === undefined) {
     return undefined
   }
-  if (value === undefined) {
+  if (typeof value !== \"number\") {
+    context.fail(\"bad-operand\", slot)
     return undefined
   }
   const truncated = trunc(value)
@@ -614,12 +1138,33 @@ const INTEGER: &str = "function integer(value, slot, context) {
 ";
 
 /// A text value as a placeholder inserts it, or the placeholder's fallback
-/// value when the value failed: a value of another kind is a bad operand.
+/// value when the value failed: anything but text is a bad operand.
 const TEXT: &str = "function text(value, slot, fallback, context) {
   if (typeof value === \"string\") {
     return value
   }
-  if (value === null) {
+  if (value !== undefined) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
+/// A value of a parameter that takes text or a number, as a placeholder
+/// without an annotation formats it: text as it is, and a number with
+/// `format`, `:number` with no options. A value of another kind is a bad
+/// operand, and a refused format an unsupported operation.
+const SHOWN: &str = "function shown(format, value, slot, fallback, context) {
+  if (typeof value === \"string\") {
+    return value
+  }
+  if (typeof value === \"number\") {
+    const formatted = format(value)
+    if (formatted !== undefined) {
+      return formatted
+    }
+    context.fail(\"unsupported-operation\", slot)
+  } else if (value !== undefined) {
     context.fail(\"bad-operand\", slot)
   }
   return fallback
@@ -627,8 +1172,8 @@ const TEXT: &str = "function text(value, slot, fallback, context) {
 ";
 
 /// A number as a placeholder formats it, or the placeholder's fallback value
-/// when the value failed or the platform could not create the format: a
-/// value of another kind is a bad operand, and a refused format an
+/// when the value failed or the platform could not create the format:
+/// anything but a number is a bad operand, and a refused format an
 /// unsupported operation.
 const NUMBER: &str = "function number(format, value, slot, fallback, context) {
   if (typeof value === \"number\") {
@@ -637,10 +1182,22 @@ const NUMBER: &str = "function number(format, value, slot, fallback, context) {
       return formatted
     }
     context.fail(\"unsupported-operation\", slot)
-  } else if (value === null) {
+  } else if (value !== undefined) {
     context.fail(\"bad-operand\", slot)
   }
   return fallback
+}
+";
+
+/// The key a text selector's value matches, the value in NFC, or `undefined`
+/// when the value has failed, which is a bad selector that matches only the
+/// catch-all. `String.prototype.normalize` is taken when the module loads.
+const TEXT_KEY_OF: &str = "function textKeyOf(value, slot, context) {
+  if (typeof value === \"string\") {
+    return apply(normalize, value, [\"NFC\"])
+  }
+  context.fail(\"bad-selector\", slot)
+  return undefined
 }
 ";
 
@@ -658,6 +1215,164 @@ const CATEGORY_OF: &str = "function categoryOf(value, rules, slot, context) {
   }
   context.fail(\"bad-selector\", slot)
   return undefined
+}
+";
+
+/// A number as a placeholder formats it with options a call gave, `null`
+/// for none, or the placeholder's fallback value when the value failed or
+/// the platform could not create the format.
+const NUMBER_WITH: &str = "function numberWith(formats, value, options, slot, fallback, context) {
+  if (typeof value === \"number\") {
+    const format = formats(options)
+    if (format !== undefined) {
+      return format(value)
+    }
+    context.fail(\"unsupported-operation\", slot)
+  } else if (value !== undefined) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
+/// The isolate a placeholder opens with: the one a `u:dir` a call gave
+/// names, or `fallback`.
+const ISOLATE: &str = "function isolate(options, fallback) {
+  const direction = options === null ? undefined : options[\"u:dir\"]
+  if (direction === \"ltr\") {
+    return \"\\u2066\"
+  }
+  if (direction === \"rtl\") {
+    return \"\\u2067\"
+  }
+  return direction === \"auto\" ? \"\\u2068\" : fallback
+}
+";
+
+/// The options of a value a call gives: those `inherited` carries but
+/// `dropped`, and each of `own`, written as names and values, that holds a
+/// value. An option that holds none keeps the one it carries, as MF2 omits
+/// an option whose value is a fallback value.
+const OPTIONS_OF: &str = "function optionsOf(inherited, dropped, own) {
+  const options = { __proto__: null }
+  if (inherited !== null) {
+    for (const name in inherited) {
+      let kept = true
+      for (let at = 0; at < dropped.length; at += 1) {
+        if (dropped[at] === name) {
+          kept = false
+        }
+      }
+      if (kept) {
+        options[name] = inherited[name]
+      }
+    }
+  }
+  for (let at = 0; at < own.length; at += 2) {
+    if (own[at + 1] !== undefined) {
+      options[own[at]] = own[at + 1]
+    }
+  }
+  return options
+}
+";
+
+/// A digit size option a call gives: a whole number from `low` to `high`,
+/// or one written as MF2's digit size. Anything else, a missing value
+/// included, is a bad option, and the option is ignored. Only the indexes a
+/// string has are read, so none comes from `String.prototype`.
+const DIGITS_OPTION: &str = "function digitsOption(value, low, high, slot, context) {
+  let digits
+  if (typeof value === \"number\") {
+    digits = value
+  } else if (
+    typeof value === \"string\" &&
+    (value === \"0\" ||
+      ((value.length === 1 || value.length === 2) &&
+        value[0] >= \"1\" &&
+        value[0] <= \"9\" &&
+        (value.length === 1 || (value[1] >= \"0\" && value[1] <= \"9\"))))
+  ) {
+    digits = +value
+  }
+  if (digits !== undefined && isInteger(digits) && digits >= low && digits <= high) {
+    return digits
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// A keyword option a call gives: one of `allowed`. Anything else, a missing
+/// value included, is a bad option, and the option is ignored.
+const KEYWORD_OPTION: &str = "function keywordOption(value, allowed, slot, context) {
+  for (let at = 0; at < allowed.length; at += 1) {
+    if (allowed[at] === value) {
+      return value
+    }
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// `useGrouping` a call gives, in the engine's spelling: `never` is
+/// `false`. Anything but MF2's four values is a bad option, and ignored.
+const GROUPING_OPTION: &str = "function groupingOption(value, slot, context) {
+  if (value === \"never\") {
+    return false
+  }
+  if (value === \"auto\" || value === \"always\" || value === \"min2\") {
+    return value
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// `u:id` a call gives: text or a number, which plain text does not show.
+/// Anything else is a bad option, and ignored.
+const ID_OPTION: &str = "function idOption(value, slot, context) {
+  if (typeof value === \"string\" || typeof value === \"number\") {
+    return value
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
+/// The plural category a selector's value has under options a call gave,
+/// as `categoryOf` finds it with `rules` a family that takes them.
+const CATEGORY_WITH: &str = "function categoryWith(value, options, rules, slot, context) {
+  if (value !== undefined) {
+    let category = null
+    if (rules !== null) {
+      const select = rules(options)
+      category = select === undefined ? undefined : select(value)
+    }
+    if (category !== undefined) {
+      return category
+    }
+    context.fail(\"unsupported-operation\", slot)
+  }
+  context.fail(\"bad-selector\", slot)
+  return undefined
+}
+";
+
+/// The key an integer value matches, unless options a call gave set a digit
+/// option that keeps integer keys from matching.
+const INTEGER_KEY_WITH: &str = "function integerKeyWith(value, options) {
+  if (
+    options !== null &&
+    (options.minimumIntegerDigits !== undefined ||
+      options.minimumFractionDigits !== undefined ||
+      options.minimumSignificantDigits !== undefined ||
+      options.maximumSignificantDigits !== undefined)
+  ) {
+    return null
+  }
+  return isInteger(value) ? `${toBigInt(value)}` : null
 }
 ";
 
@@ -825,7 +1540,7 @@ fn keys<'a>(variants: impl Iterator<Item = &'a [Key]>) -> String {
             let items: Vec<String> = keys
                 .iter()
                 .map(|key| match key {
-                    Key::Integer(value) => quote(value),
+                    Key::Integer(value) | Key::Text(value) => quote(value),
                     Key::Category(category) => quote(category.as_str()),
                     Key::CatchAll => "null".to_owned(),
                 })
@@ -844,7 +1559,7 @@ fn quote(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use intlify_execution::{
-        Category, Declaration, Kind, NumberOptions, Selector, SignDisplay, Variant,
+        Category, Declaration, Kind, NumberOptions, RuntimeOptions, Selector, SignDisplay, Variant,
     };
 
     use super::*;
@@ -860,6 +1575,7 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: kinds.to_vec(),
+                literals: vec![],
                 declarations: vec![],
                 body: Body::Pattern(parts),
             },
@@ -876,9 +1592,11 @@ mod tests {
     fn shown(slot: usize, variable: &str) -> Part {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
-            variable: variable.to_owned(),
-            format: None,
+            source: format!("${variable}"),
+            isolation: Isolation::FirstStrong,
+            format: Formatting::Text,
             annotated: false,
+            runtime: RuntimeOptions::default(),
         })
     }
 
@@ -887,9 +1605,11 @@ mod tests {
     fn formatted(slot: usize, variable: &str, format: NumberFormat) -> Part {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
-            variable: variable.to_owned(),
-            format: Some(format),
+            source: format!("${variable}"),
+            isolation: Isolation::FirstStrong,
+            format: Formatting::Number(format),
             annotated: true,
+            runtime: RuntimeOptions::default(),
         })
     }
 
@@ -911,21 +1631,26 @@ mod tests {
     fn inbox(locale: &str, format: NumberFormat) -> LocaleMessage {
         let count = Part::Placeholder(Placeholder {
             operand: Operand::Declared(0),
-            variable: "count".to_owned(),
-            format: Some(format.clone()),
+            source: "$count".to_owned(),
+            isolation: Isolation::FirstStrong,
+            format: Formatting::Number(format.clone()),
             annotated: false,
+            runtime: RuntimeOptions::default(),
         });
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number],
+                literals: vec![],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(format.clone()),
+                    function: Some(Format::Number(format.clone())),
+                    runtime: RuntimeOptions::default(),
                 }],
                 body: Body::Match {
                     selectors: vec![Selector {
                         declaration: 0,
-                        format,
+                        format: Format::Number(format),
+                        runtime: None,
                     }],
                     variants: vec![
                         Variant {
@@ -1252,18 +1977,22 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number, Kind::Text],
+                literals: vec![],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(truncated.clone()),
+                    function: Some(Format::Number(truncated.clone())),
+                    runtime: RuntimeOptions::default(),
                 }],
                 body: Body::Pattern(vec![
                     shown(1, "name"),
                     text(" has "),
                     Part::Placeholder(Placeholder {
                         operand: Operand::Declared(0),
-                        variable: "count".to_owned(),
-                        format: Some(truncated),
+                        source: "$count".to_owned(),
+                        isolation: Isolation::FirstStrong,
+                        format: Formatting::Number(truncated),
                         annotated: false,
+                        runtime: RuntimeOptions::default(),
                     }),
                 ]),
             },
@@ -1307,15 +2036,18 @@ mod tests {
         message.prepared.declarations.push(Declaration {
             operand: Operand::Parameter(1),
             function: None,
+            runtime: RuntimeOptions::default(),
         });
         let Body::Match { variants, .. } = &mut message.prepared.body else {
             unreachable!("the inbox message chooses");
         };
         variants[1].parts = vec![Part::Placeholder(Placeholder {
             operand: Operand::Declared(1),
-            variable: "who".to_owned(),
-            format: None,
+            source: "$who".to_owned(),
+            isolation: Isolation::FirstStrong,
+            format: Formatting::Text,
             annotated: false,
+            runtime: RuntimeOptions::default(),
         })];
         let module = emit("en", &[message]);
         assert!(module.contains(concat!(
@@ -1346,6 +2078,143 @@ mod tests {
         let end = line.rfind(", context)").unwrap();
         let literal: String = serde_json::from_str(&line[start..end]).unwrap();
         assert_eq!(literal, "{$x\" + alert(1) + \"}");
+    }
+
+    #[test]
+    fn a_value_formatted_by_its_type_takes_the_locale_number_format() {
+        let message = pattern(
+            vec![Part::Placeholder(Placeholder {
+                operand: Operand::Parameter(0),
+                source: "$n".to_owned(),
+                isolation: Isolation::FirstStrong,
+                format: Formatting::ByType,
+                annotated: false,
+                runtime: RuntimeOptions::default(),
+            })],
+            &["n"],
+            &[Kind::TextOrNumber],
+        );
+        let module = emit("en", std::slice::from_ref(&message));
+        assert!(module.contains("const number0 = numberFormat(\"en\")\n"));
+        assert!(module.contains(
+            "return \"\\u2068\" + shown(number0, input(slots, 0, context), 0, \"{$n}\", context) + \"\\u2069\""
+        ));
+        assert!(module.contains("export const kinds = [[\"text-or-number\"]]\n"));
+        // It may format a number, so a locale `Intl` refuses stops it.
+        let mut refused = message;
+        refused.locale = "x-demo".to_owned();
+        assert_eq!(
+            emit_locale_module("en", &[refused], SERVICES_AT),
+            Err(RefusedLocale {
+                message: 0,
+                locale: "x-demo".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn a_text_selector_matches_its_keys_with_the_normalize_it_took() {
+        let mut message = inbox("en", number(NumberOptions::default()));
+        message.prepared.kinds = vec![Kind::Text];
+        message.prepared.declarations[0].function = Some(Format::Text);
+        let Body::Match {
+            selectors,
+            variants,
+        } = &mut message.prepared.body
+        else {
+            unreachable!("the inbox message chooses");
+        };
+        selectors[0].format = Format::Text;
+        variants[0].keys = vec![Key::Text("admin".to_owned())];
+        variants[1].keys = vec![Key::Text("one".to_owned())];
+        for variant in variants.iter_mut() {
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
+        }
+        let module = emit("en", &[message]);
+        assert!(module.contains("const variants0 = [[\"admin\"], [\"one\"], [null]]\n"));
+        assert!(module.contains("  const v0 = string(input(slots, 0, context), 0, context)\n"));
+        assert!(module.contains("  const key0 = textKeyOf(v0, 0, context)\n"));
+        assert!(module.contains("  switch (choose(variants0, [key0 ?? null], [null])) {\n"));
+        assert!(module
+            .contains("const { apply } = Reflect\nconst normalize = String.prototype.normalize\n"));
+        // Text selection constructs no service.
+        assert!(!module.contains("pluralCategory"));
+        assert!(!module.contains("import "));
+    }
+
+    #[test]
+    fn each_service_of_the_services_module_is_one_pure_expression() {
+        let services = emit_services_module();
+        for name in [
+            "numberFormat",
+            "pluralCategory",
+            "numberFormats",
+            "pluralCategories",
+        ] {
+            assert!(
+                services.contains(&format!("export const {name} = /* @__PURE__ */ (() => {{")),
+                "{name}"
+            );
+        }
+        // Nothing runs when the module loads but those pure expressions.
+        for line in services.lines().filter(|line| !line.starts_with(' ')) {
+            assert!(
+                line.starts_with("//")
+                    || line.starts_with("function ")
+                    || line.starts_with("export const ")
+                    || line.starts_with("const remembered = /* @__PURE__ */")
+                    || line == "}"
+                    || line == "})()",
+                "{line}"
+            );
+        }
+        assert!(services.contains("if (count === 256) {"));
+    }
+
+    #[test]
+    fn options_a_call_gives_are_resolved_where_the_value_is() {
+        let mut message = inbox("en", number(NumberOptions::default()));
+        message.parameters.push("digits".to_owned());
+        message.prepared.kinds.push(Kind::TextOrNumber);
+        message.prepared.declarations[0].runtime = RuntimeOptions {
+            inherited: None,
+            dropped: vec![],
+            own: vec![intlify_execution::VariableOption {
+                option: OptionName::MinimumFractionDigits,
+                operand: Operand::Parameter(1),
+            }],
+        };
+        let Body::Match {
+            selectors,
+            variants,
+        } = &mut message.prepared.body
+        else {
+            unreachable!("the inbox message chooses");
+        };
+        selectors[0].runtime = Some(0);
+        for variant in variants.iter_mut() {
+            for part in &mut variant.parts {
+                if let Part::Placeholder(placeholder) = part {
+                    placeholder.runtime.inherited = Some(0);
+                }
+            }
+        }
+        let module = emit("en", &[message]);
+        assert!(module.contains(concat!(
+            "  const v0 = numeric(input(slots, 0, context), 0, context)\n",
+            "  const o0 = typeof v0 === \"number\" ? optionsOf(null, [], [\"minimumFractionDigits\", digitsOption(input(slots, 1, context), 0, 99, 1, context)]) : null\n",
+            "  const category0 = categoryWith(v0, o0, plurals0, 0, context)\n",
+            "  switch (choose(variants0, [category0 === undefined ? null : integerKeyWith(v0, o0)], [category0 ?? null])) {\n",
+        )));
+        assert!(module.contains(
+            "isolate(o0, \"\\u2068\") + numberWith(numbers0, v0, o0, 0, \"{$count}\", context) + \"\\u2069\""
+        ));
+        assert!(
+            module.contains("import { numberFormats, pluralCategories } from \"./services.js\"\n")
+        );
+        assert!(module.contains("const numbers0 = numberFormats(\"en\")\n"));
+        assert!(module
+            .contains("const plurals0 = pluralCategories(\"en\", {\"type\": \"cardinal\"})\n"));
     }
 
     #[test]

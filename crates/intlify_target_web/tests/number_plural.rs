@@ -113,13 +113,48 @@ fn formats_after(
 /// call can leave one `undefined`. `before_load` runs before the modules
 /// load.
 fn outcomes(source: &str, calls: &[&str], before_load: &str) -> Value {
+    translated_outcomes(source, None, "en", calls, before_load)
+}
+
+/// What `outcomes` gives for the message of `source` defined by
+/// `translation` in `locale`.
+fn translated_outcomes(
+    source: &str,
+    translation: Option<&str>,
+    locale: &str,
+    calls: &[&str],
+    before_load: &str,
+) -> Value {
+    let module =
+        emit_locale_module(locale, &[message(source, translation, locale)], SERVICES_AT).unwrap();
+    run(
+        &[("module", module)],
+        &format!(
+            "{before_load}\nconst {{ messages }} = await import('./module.mjs')\n{}",
+            calling(calls)
+        ),
+    )
+}
+
+/// What `outcomes` gives when `after_load` runs once the modules have
+/// loaded, before the first call.
+fn outcomes_after(source: &str, calls: &[&str], after_load: &str) -> Value {
     let module = emit_locale_module("en", &[message(source, None, "en")], SERVICES_AT).unwrap();
     run(
         &[("module", module)],
         &format!(
-            "{before_load}\nconst {{ messages }} = await import('./module.mjs')\nconst calls = [{}]\nconsole.log(JSON.stringify(calls.map(slots => {{\n  const failures = []\n  const text = messages[0](slots, {{ fail: (type, slot) => failures.push([type, slot]) }})\n  return [text, failures]\n}})))\n",
-            calls.join(", ")
+            "const {{ messages }} = await import('./module.mjs')\n{after_load}\n{}",
+            calling(calls)
         ),
+    )
+}
+
+/// The script that makes each call of `calls` to the first of the loaded
+/// `messages` and prints its text and failures.
+fn calling(calls: &[&str]) -> String {
+    format!(
+        "const calls = [{}]\nconsole.log(JSON.stringify(calls.map(slots => {{\n  const failures = []\n  const text = messages[0](slots, {{ fail: (type, slot) => failures.push([type, slot]) }})\n  return [text, failures]\n}})))\n",
+        calls.join(", ")
     )
 }
 
@@ -707,5 +742,601 @@ fn a_service_the_platform_refuses_is_an_unsupported_operation() {
             format!("{} items", isolated("1")),
             [["unsupported-operation", 0], ["bad-selector", 0]]
         ]])
+    );
+}
+
+#[test]
+fn a_value_without_an_annotation_is_formatted_by_its_type() {
+    assert_eq!(
+        outcomes(
+            "{$n} left",
+            &["['three']", "[1234.5]", "[null]", "[undefined]"],
+            ""
+        ),
+        json!([
+            [format!("{} left", isolated("three")), []],
+            [format!("{} left", isolated("1,234.5")), []],
+            [format!("{} left", isolated("{$n}")), [["bad-operand", 0]]],
+            [
+                format!("{} left", isolated("{$n}")),
+                [["unresolved-variable", 0]]
+            ],
+        ])
+    );
+    // A number is written for the definition's locale.
+    assert_eq!(
+        translated_outcomes("{$n} left", Some("{$n} restant"), "fr", &["[1234.5]"], ""),
+        json!([[format!("{} restant", isolated("1\u{202f}234,5")), []]])
+    );
+}
+
+#[test]
+fn a_string_selector_matches_its_keys_in_nfc() {
+    let source = ".input {$role :string}\n.match $role\nadmin {{Admin}}\n|D\u{307}\u{323}| {{Dotted}}\n* {{Member}}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "['admin']",
+                "['Admin']",
+                "['\\u1e0c\\u0307']",
+                "['D\\u0323\\u0307']",
+                "[undefined]",
+            ],
+            ""
+        ),
+        json!([
+            ["Admin", []],
+            ["Member", []],
+            ["Dotted", []],
+            ["Dotted", []],
+            ["Member", [["unresolved-variable", 0], ["bad-selector", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn a_function_a_translation_adds_checks_the_value_where_it_applies() {
+    // The source leaves `n` unannotated, so the call may give text or a
+    // number; each function the translation adds takes only its own kind.
+    let source = "{$n} left";
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some("{$n :integer} restants"),
+            "fr",
+            &["[5.7]", "['5']"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("5")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :string}\n{{{$n} restants}}"),
+            "fr",
+            &["['cinq']", "[5]"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("cinq")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some("{$n :string} restants"),
+            "fr",
+            &["['cinq']", "[5]"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("cinq")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :number}\n{{{$n} restants}}"),
+            "fr",
+            &["[5]", "['cinq']"],
+            ""
+        ),
+        json!([
+            [format!("{} restants", isolated("5")), []],
+            [
+                format!("{} restants", isolated("{$n}")),
+                [["bad-operand", 0]]
+            ],
+        ])
+    );
+    // A selector on that declaration finds no category for text.
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :number}\n.match $n\none {{un}}\n* {{autres}}"),
+            "fr",
+            &["[1]", "['cinq']"],
+            ""
+        ),
+        json!([
+            ["un", []],
+            ["autres", [["bad-operand", 0], ["bad-selector", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn a_literal_operand_is_text_or_a_number_as_its_function_takes_it() {
+    let expected = [
+        isolated("42"),
+        isolated("4"),
+        isolated("-1.50"),
+        isolated("foo"),
+        isolated("a b"),
+    ]
+    .join(" ");
+    assert_eq!(
+        outcomes(
+            "{42 :number} {|0.42e+1| :integer} {|-1.5| :number minimumFractionDigits=2} {foo} {|a b| :string}",
+            &["[]"],
+            ""
+        ),
+        json!([[expected, []]])
+    );
+    // A declaration applies its function to the literal once.
+    assert_eq!(
+        outcomes(
+            ".local $x = {1.25 :integer}\n.match $x\n1 {{one: {$x}}}\n* {{other}}",
+            &["[]"],
+            ""
+        ),
+        json!([[format!("one: {}", isolated("1")), []]])
+    );
+}
+
+#[test]
+fn a_literal_operand_that_fails_shows_itself_and_names_no_parameter() {
+    let refuse = "const original = Intl.NumberFormat\n\
+                  Intl.NumberFormat = function () { throw new RangeError('refused') }\n\
+                  Intl.NumberFormat.prototype = original.prototype\n";
+    assert_eq!(
+        outcomes("{42 :number} and {-1.5 :integer}", &["[]"], refuse),
+        json!([[
+            format!("{} and {}", isolated("{|42|}"), isolated("{|-1.5|}")),
+            [["unsupported-operation", -1], ["unsupported-operation", -1]]
+        ]])
+    );
+}
+
+#[test]
+fn u_dir_names_the_isolate_of_the_value() {
+    assert_eq!(
+        outcomes(
+            "{$a :string u:dir=rtl} {$b :string u:dir=ltr} {$c :string u:dir=auto} {$d :string u:dir=inherit}",
+            &["['x', 'y', 'z', 'w']"],
+            ""
+        ),
+        json!([[
+            "\u{2067}x\u{2069} \u{2066}y\u{2069} \u{2068}z\u{2069} \u{2068}w\u{2069}",
+            []
+        ]])
+    );
+    assert_eq!(
+        outcomes(
+            ".local $world = {world :string u:dir=ltr u:id=foo}\n{{hello {$world}}}",
+            &["[]"],
+            ""
+        ),
+        json!([["hello \u{2066}world\u{2069}", []]])
+    );
+}
+
+#[test]
+fn annotations_of_one_value_compose_their_options() {
+    assert_eq!(
+        outcomes(
+            ".input {$n :number minimumFractionDigits=2 signDisplay=always}\n{{{$n} or {$n :number minimumFractionDigits=1}}}",
+            &["[3]"],
+            ""
+        ),
+        json!([[format!("{} or {}", isolated("+3.00"), isolated("+3.0")), []]])
+    );
+    // `:integer` truncates where it applies, and `:number` keeps that value.
+    assert_eq!(
+        outcomes(
+            ".local $x = {1.25 :integer}\n.local $y = {$x :number}\n{{{$y}}}",
+            &["[]"],
+            ""
+        ),
+        json!([[isolated("1"), []]])
+    );
+    // A failure in the first annotation is the second's fallback too.
+    assert_eq!(
+        outcomes(
+            ".input {$n :integer}\n.local $m = {$n :number signDisplay=always}\n{{{$m}}}",
+            &["[null]", "[undefined]"],
+            ""
+        ),
+        json!([
+            [isolated("{$m}"), [["bad-operand", 0]]],
+            [isolated("{$m}"), [["unresolved-variable", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn an_option_a_call_gives_is_checked_and_ignored_when_it_does_not_fit() {
+    let source = "hello {4.2 :number minimumFractionDigits=$foo}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "[2]",
+                "['2']",
+                "['x']",
+                "[2.5]",
+                "[200]",
+                "[null]",
+                "[undefined]"
+            ],
+            ""
+        ),
+        json!([
+            [format!("hello {}", isolated("4.20")), []],
+            [format!("hello {}", isolated("4.20")), []],
+            [format!("hello {}", isolated("4.2")), [["bad-option", 0]]],
+            [format!("hello {}", isolated("4.2")), [["bad-option", 0]]],
+            [format!("hello {}", isolated("4.2")), [["bad-option", 0]]],
+            [format!("hello {}", isolated("4.2")), [["bad-option", 0]]],
+            [
+                format!("hello {}", isolated("4.2")),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+        ])
+    );
+    assert_eq!(
+        outcomes(
+            "{$n :number signDisplay=$sign useGrouping=$grouping}",
+            // The parameters are `grouping`, `n` and `sign`, in that order.
+            &["['never', 12345, 'always']", "['off', 12345, 'sideways']"],
+            ""
+        ),
+        json!([
+            [isolated("+12345"), []],
+            // In the order the options are written.
+            [isolated("12,345"), [["bad-option", 2], ["bad-option", 0]]],
+        ])
+    );
+    // `u:dir` a call gives names the isolate; another value keeps the one
+    // the message has.
+    assert_eq!(
+        outcomes(
+            "{$x :string u:dir=$dir u:id=$id}",
+            &["['rtl', 'a', 'x']", "['up', [], 'x']"],
+            ""
+        ),
+        json!([
+            ["\u{2067}x\u{2069}", []],
+            [isolated("x"), [["bad-option", 0], ["bad-option", 1]]],
+        ])
+    );
+}
+
+#[test]
+fn options_are_read_once_where_the_value_is_resolved_and_only_when_it_is() {
+    // The declaration resolves `$d` once for both placeholders.
+    assert_eq!(
+        outcomes(
+            ".input {$n :number minimumFractionDigits=$d}\n{{{$n} and {$n}}}",
+            &["[undefined, 1]"],
+            ""
+        ),
+        json!([[
+            format!("{} and {}", isolated("1"), isolated("1")),
+            [["unresolved-variable", 0], ["bad-option", 0]]
+        ]])
+    );
+    // An operand that fails leaves its options unread.
+    assert_eq!(
+        outcomes(
+            "{$n :number minimumFractionDigits=$d}",
+            &["[undefined, undefined]"],
+            ""
+        ),
+        json!([[isolated("{$n}"), [["unresolved-variable", 1]]]])
+    );
+    // A later annotation's options override those carried, and one that
+    // does not fit leaves the carried one.
+    assert_eq!(
+        outcomes(
+            ".input {$n :number minimumFractionDigits=$a}\n{{{$n :number minimumFractionDigits=$b}}}",
+            &["[1, 3, 2]", "[1, 'x', 2]"],
+            ""
+        ),
+        json!([
+            [isolated("2.000"), []],
+            [isolated("2.0"), [["bad-option", 1]]],
+        ])
+    );
+    // A later annotation's literal option drops the carried one it
+    // replaces, and `:integer` the fraction digits it does not take, but
+    // keeps the sign display.
+    assert_eq!(
+        outcomes(
+            ".input {$n :number signDisplay=$s minimumFractionDigits=$d}\n{{{$n :number signDisplay=never} {$n :integer}}}",
+            &["[2, 1.5, 'always']"],
+            ""
+        ),
+        json!([[format!("{} {}", isolated("1.50"), isolated("+1")), []]])
+    );
+}
+
+#[test]
+fn a_selector_selects_under_the_options_a_call_gives() {
+    let source = ".input {$n :number minimumFractionDigits=$d}\n.match $n\n1 {{exactly one}}\none {{one}}\n* {{other}}";
+    // A fraction digit option keeps the integer key from matching, even at
+    // zero, and 1.0 is `other` in English; an option that does not fit is
+    // ignored.
+    assert_eq!(
+        outcomes(source, &["[1, 1]", "['x', 1]", "[0, 1]"], ""),
+        json!([
+            ["other", []],
+            ["exactly one", [["bad-option", 0]]],
+            ["one", []],
+        ])
+    );
+}
+
+#[test]
+fn an_option_takes_a_declarations_value_once_and_only_when_the_operand_has_one() {
+    // Slots: `$d`, `$n`.
+    let source = ".input {$d :integer}\n.local $s = {|always| :string}\n{{{$n :number minimumFractionDigits=$d signDisplay=$s} and {$d}}}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "[2.7, 1]",
+                "[undefined, 1]",
+                "[2, undefined]",
+                "[undefined, undefined]"
+            ],
+            ""
+        ),
+        json!([
+            // `:integer` makes 2.7 a 2.
+            [format!("{} and {}", isolated("+1.00"), isolated("2")), []],
+            // The option reads `$d` first, and the placeholder finds it
+            // failed without failing again.
+            [
+                format!("{} and {}", isolated("+1"), isolated("{$d}")),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+            // An operand that fails leaves `$d` unread until the
+            // placeholder reads it.
+            [
+                format!("{} and {}", isolated("{$n}"), isolated("2")),
+                [["unresolved-variable", 1]]
+            ],
+            [
+                format!("{} and {}", isolated("{$n}"), isolated("{$d}")),
+                [["unresolved-variable", 1], ["unresolved-variable", 0]]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn a_selector_selects_under_an_option_a_declaration_gives() {
+    // Slots: `$d`, `$n`.
+    let source = ".input {$d :integer}\n.input {$n :number minimumFractionDigits=$d}\n.match $n\n1 {{exactly {$n}}}\none {{one {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        outcomes(
+            source,
+            &[
+                "[undefined, 1]",
+                "[0, 1]",
+                "[1, 1]",
+                "[undefined, undefined]"
+            ],
+            ""
+        ),
+        json!([
+            // A `$d` that fails leaves the option out.
+            [
+                format!("exactly {}", isolated("1")),
+                [["unresolved-variable", 0], ["bad-option", 0]]
+            ],
+            // A fraction digit option, even 0, keeps the integer key from
+            // matching, and one digit keeps 1 from being `one` in English.
+            [format!("one {}", isolated("1")), []],
+            [format!("other {}", isolated("1.0")), []],
+            // An operand that fails leaves `$d` unread.
+            [
+                format!("other {}", isolated("{$n}")),
+                [["unresolved-variable", 1], ["bad-selector", 1]]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn services_for_options_a_call_gives_are_kept_in_a_bounded_cache() {
+    let module = emit_locale_module(
+        "en",
+        &[message(
+            "{$n :number minimumFractionDigits=$d signDisplay=$s}",
+            None,
+            "en",
+        )],
+        SERVICES_AT,
+    )
+    .unwrap();
+    let printed = run(
+        &[("module", module)],
+        "let created = 0\n\
+         Intl.NumberFormat = new Proxy(Intl.NumberFormat, {\n\
+           construct(target, args, newTarget) {\n\
+             created += 1\n\
+             return Reflect.construct(target, args, newTarget)\n\
+           }\n\
+         })\n\
+         const { messages } = await import('./module.mjs')\n\
+         const context = { fail() { throw new Error('no failure is expected') } }\n\
+         const signs = ['auto', 'always', 'exceptZero', 'negative', 'never']\n\
+         const call = (d, s) => messages[0]([d, 1, signs[s]], context)\n\
+         const seen = []\n\
+         call(0, 0)\n\
+         call(0, 0)\n\
+         seen.push(created)\n\
+         for (let d = 0; d < 60; d += 1) {\n\
+           for (let s = 0; s < 5; s += 1) {\n\
+             call(d, s)\n\
+           }\n\
+         }\n\
+         seen.push(created)\n\
+         call(59, 4)\n\
+         seen.push(created)\n\
+         call(0, 0)\n\
+         seen.push(created)\n\
+         seen.push(call(2, 1))\n\
+         console.log(JSON.stringify(seen))\n",
+    );
+    // One service for the same options; 300 distinct ones, of which the
+    // cache keeps the last 256; the first one was dropped and is created
+    // again; and each formats as its options say.
+    assert_eq!(printed, json!([1, 300, 300, 301, isolated("+1.00")]));
+}
+
+/// `value` between the isolating controls `u:dir=ltr` names.
+fn left_to_right(value: &str) -> String {
+    format!("\u{2066}{value}\u{2069}")
+}
+
+/// `value` between the isolating controls `u:dir=rtl` names.
+fn right_to_left(value: &str) -> String {
+    format!("\u{2067}{value}\u{2069}")
+}
+
+/// A message whose text a call's values choose and format: a `:string` key
+/// with a character NFC composes, options and a direction the call gives,
+/// and a value without an annotation. Its slots are `$d`, `$dir`, `$n`,
+/// `$role`, `$s`, and `$x`.
+const CALL_CHOSEN: &str = ".input {$role :string}\n.match $role\ncafé {{{$n :number minimumFractionDigits=$d signDisplay=$s u:dir=$dir} {$x}}}\n* {{{$x}}}";
+
+/// Calls of `CALL_CHOSEN`, the key's character decomposed in the first.
+const CALL_CHOSEN_CALLS: [&str; 4] = [
+    "[2, 'rtl', 1.5, 'cafe\\u0301', 'always', 7]",
+    "['2', 'ltr', 1234, 'café', 'exceptZero', 'x']",
+    "['', 'auto', 3, 'café', 'never', 'y']",
+    "[2, 'rtl', 1, 'tea', 'always', 'z']",
+];
+
+#[test]
+fn built_ins_replaced_after_the_modules_load_change_nothing_a_call_gives() {
+    let expected = json!([
+        [format!("{} {}", right_to_left("+1.50"), isolated("7")), []],
+        [
+            format!("{} {}", left_to_right("+1,234.00"), isolated("x")),
+            []
+        ],
+        [
+            format!("{} {}", isolated("3"), isolated("y")),
+            [["bad-option", 0]]
+        ],
+        [isolated("z"), []],
+    ]);
+    assert_eq!(outcomes(CALL_CHOSEN, &CALL_CHOSEN_CALLS, ""), expected);
+    // Read when a call runs, these would select the key for any role, take
+    // no digit option, read an empty digit option as `10`, and write every
+    // number as `seven`. No service exists yet, so the replaced constructors
+    // would also be the ones to create them.
+    let replaced = "Object.defineProperty(Intl.NumberFormat.prototype, 'format', {\n\
+                      get: () => () => 'seven'\n\
+                    })\n\
+                    Intl.NumberFormat = function () { return { format: () => 'seven' } }\n\
+                    Intl.PluralRules = function () { return { select: () => 'one' } }\n\
+                    String.prototype.normalize = () => 'café'\n\
+                    String.prototype[0] = '1'\n\
+                    String.prototype[1] = '0'\n\
+                    Number.isInteger = () => false\n\
+                    Reflect.apply = () => 'café'\n";
+    assert_eq!(
+        outcomes_after(CALL_CHOSEN, &CALL_CHOSEN_CALLS, replaced),
+        expected
+    );
+}
+
+/// A message that takes a sign display and a direction from a call. Its
+/// slots are `$dir`, `$n`, `$s`, and `$x`.
+const CALL_OPTIONS: &str = ".input {$n :number signDisplay=$s}\n.match $n\n1 {{exactly {$n}}}\none {{one {$n}}}\n* {{other {$n} {$x :string u:dir=$dir}}}";
+
+/// Calls of `CALL_OPTIONS`: one exact, then one without a sign display, and
+/// one without a direction, which MF2 resolves without the option.
+const CALL_OPTIONS_CALLS: [&str; 3] = [
+    "[undefined, 1, 'never', 'a']",
+    "['ltr', 21, undefined, 'b']",
+    "[undefined, 1234.5, 'auto', 'c']",
+];
+
+/// Options an application adds to `Object.prototype`. Read through the
+/// prototype, they would write the numbers as percents with three integer
+/// digits, one fraction digit, a sign, and no grouping, keep the integer
+/// key from matching, and isolate the text right to left.
+const OFFERED: &str = "Object.assign(Object.prototype, {\n\
+                         'u:dir': 'rtl',\n\
+                         style: 'percent',\n\
+                         minimumIntegerDigits: 3,\n\
+                         minimumFractionDigits: 1,\n\
+                         signDisplay: 'always',\n\
+                         useGrouping: false,\n\
+                       })\n";
+
+/// What each of `CALL_OPTIONS_CALLS` gives.
+fn call_options_outcomes() -> Value {
+    json!([
+        [format!("exactly {}", isolated("1")), []],
+        [
+            format!("other {} {}", isolated("21"), left_to_right("b")),
+            [["unresolved-variable", 2], ["bad-option", 2]]
+        ],
+        [
+            format!("other {} {}", isolated("1,234.5"), isolated("c")),
+            [["unresolved-variable", 0], ["bad-option", 0]]
+        ],
+    ])
+}
+
+#[test]
+fn options_an_application_adds_to_object_prototype_before_the_modules_load_never_join_a_calls() {
+    assert_eq!(
+        outcomes(CALL_OPTIONS, &CALL_OPTIONS_CALLS, ""),
+        call_options_outcomes()
+    );
+    assert_eq!(
+        outcomes(CALL_OPTIONS, &CALL_OPTIONS_CALLS, OFFERED),
+        call_options_outcomes()
+    );
+}
+
+#[test]
+fn options_an_application_adds_to_object_prototype_after_the_modules_load_never_join_a_calls() {
+    assert_eq!(
+        outcomes_after(CALL_OPTIONS, &CALL_OPTIONS_CALLS, OFFERED),
+        call_options_outcomes()
     );
 }

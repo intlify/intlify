@@ -137,15 +137,24 @@ afterAll(async () => {
   rmSync(backup, { recursive: true, force: true })
 })
 
+/** The warning the build gives for the Russian seats, whose translation formats `$used` as a number. */
+const SEATS =
+  "  src/members.ts:29:30  'Seats used: {$used}'  the ru translation formats $used with a numeric function, which the source leaves unannotated, so a call that gives it text fails in ru alone"
+
 describe('before an edit', () => {
   let ja = ''
 
   beforeAll(async () => {
     ja = await served('ja')
+    await server.transformRequest('virtual:intlify/locales')
   })
 
   test('ja shows the kept Japanese text', () => {
     expect(ja).toContain('保存')
+  })
+
+  test('the dev server warns of a translation that formats a parameter the source leaves unannotated', () => {
+    expect(warnings.join('\n')).toContain(`1 diagnostic(s) stop nothing:\n${SEATS}`)
   })
 })
 
@@ -247,7 +256,7 @@ describe('after a value computed at run time is written in an attribute', () => 
 
   test('the dev server warns of it at its place and still builds', () => {
     expect(warnings.join('\n')).toContain(
-      '1 diagnostic(s) stop nothing:\n  src/created.ts:3:17  name  attribute-value-dynamic'
+      `2 diagnostic(s) stop nothing:\n  src/created.ts:3:17  name  attribute-value-dynamic\n${SEATS}`
     )
   })
 })

@@ -289,9 +289,22 @@ fn execute(
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
         Operation::Import => match sync::import(&config) {
-            Ok(count) => CommandOutput::success(format!(
-                "Imported {count} translation(s) into {STORE_DIR}.\n"
-            )),
+            Ok(imported) => {
+                let mut output = CommandOutput::success(format!(
+                    "Imported {} translation(s) into {STORE_DIR}.\n",
+                    imported.count
+                ));
+                if !imported.warnings.is_empty() {
+                    output.stderr = format!(
+                        "warning: {} translation(s) ask something of a call that the source does not:\n",
+                        imported.warnings.len()
+                    );
+                    for warning in &imported.warnings {
+                        let _ = writeln!(output.stderr, "  {warning}");
+                    }
+                }
+                output
+            }
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
     }
