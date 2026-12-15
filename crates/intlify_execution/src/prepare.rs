@@ -249,9 +249,8 @@ struct Binding {
 /// What the options that fix a value's meaning made of it, through every
 /// annotation it resolved through: each amount `:offset` added or
 /// subtracted, in order, as each applies to the value the one before
-/// resolved to, and the currency the last `:currency` that set one set. A
-/// literal is written by its value, as is a variable that only renames
-/// one, and any other variable by its name.
+/// resolved to, and the currency the last `:currency` that set one set,
+/// each written as [`Reader::option_value`] writes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Meaning {
     offsets: Vec<String>,
@@ -337,12 +336,12 @@ impl Use {
 
 /// What a value that carried `previous` means after a function with
 /// `options`: an `add` or `subtract` among them applies after those before
-/// it, and a `currency` replaces the one before. A literal is written by its
-/// value, as is a variable that only renames one, and any other variable by
-/// its name.
+/// it, and a `currency` replaces the one before. Each option value is
+/// written as `written` gives it, with whether it is a literal, whose
+/// currency is compared in capitals.
 fn meaning_of(
     options: &[intlify_authoring::Opt],
-    renamed: impl Fn(&str) -> Option<String>,
+    written: impl Fn(&Value) -> (String, bool),
     previous: &Meaning,
 ) -> Meaning {
     let mut meaning = previous.clone();
@@ -351,15 +350,9 @@ fn meaning_of(
         if !matches!(name, "add" | "subtract" | "currency") {
             continue;
         }
-        let value = match &option.value {
-            Value::Literal(literal) => Some(literal.value.clone()),
-            Value::Variable(variable) => renamed(&variable.name),
-        };
-        let written = match (value, &option.value) {
-            (Some(value), _) if name == "currency" => value.to_ascii_uppercase(),
-            (Some(value), _) => value,
-            (None, Value::Variable(variable)) => format!("${}", variable.name),
-            (None, Value::Literal(_)) => unreachable!("a literal has a value"),
+        let written = match written(&option.value) {
+            (value, true) if name == "currency" => value.to_ascii_uppercase(),
+            (value, _) => value,
         };
         if name == "currency" {
             meaning.currency = Some(written);
@@ -726,11 +719,7 @@ impl<'m> Reader<'m> {
         }
         let meaning = meaning_of(
             &function.options,
-            |name| {
-                self.declared
-                    .get(name)
-                    .and_then(|bound| bound.literal.clone())
-            },
+            |value| self.option_value(value),
             &binding.meaning,
         );
         if let Some(slot) = binding.slot {
@@ -780,6 +769,38 @@ impl<'m> Reader<'m> {
             }
         }
         Ok(own)
+    }
+
+    /// What the option value `value` stands for where a translation is
+    /// compared with its source, and whether it is a literal: a literal by
+    /// its value, and a variable by what its declarations read, a parameter
+    /// by its name or a literal by its value, with the offsets they applied
+    /// to it. A declaration's own name says nothing: another message may
+    /// give it another value.
+    fn option_value(&self, value: &Value) -> (String, bool) {
+        let name = match value {
+            Value::Literal(literal) => return (literal.value.clone(), true),
+            Value::Variable(variable) => &variable.name,
+        };
+        let Some(bound) = self.declared.get(name) else {
+            return (format!("${name}"), false);
+        };
+        let mut operand = bound.operand;
+        while let Operand::Declared(index) = operand {
+            operand = self.declarations[index].operand;
+        }
+        let (mut read, literal) = match operand {
+            Operand::Parameter(slot) => (format!("${}", self.parameters[slot]), false),
+            Operand::Literal(index) => match &self.literals[index] {
+                Literal::Text(text) | Literal::Number(text) => (text.clone(), true),
+            },
+            Operand::Declared(_) => unreachable!("every declaration read was followed"),
+        };
+        for offset in &bound.meaning.offsets {
+            read.push(' ');
+            read.push_str(offset);
+        }
+        (read, literal)
     }
 
     /// Whether the options a declaration resolves at a call, and those it
@@ -2253,6 +2274,54 @@ mod tests {
         );
         assert_eq!(
             compared(offset, ".local $m = {$n}\n{{ほか{$m}人}}"),
+            Err(Unsupported::MeaningOption {
+                name: "n".to_owned(),
+                option: "add or subtract".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_meaning_option_is_compared_by_what_its_variable_reads() {
+        // A declaration's own name says nothing of what it reads.
+        let source = ".local $a = {$x}\n{{{$n :offset add=$a} {$x} {$y}}}";
+        assert_eq!(
+            compared(
+                source,
+                ".local $a = {$y}\n{{{$n :offset add=$a} {$x} {$y}}}"
+            ),
+            Err(Unsupported::MeaningOption {
+                name: "n".to_owned(),
+                option: "add or subtract".to_owned(),
+            })
+        );
+        // Another name for the same parameter or literal is the same value.
+        for (source, candidate) in [
+            (
+                source,
+                ".local $b = {$x}\n{{{$n :offset add=$b} {$x} {$y}}}",
+            ),
+            (
+                source,
+                ".local $b = {$x}\n.local $a = {$b}\n{{{$n :offset add=$a} {$x} {$y}}}",
+            ),
+            (
+                "{$n :currency currency=$code}",
+                ".local $c = {$code}\n{{{$n :currency currency=$c}}}",
+            ),
+            (
+                "{$n :currency currency=USD}",
+                ".local $c = {|usd| :string}\n{{{$n :currency currency=$c}}}",
+            ),
+        ] {
+            assert_eq!(compared(source, candidate), Ok(vec![]), "{candidate}");
+        }
+        // The offsets its declarations applied are part of what it reads.
+        assert_eq!(
+            compared(
+                ".local $a = {$x :offset add=1}\n{{{$n :offset add=$a} {$x}}}",
+                ".local $b = {$x :offset add=1}\n.local $a = {$x}\n{{{$n :offset add=$a} {$x} {$b}}}"
+            ),
             Err(Unsupported::MeaningOption {
                 name: "n".to_owned(),
                 option: "add or subtract".to_owned(),
