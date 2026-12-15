@@ -18,6 +18,8 @@ function name(value: string | null | undefined, context: Context): string {
 }
 
 vi.mock('virtual:intlify/locales', () => ({
+  // As the development server's build decides.
+  errors: 'throw',
   locales: {
     en: () =>
       Promise.resolve({
@@ -124,7 +126,7 @@ describe('createLocalizer', () => {
 })
 
 describe('createLocalizer, when a value fails', () => {
-  test('throws the failure by default', async () => {
+  test('throws the failure where the build says so', async () => {
     const en = await createLocalizer({ locale: 'en' })
     const app = en.instantiate(greeting(11) as never) as { greet(value: unknown): string }
     expect(() => app.greet(undefined)).toThrow(MessageError)
@@ -177,6 +179,51 @@ describe('createLocalizer, when a value fails', () => {
       ])
     } finally {
       written.mockRestore()
+    }
+  })
+
+  test('reports the failure where the build says so', async () => {
+    vi.resetModules()
+    vi.doMock('virtual:intlify/locales', () => ({
+      errors: 'report',
+      locales: {
+        en: () =>
+          Promise.resolve({
+            locale: 'en',
+            parameters: [['name']],
+            kinds: [['text']],
+            messages: [
+              (slots: readonly (string | null | undefined)[], context: Context) =>
+                `Hi ⁨${name(slots[0], context)}⁩`
+            ]
+          })
+      }
+    }))
+    try {
+      const built = await import('../src/runtime.ts')
+      const onError = vi.fn<(error: unknown) => void>()
+      const en = await built.createLocalizer({ locale: 'en', onError })
+      const app = en.instantiate({
+        createApplication: (binding: {
+          format: (handle: object, use: number, parameters?: unknown) => string
+          handles: readonly object[]
+        }) => binding.format(binding.handles[0], 16, { name: undefined })
+      } as never)
+      expect(app).toBe('Hi ⁨{$name}⁩')
+      expect(onError).toHaveBeenCalledOnce()
+      // An application's choice still wins.
+      const strict = await built.createLocalizer({ locale: 'en', errors: 'throw' })
+      expect(() =>
+        strict.instantiate({
+          createApplication: (binding: {
+            format: (handle: object, use: number, parameters?: unknown) => string
+            handles: readonly object[]
+          }) => binding.format(binding.handles[0], 16, { name: undefined })
+        } as never)
+      ).toThrow(built.MessageError)
+    } finally {
+      vi.doUnmock('virtual:intlify/locales')
+      vi.resetModules()
     }
   })
 

@@ -22,7 +22,7 @@
  * @module
  */
 
-import { locales as catalog } from 'virtual:intlify/locales'
+import { errors as built, locales as catalog } from 'virtual:intlify/locales'
 
 import { bindingFor, IntlifyError } from './binding.ts'
 
@@ -44,8 +44,9 @@ export interface LocalizerOptions {
    * What a call does when a value fails: `'throw'` throws the first
    * failure as a {@link MessageError} and returns no text; `'report'`
    * returns the text with the fallback value of each failed expression,
-   * such as `{$count}`, after giving each failure to `onError`
-   * (default: `'throw'`).
+   * such as `{$count}`, after giving each failure to `onError`. Without
+   * it, the build decides: `'throw'` on the development server and in the
+   * tests run on it, and `'report'` in a production build.
    */
   readonly errors?: 'throw' | 'report'
   /**
@@ -85,7 +86,7 @@ let loaded: Promise<ReadonlyMap<string, LocaleModule>> | undefined
  * @returns The Localizer, once every requested locale's module is loaded.
  */
 export async function createLocalizer(options: LocalizerOptions): Promise<Localizer> {
-  const errors = options.errors ?? 'throw'
+  const errors = options.errors ?? built
   if (errors !== 'throw' && errors !== 'report') {
     throw new IntlifyError(`errors is ${JSON.stringify(errors)}; it takes 'throw' or 'report'`)
   }

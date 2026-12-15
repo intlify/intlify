@@ -38,6 +38,12 @@ declare module 'virtual:intlify/locales' {
     ) => string)[]
   }
 
+  /**
+   * What a Localizer does with a value failure unless the application says:
+   * `'throw'` in a development build, `'report'` in a production build.
+   */
+  export const errors: 'throw' | 'report'
+
   /** Each requested locale's module, by locale. */
   export const locales: Readonly<Record<string, () => Promise<LocaleModule>>>
 }
