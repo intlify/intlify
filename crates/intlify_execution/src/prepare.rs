@@ -209,6 +209,22 @@ pub fn compare_translation(
             return Err(failure);
         }
     }
+    // Nor may it drop one: where both apply a date and time function to a
+    // parameter, each time zone the source's expressions of it resolve, the
+    // translation's resolve too, in any order and as often as it likes.
+    for source in read_source.uses.iter().filter(|source| source.dated()) {
+        let mut same = read_translation
+            .uses
+            .iter()
+            .filter(|used| used.slot == source.slot && used.function == source.function)
+            .peekable();
+        if same.peek().is_some() && !same.any(|used| used.meaning == source.meaning) {
+            return Err(Unsupported::MeaningOption {
+                name: parameters[source.slot].clone(),
+                option: "timeZone".to_owned(),
+            });
+        }
+    }
     for &slot in &read_translation.raw {
         let Some(first) = source_uses(slot).next() else {
             continue;
@@ -2955,6 +2971,31 @@ mod tests {
                 name: "at".to_owned(),
                 function: "date".to_owned(),
             })
+        );
+    }
+
+    #[test]
+    fn a_translation_drops_no_time_zone_its_source_resolves() {
+        let source = "{$at :time timeZone=UTC} {$at :time timeZone=|Asia/Tokyo|}";
+        assert_eq!(
+            compared(source, "{$at :time timeZone=UTC} {$at :time timeZone=UTC}"),
+            Err(Unsupported::MeaningOption {
+                name: "at".to_owned(),
+                option: "timeZone".to_owned(),
+            })
+        );
+        // In any order, and as often as it likes.
+        for candidate in [
+            "{$at :time timeZone=|Asia/Tokyo|} {$at :time timeZone=UTC}",
+            "{$at :time timeZone=UTC} {$at :time timeZone=|asia/tokyo|} {$at :time timeZone=UTC}",
+        ] {
+            assert_eq!(compared(source, candidate), Ok(vec![]), "{candidate}");
+        }
+        // A function the translation does not apply to the parameter keeps
+        // no time zone of its own.
+        assert_eq!(
+            compared("{$at :date} {$at :time timeZone=UTC}", "{$at :date}"),
+            Ok(vec![])
         );
     }
 
