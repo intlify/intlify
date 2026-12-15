@@ -274,6 +274,48 @@ fn override_options_a_call_gives_are_checked() {
 }
 
 #[test]
+fn a_declaration_resolves_input_on_a_floating_value_once() {
+    // Slots: `$at`, `$z`. The floating value shows its own fields wherever
+    // it is read; the declaration reports `input` on it once, whether its
+    // readers set it aside or keep it.
+    let check = "const ms = Date.UTC(2026, 11, 14, 9, 30)\n\
+                 console.log(JSON.stringify([\n\
+                   call([floating(1, ms), 'input'], 'Asia/Tokyo'),\n\
+                   en({ hour: 'numeric', minute: 'numeric', timeZone: 'UTC' }, ms),\n\
+                 ]))";
+    for source in [
+        ".local $d = {$at :datetime timeZone=input}\n{{{$d :time timeZone=UTC}}}",
+        ".local $d = {$at :datetime timeZone=$z}\n{{{$d :time timeZone=UTC}}}",
+    ] {
+        let printed = checked(source, check);
+        assert_eq!(
+            printed[0],
+            json!([isolated(printed[1].as_str().unwrap()), [["bad-operand", 0]]]),
+            "{source}"
+        );
+    }
+    let printed = checked(
+        ".local $d = {$at :datetime timeZone=input}\n{{{$d :time} {$d :time}}}",
+        check,
+    );
+    let time = isolated(printed[1].as_str().unwrap());
+    assert_eq!(
+        printed[0],
+        json!([format!("{time} {time}"), [["bad-operand", 0]]])
+    );
+    // A declaration that annotates it again carries `input` on, and the
+    // value it reads was reported already.
+    let printed = checked(
+        ".local $d = {$at :datetime timeZone=input}\n.local $e = {$d :time}\n{{{$e}}}",
+        check,
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), [["bad-operand", 0]]])
+    );
+}
+
+#[test]
 fn a_time_zone_a_call_gives_that_no_service_knows_leaves_the_one_resolved_before() {
     // Slots: `$at`, `$base`, `$override`.
     let printed = checked(

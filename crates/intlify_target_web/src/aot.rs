@@ -412,16 +412,55 @@ impl Writer<'_> {
                 );
             }
             None => {
-                let _ = writeln!(out, "{inner}{keyword}v{index} = {value}");
+                // A date declaration whose own time zone is `input`, written
+                // or given by a call, resolves it once, as it is evaluated.
+                let input = match &declaration.function {
+                    Some(Format::DateTime(format)) => {
+                        format.options.time_zone.as_deref() == Some("input")
+                            || declaration
+                                .runtime
+                                .own
+                                .iter()
+                                .any(|variable| variable.option == OptionName::TimeZone)
+                    }
+                    _ => false,
+                };
+                let checked = if input {
+                    format!("u{index}")
+                } else {
+                    format!("v{index}")
+                };
+                if input {
+                    let _ = writeln!(out, "{inner}const u{index} = {value}");
+                } else {
+                    let _ = writeln!(out, "{inner}{keyword}v{index} = {value}");
+                }
                 if !declaration.runtime.is_empty() {
                     self.resolve_options(
                         &format!("o{index}"),
                         !flagged,
-                        &format!("v{index}"),
+                        &checked,
                         kind,
                         &declaration.runtime,
                         &inner,
                         out,
+                    );
+                }
+                if let (true, Some(Format::DateTime(format))) = (input, &declaration.function) {
+                    self.services.helpers.insert(Helper::InputZone);
+                    let options = if declaration.runtime.is_empty() {
+                        "null".to_owned()
+                    } else {
+                        format!("o{index}")
+                    };
+                    let zone = format
+                        .options
+                        .time_zone
+                        .as_deref()
+                        .map_or_else(|| "null".to_owned(), quote);
+                    let _ = writeln!(
+                        out,
+                        "{inner}{keyword}v{index} = inputZone(u{index}, {options}, {zone}, {slot}, context)"
                     );
                 }
             }
@@ -934,6 +973,8 @@ enum Helper {
     CalendarOption,
     /// A declaration applies a date and time function.
     Dated,
+    /// A date declaration resolves `timeZone=input` on its value.
+    InputZone,
     /// A placeholder formats a date, a time, or both.
     When,
     /// A call gives `u:id` a value.
@@ -983,6 +1024,7 @@ impl Helper {
             Self::Hour12Option => HOUR12_OPTION,
             Self::CalendarOption => CALENDAR_OPTION,
             Self::Dated => DATED,
+            Self::InputZone => INPUT_ZONE,
             Self::When => WHEN,
             Self::IdOption => ID_OPTION,
             Self::TextKeyOf => TEXT_KEY_OF,
@@ -2049,6 +2091,24 @@ const DATED: &str = "function dated(value, timeAlone, slot, context) {
 }
 ";
 
+/// The value of a date declaration under the time zone it resolves, the
+/// `timeZone` a call gave in `options` or the one the message writes
+/// (`zone`): a floating value under `input` is a bad operand, reported here,
+/// once, and carried on with a mark, so that a reader that keeps `input`
+/// shows it in the context's time zone without reporting it again.
+const INPUT_ZONE: &str = "function inputZone(value, options, zone, slot, context) {
+  if (value === undefined || value.kind === 0 || value.reported === true) {
+    return value
+  }
+  const named = options !== null && options.timeZone !== undefined ? options.timeZone : zone
+  if (named !== \"input\") {
+    return value
+  }
+  context.fail(\"bad-operand\", slot)
+  return { __proto__: null, kind: value.kind, ms: value.ms, zone: value.zone, reported: true }
+}
+";
+
 /// A date, a time, or both as a placeholder: `formats` a family of date and
 /// time formats, `zone` the `timeZone` the message writes or `null`,
 /// `shows` 1 for a date, 2 for a time, and 3 for both, and `place` the
@@ -2080,7 +2140,10 @@ const WHEN: &str =
       if (kind === 0) {
         return value.zone === undefined ? \"UTC\" : value.zone
       }
-      context.fail(\"bad-operand\", slot)
+      // A declaration that resolved `input` reported it already.
+      if (value.reported !== true) {
+        context.fail(\"bad-operand\", slot)
+      }
       return context.timeZone
     }
     return name === null ? context.timeZone : name
