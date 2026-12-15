@@ -299,6 +299,18 @@ fn a_value_that_is_not_a_date_or_a_time_is_a_bad_operand_and_a_missing_one_unres
             [isolated("{$at}"), [["unresolved-variable", 0]]]
         ])
     );
+    // So it is through a declaration, which reports no more of it.
+    let printed = checked(
+        ".local $d = {$at :date}\n{{{$d :date}}}",
+        "console.log(JSON.stringify([call([null], 'UTC'), call([undefined], 'UTC')]))",
+    );
+    assert_eq!(
+        printed,
+        json!([
+            [isolated("{$d}"), [["bad-operand", 0]]],
+            [isolated("{$d}"), [["unresolved-variable", 0]]]
+        ])
+    );
 }
 
 #[test]
@@ -454,6 +466,22 @@ fn a_time_alone_has_no_date_and_no_time_zone_to_show() {
             "{source}"
         );
     }
+    // A declaration of those functions finds the same, and its readers
+    // show their own fallback values; one that shows a time alone takes it.
+    let time = "console.log(JSON.stringify(call([floating(3, Date.UTC(1970, 0, 1, 9))], 'UTC')))";
+    for source in [
+        ".local $d = {$at :date}\n{{{$d :time}}}",
+        ".local $d = {$at :datetime}\n{{{$d :time}}}",
+        ".local $d = {$at :time timeZoneStyle=short}\n{{{$d :time}}}",
+    ] {
+        assert_eq!(
+            checked(source, time),
+            json!([isolated("{$d}"), [["bad-operand", 0]]]),
+            "{source}"
+        );
+    }
+    let printed = checked(".local $d = {$at :time}\n{{{$d :time}}}", time);
+    assert_eq!(printed[1], json!([]));
 }
 
 #[test]

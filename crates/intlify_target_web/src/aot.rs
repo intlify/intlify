@@ -662,9 +662,13 @@ impl Writer<'_> {
                 self.services.helpers.insert(Helper::Priced);
                 format!("priced({value}, {slot}, context)")
             }
-            Format::DateTime(_) => {
+            Format::DateTime(format) => {
                 self.services.helpers.insert(Helper::Dated);
-                format!("dated({value}, {slot}, context)")
+                // A floating time has no date to show and no time zone to
+                // be placed in, as a placeholder of the same function finds.
+                let time_alone = format.function == DateFunction::Time
+                    && format.options.time_zone_style.is_none();
+                format!("dated({value}, {time_alone}, {slot}, context)")
             }
         }
     }
@@ -2013,10 +2017,15 @@ const CALENDAR_OPTION: &str = "function calendarOption(value, slot, context) {
 ";
 
 /// The value of a declaration that applies a date and time function: a
-/// Date-time the binding gave or the message writes. Anything else is a bad
-/// operand.
-const DATED: &str = "function dated(value, slot, context) {
-  if (value === undefined || (value !== null && typeof value === \"object\" && value.kind !== undefined)) {
+/// Date-time the binding gave or the message writes, which a floating time
+/// is only where the function shows a time alone, without a time zone
+/// (`timeAlone`). Anything else is a bad operand, and the value a fallback
+/// value, `undefined`, as a failed value already is.
+const DATED: &str = "function dated(value, timeAlone, slot, context) {
+  if (value === undefined) {
+    return undefined
+  }
+  if (value !== null && typeof value === \"object\" && value.kind !== undefined && (value.kind !== 3 || timeAlone)) {
     return value
   }
   context.fail(\"bad-operand\", slot)
