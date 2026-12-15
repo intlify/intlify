@@ -836,6 +836,117 @@ describe('slotValues, with a Temporal that throws as it is read', () => {
   })
 })
 
+describe('slotValues, with a Temporal whose source only names native code', () => {
+  test('marks its values as values of another kind', async () => {
+    const read = vi.fn<() => number>(() => 0)
+    class Instant {
+      static readonly note = '[native code]'
+      get epochMilliseconds(): number {
+        return read()
+      }
+    }
+    vi.stubGlobal('Temporal', { Instant })
+    vi.resetModules()
+    try {
+      const fresh = await import('../src/binding.ts')
+      expect(fresh.slotValues(['at'], ['date-time'], { at: new Instant() }, 0)).toEqual([null])
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
+  })
+})
+
+describe.runIf(typeof Temporal === 'object')(
+  "slotValues, with a library's Temporal type that holds the engine's members",
+  () => {
+    test("leaves the engine's values of that type unread", async () => {
+      const native = Temporal
+      // The engine's own getter, on a type the engine did not make.
+      class Instant {
+        static readonly note = '[native code]'
+      }
+      Object.defineProperty(
+        Instant.prototype,
+        'epochMilliseconds',
+        Object.getOwnPropertyDescriptor(
+          native.Instant.prototype,
+          'epochMilliseconds'
+        ) as PropertyDescriptor
+      )
+      vi.stubGlobal('Temporal', { Instant })
+      vi.resetModules()
+      try {
+        const fresh = await import('../src/binding.ts')
+        const at = native.Instant.fromEpochMilliseconds(0)
+        expect(fresh.slotValues(['at'], ['date-time'], { at }, 0)).toEqual([null])
+      } finally {
+        vi.unstubAllGlobals()
+        vi.resetModules()
+      }
+    })
+  }
+)
+
+describe.runIf(typeof Temporal === 'object')(
+  'slotValues, with a native Temporal type whose method a library wrote',
+  () => {
+    test('marks its values as values of another kind without calling it', async () => {
+      const native = Temporal
+      const withCalendar = vi.fn<() => object>()
+      // A bound function is native code; its getters here are the engine's
+      // own, and its method is not.
+      const PlainDate = function () {}.bind(null)
+      const prototype = { withCalendar }
+      for (const name of ['year', 'month', 'day']) {
+        Object.defineProperty(
+          prototype,
+          name,
+          Object.getOwnPropertyDescriptor(native.PlainDate.prototype, name) as PropertyDescriptor
+        )
+      }
+      Object.defineProperty(PlainDate, 'prototype', { value: prototype })
+      vi.stubGlobal('Temporal', { PlainDate })
+      vi.resetModules()
+      try {
+        const fresh = await import('../src/binding.ts')
+        const at = native.PlainDate.from('2026-12-14')
+        expect(fresh.slotValues(['at'], ['date-time'], { at }, 0)).toEqual([null])
+        expect(withCalendar).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+        vi.resetModules()
+      }
+    })
+  }
+)
+
+describe('slotValues, with a native Temporal type whose members a library wrote', () => {
+  test('marks its values as values of another kind', async () => {
+    const read = vi.fn<() => number>(() => 0)
+    // A bound function is native code; its members here are not.
+    const Instant = function () {}.bind(null)
+    const prototype = {
+      get epochMilliseconds(): number {
+        return read()
+      }
+    }
+    Object.defineProperty(Instant, 'prototype', { value: prototype })
+    vi.stubGlobal('Temporal', { Instant })
+    vi.resetModules()
+    try {
+      const fresh = await import('../src/binding.ts')
+      const at = Object.create(prototype) as object
+      expect(fresh.slotValues(['at'], ['date-time'], { at }, 0)).toEqual([null])
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
+  })
+})
+
 describe('slotValues, with a Temporal a library installed', () => {
   test('marks its values as values of another kind', async () => {
     // A stand-in with every member the binding reads, so only the check that

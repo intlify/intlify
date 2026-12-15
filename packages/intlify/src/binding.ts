@@ -201,6 +201,25 @@ const { floor } = Math
 const getTime = Date.prototype.getTime
 // oxlint-disable-next-line typescript/unbound-method
 const functionSource = Function.prototype.toString
+// oxlint-disable-next-line typescript/unbound-method
+const regExpExec = RegExp.prototype.exec
+/** How the engine writes a function of its own: a body of `[native code]` alone. */
+const nativeSource = /^function (?:get )?[\w$]*\(\) \{\s*\[native code\]\s*\}$/
+
+/**
+ * Whether `value` is a function of the engine's own, as its source, which
+ * the engine writes, says: a body of `[native code]` alone, which a library
+ * cannot write.
+ *
+ * @param value - The value.
+ * @returns Whether it is.
+ */
+function isNative(value: unknown): boolean {
+  return (
+    typeof value === 'function' &&
+    apply(regExpExec, nativeSource, [apply(functionSource, value, [])]) !== null
+  )
+}
 
 /** How each of the engine's own Temporal types is read, for those it can be. */
 type TemporalReaders = {
@@ -215,9 +234,10 @@ const temporal = temporalReaders()
 
 /**
  * Readers for the engine's own Temporal types, made of their getters and
- * methods as the binding loads: one for each type the engine has as native
- * code with every member its reader needs, so a type that is missing, that a
- * library installed, or that lacks a member leaves the others readable.
+ * methods as the binding loads: one for each type whose constructor and
+ * every member its reader needs are the engine's own, as [`isNative`] finds
+ * them, so a type that is missing, that a library installed or changed, or
+ * that lacks a member leaves the others readable.
  * Finding them never fails the load: a `Temporal` that throws as it is read
  * is none. Each reader throws for a value of another type, without running
  * its code.
@@ -237,10 +257,7 @@ function temporalReaders(): TemporalReaders | undefined {
   }
   const prototypeOf = (type: string): object => {
     const constructor = global[type]
-    if (
-      typeof constructor !== 'function' ||
-      !(apply(functionSource, constructor, []) as string).includes('[native code]')
-    ) {
+    if (!isNative(constructor)) {
       throw new IntlifyError(`Temporal.${type} is not the engine's own`)
     }
     return (constructor as { readonly prototype: object }).prototype
@@ -249,15 +266,15 @@ function temporalReaders(): TemporalReaders | undefined {
     // Applied with `Reflect.apply`, never through the value.
     // oxlint-disable-next-line typescript/unbound-method
     const read = getOwnPropertyDescriptor(prototypeOf(type), name)?.get
-    if (read === undefined) {
-      throw new IntlifyError(`Temporal.${type} has no ${name}`)
+    if (read === undefined || !isNative(read)) {
+      throw new IntlifyError(`Temporal.${type} has no ${name} of the engine's own`)
     }
     return (value: object) => apply(read, value, [])
   }
   const method = (type: string, name: string): ((value: object, ...rest: unknown[]) => object) => {
     const call = getOwnPropertyDescriptor(prototypeOf(type), name)?.value as unknown
-    if (typeof call !== 'function') {
-      throw new IntlifyError(`Temporal.${type} has no ${name}`)
+    if (typeof call !== 'function' || !isNative(call)) {
+      throw new IntlifyError(`Temporal.${type} has no ${name} of the engine's own`)
     }
     return (value: object, ...rest: unknown[]) => apply(call, value, rest) as object
   }
