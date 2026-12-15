@@ -35,6 +35,10 @@ pub enum Unsupported {
         /// The option that should not be the lesser.
         maximum: String,
     },
+    /// A rounding increment other than 1 is set with what it cannot round
+    /// with: significant digits, a rounding priority, or two numbers of
+    /// fraction digits.
+    IncrementWith(String),
     /// `:string` annotates a value that resolved through a numeric function,
     /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
@@ -82,6 +86,10 @@ impl fmt::Display for Unsupported {
             Self::OptionOrder { minimum, maximum } => {
                 write!(f, "the option {minimum} is greater than {maximum}")
             }
+            Self::IncrementWith(conflict) => write!(
+                f,
+                "the option roundingIncrement rounds to one number of fraction digits, so it cannot be used with {conflict}"
+            ),
             Self::Reannotated(name) => write!(
                 f,
                 "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"

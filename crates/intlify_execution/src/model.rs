@@ -150,6 +150,14 @@ pub enum OptionName {
     UseGrouping,
     /// `signDisplay`.
     SignDisplay,
+    /// `trailingZeroDisplay`.
+    TrailingZeroDisplay,
+    /// `roundingPriority`.
+    RoundingPriority,
+    /// `roundingIncrement`.
+    RoundingIncrement,
+    /// `roundingMode`.
+    RoundingMode,
     /// `u:dir`.
     Direction,
     /// `u:id`.
@@ -158,7 +166,7 @@ pub enum OptionName {
 
 impl OptionName {
     /// Every option a variable may set.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 13] = [
         Self::MinimumIntegerDigits,
         Self::MinimumFractionDigits,
         Self::MaximumFractionDigits,
@@ -166,6 +174,10 @@ impl OptionName {
         Self::MaximumSignificantDigits,
         Self::UseGrouping,
         Self::SignDisplay,
+        Self::TrailingZeroDisplay,
+        Self::RoundingPriority,
+        Self::RoundingIncrement,
+        Self::RoundingMode,
         Self::Direction,
         Self::Id,
     ];
@@ -181,6 +193,10 @@ impl OptionName {
             Self::MaximumSignificantDigits => "maximumSignificantDigits",
             Self::UseGrouping => "useGrouping",
             Self::SignDisplay => "signDisplay",
+            Self::TrailingZeroDisplay => "trailingZeroDisplay",
+            Self::RoundingPriority => "roundingPriority",
+            Self::RoundingIncrement => "roundingIncrement",
+            Self::RoundingMode => "roundingMode",
             Self::Direction => "u:dir",
             Self::Id => "u:id",
         }
@@ -443,7 +459,20 @@ pub struct NumberOptions {
     pub use_grouping: Option<Grouping>,
     /// `signDisplay`.
     pub sign_display: Option<SignDisplay>,
+    /// `trailingZeroDisplay`.
+    pub trailing_zero_display: Option<TrailingZeroDisplay>,
+    /// `roundingPriority`.
+    pub rounding_priority: Option<RoundingPriority>,
+    /// `roundingIncrement`, one of [`ROUNDING_INCREMENTS`].
+    pub rounding_increment: Option<u16>,
+    /// `roundingMode`.
+    pub rounding_mode: Option<RoundingMode>,
 }
+
+/// The values `roundingIncrement` takes.
+pub const ROUNDING_INCREMENTS: [u16; 15] = [
+    1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000,
+];
 
 /// The `select` option: which rules a selector matches category keys by.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -520,6 +549,110 @@ impl SignDisplay {
             Self::ExceptZero => "exceptZero",
             Self::Negative => "negative",
             Self::Never => "never",
+        }
+    }
+}
+
+/// The `trailingZeroDisplay` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TrailingZeroDisplay {
+    /// `auto`: the fraction digits the other options ask for.
+    Auto,
+    /// `stripIfInteger`: no fraction digits for a value that has none.
+    StripIfInteger,
+}
+
+impl TrailingZeroDisplay {
+    /// Every value.
+    pub const ALL: [Self; 2] = [Self::Auto, Self::StripIfInteger];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::StripIfInteger => "stripIfInteger",
+        }
+    }
+}
+
+/// The `roundingPriority` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoundingPriority {
+    /// `auto`: significant digits when they are set, fraction digits
+    /// otherwise.
+    Auto,
+    /// `morePrecision`: whichever of the two keeps more digits.
+    MorePrecision,
+    /// `lessPrecision`: whichever of the two keeps fewer digits.
+    LessPrecision,
+}
+
+impl RoundingPriority {
+    /// Every value.
+    pub const ALL: [Self; 3] = [Self::Auto, Self::MorePrecision, Self::LessPrecision];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::MorePrecision => "morePrecision",
+            Self::LessPrecision => "lessPrecision",
+        }
+    }
+}
+
+/// The `roundingMode` option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RoundingMode {
+    /// `ceil`: toward positive infinity.
+    Ceil,
+    /// `floor`: toward negative infinity.
+    Floor,
+    /// `expand`: away from zero.
+    Expand,
+    /// `trunc`: toward zero.
+    Trunc,
+    /// `halfCeil`: to the nearest, ties toward positive infinity.
+    HalfCeil,
+    /// `halfFloor`: to the nearest, ties toward negative infinity.
+    HalfFloor,
+    /// `halfExpand`: to the nearest, ties away from zero, the default.
+    HalfExpand,
+    /// `halfTrunc`: to the nearest, ties toward zero.
+    HalfTrunc,
+    /// `halfEven`: to the nearest, ties to an even digit.
+    HalfEven,
+}
+
+impl RoundingMode {
+    /// Every value.
+    pub const ALL: [Self; 9] = [
+        Self::Ceil,
+        Self::Floor,
+        Self::Expand,
+        Self::Trunc,
+        Self::HalfCeil,
+        Self::HalfFloor,
+        Self::HalfExpand,
+        Self::HalfTrunc,
+        Self::HalfEven,
+    ];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ceil => "ceil",
+            Self::Floor => "floor",
+            Self::Expand => "expand",
+            Self::Trunc => "trunc",
+            Self::HalfCeil => "halfCeil",
+            Self::HalfFloor => "halfFloor",
+            Self::HalfExpand => "halfExpand",
+            Self::HalfTrunc => "halfTrunc",
+            Self::HalfEven => "halfEven",
         }
     }
 }

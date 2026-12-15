@@ -9,12 +9,18 @@
 //! number from 0 to 99 without leading zeros, limited further to what every
 //! locale service accepts: integer and significant digits from 1 to 21. A
 //! minimum may not exceed its maximum. `:integer` has no fraction or minimum
-//! significant digits. `u:dir` names the isolate of the value, and `u:id`
-//! does not affect plain text.
+//! significant digits, and none of the rounding options. A rounding
+//! increment other than 1 rounds to one number of fraction digits, so it
+//! takes no significant digits and no rounding priority but `auto`.
+//! `u:dir` names the isolate of the value, and `u:id` does not affect plain
+//! text.
 
 use intlify_authoring::{Opt, Value};
 
-use crate::model::{Function, Grouping, Isolation, NumberOptions, OptionName, Select, SignDisplay};
+use crate::model::{
+    Function, Grouping, Isolation, NumberOptions, OptionName, RoundingMode, RoundingPriority,
+    Select, SignDisplay, TrailingZeroDisplay, ROUNDING_INCREMENTS,
+};
 use crate::unsupported::Unsupported;
 
 /// The options `:integer` takes; `:number` takes these and the fraction and
@@ -89,6 +95,28 @@ pub(crate) fn set_option(
         "maximumSignificantDigits" => {
             read.maximum_significant_digits = Some(digits(value, 1, 21).ok_or_else(bad)?);
         }
+        "trailingZeroDisplay" => {
+            read.trailing_zero_display = Some(
+                keyword(
+                    &TrailingZeroDisplay::ALL,
+                    TrailingZeroDisplay::as_str,
+                    value,
+                )
+                .ok_or_else(bad)?,
+            );
+        }
+        "roundingPriority" => {
+            read.rounding_priority = Some(
+                keyword(&RoundingPriority::ALL, RoundingPriority::as_str, value).ok_or_else(bad)?,
+            );
+        }
+        "roundingIncrement" => {
+            read.rounding_increment = Some(increment(value).ok_or_else(bad)?);
+        }
+        "roundingMode" => {
+            read.rounding_mode =
+                Some(keyword(&RoundingMode::ALL, RoundingMode::as_str, value).ok_or_else(bad)?);
+        }
         _ => return Err(unknown(function, name)),
     }
     Ok(())
@@ -119,6 +147,19 @@ pub(crate) fn set_names(read: &NumberOptions) -> Vec<OptionName> {
         ),
         (read.use_grouping.is_some(), OptionName::UseGrouping),
         (read.sign_display.is_some(), OptionName::SignDisplay),
+        (
+            read.trailing_zero_display.is_some(),
+            OptionName::TrailingZeroDisplay,
+        ),
+        (
+            read.rounding_priority.is_some(),
+            OptionName::RoundingPriority,
+        ),
+        (
+            read.rounding_increment.is_some(),
+            OptionName::RoundingIncrement,
+        ),
+        (read.rounding_mode.is_some(), OptionName::RoundingMode),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))
@@ -211,12 +252,20 @@ pub(crate) fn composed(
         ),
         use_grouping: own.use_grouping.or(previous.use_grouping),
         sign_display: own.sign_display.or(previous.sign_display),
+        trailing_zero_display: own.trailing_zero_display.or(previous.trailing_zero_display),
+        rounding_priority: own.rounding_priority.or(previous.rounding_priority),
+        rounding_increment: own.rounding_increment.or(previous.rounding_increment),
+        rounding_mode: own.rounding_mode.or(previous.rounding_mode),
     };
     in_order(&read)?;
     Ok(read)
 }
 
-/// Whether no minimum of `options` exceeds its maximum.
+/// Whether `Intl` takes `options` together: no minimum exceeds its
+/// maximum, and a rounding increment other than 1 rounds fraction digits
+/// only, to one number of them. Without a maximum, the maximum fraction
+/// digits of such an increment are the minimum, as ECMA-402 now defaults
+/// them.
 pub(crate) fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
     ordered(
         options.minimum_fraction_digits,
@@ -229,7 +278,36 @@ pub(crate) fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
         options.maximum_significant_digits,
         "minimumSignificantDigits",
         "maximumSignificantDigits",
-    )
+    )?;
+    if options
+        .rounding_increment
+        .is_none_or(|increment| increment == 1)
+    {
+        return Ok(());
+    }
+    let with = |conflict: String| Err(Unsupported::IncrementWith(conflict));
+    if options.minimum_significant_digits.is_some() {
+        return with("minimumSignificantDigits".to_owned());
+    }
+    if options.maximum_significant_digits.is_some() {
+        return with("maximumSignificantDigits".to_owned());
+    }
+    if let Some(priority) = options
+        .rounding_priority
+        .filter(|priority| *priority != RoundingPriority::Auto)
+    {
+        return with(format!("roundingPriority={}", priority.as_str()));
+    }
+    match (
+        options.minimum_fraction_digits,
+        options.maximum_fraction_digits,
+    ) {
+        (minimum, Some(maximum)) if minimum.unwrap_or(0) != maximum => with(format!(
+            "minimumFractionDigits={} and maximumFractionDigits={maximum}, which differ",
+            minimum.unwrap_or(0)
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn unknown(function: Function, option: &str) -> Unsupported {
@@ -266,6 +344,25 @@ fn sign_display(value: &str) -> Option<SignDisplay> {
     ]
     .into_iter()
     .find(|sign| sign.as_str() == value)
+}
+
+/// The member of `values` spelled `value`.
+fn keyword<T: Copy>(values: &[T], spelling: fn(T) -> &'static str, value: &str) -> Option<T> {
+    values.iter().copied().find(|item| spelling(*item) == value)
+}
+
+/// A rounding increment: one of the values `Intl` takes, written in digits.
+fn increment(value: &str) -> Option<u16> {
+    if value.is_empty()
+        || !value.bytes().all(|byte| byte.is_ascii_digit())
+        || value.starts_with('0')
+    {
+        return None;
+    }
+    let increment = value.parse::<u16>().ok()?;
+    ROUNDING_INCREMENTS
+        .contains(&increment)
+        .then_some(increment)
 }
 
 /// A digit size from `low` to `high`: `0`, or one or two digits without a
@@ -340,6 +437,10 @@ mod tests {
                 ("maximumSignificantDigits", "21"),
                 ("useGrouping", "min2"),
                 ("signDisplay", "exceptZero"),
+                ("trailingZeroDisplay", "stripIfInteger"),
+                ("roundingPriority", "morePrecision"),
+                ("roundingIncrement", "1"),
+                ("roundingMode", "halfEven"),
             ],
         )
         .unwrap();
@@ -354,8 +455,137 @@ mod tests {
                 maximum_significant_digits: Some(21),
                 use_grouping: Some(Grouping::Min2),
                 sign_display: Some(SignDisplay::ExceptZero),
+                trailing_zero_display: Some(TrailingZeroDisplay::StripIfInteger),
+                rounding_priority: Some(RoundingPriority::MorePrecision),
+                rounding_increment: Some(1),
+                rounding_mode: Some(RoundingMode::HalfEven),
             }
         );
+    }
+
+    #[test]
+    fn each_rounding_value_intl_takes_is_read() {
+        for increment in ROUNDING_INCREMENTS {
+            assert_eq!(
+                read(
+                    Function::Number,
+                    &[("roundingIncrement", &increment.to_string())]
+                )
+                .unwrap()
+                .rounding_increment,
+                Some(increment)
+            );
+        }
+        for mode in RoundingMode::ALL {
+            assert_eq!(
+                read(Function::Number, &[("roundingMode", mode.as_str())])
+                    .unwrap()
+                    .rounding_mode,
+                Some(mode)
+            );
+        }
+        for priority in RoundingPriority::ALL {
+            assert_eq!(
+                read(Function::Number, &[("roundingPriority", priority.as_str())])
+                    .unwrap()
+                    .rounding_priority,
+                Some(priority)
+            );
+        }
+        for display in TrailingZeroDisplay::ALL {
+            assert_eq!(
+                read(
+                    Function::Number,
+                    &[("trailingZeroDisplay", display.as_str())]
+                )
+                .unwrap()
+                .trailing_zero_display,
+                Some(display)
+            );
+        }
+    }
+
+    #[test]
+    fn a_rounding_increment_intl_does_not_take_is_named() {
+        for value in ["3", "05", "", "10000", "1.0", "+5", "five"] {
+            assert_eq!(
+                read(Function::Number, &[("roundingIncrement", value)]),
+                Err(Unsupported::OptionValue {
+                    option: "roundingIncrement".to_owned(),
+                    value: value.to_owned(),
+                }),
+                "{value:?}"
+            );
+        }
+        assert_eq!(
+            read(Function::Number, &[("roundingMode", "halfUp")]),
+            Err(Unsupported::OptionValue {
+                option: "roundingMode".to_owned(),
+                value: "halfUp".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_rounding_increment_rounds_to_one_number_of_fraction_digits_only() {
+        for options in [
+            &[("roundingIncrement", "5")][..],
+            &[("roundingIncrement", "5"), ("minimumFractionDigits", "2")],
+            &[("roundingIncrement", "5"), ("maximumFractionDigits", "0")],
+            &[
+                ("roundingIncrement", "25"),
+                ("minimumFractionDigits", "2"),
+                ("maximumFractionDigits", "2"),
+            ],
+            &[
+                ("roundingIncrement", "1"),
+                ("maximumSignificantDigits", "2"),
+            ],
+            &[("roundingIncrement", "5"), ("roundingPriority", "auto")],
+        ] {
+            assert!(read(Function::Number, options).is_ok(), "{options:?}");
+        }
+        for (options, conflict) in [
+            (
+                &[
+                    ("roundingIncrement", "5"),
+                    ("minimumSignificantDigits", "2"),
+                ][..],
+                "minimumSignificantDigits",
+            ),
+            (
+                &[
+                    ("roundingIncrement", "5"),
+                    ("maximumSignificantDigits", "2"),
+                ],
+                "maximumSignificantDigits",
+            ),
+            (
+                &[
+                    ("roundingIncrement", "5"),
+                    ("roundingPriority", "lessPrecision"),
+                ],
+                "roundingPriority=lessPrecision",
+            ),
+            (
+                &[("roundingIncrement", "5"), ("maximumFractionDigits", "2")],
+                "minimumFractionDigits=0 and maximumFractionDigits=2, which differ",
+            ),
+            (
+                &[
+                    ("roundingIncrement", "5"),
+                    ("minimumFractionDigits", "1"),
+                    ("maximumFractionDigits", "2"),
+                ],
+                "minimumFractionDigits=1 and maximumFractionDigits=2, which differ",
+            ),
+        ] {
+            assert_eq!(
+                read(Function::Number, options),
+                Err(Unsupported::IncrementWith(conflict.to_owned())),
+                "{options:?}"
+            );
+        }
     }
 
     #[test]
@@ -533,6 +763,10 @@ mod tests {
             "minimumFractionDigits",
             "maximumFractionDigits",
             "minimumSignificantDigits",
+            "trailingZeroDisplay",
+            "roundingPriority",
+            "roundingIncrement",
+            "roundingMode",
         ] {
             assert_eq!(
                 read(Function::Integer, &[(option, "1")]),
@@ -547,7 +781,7 @@ mod tests {
     #[test]
     fn an_unknown_option_is_named_with_its_function() {
         for (function, name) in [(Function::Number, "number"), (Function::Integer, "integer")] {
-            for option in ["roundingMode", "style", "minimumfractiondigits"] {
+            for option in ["notation", "style", "minimumfractiondigits"] {
                 assert_eq!(
                     read(function, &[(option, "x")]),
                     Err(Unsupported::Option {

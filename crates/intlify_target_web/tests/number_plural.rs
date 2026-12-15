@@ -1340,3 +1340,149 @@ fn options_an_application_adds_to_object_prototype_after_the_modules_load_never_
         call_options_outcomes()
     );
 }
+
+#[test]
+fn rounding_options_round_as_intl_does() {
+    assert_eq!(
+        formats(
+            "{$n :number roundingMode=floor maximumFractionDigits=0}",
+            None,
+            "en",
+            &[json!([1.9]), json!([-1.1])]
+        ),
+        [isolated("1"), isolated("-2")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :number trailingZeroDisplay=stripIfInteger minimumFractionDigits=2}",
+            None,
+            "en",
+            &[json!([5]), json!([5.1])]
+        ),
+        [isolated("5"), isolated("5.10")]
+    );
+    // A rounding increment without fraction digits rounds to integers, as
+    // ECMA-402 now defaults the maximum to the minimum.
+    assert_eq!(
+        formats(
+            "{$n :number roundingIncrement=5}",
+            None,
+            "en",
+            &[json!([7]), json!([8])]
+        ),
+        [isolated("5"), isolated("10")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :number roundingIncrement=25 minimumFractionDigits=2}",
+            None,
+            "en",
+            &[json!([7.13])]
+        ),
+        [isolated("7.25")]
+    );
+}
+
+#[test]
+fn a_selector_finds_the_category_of_the_rounded_value() {
+    // 1 rounds to 0, which is not `one` in English; an integer key matches
+    // the value as it is.
+    let source =
+        ".input {$n :number roundingIncrement=5}\n.match $n\none {{one {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(source, None, "en", &[json!([1]), json!([6])]),
+        [
+            format!("other {}", isolated("0")),
+            format!("other {}", isolated("5"))
+        ]
+    );
+    let exact =
+        ".input {$n :number roundingIncrement=5}\n.match $n\n1 {{exactly {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(exact, None, "en", &[json!([1])]),
+        [format!("exactly {}", isolated("0"))]
+    );
+}
+
+#[test]
+fn rounding_options_a_call_gives_are_checked() {
+    // Slots: `$i`, `$m`, `$n`.
+    let source = "{$n :number roundingMode=$m roundingIncrement=$i}";
+    assert_eq!(
+        outcomes(
+            source,
+            &["[5, 'floor', 9]", "['25', 'ceil', 1]", "[3, 'halfUp', 9]"],
+            ""
+        ),
+        json!([
+            [isolated("5"), []],
+            [isolated("25"), []],
+            [isolated("9"), [["bad-option", 1], ["bad-option", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn options_a_call_gives_that_intl_refuses_together_are_a_bad_option() {
+    // Slots: `$d`, `$n`. Significant digits cannot round to an increment,
+    // so the number is formatted with the options the message writes, and
+    // each expression that uses them names the value it reads.
+    let source = "{$n :number roundingIncrement=5 maximumSignificantDigits=$d}";
+    assert_eq!(
+        outcomes(source, &["[2, 7]"], ""),
+        json!([[isolated("5"), [["bad-option", 1]]]])
+    );
+    let selector = ".input {$n :number roundingIncrement=5 maximumSignificantDigits=$d}\n.match $n\none {{one}}\n* {{other {$n}}}";
+    assert_eq!(
+        outcomes(selector, &["[2, 7]"], ""),
+        json!([[
+            format!("other {}", isolated("5")),
+            [["bad-option", 1], ["bad-option", 1]]
+        ]])
+    );
+}
+
+/// An engine that knows nothing of `roundingMode` or `useGrouping`'s
+/// keywords: it drops the one, reads the other as a boolean, and lists
+/// neither as given in its resolved options.
+const OLD_ENGINE: &str = "const Original = Intl.NumberFormat\n\
+                          const resolved = Original.prototype.resolvedOptions\n\
+                          Original.prototype.resolvedOptions = function () {\n\
+                            const options = resolved.call(this)\n\
+                            delete options.roundingMode\n\
+                            options.useGrouping = options.useGrouping !== false\n\
+                            return options\n\
+                          }\n\
+                          Intl.NumberFormat = function (locale, options) {\n\
+                            const given = { ...options }\n\
+                            delete given.roundingMode\n\
+                            if (typeof given.useGrouping === 'string') given.useGrouping = true\n\
+                            return new Original(locale, given)\n\
+                          }\n\
+                          Intl.NumberFormat.prototype = Original.prototype\n";
+
+#[test]
+fn an_option_the_engine_ignores_is_an_unsupported_operation_at_each_call() {
+    let source = "{$n :number roundingMode=floor maximumFractionDigits=0}";
+    assert_eq!(
+        outcomes(source, &["[1.9]", "[2.9]"], ""),
+        json!([[isolated("1"), []], [isolated("2"), []]])
+    );
+    // The engine rounds as it does by default, and each call says so.
+    assert_eq!(
+        outcomes(source, &["[1.9]", "[2.9]"], OLD_ENGINE),
+        json!([
+            [isolated("2"), [["unsupported-operation", 0]]],
+            [isolated("3"), [["unsupported-operation", 0]]],
+        ])
+    );
+    assert_eq!(
+        outcomes("{$n :number useGrouping=min2}", &["[1234]"], OLD_ENGINE),
+        json!([[isolated("1,234"), [["unsupported-operation", 0]]]])
+    );
+    // A keyword the old engine reads as its own boolean is not reported.
+    assert_eq!(
+        outcomes("{$n :number useGrouping=never}", &["[1234]"], OLD_ENGINE),
+        json!([[isolated("1234"), []]])
+    );
+}

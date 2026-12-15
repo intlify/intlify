@@ -760,7 +760,7 @@ fn is_integer(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Grouping, NumberOptions, Select, SignDisplay};
+    use crate::model::{Grouping, NumberOptions, RoundingMode, Select, SignDisplay};
     use crate::test_support::analyzed;
 
     fn kinds_of(mf2: &str) -> Result<Vec<Kind>, Unsupported> {
@@ -1341,6 +1341,25 @@ mod tests {
     }
 
     #[test]
+    fn integer_takes_the_rounding_options_of_the_number_it_annotates() {
+        let prepared =
+            source(".input {$n :number roundingMode=floor roundingIncrement=5}\n{{{$n :integer}}}")
+                .unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(placeholder) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        let Formatting::Number(format) = &placeholder.format else {
+            panic!("a number");
+        };
+        assert_eq!(format.function, Function::Integer);
+        assert_eq!(format.options.rounding_mode, Some(RoundingMode::Floor));
+        assert_eq!(format.options.rounding_increment, Some(5));
+    }
+
+    #[test]
     fn an_option_a_variable_sets_is_read_from_its_parameter_at_each_call() {
         let prepared = source(
             "{$n :number minimumFractionDigits=$digits signDisplay=$sign} {$name :string u:dir=$dir u:id=$id}",
@@ -1845,10 +1864,10 @@ mod tests {
                 Unsupported::Markup("link".to_owned()),
             ),
             (
-                "{$count :number roundingMode=floor}",
+                "{$count :number notation=compact}",
                 Unsupported::Option {
                     function: "number".to_owned(),
-                    option: "roundingMode".to_owned(),
+                    option: "notation".to_owned(),
                 },
             ),
             (

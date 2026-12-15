@@ -51,7 +51,8 @@ use std::fmt::Write as _;
 
 use intlify_execution::{
     Body, Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Operand,
-    OptionName, Part, Placeholder, Prepared, RuntimeOptions, Select,
+    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
+    Select, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -463,6 +464,23 @@ impl Writer<'_> {
                         "keywordOption({value}, [\"auto\", \"always\", \"exceptZero\", \"negative\", \"never\"], {slot}, context)"
                     )
                 }
+                OptionName::TrailingZeroDisplay => self.keyword_option(
+                    &value,
+                    &TrailingZeroDisplay::ALL.map(TrailingZeroDisplay::as_str),
+                    &slot,
+                ),
+                OptionName::RoundingPriority => self.keyword_option(
+                    &value,
+                    &RoundingPriority::ALL.map(RoundingPriority::as_str),
+                    &slot,
+                ),
+                OptionName::RoundingMode => {
+                    self.keyword_option(&value, &RoundingMode::ALL.map(RoundingMode::as_str), &slot)
+                }
+                OptionName::RoundingIncrement => {
+                    self.services.helpers.insert(Helper::IncrementOption);
+                    format!("incrementOption({value}, {slot}, context)")
+                }
                 OptionName::UseGrouping => {
                     self.services.helpers.insert(Helper::GroupingOption);
                     format!("groupingOption({value}, {slot}, context)")
@@ -485,6 +503,16 @@ impl Writer<'_> {
             "optionsOf({inherited}, [{}], [{}])",
             dropped.join(", "),
             own.join(", ")
+        )
+    }
+
+    /// The expression checking that `value` is one of `allowed`.
+    fn keyword_option(&mut self, value: &str, allowed: &[&str], slot: &str) -> String {
+        self.services.helpers.insert(Helper::KeywordOption);
+        let allowed: Vec<String> = allowed.iter().map(|keyword| quote(keyword)).collect();
+        format!(
+            "keywordOption({value}, [{}], {slot}, context)",
+            allowed.join(", ")
         )
     }
 
@@ -704,6 +732,8 @@ enum Helper {
     KeywordOption,
     /// A call gives `useGrouping` a value.
     GroupingOption,
+    /// A call gives `roundingIncrement` a value.
+    IncrementOption,
     /// A call gives `u:id` a value.
     IdOption,
     /// A selector matches text keys.
@@ -737,6 +767,7 @@ impl Helper {
             Self::DigitsOption => DIGITS_OPTION,
             Self::KeywordOption => KEYWORD_OPTION,
             Self::GroupingOption => GROUPING_OPTION,
+            Self::IncrementOption => INCREMENT_OPTION,
             Self::IdOption => ID_OPTION,
             Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
@@ -934,9 +965,18 @@ impl Services {
 /// used least recently when it is full; each expression also keeps the last
 /// service it took, for a call with the same options.
 ///
+/// A service is created with the options as written, except that a
+/// rounding increment other than 1 without maximum fraction digits takes
+/// the minimum as its maximum, as ECMA-402 now defaults it, which some
+/// engines do not yet. When it is created, the service's resolved options
+/// are read: an option the engine left out, which an engine that does not
+/// know it ignores, makes every call through that service record an
+/// unsupported operation, and the value is formatted as the engine does.
+///
 /// Each export is one expression marked pure, so a bundle keeps only the
 /// services its locale modules import. The constructors, the `format`
-/// getter, `select`, and `Reflect.apply` are taken when the module loads.
+/// getter, `select`, `resolvedOptions`, `Object.hasOwn`, and
+/// `Reflect.apply` are taken when the module loads.
 /// Each call copies the options it is given, their own properties only,
 /// into an object without a prototype, which is what the key is read from
 /// and the engine is given; the caches have no prototype either.
@@ -947,6 +987,18 @@ function keyOf(locale, options) {
     key += \",\" + name + \"=\" + options[name]
   }
   return key
+}
+function normalized(options) {
+  if (
+    options.roundingIncrement !== undefined &&
+    options.roundingIncrement !== 1 &&
+    options.style === undefined &&
+    options.maximumFractionDigits === undefined
+  ) {
+    options.maximumFractionDigits =
+      options.minimumFractionDigits === undefined ? 0 : options.minimumFractionDigits
+  }
+  return options
 }
 function copied(fixed, extra) {
   const options = { __proto__: null }
@@ -960,8 +1012,27 @@ function copied(fixed, extra) {
       }
     }
   }
-  return options
+  return normalized(options)
 }
+const ignoring = /* @__PURE__ */ (() => {
+  const { apply } = Reflect
+  const { hasOwn } = Object
+  return (service, resolvedOf, options) => {
+    const resolved = apply(resolvedOf, service, [])
+    for (const name in options) {
+      if (
+        (name === \"roundingIncrement\" ||
+          name === \"roundingMode\" ||
+          name === \"roundingPriority\" ||
+          name === \"trailingZeroDisplay\") &&
+        !hasOwn(resolved, name)
+      ) {
+        return true
+      }
+    }
+    return options.useGrouping === \"min2\" && typeof resolved.useGrouping === \"boolean\"
+  }
+})()
 const remembered = /* @__PURE__ */ (() => {
   const entries = { __proto__: null }
   let count = 0
@@ -997,20 +1068,32 @@ export const numberFormat = /* @__PURE__ */ (() => {
   const { apply } = Reflect
   const NumberFormat = Intl.NumberFormat
   const formatOf = Object.getOwnPropertyDescriptor(NumberFormat.prototype, \"format\").get
+  const resolvedOf = NumberFormat.prototype.resolvedOptions
   const formats = { __proto__: null }
   return (locale, written) => {
-    const options = { __proto__: null, ...written }
+    const options = normalized({ __proto__: null, ...written })
     const key = keyOf(locale, options)
-    let format
-    return value => {
-      if (format === undefined) {
+    let entry
+    return (value, slot, context) => {
+      if (entry === undefined) {
         try {
-          format = formats[key] ??= apply(formatOf, new NumberFormat(locale, options), [])
+          if (formats[key] === undefined) {
+            const service = new NumberFormat(locale, options)
+            formats[key] = {
+              __proto__: null,
+              format: apply(formatOf, service, []),
+              ignoring: ignoring(service, resolvedOf, options)
+            }
+          }
+          entry = formats[key]
         } catch {
           return undefined
         }
       }
-      return format(value)
+      if (entry.ignoring) {
+        context.fail(\"unsupported-operation\", slot)
+      }
+      return entry.format(value)
     }
   }
 })()
@@ -1018,20 +1101,32 @@ export const pluralCategory = /* @__PURE__ */ (() => {
   const { apply } = Reflect
   const PluralRules = Intl.PluralRules
   const selectOf = PluralRules.prototype.select
+  const resolvedOf = PluralRules.prototype.resolvedOptions
   const rules = { __proto__: null }
   return (locale, written) => {
-    const options = { __proto__: null, ...written }
+    const options = normalized({ __proto__: null, ...written })
     const key = keyOf(locale, options)
-    let selector
-    return value => {
-      if (selector === undefined) {
+    let entry
+    return (value, slot, context) => {
+      if (entry === undefined) {
         try {
-          selector = rules[key] ??= new PluralRules(locale, options)
+          if (rules[key] === undefined) {
+            const selector = new PluralRules(locale, options)
+            rules[key] = {
+              __proto__: null,
+              selector,
+              ignoring: ignoring(selector, resolvedOf, options)
+            }
+          }
+          entry = rules[key]
         } catch {
           return undefined
         }
       }
-      return apply(selectOf, selector, [value])
+      if (entry.ignoring) {
+        context.fail(\"unsupported-operation\", slot)
+      }
+      return apply(selectOf, entry.selector, [value])
     }
   }
 })()
@@ -1039,6 +1134,7 @@ export const numberFormats = /* @__PURE__ */ (() => {
   const { apply } = Reflect
   const NumberFormat = Intl.NumberFormat
   const formatOf = Object.getOwnPropertyDescriptor(NumberFormat.prototype, \"format\").get
+  const resolvedOf = NumberFormat.prototype.resolvedOptions
   return (locale, written) => {
     const fixed = { __proto__: null, ...written }
     let lastKey
@@ -1047,7 +1143,17 @@ export const numberFormats = /* @__PURE__ */ (() => {
       const options = copied(fixed, extra)
       const key = \"n,\" + keyOf(locale, options)
       if (key !== lastKey) {
-        lastFormat = remembered(key, () => apply(formatOf, new NumberFormat(locale, options), []))
+        lastFormat = remembered(key, () => {
+          const service = new NumberFormat(locale, options)
+          const format = apply(formatOf, service, [])
+          const ignores = ignoring(service, resolvedOf, options)
+          return (value, slot, context) => {
+            if (ignores) {
+              context.fail(\"unsupported-operation\", slot)
+            }
+            return format(value)
+          }
+        })
         lastKey = lastFormat === undefined ? undefined : key
       }
       return lastFormat
@@ -1058,6 +1164,7 @@ export const pluralCategories = /* @__PURE__ */ (() => {
   const { apply } = Reflect
   const PluralRules = Intl.PluralRules
   const selectOf = PluralRules.prototype.select
+  const resolvedOf = PluralRules.prototype.resolvedOptions
   return (locale, written) => {
     const fixed = { __proto__: null, ...written }
     let lastKey
@@ -1066,8 +1173,16 @@ export const pluralCategories = /* @__PURE__ */ (() => {
       const options = copied(fixed, extra)
       const key = \"p,\" + keyOf(locale, options)
       if (key !== lastKey) {
-        const selector = remembered(key, () => new PluralRules(locale, options))
-        lastSelect = selector === undefined ? undefined : value => apply(selectOf, selector, [value])
+        lastSelect = remembered(key, () => {
+          const selector = new PluralRules(locale, options)
+          const ignores = ignoring(selector, resolvedOf, options)
+          return (value, slot, context) => {
+            if (ignores) {
+              context.fail(\"unsupported-operation\", slot)
+            }
+            return apply(selectOf, selector, [value])
+          }
+        })
         lastKey = lastSelect === undefined ? undefined : key
       }
       return lastSelect
@@ -1159,7 +1274,7 @@ const SHOWN: &str = "function shown(format, value, slot, fallback, context) {
     return value
   }
   if (typeof value === \"number\") {
-    const formatted = format(value)
+    const formatted = format(value, slot, context)
     if (formatted !== undefined) {
       return formatted
     }
@@ -1177,7 +1292,7 @@ const SHOWN: &str = "function shown(format, value, slot, fallback, context) {
 /// unsupported operation.
 const NUMBER: &str = "function number(format, value, slot, fallback, context) {
   if (typeof value === \"number\") {
-    const formatted = format(value)
+    const formatted = format(value, slot, context)
     if (formatted !== undefined) {
       return formatted
     }
@@ -1207,7 +1322,7 @@ const TEXT_KEY_OF: &str = "function textKeyOf(value, slot, context) {
 /// create its rules, which is also an unsupported operation.
 const CATEGORY_OF: &str = "function categoryOf(value, rules, slot, context) {
   if (value !== undefined) {
-    const category = rules === null ? null : rules(value)
+    const category = rules === null ? null : rules(value, slot, context)
     if (category !== undefined) {
       return category
     }
@@ -1220,12 +1335,18 @@ const CATEGORY_OF: &str = "function categoryOf(value, rules, slot, context) {
 
 /// A number as a placeholder formats it with options a call gave, `null`
 /// for none, or the placeholder's fallback value when the value failed or
-/// the platform could not create the format.
+/// the platform could not create the format. Options a call gave that the
+/// platform refuses together are a bad option, and the number is formatted
+/// with the options the message writes alone.
 const NUMBER_WITH: &str = "function numberWith(formats, value, options, slot, fallback, context) {
   if (typeof value === \"number\") {
-    const format = formats(options)
+    let format = formats(options)
+    if (format === undefined && options !== null) {
+      context.fail(\"bad-option\", slot)
+      format = formats(null)
+    }
     if (format !== undefined) {
-      return format(value)
+      return format(value, slot, context)
     }
     context.fail(\"unsupported-operation\", slot)
   } else if (value !== undefined) {
@@ -1330,6 +1451,22 @@ const GROUPING_OPTION: &str = "function groupingOption(value, slot, context) {
 }
 ";
 
+/// `roundingIncrement` a call gives: one of the increments `Intl` takes, as
+/// a number or written in digits. Anything else is a bad option, and
+/// ignored.
+const INCREMENT_OPTION: &str = "const roundingIncrements = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000]
+function incrementOption(value, slot, context) {
+  for (let at = 0; at < roundingIncrements.length; at += 1) {
+    const increment = roundingIncrements[at]
+    if (value === increment || value === \"\" + increment) {
+      return increment
+    }
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
 /// `u:id` a call gives: text or a number, which plain text does not show.
 /// Anything else is a bad option, and ignored.
 const ID_OPTION: &str = "function idOption(value, slot, context) {
@@ -1342,13 +1479,19 @@ const ID_OPTION: &str = "function idOption(value, slot, context) {
 ";
 
 /// The plural category a selector's value has under options a call gave,
-/// as `categoryOf` finds it with `rules` a family that takes them.
+/// as `categoryOf` finds it with `rules` a family that takes them. Options
+/// the platform refuses together are a bad option, and the category is
+/// found under the options the message writes alone.
 const CATEGORY_WITH: &str = "function categoryWith(value, options, rules, slot, context) {
   if (value !== undefined) {
     let category = null
     if (rules !== null) {
-      const select = rules(options)
-      category = select === undefined ? undefined : select(value)
+      let select = rules(options)
+      if (select === undefined && options !== null) {
+        context.fail(\"bad-option\", slot)
+        select = rules(null)
+      }
+      category = select === undefined ? undefined : select(value, slot, context)
     }
     if (category !== undefined) {
       return category
@@ -1484,6 +1627,25 @@ fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     out
 }
 
+/// The rounding options shared by formatting and plural rules.
+fn rounding_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
+    let options = &format.options;
+    let mut out = Vec::new();
+    if let Some(display) = options.trailing_zero_display {
+        out.push(("trailingZeroDisplay", quote(display.as_str())));
+    }
+    if let Some(priority) = options.rounding_priority {
+        out.push(("roundingPriority", quote(priority.as_str())));
+    }
+    if let Some(increment) = options.rounding_increment {
+        out.push(("roundingIncrement", increment.to_string()));
+    }
+    if let Some(mode) = options.rounding_mode {
+        out.push(("roundingMode", quote(mode.as_str())));
+    }
+    out
+}
+
 /// The options of `Intl.NumberFormat` for `format`.
 fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     let mut out = digit_options(format);
@@ -1497,6 +1659,7 @@ fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     if let Some(sign) = format.options.sign_display {
         out.push(("signDisplay", quote(sign.as_str())));
     }
+    out.extend(rounding_options(format));
     out
 }
 
@@ -1508,6 +1671,7 @@ fn plural_rules_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     };
     let mut out = vec![("type", quote(kind))];
     out.extend(digit_options(format));
+    out.extend(rounding_options(format));
     out
 }
 
@@ -1813,10 +1977,14 @@ mod tests {
             maximum_significant_digits: Some(5),
             use_grouping: Some(Grouping::Min2),
             sign_display: Some(SignDisplay::ExceptZero),
+            trailing_zero_display: Some(TrailingZeroDisplay::StripIfInteger),
+            rounding_priority: Some(RoundingPriority::LessPrecision),
+            rounding_increment: Some(25),
+            rounding_mode: Some(RoundingMode::HalfEven),
         });
         assert_eq!(
             arguments("en", &number_format_options(&format)),
-            "\"en\", {\"minimumIntegerDigits\": 3, \"minimumFractionDigits\": 1, \"maximumFractionDigits\": 4, \"minimumSignificantDigits\": 2, \"maximumSignificantDigits\": 5, \"useGrouping\": \"min2\", \"signDisplay\": \"exceptZero\"}"
+            "\"en\", {\"minimumIntegerDigits\": 3, \"minimumFractionDigits\": 1, \"maximumFractionDigits\": 4, \"minimumSignificantDigits\": 2, \"maximumSignificantDigits\": 5, \"useGrouping\": \"min2\", \"signDisplay\": \"exceptZero\", \"trailingZeroDisplay\": \"stripIfInteger\", \"roundingPriority\": \"lessPrecision\", \"roundingIncrement\": 25, \"roundingMode\": \"halfEven\"}"
         );
         for (grouping, spelled) in [
             (Grouping::Auto, "\"auto\""),
@@ -2162,6 +2330,7 @@ mod tests {
                 line.starts_with("//")
                     || line.starts_with("function ")
                     || line.starts_with("export const ")
+                    || line.starts_with("const ignoring = /* @__PURE__ */")
                     || line.starts_with("const remembered = /* @__PURE__ */")
                     || line == "}"
                     || line == "})()",
