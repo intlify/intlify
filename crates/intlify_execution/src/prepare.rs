@@ -285,6 +285,18 @@ struct Binding {
     constant: Option<String>,
 }
 
+/// The text the message fixes for the value of `bound`: a literal it only
+/// renames, or one a declaration annotates with `:string`, which keeps its
+/// text. An option a variable with such a value gives is the message's, as
+/// a literal is.
+fn fixed_text(bound: &Binding) -> Option<&str> {
+    match (&bound.literal, &bound.format) {
+        (Some(literal), _) => Some(literal),
+        (None, Some(Format::Text)) => bound.constant.as_deref(),
+        _ => None,
+    }
+}
+
 /// What the options that fix a value's meaning made of it, through every
 /// annotation it resolved through: each amount `:offset` added or
 /// subtracted, in order, as each applies to the value the one before
@@ -822,9 +834,9 @@ impl<'m> Reader<'m> {
     }
 
     /// The options `variables` set when the expression is resolved. A
-    /// variable that only renames a literal sets its option as the literal
-    /// does, in `fixed` or `isolation`; any other is read then, through the
-    /// declaration it names, if any.
+    /// variable whose text the message fixes, as [`fixed_text`] finds it,
+    /// sets its option as the literal does, in `fixed` or `isolation`; any
+    /// other is read then, through the declaration it names, if any.
     fn variables(
         &self,
         variables: Variables,
@@ -836,7 +848,7 @@ impl<'m> Reader<'m> {
         for (option, variable) in variables {
             let bound = self.resolve(&variable)?;
             self.not_a_date(&bound, &variable)?;
-            match &bound.literal {
+            match fixed_text(&bound) {
                 Some(literal) => match option {
                     OptionName::Direction => *isolation = direction(literal)?.or(*isolation),
                     OptionName::Id => {}
@@ -971,8 +983,9 @@ impl<'m> Reader<'m> {
     }
 
     /// The override options `variables` of the date and time function
-    /// `date` set when the expression is resolved; a variable that only
-    /// renames a literal sets its option as the literal does.
+    /// `date` set when the expression is resolved; a variable whose text the
+    /// message fixes, as [`fixed_text`] finds it, sets its option as the
+    /// literal does.
     fn date_variables(
         &self,
         variables: Variables,
@@ -984,7 +997,7 @@ impl<'m> Reader<'m> {
         for (option, variable) in variables {
             let bound = self.resolve(&variable)?;
             self.not_a_date(&bound, &variable)?;
-            match &bound.literal {
+            match fixed_text(&bound) {
                 Some(literal) => match option {
                     OptionName::Direction => *isolation = direction(literal)?.or(*isolation),
                     OptionName::Id => {}
@@ -2328,6 +2341,18 @@ mod tests {
             ".local $d = {|2026-12-14T09:30:00+09:00| :datetime}\n{{{$d :datetime timeZone=input}}}"
         )
         .is_ok());
+        // So is `input` that a declaration fixes, renaming it or annotating
+        // it with `:string`, which keeps its text.
+        for mf2 in [
+            ".local $z = {|input|}\n{{{|2026-12-14| :date timeZone=$z}}}",
+            ".local $z = {|input| :string}\n{{{|2026-12-14| :date timeZone=$z}}}",
+        ] {
+            assert_eq!(
+                source(mf2).err(),
+                Some(Unsupported::InputTimeZone("2026-12-14".to_owned())),
+                "{mf2}"
+            );
+        }
         // A parameter's value is checked when the message is formatted.
         assert!(source("{$at :time timeZone=input}").is_ok());
         assert!(source(".local $d = {$at :date}\n{{{$d :date timeZone=input}}}").is_ok());
@@ -2530,7 +2555,7 @@ mod tests {
     #[test]
     fn an_option_reads_the_value_of_a_declaration_that_applies_a_function() {
         let prepared = source(
-            ".input {$d :integer}\n.local $s = {|always| :string}\n{{{$n :number minimumFractionDigits=$d signDisplay=$s}}}",
+            ".input {$d :integer}\n.local $s = {$sign :string}\n{{{$n :number minimumFractionDigits=$d signDisplay=$s}}}",
         )
         .unwrap();
         assert_eq!(
@@ -2546,8 +2571,23 @@ mod tests {
                 },
             ]
         );
-        // `$d` is a number, as its declaration fixes.
-        assert_eq!(prepared.kinds, vec![Kind::Number, Kind::Number]);
+        // `$d` is a number, as its declaration fixes, and `$sign` text.
+        assert_eq!(prepared.kinds, vec![Kind::Number, Kind::Number, Kind::Text]);
+    }
+
+    #[test]
+    fn an_option_takes_the_text_a_declaration_fixes_as_a_literal() {
+        // `:string` keeps a literal's text, so the message fixes the option.
+        let prepared =
+            source(".local $s = {|always| :string}\n{{{$n :number signDisplay=$s}}}").unwrap();
+        assert_eq!(first_placeholder_options(&prepared), vec![]);
+        assert_eq!(
+            source(".local $d = {|two| :string}\n{{{$n :number minimumFractionDigits=$d}}}").err(),
+            Some(Unsupported::OptionValue {
+                option: "minimumFractionDigits".to_owned(),
+                value: "two".to_owned(),
+            })
+        );
     }
 
     #[test]
