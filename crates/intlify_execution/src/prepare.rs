@@ -411,6 +411,7 @@ impl<'m> Reader<'m> {
         let numeric = match function.name.as_str() {
             "number" => Some(Function::Number),
             "integer" => Some(Function::Integer),
+            "percent" => Some(Function::Percent),
             "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
@@ -474,12 +475,17 @@ impl<'m> Reader<'m> {
             .iter()
             .any(|option| option.name == "select");
         let mut dropped = set_names(&own);
-        if numeric == Function::Integer {
-            dropped.extend([
+        match numeric {
+            Function::Integer => dropped.extend([
                 OptionName::MinimumFractionDigits,
                 OptionName::MaximumFractionDigits,
                 OptionName::MinimumSignificantDigits,
-            ]);
+            ]),
+            Function::Percent => dropped.extend([
+                OptionName::MinimumIntegerDigits,
+                OptionName::RoundingIncrement,
+            ]),
+            Function::Number => {}
         }
         let (options, select) = match previous {
             None if set => (own, SelectFrom::Literal),
@@ -488,6 +494,9 @@ impl<'m> Reader<'m> {
                 let select = match (set, binding.select) {
                     (true, _) => SelectFrom::Literal,
                     (false, SelectFrom::Default) => SelectFrom::Default,
+                    // `:percent` discards the `select` of the value it
+                    // annotates, and always selects by plural rules.
+                    (false, _) if numeric == Function::Percent => SelectFrom::Default,
                     (false, _) => SelectFrom::Operand,
                 };
                 (composed(&previous.options, &own, numeric)?, select)
@@ -1338,6 +1347,24 @@ mod tests {
             ".local $sel = {1 :integer select=exact}\n.local $ok = {$sel :integer select=plural}\n.match $ok\n1 {{one}}\n* {{other}}"
         )
         .is_ok());
+    }
+
+    #[test]
+    fn percent_makes_its_parameter_a_number_and_selects_by_plural_rules() {
+        assert_eq!(kinds_of("{$share :percent}"), Ok(vec![Kind::Number]));
+        // The ordinal `select` of the value it annotates is discarded.
+        let prepared = source(
+            ".input {$n :number select=ordinal}\n.local $p = {$n :percent}\n.match $p\none {{one}}\n* {{other}}",
+        )
+        .unwrap();
+        let Body::Match { selectors, .. } = prepared.body else {
+            panic!("a match");
+        };
+        let Format::Number(format) = &selectors[0].format else {
+            panic!("a number");
+        };
+        assert_eq!(format.function, Function::Percent);
+        assert_eq!(format.options.select, Select::Plural);
     }
 
     #[test]

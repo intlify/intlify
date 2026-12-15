@@ -228,6 +228,15 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                     categories.push("null".to_owned());
                     continue;
                 };
+                // `:percent` selects on the value a hundred times over,
+                // in decimal, as it formats it.
+                let selected = if format.function == Function::Percent {
+                    writer.services.helpers.insert(Helper::Hundredfold);
+                    let _ = writeln!(out, "  const s{position} = hundredfold(v{declaration})");
+                    format!("s{position}")
+                } else {
+                    format!("v{declaration}")
+                };
                 if let Some(carrier) = selector.runtime {
                     // The options a call gave the value select too.
                     let rules = if format.options.select == Select::Exact {
@@ -238,12 +247,12 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                     writer.services.helpers.insert(Helper::CategoryWith);
                     let _ = writeln!(
                         out,
-                        "  const category{position} = categoryWith(v{declaration}, o{carrier}, {rules}, {slot}, context)"
+                        "  const category{position} = categoryWith({selected}, o{carrier}, {rules}, {slot}, context)"
                     );
                     integers.push(if format.integer_keys_apply() {
                         writer.services.helpers.insert(Helper::IntegerKeyWith);
                         format!(
-                            "category{position} === undefined ? null : integerKeyWith(v{declaration}, o{carrier})"
+                            "category{position} === undefined ? null : integerKeyWith({selected}, o{carrier})"
                         )
                     } else {
                         "null".to_owned()
@@ -259,11 +268,11 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 writer.services.helpers.insert(Helper::CategoryOf);
                 let _ = writeln!(
                     out,
-                    "  const category{position} = categoryOf(v{declaration}, {rules}, {slot}, context)"
+                    "  const category{position} = categoryOf({selected}, {rules}, {slot}, context)"
                 );
                 integers.push(if format.integer_keys_apply() {
                     writer.services.helpers.insert(Helper::IntegerKey);
-                    format!("category{position} === undefined ? null : integerKey(v{declaration})")
+                    format!("category{position} === undefined ? null : integerKey({selected})")
                 } else {
                     "null".to_owned()
                 });
@@ -548,7 +557,7 @@ impl Writer<'_> {
                 format!("string({value}, {slot}, context)")
             }
             Format::Number(NumberFormat {
-                function: Function::Number,
+                function: Function::Number | Function::Percent,
                 ..
             }) => {
                 self.services.helpers.insert(Helper::Numeric);
@@ -742,6 +751,8 @@ enum Helper {
     CategoryOf,
     /// A selector finds a category with options a call gives.
     CategoryWith,
+    /// A `:percent` selector selects on its value a hundred times over.
+    Hundredfold,
     /// A selector matches integer keys.
     IntegerKey,
     /// A selector matches integer keys unless options a call gives prevent it.
@@ -772,6 +783,7 @@ impl Helper {
             Self::TextKeyOf => TEXT_KEY_OF,
             Self::CategoryOf => CATEGORY_OF,
             Self::CategoryWith => CATEGORY_WITH,
+            Self::Hundredfold => HUNDREDFOLD,
             Self::IntegerKey => INTEGER_KEY,
             Self::IntegerKeyWith => INTEGER_KEY_WITH,
             Self::Choose => CHOOSE,
@@ -966,9 +978,12 @@ impl Services {
 /// service it took, for a call with the same options.
 ///
 /// A service is created with the options as written, except that a
-/// rounding increment other than 1 without maximum fraction digits takes
-/// the minimum as its maximum, as ECMA-402 now defaults it, which some
-/// engines do not yet. When it is created, the service's resolved options
+/// percent, and a rounding increment other than 1, without maximum
+/// fraction digits take the minimum as their maximum: MF2's default for a
+/// percent, which plural rules would otherwise not share, and ECMA-402's
+/// for an increment, which some engines do not yet follow. Plural rules
+/// for a percent are given `style: "percent"`, which they do not read, to
+/// say so. When it is created, the service's resolved options
 /// are read: an option the engine left out, which an engine that does not
 /// know it ignores, makes every call through that service record an
 /// unsupported operation, and the value is formatted as the engine does.
@@ -990,10 +1005,11 @@ function keyOf(locale, options) {
 }
 function normalized(options) {
   if (
-    options.roundingIncrement !== undefined &&
-    options.roundingIncrement !== 1 &&
-    options.style === undefined &&
-    options.maximumFractionDigits === undefined
+    options.maximumFractionDigits === undefined &&
+    (options.style === \"percent\" ||
+      (options.style === undefined &&
+        options.roundingIncrement !== undefined &&
+        options.roundingIncrement !== 1))
   ) {
     options.maximumFractionDigits =
       options.minimumFractionDigits === undefined ? 0 : options.minimumFractionDigits
@@ -1519,6 +1535,32 @@ const INTEGER_KEY_WITH: &str = "function integerKeyWith(value, options) {
 }
 ";
 
+/// A value a hundred times over, in decimal rather than in binary, so that
+/// `0.29` is `29`: its shortest decimal form with the exponent raised by
+/// two, read back as a number. A value that failed stays `undefined`. Only
+/// the indexes the decimal form has are read.
+const HUNDREDFOLD: &str = "function hundredfold(value) {
+  if (value === undefined) {
+    return undefined
+  }
+  const text = \"\" + value
+  let mantissa = \"\"
+  let at = 0
+  while (at < text.length && text[at] !== \"e\") {
+    mantissa += text[at]
+    at += 1
+  }
+  if (at === text.length) {
+    return +(text + \"e2\")
+  }
+  let exponent = \"\"
+  for (at += 1; at < text.length; at += 1) {
+    exponent += text[at]
+  }
+  return +(mantissa + \"e\" + (+exponent + 2))
+}
+";
+
 /// The key an integer value matches, written as MF2 writes an integer, or
 /// `null` for a value with a fraction.
 const INTEGER_KEY: &str = "function integerKey(value) {
@@ -1612,7 +1654,7 @@ fn digit_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
     digits(
         "maximumFractionDigits",
         match format.function {
-            Function::Number => options.maximum_fraction_digits,
+            Function::Number | Function::Percent => options.maximum_fraction_digits,
             Function::Integer => Some(0),
         },
     );
@@ -1648,7 +1690,11 @@ fn rounding_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
 
 /// The options of `Intl.NumberFormat` for `format`.
 fn number_format_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
-    let mut out = digit_options(format);
+    let mut out = Vec::new();
+    if format.function == Function::Percent {
+        out.push(("style", quote("percent")));
+    }
+    out.extend(digit_options(format));
     if let Some(grouping) = format.options.use_grouping {
         let value = match grouping {
             Grouping::Never => "false".to_owned(),
@@ -1670,6 +1716,9 @@ fn plural_rules_options(format: &NumberFormat) -> Vec<(&'static str, String)> {
         Select::Plural | Select::Exact => "cardinal",
     };
     let mut out = vec![("type", quote(kind))];
+    if format.function == Function::Percent {
+        out.push(("style", quote("percent")));
+    }
     out.extend(digit_options(format));
     out.extend(rounding_options(format));
     out

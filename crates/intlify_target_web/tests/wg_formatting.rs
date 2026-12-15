@@ -98,10 +98,10 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 139),
+    ("runs", 150),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 217),
-    ("later: :offset, :percent and :currency", 38),
+    ("the build stops, as expected", 218),
+    ("later: :offset and :currency", 26),
     ("later: :date, :time and :datetime", 17),
     ("later: markup", 19),
     ("not run: the corpus's test functions", 25),
@@ -286,7 +286,7 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
     match reason {
         Unsupported::Function(name) => match name.as_str() {
             "string" => Some("later: :string"),
-            "offset" | "percent" | "currency" => Some("later: :offset, :percent and :currency"),
+            "offset" | "currency" => Some("later: :offset and :currency"),
             "date" | "time" | "datetime" => Some("later: :date, :time and :datetime"),
             _ => None,
         },

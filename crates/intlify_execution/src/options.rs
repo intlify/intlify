@@ -9,7 +9,9 @@
 //! number from 0 to 99 without leading zeros, limited further to what every
 //! locale service accepts: integer and significant digits from 1 to 21. A
 //! minimum may not exceed its maximum. `:integer` has no fraction or minimum
-//! significant digits, and none of the rounding options. A rounding
+//! significant digits, and none of the rounding options. `:percent` has no
+//! `select`, minimum integer digits, or rounding increment, and does not
+//! take them from the value it annotates. A rounding
 //! increment other than 1 rounds to one number of fraction digits, so it
 //! takes no significant digits and no rounding priority but `auto`.
 //! `u:dir` names the isolate of the value, and `u:id` does not affect plain
@@ -33,6 +35,29 @@ const INTEGER_OPTIONS: [&str; 5] = [
     "maximumSignificantDigits",
 ];
 
+/// The options `:percent` takes.
+const PERCENT_OPTIONS: [&str; 9] = [
+    "signDisplay",
+    "useGrouping",
+    "minimumFractionDigits",
+    "maximumFractionDigits",
+    "minimumSignificantDigits",
+    "maximumSignificantDigits",
+    "trailingZeroDisplay",
+    "roundingPriority",
+    "roundingMode",
+];
+
+/// Whether `function` takes the option `name`; [`set_option`] knows the
+/// options `:number` takes.
+fn takes(function: Function, name: &str) -> bool {
+    match function {
+        Function::Number => true,
+        Function::Integer => INTEGER_OPTIONS.contains(&name),
+        Function::Percent => PERCENT_OPTIONS.contains(&name),
+    }
+}
+
 /// An option whose value a variable gives, by the variable's name.
 pub(crate) type Variables = Vec<(OptionName, String)>;
 
@@ -49,7 +74,7 @@ pub(crate) fn number_options(
         if is_unicode(name) {
             continue;
         }
-        if function == Function::Integer && !INTEGER_OPTIONS.contains(&name) {
+        if !takes(function, name) {
             return Err(unknown(function, name));
         }
         match &option.value {
@@ -212,14 +237,16 @@ pub(crate) fn direction(value: &str) -> Result<Option<Isolation>, Unsupported> {
 
 /// The options of `function` applied to a value that resolved through a
 /// numeric function with `previous`: `own` override them, `select` is
-/// never taken from them, and `:integer` does not take their fraction digits
-/// and minimum significant digits, as MF2 composes them.
+/// never taken from them, `:integer` does not take their fraction digits
+/// and minimum significant digits, and `:percent` their minimum integer
+/// digits and rounding increment, as MF2 composes them.
 pub(crate) fn composed(
     previous: &NumberOptions,
     own: &NumberOptions,
     function: Function,
 ) -> Result<NumberOptions, Unsupported> {
     let integer = function == Function::Integer;
+    let percent = function == Function::Percent;
     let taken = |own: Option<u8>, previous: Option<u8>, dropped: bool| {
         own.or(if dropped { None } else { previous })
     };
@@ -228,7 +255,7 @@ pub(crate) fn composed(
         minimum_integer_digits: taken(
             own.minimum_integer_digits,
             previous.minimum_integer_digits,
-            false,
+            percent,
         ),
         minimum_fraction_digits: taken(
             own.minimum_fraction_digits,
@@ -254,7 +281,9 @@ pub(crate) fn composed(
         sign_display: own.sign_display.or(previous.sign_display),
         trailing_zero_display: own.trailing_zero_display.or(previous.trailing_zero_display),
         rounding_priority: own.rounding_priority.or(previous.rounding_priority),
-        rounding_increment: own.rounding_increment.or(previous.rounding_increment),
+        rounding_increment: own
+            .rounding_increment
+            .or(previous.rounding_increment.filter(|_| !percent)),
         rounding_mode: own.rounding_mode.or(previous.rounding_mode),
     };
     in_order(&read)?;
@@ -776,6 +805,52 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn percent_takes_only_its_own_options() {
+        assert!(read(
+            Function::Percent,
+            &[
+                ("signDisplay", "always"),
+                ("useGrouping", "never"),
+                ("minimumFractionDigits", "1"),
+                ("maximumFractionDigits", "2"),
+                ("trailingZeroDisplay", "stripIfInteger"),
+                ("roundingPriority", "morePrecision"),
+                ("roundingMode", "floor"),
+            ]
+        )
+        .is_ok());
+        for option in ["select", "minimumIntegerDigits", "roundingIncrement"] {
+            assert_eq!(
+                read(Function::Percent, &[(option, "1")]),
+                Err(Unsupported::Option {
+                    function: "percent".to_owned(),
+                    option: option.to_owned(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn percent_does_not_take_minimum_integer_digits_or_an_increment_it_annotates() {
+        let previous = NumberOptions {
+            select: Select::Ordinal,
+            minimum_integer_digits: Some(3),
+            minimum_fraction_digits: Some(1),
+            rounding_increment: Some(5),
+            rounding_mode: Some(RoundingMode::Floor),
+            ..NumberOptions::default()
+        };
+        assert_eq!(
+            composed(&previous, &NumberOptions::default(), Function::Percent),
+            Ok(NumberOptions {
+                minimum_fraction_digits: Some(1),
+                rounding_mode: Some(RoundingMode::Floor),
+                ..NumberOptions::default()
+            })
+        );
     }
 
     #[test]

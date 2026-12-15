@@ -1486,3 +1486,63 @@ fn an_option_the_engine_ignores_is_an_unsupported_operation_at_each_call() {
         json!([[isolated("1234"), []]])
     );
 }
+
+#[test]
+fn percent_formats_the_value_a_hundred_times_over() {
+    assert_eq!(
+        formats(
+            "{$n :percent}",
+            None,
+            "en",
+            &[json!([0.5]), json!([0.29]), json!([1.234])]
+        ),
+        [isolated("50%"), isolated("29%"), isolated("123%")]
+    );
+    assert_eq!(
+        formats(
+            "{$n :percent maximumFractionDigits=1}",
+            None,
+            "en",
+            &[json!([0.1234])]
+        ),
+        [isolated("12.3%")]
+    );
+    // Slots: `$d`, `$n`.
+    assert_eq!(
+        outcomes("{$n :percent minimumFractionDigits=$d}", &["[2, 0.5]"], ""),
+        json!([[isolated("50.00%"), []]])
+    );
+}
+
+#[test]
+fn percent_selects_on_the_value_a_hundred_times_over_in_decimal() {
+    let source = ".input {$n :percent}\n.match $n\n1 {{one percent}}\n100 {{all}}\none {{one {$n}}}\n* {{other {$n}}}";
+    assert_eq!(
+        formats(
+            source,
+            None,
+            "en",
+            &[json!([0.01]), json!([1]), json!([0.29]), json!([0.009])]
+        ),
+        [
+            "one percent".to_owned(),
+            "all".to_owned(),
+            // 0.29 is 29 in decimal, not 28.999999999999996.
+            format!("other {}", isolated("29%")),
+            // 0.9 rounds to 1 under the default of no fraction digits.
+            format!("one {}", isolated("1%")),
+        ]
+    );
+    // An integer key matches the decimal value: 0.29 matches 29.
+    let exact = ".input {$n :percent}\n.match $n\n29 {{twenty-nine}}\n* {{other}}";
+    assert_eq!(
+        formats(exact, None, "en", &[json!([0.29]), json!([0.07])]),
+        ["twenty-nine", "other"]
+    );
+    // An ordinal `select` of the value it annotates is discarded.
+    let ordinal = ".input {$n :number select=ordinal}\n.local $p = {$n :percent}\n.match $p\none {{one}}\ntwo {{two}}\n* {{other}}";
+    assert_eq!(
+        formats(ordinal, None, "en", &[json!([0.01]), json!([0.02])]),
+        ["one", "other"]
+    );
+}

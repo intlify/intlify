@@ -426,6 +426,9 @@ pub enum Function {
     Number,
     /// `:integer`: the value truncated toward zero.
     Integer,
+    /// `:percent`: the value a hundred times over, as a percent, which
+    /// selects by plural rules on that value.
+    Percent,
 }
 
 impl Function {
@@ -435,6 +438,7 @@ impl Function {
         match self {
             Self::Number => "number",
             Self::Integer => "integer",
+            Self::Percent => "percent",
         }
     }
 }
@@ -682,8 +686,12 @@ mod tests {
             ["text", "number", "text-or-number"]
         );
         assert_eq!(
-            [Function::Number.as_str(), Function::Integer.as_str()],
-            ["number", "integer"]
+            [
+                Function::Number.as_str(),
+                Function::Integer.as_str(),
+                Function::Percent.as_str()
+            ],
+            ["number", "integer", "percent"]
         );
         assert_eq!(
             [
