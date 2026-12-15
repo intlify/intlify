@@ -51,7 +51,7 @@ member {{{$name} is a member.}}
 member.textContent = intent(memberRole, { name, role })
 ```
 
-A translation may choose by other keys, or not choose at all, but `:string` stays: a parameter the source formats as text takes no numeric function, and one it formats as a number takes no `:string`. A parameter the source leaves unannotated may take either; `intlify import` takes a translation that formats it as a number, and warns, since a call may give it text.
+A translation may choose by other keys, or not choose at all, but `:string` stays: a parameter the source formats as text takes no numeric function, and one it formats as a number takes no `:string`. A parameter the source leaves unannotated may take either; `intlify import` takes a translation that formats it as a number, and warns, since a call may give it text. The build checks the Store's translations again, as a Store can be edited by hand: it stops at one `intlify import` would refuse, and gives the same warning, as [Warnings](#warnings) describes.
 
 ## When a value fails
 

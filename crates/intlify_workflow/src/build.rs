@@ -24,7 +24,9 @@ use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
     MessageIntentBody, PreviousUpdate, RetainedSources,
 };
-use intlify_execution::{prepare as prepare_message, source_kinds, Kind, Unsupported};
+use intlify_execution::{
+    compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
+};
 use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
@@ -457,7 +459,7 @@ pub fn prepare_for(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
-    let warnings = warnings(&units, &analysis.diagnostics);
+    let mut warnings = warnings(&units, &analysis.diagnostics);
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -492,6 +494,12 @@ pub fn prepare_for(
     alternatives_agree(inventory, &handles, &messages, &kinds, &located)?;
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
     let modules = locale_modules(&linked, &messages, &kinds, &places)?;
+    warnings.extend(translations_agree(
+        &linked,
+        &messages,
+        &places,
+        &config.default_source_locale,
+    )?);
     let units = sites_by_unit(&units, inventory, &handles)?;
     Ok(Build {
         mode,
@@ -656,6 +664,42 @@ fn locale_modules(
         modules.insert(locale.clone(), module);
     }
     Ok(modules)
+}
+
+/// Check each selected translation against its source message, as
+/// `intlify import` does, since a Store can be edited by hand: a translation
+/// keeps the function its source applies to each parameter, the options that
+/// fix what a value means, and whether a number is an ordinal, or the build
+/// stops at the message. A numeric function on a parameter the source leaves
+/// unannotated is a warning, since a call may give the parameter text.
+fn translations_agree(
+    linked: &Linked,
+    messages: &[Message],
+    places: &BTreeMap<String, Place>,
+    source_locale: &str,
+) -> Result<Vec<Warning>, BuildFailure> {
+    let mut warnings = Vec::new();
+    for definitions in &linked.definitions {
+        for (message, definition) in messages.iter().zip(definitions) {
+            if definition.locale == source_locale {
+                continue;
+            }
+            let numeric =
+                compare_translation(&message.source, &definition.message, &message.parameters)
+                    .map_err(|reason| outside(places, message, &definition.locale, reason))?;
+            let Some(place) = places.get(&message.intent_id) else {
+                continue;
+            };
+            warnings.extend(numeric.into_iter().map(|name| Warning {
+                place: place.clone(),
+                reason: format!(
+                    "the {locale} translation formats ${name} with a numeric function, which the source leaves unannotated, so a call that gives it text fails in {locale} alone",
+                    locale = definition.locale
+                ),
+            }));
+        }
+    }
+    Ok(warnings)
 }
 
 /// Each unit's build by its path: its bytes and the sites its lowering
@@ -1515,6 +1559,95 @@ mod tests {
         assert_eq!(
             message.reason,
             Unsupported::TextParameter("name".to_owned())
+        );
+    }
+
+    /// Write the Japanese Store of the project in `dir` with each of its
+    /// messages translated by `translate`, and request Japanese too.
+    fn translated_into_ja(
+        dir: &tempfile::TempDir,
+        translate: impl Fn(&SourceMessage) -> String,
+    ) -> ProjectConfig {
+        let path = dir.path().join("intlify.config.json");
+        fs::write(&path, CONFIG.replace("[\"en\"]", "[\"en\", \"ja\"]")).unwrap();
+        let config = read_config(&path, None).unwrap();
+        let translations: Vec<serde_json::Value> = source_messages(&config)
+            .unwrap()
+            .iter()
+            .map(|message| {
+                serde_json::json!({
+                    "intentId": message.intent_id,
+                    "intentRevision": message.revision,
+                    "definitionLocale": "ja",
+                    "mf2Source": translate(message),
+                })
+            })
+            .collect();
+        fs::create_dir_all(dir.path().join(".intlify/store")).unwrap();
+        fs::write(
+            dir.path().join(".intlify/store/ja.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "format": "intlify-local-store",
+                "revision": "0",
+                "locale": "ja",
+                "translations": translations,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        config
+    }
+
+    #[test]
+    fn a_translation_edited_to_change_an_ordinal_stops_the_build() {
+        let app = APP
+            .replace("Hello {$name}!", "{$count :number} items")
+            .replace(
+                "intent(greeting, { name })",
+                "intent(greeting, { count: name.length })",
+            );
+        let (dir, _config) = project(&app);
+        // The Store is edited by hand to select by ordinal categories, which
+        // `intlify import` refuses.
+        let config = translated_into_ja(&dir, |message| {
+            if message.parameters.is_empty() {
+                "訳".to_owned()
+            } else {
+                ".input {$count :number select=ordinal}\n.match $count\none {{{$count} 件目}}\n* {{{$count} 件目}}"
+                    .to_owned()
+            }
+        });
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the translation is not refused: {failure}");
+        };
+        assert_eq!(message.locale, "ja");
+        assert_eq!(message.reason, Unsupported::Ordinal("count".to_owned()));
+        assert!(message.place.is_some());
+    }
+
+    #[test]
+    fn a_numeric_function_on_a_parameter_the_source_leaves_unannotated_warns() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, |message| {
+            if message.parameters.is_empty() {
+                "訳".to_owned()
+            } else {
+                "{$name :number} さん".to_owned()
+            }
+        });
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let warnings: Vec<(String, &str)> = build
+            .warnings()
+            .iter()
+            .map(|warning| (warning.place.location(), warning.reason.as_str()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(
+                "src/app.ts:3:18".to_owned(),
+                "the ja translation formats $name with a numeric function, which the source leaves unannotated, so a call that gives it text fails in ja alone"
+            )]
         );
     }
 

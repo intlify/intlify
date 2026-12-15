@@ -154,7 +154,19 @@ fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing(
 
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
     let build = prepare(&config, &BTreeMap::new()).unwrap();
-    assert_eq!(build.warnings().len(), 1);
+    // The build also warns of the example's Russian seats, whose translation
+    // formats a parameter the source leaves unannotated as a number.
+    let reasons: Vec<&str> = build
+        .warnings()
+        .iter()
+        .map(|warning| warning.reason.as_str())
+        .collect();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert_eq!(reasons[0], "attribute-value-dynamic");
+    assert!(
+        reasons[1].starts_with("the ru translation formats $used with a numeric function"),
+        "{reasons:?}"
+    );
     let source = fs::read_to_string(dir.path().join("src/app.ts")).unwrap();
     let lowered = build.transform("src/app.ts", &source).unwrap().unwrap();
     assert!(lowered.contains("  save.title = name\n"));
