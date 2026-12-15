@@ -97,7 +97,8 @@ const EN = {
   discount: `${percent('en', 0.15)} off`,
   viewers: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.',
   updated: `Updated ${updated('en', 'Asia/Tokyo')}`,
-  due: `Due ${due('en')}`
+  due: `Due ${due('en')}`,
+  help: 'Read the documentation or ask us.'
 }
 
 /** The same elements in Japanese. */
@@ -121,7 +122,8 @@ const JA = {
   discount: `${percent('ja', 0.15)}引き`,
   viewers: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。',
   updated: `更新: ${updated('ja', 'Asia/Tokyo')}`,
-  due: `期日: ${due('ja', true)}`
+  due: `期日: ${due('ja', true)}`,
+  help: 'ドキュメントを読むか、お問い合わせください。'
 }
 
 /** The same elements in Russian. */
@@ -145,7 +147,8 @@ const RU = {
   discount: `Скидка ${percent('ru', 0.15)}`,
   viewers: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.',
   updated: `Обновлено ${updated('ru', 'Asia/Tokyo')}`,
-  due: `Срок: ${due('ru')}`
+  due: `Срок: ${due('ru')}`,
+  help: 'Спросите нас или прочитайте документацию.'
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -556,5 +559,51 @@ describe('the update follows the time zone, and the due date does not', () => {
         .poll(() => document.getElementById('updated')?.textContent)
         .toBe(`${label}${updated(locale, 'Asia/Tokyo')}`)
     }
+  })
+})
+
+/**
+ * The nodes of the help sentence: each Text node's text, and each element
+ * as its tag name and its text.
+ *
+ * @returns The nodes, in order.
+ */
+function help(): unknown[] {
+  const box = document.getElementById('help')!
+  return [...box.childNodes].map(node =>
+    node.nodeType === Node.TEXT_NODE
+      ? node.textContent
+      : { [(node as Element).localName]: node.textContent }
+  )
+}
+
+describe('the help sentence places its link and emphasis where each locale puts them', () => {
+  test.each<{ locale: string; button: string; nodes: unknown[]; link: string }>([
+    {
+      locale: 'en',
+      button: 'English',
+      nodes: ['Read the ', { a: 'documentation' }, ' or ', { strong: 'ask us' }, '.'],
+      link: 'documentation'
+    },
+    {
+      locale: 'ja',
+      button: '日本語',
+      nodes: [{ a: 'ドキュメント' }, 'を読むか、', { strong: 'お問い合わせ' }, 'ください。'],
+      link: 'ドキュメント'
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      nodes: [{ strong: 'Спросите нас' }, ' или прочитайте ', { a: 'документацию' }, '.'],
+      link: 'документацию'
+    }
+  ])('in $locale', async ({ locale, button, nodes, link }) => {
+    await rendered()
+    await switchTo(button, locale)
+    await expect.poll(help).toEqual(nodes)
+    // The page's own element, with its own attributes, holds the text.
+    const anchor = page.getByRole('link', { name: link }).element()
+    expect(anchor.getAttribute('href')).toBe('/docs')
+    expect(anchor.parentElement).toBe(document.getElementById('help'))
   })
 })

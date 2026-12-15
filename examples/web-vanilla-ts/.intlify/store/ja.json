@@ -34,6 +34,12 @@
       "mf2Source": "ようこそ"
     },
     {
+      "intentId": "5c05fee4bec7b0d7b6801bb68e9f4e35",
+      "intentRevision": "sha256:480fb7742420ea64a56c1eec4bf4ae28c34926ba7285ecb306cd3fed5f5e1e00",
+      "definitionLocale": "ja",
+      "mf2Source": "{#link}ドキュメント{/link}を読むか、{#strong}お問い合わせ{/strong}ください。"
+    },
+    {
       "intentId": "6007be519b57ef32107f7babb4a71f70",
       "intentRevision": "sha256:3b19adf3d0c44348a43275614d93e0cfbc05946b71a293b1b09d96ee06d0762e",
       "definitionLocale": "ja",

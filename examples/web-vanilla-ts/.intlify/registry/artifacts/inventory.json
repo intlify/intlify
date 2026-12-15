@@ -96,6 +96,23 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
+          "unit": "src.help.ts",
+          "revision": "4551cd30b86f5767",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "834",
+          "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+        },
+        "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
           "unit": "src.inbox.ts",
           "revision": "b17526d75073c5f3",
           "grammar": {
@@ -114,13 +131,13 @@
             "identity": "web-vanilla-ts"
           },
           "unit": "src.main.ts",
-          "revision": "a5cf7c4bda35a9a8",
+          "revision": "eaa98e5faab11e50",
           "grammar": {
             "identity": "intlify-grammar-ts-module",
             "revision": "0"
           },
-          "byteLength": "3901",
-          "utf8Digest": "sha256:a5cf7c4bda35a9a83abc08e61f7aadd79691aa7a533f7f51c8145b623a53b387"
+          "byteLength": "3971",
+          "utf8Digest": "sha256:eaa98e5faab11e50a3bc703a9ea8376815c5b9f3f82fc9b59960c97c8707862d"
         },
         "outcome": "checked"
       },
@@ -896,6 +913,108 @@
             "source": {
               "start": "1208",
               "end": "1232"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.help.ts",
+            "revision": "4551cd30b86f5767",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "834",
+            "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+          },
+          "range": {
+            "start": "156",
+            "end": "226"
+          },
+          "role": "mf2-declaration"
+        },
+        "mf2Source": "Read the {#link}documentation{/link} or {#strong}ask us{/strong}.",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Read the "
+                },
+                {
+                  "kind": "markup",
+                  "form": "open",
+                  "name": "link",
+                  "options": [],
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": "documentation"
+                },
+                {
+                  "kind": "markup",
+                  "form": "close",
+                  "name": "link",
+                  "options": [],
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": " or "
+                },
+                {
+                  "kind": "markup",
+                  "form": "open",
+                  "name": "strong",
+                  "options": [],
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": "ask us"
+                },
+                {
+                  "kind": "markup",
+                  "form": "close",
+                  "name": "strong",
+                  "options": [],
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": "."
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": []
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "65"
+            },
+            "source": {
+              "start": "160",
+              "end": "225"
             }
           }
         ]
@@ -2888,6 +3007,54 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
+            "unit": "src.help.ts",
+            "revision": "4551cd30b86f5767",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "834",
+            "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+          },
+          "range": {
+            "start": "616",
+            "end": "827"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.help.ts",
+              "revision": "4551cd30b86f5767",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "834",
+              "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+            },
+            "range": {
+              "start": "156",
+              "end": "226"
+            },
+            "role": "mf2-declaration"
+          }
+        ],
+        "parameters": [],
+        "output": "parts"
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
             "unit": "src.inbox.ts",
             "revision": "b17526d75073c5f3",
             "grammar": {
@@ -3783,5 +3950,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:ade872776d403b3d2a6715a19e5c3c80f74f41ad956f353cb3312010380d0220"
+  "integrityDigest": "sha256:41e8c4ce4970493811b2b7396fbf68638df80b0cfd18ab7ade576b132fb86f73"
 }

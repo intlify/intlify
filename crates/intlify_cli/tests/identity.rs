@@ -118,12 +118,12 @@ fn the_example_keeps_a_current_registry() {
     // two messages and the count's label, in status.ts the box's label and
     // the six texts its state may show, in search.ts its four attribute
     // texts, in members.ts the role's message and the seats, in billing.ts
-    // the viewers' message, the price, and the discount, and in activity.ts
-    // the update and the due date; noIntent text is excluded, and an empty
-    // branch is no message.
+    // the viewers' message, the price, and the discount, in activity.ts
+    // the update and the due date, and in help.ts the sentence with a link;
+    // noIntent text is excluded, and an empty branch is no message.
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
-        24
+        25
     );
 }
 
