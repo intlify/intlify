@@ -26,7 +26,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Function, Grouping, Key, NumberFormat, Part, Prepared, Select, Selector, Variant,
+    Body, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder, Prepared, Select,
+    Selector, Variant,
 };
 
 use crate::intl;
@@ -132,7 +133,17 @@ pub fn emit_locale_module(
 /// Whether `prepared` constructs a locale service: a number it formats, or a
 /// selector that finds a plural category.
 fn uses_services(prepared: &Prepared) -> bool {
-    let formats = |parts: &[Part]| parts.iter().any(|part| matches!(part, Part::Number { .. }));
+    let formats = |parts: &[Part]| {
+        parts.iter().any(|part| {
+            matches!(
+                part,
+                Part::Placeholder(Placeholder {
+                    format: Some(_),
+                    ..
+                })
+            )
+        })
+    };
     match &prepared.body {
         Body::Pattern(parts) => formats(parts),
         Body::Match {
@@ -155,7 +166,7 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
             let _ = writeln!(
                 out,
                 "function message{index}(slots) {{\n  return {}\n}}",
-                concatenation(parts, &message.locale, services)
+                concatenation(parts, &message.prepared, &message.locale, services)
             );
         }
         Body::Match {
@@ -175,7 +186,13 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 let _ = writeln!(
                     out,
                     "  const selected{position} = {}",
-                    value(selector.slot, &selector.format, services)
+                    value(
+                        message
+                            .prepared
+                            .slot_of(Operand::Declared(selector.declaration)),
+                        &selector.format,
+                        services
+                    )
                 );
                 integers.push(if selector.format.integer_keys_apply() {
                     services.integer_keys = true;
@@ -201,7 +218,7 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 let _ = writeln!(
                     out,
                     "      return {}",
-                    concatenation(parts, &message.locale, services)
+                    concatenation(parts, &message.prepared, &message.locale, services)
                 );
             }
             out.push_str("  }\n}\n");
@@ -212,7 +229,12 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
 
 /// The expression concatenating `parts`, each placeholder between U+2068 and
 /// U+2069.
-fn concatenation(parts: &[Part], locale: &str, services: &mut Services) -> String {
+fn concatenation(
+    parts: &[Part],
+    prepared: &Prepared,
+    locale: &str,
+    services: &mut Services,
+) -> String {
     if parts.is_empty() {
         return "\"\"".to_owned();
     }
@@ -220,13 +242,18 @@ fn concatenation(parts: &[Part], locale: &str, services: &mut Services) -> Strin
         .iter()
         .map(|part| match part {
             Part::Text(text) => quote(text),
-            Part::Value(slot) => format!("\"\\u2068\" + slots[{slot}] + \"\\u2069\""),
-            Part::Number { slot, format } => {
-                let formatter = services.number_format(locale, format);
-                format!(
-                    "\"\\u2068\" + {formatter}({}) + \"\\u2069\"",
-                    value(*slot, format, services)
-                )
+            Part::Placeholder(placeholder) => {
+                let slot = prepared.slot_of(placeholder.operand);
+                match &placeholder.format {
+                    None => format!("\"\\u2068\" + slots[{slot}] + \"\\u2069\""),
+                    Some(format) => {
+                        let formatter = services.number_format(locale, format);
+                        format!(
+                            "\"\\u2068\" + {formatter}({}) + \"\\u2069\"",
+                            value(slot, format, services)
+                        )
+                    }
+                }
             }
         })
         .collect::<Vec<_>>()
@@ -579,7 +606,7 @@ fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use intlify_execution::{Category, Kind, NumberOptions, SignDisplay};
+    use intlify_execution::{Category, Declaration, Kind, NumberOptions, SignDisplay};
 
     use super::*;
 
@@ -594,6 +621,7 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: kinds.to_vec(),
+                declarations: vec![],
                 body: Body::Pattern(parts),
             },
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
@@ -603,6 +631,27 @@ mod tests {
 
     fn text(value: &str) -> Part {
         Part::Text(value.to_owned())
+    }
+
+    /// A placeholder inserting the text parameter `variable` in `slot`.
+    fn shown(slot: usize, variable: &str) -> Part {
+        Part::Placeholder(Placeholder {
+            operand: Operand::Parameter(slot),
+            variable: variable.to_owned(),
+            format: None,
+            annotated: false,
+        })
+    }
+
+    /// A placeholder formatting the number parameter `variable` in `slot`
+    /// with its own annotation.
+    fn formatted(slot: usize, variable: &str, format: NumberFormat) -> Part {
+        Part::Placeholder(Placeholder {
+            operand: Operand::Parameter(slot),
+            variable: variable.to_owned(),
+            format: Some(format),
+            annotated: true,
+        })
     }
 
     fn number(options: NumberOptions) -> NumberFormat {
@@ -621,15 +670,24 @@ mod tests {
 
     /// The `count` message of the example: `0`, `one`, and the catch-all.
     fn inbox(locale: &str, format: NumberFormat) -> LocaleMessage {
-        let count = Part::Number {
-            slot: 0,
-            format: format.clone(),
-        };
+        let count = Part::Placeholder(Placeholder {
+            operand: Operand::Declared(0),
+            variable: "count".to_owned(),
+            format: Some(format.clone()),
+            annotated: false,
+        });
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number],
+                declarations: vec![Declaration {
+                    operand: Operand::Parameter(0),
+                    function: Some(format.clone()),
+                }],
                 body: Body::Match {
-                    selectors: vec![Selector { slot: 0, format }],
+                    selectors: vec![Selector {
+                        declaration: 0,
+                        format,
+                    }],
                     variants: vec![
                         Variant {
                             keys: vec![Key::Integer("0".to_owned())],
@@ -658,7 +716,7 @@ mod tests {
             &[
                 pattern(vec![text("保存")], &[], &[]),
                 pattern(
-                    vec![text("こんにちは、"), Part::Value(0), text("！")],
+                    vec![text("こんにちは、"), shown(0, "name"), text("！")],
                     &["name"],
                     &[Kind::Text],
                 ),
@@ -702,7 +760,7 @@ mod tests {
         let module = emit(
             "en",
             &[pattern(
-                vec![Part::Value(0), Part::Value(0)],
+                vec![shown(0, "name"), shown(0, "name")],
                 &["name"],
                 &[Kind::Text],
             )],
@@ -718,14 +776,15 @@ mod tests {
             "ru",
             &[pattern(
                 vec![
-                    Part::Number {
-                        slot: 0,
-                        format: number(NumberOptions {
+                    formatted(
+                        0,
+                        "count",
+                        number(NumberOptions {
                             minimum_fraction_digits: Some(2),
                             maximum_fraction_digits: Some(2),
                             ..NumberOptions::default()
                         }),
-                    },
+                    ),
                     text(" MB"),
                 ],
                 &["size"],
@@ -759,14 +818,8 @@ mod tests {
         let format = number(NumberOptions::default());
         let mut english = pattern(
             vec![
-                Part::Number {
-                    slot: 0,
-                    format: format.clone(),
-                },
-                Part::Number {
-                    slot: 0,
-                    format: format.clone(),
-                },
+                formatted(0, "count", format.clone()),
+                formatted(0, "count", format.clone()),
             ],
             &["count"],
             &[Kind::Number],
@@ -818,10 +871,7 @@ mod tests {
         let module = emit(
             "en",
             &[pattern(
-                vec![Part::Number {
-                    slot: 0,
-                    format: integer(NumberOptions::default()),
-                }],
+                vec![formatted(0, "count", integer(NumberOptions::default()))],
                 &["count"],
                 &[Kind::Number],
             )],
@@ -918,9 +968,7 @@ mod tests {
             unreachable!("the inbox message chooses");
         };
         for variant in variants.iter_mut() {
-            variant
-                .parts
-                .retain(|part| !matches!(part, Part::Number { .. }));
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
         }
         let categories = emit("en", &[message]);
         assert!(categories.contains("\nimport { pluralCategory } from \"./services.js\"\n"));
@@ -981,9 +1029,7 @@ mod tests {
             unreachable!("the inbox message chooses");
         };
         for variant in variants.iter_mut() {
-            variant
-                .parts
-                .retain(|part| !matches!(part, Part::Number { .. }));
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
             if variant.keys == [Key::Category(Category::One)] {
                 variant.keys = vec![Key::Integer("1".to_owned())];
             }

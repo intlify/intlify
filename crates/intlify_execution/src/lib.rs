@@ -18,10 +18,11 @@
 //!
 //! [`source_kinds`] reads the kinds from a source message, and [`prepare`]
 //! checks a source or translated message against the profile under those
-//! kinds and gives the form a target generates code from: each placeholder
-//! resolved to a parameter slot and its formatting, and each variant with
-//! its keys. Nothing here formats or selects; a target does that with the
-//! locale services of the definition's locale.
+//! kinds and gives the form a target generates code from: each declaration
+//! with what it reads and the function it applies, each placeholder with
+//! what it reads, the variable it names, and its formatting, and each
+//! variant with its keys. Nothing here formats or selects; a target does
+//! that with the locale services of the definition's locale.
 
 mod model;
 mod options;
@@ -31,8 +32,8 @@ mod test_support;
 mod unsupported;
 
 pub use model::{
-    Body, Category, Function, Grouping, Key, Kind, NumberFormat, NumberOptions, Part, Prepared,
-    Select, Selector, SignDisplay, Variant,
+    Body, Category, Declaration, Function, Grouping, Key, Kind, NumberFormat, NumberOptions,
+    Operand, Part, Placeholder, Prepared, Select, Selector, SignDisplay, Variant,
 };
 pub use prepare::{prepare, source_kinds};
 pub use unsupported::Unsupported;
