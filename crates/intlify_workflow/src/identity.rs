@@ -1574,6 +1574,54 @@ mod tests {
         (dir, config, ids)
     }
 
+    /// More lines than one derived edit may carry.
+    fn filler() -> String {
+        "// filler\n".repeat(5000)
+    }
+
+    #[test]
+    fn a_unit_without_a_declaration_changed_beyond_one_edit_stops_no_update() {
+        let (dir, config, _) = project();
+        let main = dir.path().join("src/main.ts");
+        std::fs::write(&main, "export const ready = true\n").unwrap();
+        // An update that publishes keeps a copy of every unit.
+        edit(dir.path(), "'Save'", "'Save now'");
+        assert!(matches!(update(&config), Ok(UpdateReport::Updated(_))));
+        let copy = dir.path().join(STATE_DIR).join("sources/src.main.ts");
+        assert!(copy.exists());
+
+        std::fs::write(&main, format!("{}export const ready = true\n", filler())).unwrap();
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+        // The copy stays the evidence of the update that kept it.
+        assert_eq!(
+            std::fs::read_to_string(&copy).unwrap(),
+            "export const ready = true\n"
+        );
+    }
+
+    #[test]
+    fn a_unit_with_declarations_changed_beyond_one_edit_leaves_them_to_a_choice() {
+        let (dir, config, ids) = project();
+        let path = dir.path().join("src/app.ts");
+        std::fs::write(&path, format!("{}{APP}", filler())).unwrap();
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("without an edit, nothing establishes the IDs");
+        };
+        assert!(!items.is_empty());
+        let Ok(UpdateReport::Updated(changes)) = confirm(
+            &config,
+            &[
+                keep("src/app.ts:5006:22", &ids["'Save'"]),
+                keep("src/app.ts:5007:32", &ids["'Welcome'"]),
+                keep("src/app.ts:5009:23", &ids["'Draft'"]),
+            ],
+        ) else {
+            panic!("the choices keep every ID");
+        };
+        assert_eq!(changes.continued.len(), 3);
+        assert!(changes.allocated.is_empty() && changes.retired.is_empty());
+    }
+
     #[test]
     fn an_update_gives_the_warnings_of_its_analysis_and_goes_on() {
         let (dir, config, _) = project();

@@ -850,6 +850,18 @@ mod tests {
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
 
     #[test]
+    fn a_unit_without_a_declaration_changed_beyond_one_edit_stops_no_build() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/main.ts"),
+            format!("{}{MAIN}", "// filler\n".repeat(5000)),
+        )
+        .unwrap();
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        assert!(build.locale_module("en").is_some());
+    }
+
+    #[test]
     fn a_build_keeps_the_warnings_of_its_analysis_and_leaves_the_value_as_written() {
         let app = APP.replace(
             "  save.textContent = 'Save'\n",

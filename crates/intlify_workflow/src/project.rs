@@ -17,7 +17,8 @@ use intlify_authoring::test_context::TestContext;
 use intlify_authoring::{Detail, Diagnostic, Severity, SourceBytes, SourceSnapshot, Token};
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
-    derive_edit, read_state, RestoredGeneration, StateRead, StoredSource, StoredState,
+    derive_edit, read_state, DeriveFailure, RestoredGeneration, StateRead, StoredSource,
+    StoredState,
 };
 
 use crate::analysis::{self, Analysis, AnalysisFailure};
@@ -115,7 +116,8 @@ fn located<'a>(
 pub(crate) type KeptEdits<'a> = (Vec<SourceEdit>, Vec<(SourceSnapshot, &'a [u8])>);
 
 /// The edit of each unit whose snapshot changed, was added or was removed
-/// since `kept`, and the bytes of every snapshot they name.
+/// since `kept`, but for one too large to derive, and the bytes of every
+/// snapshot they name.
 pub(crate) fn edits_from_kept<'a>(
     kept: &'a StoredState,
     units: &'a [CapturedUnit],
@@ -139,10 +141,17 @@ pub(crate) fn edits_from_kept<'a>(
                 continue;
             }
         }
-        edits.push(
-            derive_edit(before, after, MAX_CHANGED_LINES)
-                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
-        );
+        match derive_edit(before, after, MAX_CHANGED_LINES) {
+            Ok(edit) => edits.push(edit),
+            // Deriving an edit acquires evidence; it proves nothing. One too
+            // large to derive is evidence missing, which leaves what it
+            // would have carried unresolved and changes nothing for a unit
+            // without a declaration.
+            Err(DeriveFailure::TooManyChanges) => {}
+            Err(failure) => {
+                return Err(IdentityFailure::Derive(unit.as_str().to_owned(), failure));
+            }
+        }
         retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
         retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
     }
