@@ -1442,6 +1442,20 @@ fn options_a_call_gives_that_intl_refuses_together_are_a_bad_option() {
     );
 }
 
+#[test]
+fn options_a_call_gives_that_intl_refuses_keep_no_integer_key_from_matching() {
+    // Slots: `$d`, `$n`. The category is found without the refused digits,
+    // and so is whether an integer key matches.
+    let refused = ".input {$n :number roundingIncrement=5 minimumSignificantDigits=$d}\n.match $n\n1 {{exactly one}}\n* {{other}}";
+    assert_eq!(
+        outcomes(refused, &["[2, 1]"], ""),
+        json!([["exactly one", [["bad-option", 1]]]])
+    );
+    // Taken, they keep integer keys from matching.
+    let taken = ".input {$n :number maximumSignificantDigits=$d}\n.match $n\n1 {{exactly one}}\none {{one}}\n* {{other}}";
+    assert_eq!(outcomes(taken, &["[2, 1]"], ""), json!([["one", []]]));
+}
+
 /// An engine that knows nothing of `roundingMode` or `useGrouping`'s
 /// keywords: it drops the one, reads the other as a boolean, and lists
 /// neither as given in its resolved options.
@@ -1533,10 +1547,43 @@ fn percent_selects_on_the_value_a_hundred_times_over_in_decimal() {
             format!("one {}", isolated("1%")),
         ]
     );
-    // An integer key matches the decimal value: 0.29 matches 29.
+    // An integer key matches the decimal value: 0.29 matches 29, and 0.295,
+    // which is 29.5, matches none.
     let exact = ".input {$n :percent}\n.match $n\n29 {{twenty-nine}}\n* {{other}}";
     assert_eq!(
-        formats(exact, None, "en", &[json!([0.29]), json!([0.07])]),
+        formats(
+            exact,
+            None,
+            "en",
+            &[json!([0.29]), json!([0.07]), json!([0.295])]
+        ),
+        ["twenty-nine", "other", "other"]
+    );
+    // The key is found from the decimal digits, which a large value does not
+    // keep once read back in binary, and keeps a negative value's sign.
+    let large = ".input {$n :percent}\n.match $n\n100000000000000010 {{decimal}}\n100000000000000016 {{binary}}\n-29 {{negative}}\n* {{other}}";
+    assert_eq!(
+        formats(
+            large,
+            None,
+            "en",
+            &[
+                json!([1_000_000_000_000_000.1]),
+                json!([-0.29]),
+                json!([1.5e-7])
+            ]
+        ),
+        ["decimal", "negative", "other"]
+    );
+    // So it is under options a call gives. Slots: `$n`, `$s`.
+    let given = ".input {$n :percent signDisplay=$s}\n.match $n\n29 {{twenty-nine}}\n* {{other}}";
+    assert_eq!(
+        formats(
+            given,
+            None,
+            "en",
+            &[json!([0.29, "auto"]), json!([0.07, "auto"])]
+        ),
         ["twenty-nine", "other"]
     );
     // An ordinal `select` of the value it annotates is discarded.

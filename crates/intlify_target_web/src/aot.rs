@@ -237,6 +237,17 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 } else {
                     format!("v{declaration}")
                 };
+                // The key an integer value matches, which for `:percent` is
+                // the value a hundred times over, found in decimal too.
+                let key = format.integer_keys_apply().then(|| {
+                    if format.function == Function::Percent {
+                        writer.services.helpers.insert(Helper::HundredfoldKey);
+                        format!("hundredfoldKey(v{declaration})")
+                    } else {
+                        writer.services.helpers.insert(Helper::IntegerKey);
+                        format!("integerKey({selected})")
+                    }
+                });
                 if let Some(carrier) = selector.runtime {
                     // The options a call gave the value select too.
                     let rules = if format.options.select == Select::Exact {
@@ -249,14 +260,15 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                         out,
                         "  const category{position} = categoryWith({selected}, o{carrier}, {rules}, {slot}, context)"
                     );
-                    integers.push(if format.integer_keys_apply() {
-                        writer.services.helpers.insert(Helper::IntegerKeyWith);
-                        format!(
-                            "category{position} === undefined ? null : integerKeyWith({selected}, o{carrier})"
-                        )
-                    } else {
-                        "null".to_owned()
-                    });
+                    integers.push(key.map_or_else(
+                        || "null".to_owned(),
+                        |key| {
+                            writer.services.helpers.insert(Helper::IntegerKeyWith);
+                            format!(
+                                "category{position} === undefined ? null : integerKeyWith({key}, o{carrier}, {rules})"
+                            )
+                        },
+                    ));
                     categories.push(format!("category{position} ?? null"));
                     continue;
                 }
@@ -270,12 +282,10 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                     out,
                     "  const category{position} = categoryOf({selected}, {rules}, {slot}, context)"
                 );
-                integers.push(if format.integer_keys_apply() {
-                    writer.services.helpers.insert(Helper::IntegerKey);
-                    format!("category{position} === undefined ? null : integerKey({selected})")
-                } else {
-                    "null".to_owned()
-                });
+                integers.push(key.map_or_else(
+                    || "null".to_owned(),
+                    |key| format!("category{position} === undefined ? null : {key}"),
+                ));
                 categories.push(format!("category{position} ?? null"));
             }
             let _ = writeln!(
@@ -868,6 +878,8 @@ enum Helper {
     CategoryWith,
     /// A `:percent` selector selects on its value a hundred times over.
     Hundredfold,
+    /// A `:percent` selector matches integer keys in decimal.
+    HundredfoldKey,
     /// A selector matches integer keys.
     IntegerKey,
     /// A selector matches integer keys unless options a call gives prevent it.
@@ -904,6 +916,7 @@ impl Helper {
             Self::CategoryOf => CATEGORY_OF,
             Self::CategoryWith => CATEGORY_WITH,
             Self::Hundredfold => HUNDREDFOLD,
+            Self::HundredfoldKey => HUNDREDFOLD_KEY,
             Self::IntegerKey => INTEGER_KEY,
             Self::IntegerKeyWith => INTEGER_KEY_WITH,
             Self::Choose => CHOOSE,
@@ -1071,14 +1084,11 @@ impl Services {
             out.push_str("const { trunc } = Math\n");
         }
         if self.helpers.contains(&Helper::IntegerKey)
-            || self.helpers.contains(&Helper::IntegerKeyWith)
             || self.helpers.contains(&Helper::DigitsOption)
         {
             out.push_str("const { isInteger } = Number\n");
         }
-        if self.helpers.contains(&Helper::IntegerKey)
-            || self.helpers.contains(&Helper::IntegerKeyWith)
-        {
+        if self.helpers.contains(&Helper::IntegerKey) {
             out.push_str("const toBigInt = BigInt\n");
         }
         if self.helpers.contains(&Helper::TextKeyOf) {
@@ -1784,11 +1794,14 @@ const CATEGORY_WITH: &str = "function categoryWith(value, options, rules, slot, 
 }
 ";
 
-/// The key an integer value matches, unless options a call gave set a digit
-/// option that keeps integer keys from matching.
-const INTEGER_KEY_WITH: &str = "function integerKeyWith(value, options) {
+/// `key`, the key an integer value matches, unless options a call gave set
+/// a digit option that keeps integer keys from matching. Options that
+/// `rules`, a family that takes them, refuses keep none from matching: the
+/// category was found without them.
+const INTEGER_KEY_WITH: &str = "function integerKeyWith(key, options, rules) {
   if (
     options !== null &&
+    (rules === null || rules(options) !== undefined) &&
     (options.minimumIntegerDigits !== undefined ||
       options.minimumFractionDigits !== undefined ||
       options.minimumSignificantDigits !== undefined ||
@@ -1796,7 +1809,7 @@ const INTEGER_KEY_WITH: &str = "function integerKeyWith(value, options) {
   ) {
     return null
   }
-  return isInteger(value) ? `${toBigInt(value)}` : null
+  return key
 }
 ";
 
@@ -1823,6 +1836,54 @@ const HUNDREDFOLD: &str = "function hundredfold(value) {
     exponent += text[at]
   }
   return +(mantissa + \"e\" + (+exponent + 2))
+}
+";
+
+/// The key a `:percent` selector's value matches: the value a hundred times
+/// over in decimal, as `hundredfold` finds it, written as MF2 writes an
+/// integer, or `null` when it has a fraction. It is written from the
+/// digits, not read back as a number, which would round a large value in
+/// binary. Only the indexes the decimal form has are read.
+const HUNDREDFOLD_KEY: &str = "function hundredfoldKey(value) {
+  const text = \"\" + value
+  let at = text[0] === \"-\" ? 1 : 0
+  let digits = \"\"
+  let point = -1
+  while (at < text.length && text[at] !== \"e\") {
+    if (text[at] === \".\") {
+      point = digits.length
+    } else {
+      digits += text[at]
+    }
+    at += 1
+  }
+  if (point === -1) {
+    point = digits.length
+  }
+  if (at < text.length) {
+    let exponent = \"\"
+    for (at += 1; at < text.length; at += 1) {
+      exponent += text[at]
+    }
+    point += +exponent
+  }
+  point += 2
+  for (let index = point < 0 ? 0 : point; index < digits.length; index += 1) {
+    if (digits[index] !== \"0\") {
+      return null
+    }
+  }
+  let key = \"\"
+  for (let index = 0; index < point; index += 1) {
+    const digit = index < digits.length ? digits[index] : \"0\"
+    if (key !== \"\" || digit !== \"0\") {
+      key += digit
+    }
+  }
+  if (key === \"\") {
+    return \"0\"
+  }
+  return text[0] === \"-\" ? \"-\" + key : key
 }
 ";
 
@@ -2700,7 +2761,7 @@ mod tests {
             "  const v0 = numeric(input(slots, 0, context), 0, context)\n",
             "  const o0 = typeof v0 === \"number\" ? optionsOf(null, [], [\"minimumFractionDigits\", digitsOption(input(slots, 1, context), 0, 99, 1, context)]) : null\n",
             "  const category0 = categoryWith(v0, o0, plurals0, 0, context)\n",
-            "  switch (choose(variants0, [category0 === undefined ? null : integerKeyWith(v0, o0)], [category0 ?? null])) {\n",
+            "  switch (choose(variants0, [category0 === undefined ? null : integerKeyWith(integerKey(v0), o0, plurals0)], [category0 ?? null])) {\n",
         )));
         assert!(module.contains(
             "isolate(o0, \"\\u2068\") + numberWith(numbers0, v0, o0, 0, \"{$count}\", context) + \"\\u2069\""
