@@ -151,26 +151,35 @@ pub fn compare_translation(
     };
     // The values the source shows or selects on: the value after each of
     // its annotations, and the value as it is, which a placeholder without
-    // one reads. A value the translation shows or selects on is one of them.
+    // one reads; for a date and time function, those its own expressions
+    // show, each in the time zone it resolves. A value the translation shows
+    // or selects on is one of them.
     let as_it_is = Meaning::default();
-    let source_meanings = |slot: usize| {
+    let source_meanings = |slot: usize, function: Option<&'static str>| {
         source_uses(slot)
+            .filter(move |source| function.is_none_or(|function| source.function == function))
             .map(|source| &source.meaning)
-            .chain(read_source.raw.contains(&slot).then_some(&as_it_is))
+            .chain((function.is_none() && read_source.raw.contains(&slot)).then_some(&as_it_is))
     };
-    let changed = |slot: usize, meaning: &Meaning| {
-        if source_meanings(slot).any(|source| source == meaning) {
+    let changed = |slot: usize, meaning: &Meaning, function: Option<&'static str>| {
+        if source_meanings(slot, function).any(|source| source == meaning) {
             return None;
         }
-        let offsets = source_meanings(slot).any(|source| source.offsets == meaning.offsets);
+        let kept = |same: fn(&Meaning, &Meaning) -> bool| {
+            source_meanings(slot, function).any(|source| same(source, meaning))
+        };
+        let option = if !kept(|source, meaning| source.offsets == meaning.offsets) {
+            "add or subtract"
+        } else if !kept(|source, meaning| {
+            source.offsets == meaning.offsets && source.currency == meaning.currency
+        }) {
+            "currency"
+        } else {
+            "timeZone"
+        };
         Some(Unsupported::MeaningOption {
             name: parameters[slot].clone(),
-            option: if offsets {
-                "currency"
-            } else {
-                "add or subtract"
-            }
-            .to_owned(),
+            option: option.to_owned(),
         })
     };
     for used in &read_translation.uses {
@@ -192,7 +201,11 @@ pub fn compare_translation(
         if !same {
             return Err(function_of());
         }
-        if let Some(failure) = changed(used.slot, &used.meaning) {
+        if let Some(failure) = changed(
+            used.slot,
+            &used.meaning,
+            used.dated().then_some(used.function),
+        ) {
             return Err(failure);
         }
     }
@@ -213,7 +226,7 @@ pub fn compare_translation(
                 function: first.function.to_owned(),
             });
         }
-        if let Some(failure) = changed(slot, &as_it_is) {
+        if let Some(failure) = changed(slot, &as_it_is, None) {
             return Err(failure);
         }
     }
@@ -252,12 +265,14 @@ struct Binding {
 /// What the options that fix a value's meaning made of it, through every
 /// annotation it resolved through: each amount `:offset` added or
 /// subtracted, in order, as each applies to the value the one before
-/// resolved to, and the currency the last `:currency` that set one set,
-/// each written as [`Reader::option_value`] writes it.
+/// resolved to, the currency the last `:currency` that set one set, and the
+/// `timeZone` the last date and time function that set one set, each written
+/// as [`Reader::option_value`] writes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Meaning {
     offsets: Vec<String>,
     currency: Option<String>,
+    zone: Option<String>,
 }
 
 /// How a function takes a literal operand.
@@ -333,8 +348,9 @@ struct Reader<'m> {
 
 /// A function a message applies to a parameter, by name, and what the
 /// options that fix a value's meaning made of the value it resolves to:
-/// every `add=1` or `subtract=$n` of `:offset` on its way, and the last
-/// `currency=USD` or `currency=$code` of `:currency`.
+/// every `add=1` or `subtract=$n` of `:offset` on its way, the last
+/// `currency=USD` or `currency=$code` of `:currency`, and the `timeZone` a
+/// date and time expression resolves, `timeZone=utc` or `timeZone=$zone`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Use {
     slot: usize,
@@ -347,6 +363,12 @@ impl Use {
     /// which a translation may use in place of each other.
     fn plain(&self) -> bool {
         matches!(self.function, "number" | "integer")
+    }
+
+    /// Whether the function is one of the date and time functions, whose
+    /// expressions each keep the time zone they resolve.
+    fn dated(&self) -> bool {
+        matches!(self.function, "date" | "time" | "datetime")
     }
 }
 
@@ -895,12 +917,18 @@ impl<'m> Reader<'m> {
             None => own,
             Some(previous) => composed_date(previous, &own),
         };
+        let meaning = Meaning {
+            zone: self
+                .zone_of(&function.options)
+                .or_else(|| binding.meaning.zone.clone()),
+            ..binding.meaning.clone()
+        };
         self.dates.extend(binding.slot);
         if let Some(slot) = binding.slot {
             self.uses.push(Use {
                 slot,
                 function: date.as_str(),
-                meaning: binding.meaning.clone(),
+                meaning: meaning.clone(),
             });
         }
         let runtime = runtime_options(binding, isolation.is_some(), &dropped, own_variables);
@@ -912,7 +940,7 @@ impl<'m> Reader<'m> {
             isolation,
             select: SelectFrom::Default,
             runtime,
-            meaning: binding.meaning.clone(),
+            meaning,
         })
     }
 
@@ -956,6 +984,21 @@ impl<'m> Reader<'m> {
             return Err(Unsupported::DateTimeParameter(variable.to_owned()));
         }
         Ok(())
+    }
+
+    /// The `timeZone` among `options`, written as [`Self::option_value`]
+    /// writes it, a literal in lowercase.
+    fn zone_of(&self, options: &[intlify_authoring::Opt]) -> Option<String> {
+        let option = options.iter().find(|option| option.name == "timeZone")?;
+        let (value, literal) = self.option_value(&option.value);
+        Some(format!(
+            "timeZone={}",
+            if literal {
+                value.to_ascii_lowercase()
+            } else {
+                value
+            }
+        ))
     }
 
     /// Whether the options a declaration resolves at a call, and those it
@@ -2838,6 +2881,79 @@ mod tests {
             Err(Unsupported::MeaningOption {
                 name: "n".to_owned(),
                 option: "add or subtract".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn a_translation_keeps_the_date_function_and_the_time_zone_of_the_source() {
+        for (mf2, candidate) in [
+            (
+                "{$at :date}",
+                "{$at :date fields=year-month-day-weekday length=long calendar=japanese}",
+            ),
+            (
+                "{$at :time timeZone=|Asia/Tokyo|}",
+                "{$at :time timeZone=|asia/tokyo| hour12=false precision=second}",
+            ),
+            (
+                "{$at :time timeZone=$zone}",
+                "{$at :time timeZone=$zone timeZoneStyle=short}",
+            ),
+            (
+                "{$at :time timeZone=UTC}",
+                ".local $z = {|utc|}\n{{{$at :time timeZone=$z}}}",
+            ),
+            (
+                "{$at :time timeZone=$zone}",
+                ".local $z = {$zone}\n{{{$at :time timeZone=$z}}}",
+            ),
+            (
+                ".local $d = {$at :date timeZone=UTC}\n{{{$d}}}",
+                ".local $d = {$at :date timeZone=UTC}\n{{{$d :date length=long}}}",
+            ),
+        ] {
+            assert_eq!(compared(mf2, candidate), Ok(vec![]), "{candidate}");
+        }
+        // The time zone decides which moment's wall clock is shown.
+        for (mf2, candidate) in [
+            ("{$at :time timeZone=|Asia/Tokyo|}", "{$at :time}"),
+            (
+                "{$at :time timeZone=|Asia/Tokyo|}",
+                "{$at :time timeZone=UTC}",
+            ),
+            ("{$at :time}", "{$at :time timeZone=UTC}"),
+            (
+                "{$at :time timeZone=$zone}",
+                "{$at :time timeZone=|Asia/Tokyo|}",
+            ),
+            // Each expression keeps its own: the two may not trade them.
+            (
+                "{$at :date timeZone=UTC} {$at :time}",
+                "{$at :date} {$at :time timeZone=UTC}",
+            ),
+        ] {
+            assert_eq!(
+                compared(mf2, candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "at".to_owned(),
+                    option: "timeZone".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
+        assert_eq!(
+            compared("{$at :date}", "{$at :datetime}"),
+            Err(Unsupported::FunctionOf {
+                name: "at".to_owned(),
+                function: "datetime".to_owned(),
+            })
+        );
+        assert_eq!(
+            compared("{$at :date}", "{$at}"),
+            Err(Unsupported::Unannotated {
+                name: "at".to_owned(),
+                function: "date".to_owned(),
             })
         );
     }
