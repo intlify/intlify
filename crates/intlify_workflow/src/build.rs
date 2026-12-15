@@ -96,8 +96,8 @@ pub enum BuildFailure {
     /// Some requested locale has no definition for some message; the places
     /// of the messages' declarations, by Intent ID, name them.
     Link(LinkFailure, BTreeMap<String, Place>),
-    /// A message formats numbers or selects plural forms for a locale the
-    /// engine's `Intl` does not accept.
+    /// A message formats numbers, dates, or times, or selects plural forms,
+    /// for a locale the engine's `Intl` does not accept.
     Locale(Box<UnusableLocale>),
     /// A message is outside the execution profile.
     Unsupported(Box<UnsupportedMessage>),
@@ -234,7 +234,7 @@ impl fmt::Display for BuildFailure {
                     .map_or_else(|| message.intent_id.clone(), ToString::to_string);
                 write!(
                     f,
-                    "a message cannot be built:\n  {at}  in {}: it may format numbers or select plural forms for {}, which Intl does not accept as a locale",
+                    "a message cannot be built:\n  {at}  in {}: it may format numbers, dates, or times, or select plural forms, for {}, which Intl does not accept as a locale",
                     message.locale, message.definition_locale
                 )
             }
@@ -1410,6 +1410,19 @@ mod tests {
     }
 
     #[test]
+    fn a_date_for_a_locale_intl_refuses_stops_the_build() {
+        let app = APP.replace("Hello {$name}!", "Hello {$name :date}!");
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            failure.to_string().ends_with(
+                "it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
     fn a_number_for_a_locale_intl_refuses_stops_the_build() {
         // The greeting formats no number, so only the new message stops.
         let app = APP
@@ -1427,7 +1440,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.ends_with("it may format numbers or select plural forms for x-demo, which Intl does not accept as a locale"),
+            text.ends_with("it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"),
             "{text}"
         );
         // A tag the engine has no data for is still one it accepts, and a
