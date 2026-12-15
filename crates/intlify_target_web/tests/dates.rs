@@ -541,8 +541,18 @@ fn a_time_alone_has_no_date_and_no_time_zone_to_show() {
             "{source}"
         );
     }
-    let printed = checked(".local $d = {$at :time}\n{{{$d :time}}}", time);
-    assert_eq!(printed[1], json!([]));
+    let printed = checked(
+        ".local $d = {$at :time}\n{{{$d :time}}}",
+        "const ms = Date.UTC(1970, 0, 1, 9)\n\
+         console.log(JSON.stringify([\n\
+           call([floating(3, ms)], 'UTC'),\n\
+           en({ hour: 'numeric', minute: 'numeric', timeZone: 'UTC' }, ms),\n\
+         ]))",
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), []])
+    );
 }
 
 #[test]
