@@ -746,6 +746,62 @@ describe.runIf(typeof Temporal === 'object')("slotValues, with the engine's own 
   })
 })
 
+describe.runIf(typeof Temporal === 'object')(
+  'slotValues, with a Temporal type the engine made without the members the binding reads',
+  () => {
+    test("keeps reading the engine's other types", async () => {
+      const native = Temporal
+      // A bound function is native code without a prototype to read from.
+      const ZonedDateTime = function () {}.bind(null)
+      vi.stubGlobal('Temporal', {
+        Instant: native.Instant,
+        ZonedDateTime,
+        PlainDateTime: native.PlainDateTime,
+        PlainDate: native.PlainDate,
+        PlainTime: native.PlainTime
+      })
+      vi.resetModules()
+      try {
+        const fresh = await import('../src/binding.ts')
+        const instant = native.Instant.fromEpochMilliseconds(utc(2026, 12, 14))
+        const zoned = native.ZonedDateTime.from('2026-12-14T09:30:00+09:00[Asia/Tokyo]')
+        expect(
+          fresh.slotValues(['at', 'in'], ['date-time', 'date-time'], { at: instant, in: zoned }, 0)
+        ).toEqual([{ kind: 0, ms: utc(2026, 12, 14), zone: undefined }, null])
+      } finally {
+        vi.unstubAllGlobals()
+        vi.resetModules()
+      }
+    })
+  }
+)
+
+describe('slotValues, with a Temporal that throws as it is read', () => {
+  test('loads and reads every other value', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'Temporal')
+    Object.defineProperty(globalThis, 'Temporal', {
+      configurable: true,
+      get() {
+        throw new Error('no Temporal')
+      }
+    })
+    vi.resetModules()
+    try {
+      const fresh = await import('../src/binding.ts')
+      expect(fresh.slotValues(['at'], ['date-time'], { at: new Date(0) }, 0)).toEqual([
+        { kind: 0, ms: 0, zone: undefined }
+      ])
+    } finally {
+      if (descriptor === undefined) {
+        delete (globalThis as { Temporal?: unknown }).Temporal
+      } else {
+        Object.defineProperty(globalThis, 'Temporal', descriptor)
+      }
+      vi.resetModules()
+    }
+  })
+})
+
 describe('slotValues, with a Temporal a library installed', () => {
   test('marks its values as values of another kind', async () => {
     // A stand-in with every member the binding reads, so only the check that

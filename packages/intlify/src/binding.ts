@@ -202,96 +202,119 @@ const getTime = Date.prototype.getTime
 // oxlint-disable-next-line typescript/unbound-method
 const functionSource = Function.prototype.toString
 
-/** How each of the engine's own Temporal types is read, if the engine has Temporal. */
+/** How each of the engine's own Temporal types is read, for those it can be. */
 type TemporalReaders = {
-  readonly instant: (value: object) => number
-  readonly zoned: (value: object) => readonly [number, string]
-  readonly dateTime: (value: object) => number
-  readonly date: (value: object) => number
-  readonly time: (value: object) => number
+  readonly instant?: (value: object) => number
+  readonly zoned?: (value: object) => readonly [number, string]
+  readonly dateTime?: (value: object) => number
+  readonly date?: (value: object) => number
+  readonly time?: (value: object) => number
 }
 
 const temporal = temporalReaders()
 
 /**
  * Readers for the engine's own Temporal types, made of their getters and
- * methods as the binding loads, or `undefined` when the engine has no
- * Temporal of its own: one a library installed is not native code. Each
- * reader throws for a value of another type, without running its code.
+ * methods as the binding loads: one for each type the engine has as native
+ * code with every member its reader needs, so a type that is missing, that a
+ * library installed, or that lacks a member leaves the others readable.
+ * Finding them never fails the load: a `Temporal` that throws as it is read
+ * is none. Each reader throws for a value of another type, without running
+ * its code.
  *
- * @returns The readers, or `undefined`.
+ * @returns The readers, or `undefined` when the engine has no Temporal.
  */
 function temporalReaders(): TemporalReaders | undefined {
-  const found = (globalThis as { readonly Temporal?: unknown }).Temporal
-  if (found === undefined || found === null || typeof found !== 'object') {
+  let global: Readonly<Record<string, unknown>>
+  try {
+    const found = (globalThis as { readonly Temporal?: unknown }).Temporal
+    if (found === undefined || found === null || typeof found !== 'object') {
+      return undefined
+    }
+    global = found as Readonly<Record<string, unknown>>
+  } catch {
     return undefined
   }
-  const global = found as Readonly<Record<string, { readonly prototype: object }>>
-  const types = ['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime']
-  for (const type of types) {
-    const constructor = global[type] as unknown
+  const prototypeOf = (type: string): object => {
+    const constructor = global[type]
     if (
       typeof constructor !== 'function' ||
       !(apply(functionSource, constructor, []) as string).includes('[native code]')
     ) {
-      return undefined
+      throw new IntlifyError(`Temporal.${type} is not the engine's own`)
     }
+    return (constructor as { readonly prototype: object }).prototype
   }
   const getter = (type: string, name: string): ((value: object) => unknown) => {
     // Applied with `Reflect.apply`, never through the value.
     // oxlint-disable-next-line typescript/unbound-method
-    const read = getOwnPropertyDescriptor(global[type].prototype, name)?.get
+    const read = getOwnPropertyDescriptor(prototypeOf(type), name)?.get
     if (read === undefined) {
       throw new IntlifyError(`Temporal.${type} has no ${name}`)
     }
     return (value: object) => apply(read, value, [])
   }
   const method = (type: string, name: string): ((value: object, ...rest: unknown[]) => object) => {
-    const call = getOwnPropertyDescriptor(global[type].prototype, name)?.value as (
-      ...rest: unknown[]
-    ) => object
+    const call = getOwnPropertyDescriptor(prototypeOf(type), name)?.value as unknown
+    if (typeof call !== 'function') {
+      throw new IntlifyError(`Temporal.${type} has no ${name}`)
+    }
     return (value: object, ...rest: unknown[]) => apply(call, value, rest) as object
   }
-  try {
-    const instantMs = getter('Instant', 'epochMilliseconds')
-    const zonedMs = getter('ZonedDateTime', 'epochMilliseconds')
-    const zonedId = getter('ZonedDateTime', 'timeZoneId')
-    const isoDateTime = method('PlainDateTime', 'withCalendar')
-    const isoDate = method('PlainDate', 'withCalendar')
-    const fields = (type: string, names: string[]): ((value: object) => number[]) => {
-      const reads = names.map(name => getter(type, name))
-      return (value: object) => reads.map(read => read(value) as number)
+  const fields = (type: string, names: string[]): ((value: object) => number[]) => {
+    const reads = names.map(name => getter(type, name))
+    return (value: object) => reads.map(read => read(value) as number)
+  }
+  // Each reader is made on its own, and one that cannot be is left out.
+  const made = <T>(make: () => T): T | undefined => {
+    try {
+      return make()
+    } catch {
+      return undefined
     }
-    const dateTimeFields = fields('PlainDateTime', [
-      'year',
-      'month',
-      'day',
-      'hour',
-      'minute',
-      'second',
-      'millisecond'
-    ])
-    const dateFields = fields('PlainDate', ['year', 'month', 'day'])
-    const timeFields = fields('PlainTime', ['hour', 'minute', 'second', 'millisecond'])
-    return freeze({
-      instant: (value: object) => instantMs(value) as number,
-      zoned: (value: object) => [zonedMs(value) as number, zonedId(value) as string] as const,
-      dateTime: (value: object) => {
-        const [y, m, d, h, mi, s, ms] = dateTimeFields(isoDateTime(value, 'iso8601'))
+  }
+  return freeze({
+    instant: made(() => {
+      const ms = getter('Instant', 'epochMilliseconds')
+      return (value: object) => ms(value) as number
+    }),
+    zoned: made(() => {
+      const ms = getter('ZonedDateTime', 'epochMilliseconds')
+      const id = getter('ZonedDateTime', 'timeZoneId')
+      return (value: object) => [ms(value) as number, id(value) as string] as const
+    }),
+    dateTime: made(() => {
+      const iso = method('PlainDateTime', 'withCalendar')
+      const read = fields('PlainDateTime', [
+        'year',
+        'month',
+        'day',
+        'hour',
+        'minute',
+        'second',
+        'millisecond'
+      ])
+      return (value: object) => {
+        const [y, m, d, h, mi, s, ms] = read(iso(value, 'iso8601'))
         return utcMs(y, m, d, h, mi, s, ms)
-      },
-      date: (value: object) => {
-        const [y, m, d] = dateFields(isoDate(value, 'iso8601'))
+      }
+    }),
+    date: made(() => {
+      const iso = method('PlainDate', 'withCalendar')
+      const read = fields('PlainDate', ['year', 'month', 'day'])
+      return (value: object) => {
+        const [y, m, d] = read(iso(value, 'iso8601'))
         return utcMs(y, m, d, 0, 0, 0, 0)
-      },
-      time: (value: object) => {
-        const [h, mi, s, ms] = timeFields(value)
+      }
+    }),
+    time: made(() => {
+      const read = fields('PlainTime', ['hour', 'minute', 'second', 'millisecond'])
+      return (value: object) => {
+        const [h, mi, s, ms] = read(value)
         return utcMs(1970, 1, 1, h, mi, s, ms)
       }
     })
-  } catch {
-    return undefined
-  }
+  })
 }
 
 /** A failure a message recorded: its type and the parameter's slot. */
@@ -639,16 +662,26 @@ function dateTimeOf(value: unknown): DateTimeValue | string {
     return ms === ms ? dateTimeValue(0, ms, undefined) : 'is an invalid Date'
   }
   if (temporal !== undefined) {
-    const readers: readonly (() => DateTimeValue)[] = [
-      () => dateTimeValue(0, temporal.instant(value), undefined),
-      () => {
-        const [instant, zone] = temporal.zoned(value)
-        return dateTimeValue(0, instant, zone)
-      },
-      () => dateTimeValue(1, temporal.dateTime(value), undefined),
-      () => dateTimeValue(2, temporal.date(value), undefined),
-      () => dateTimeValue(3, temporal.time(value), undefined)
-    ]
+    const { instant, zoned, dateTime, date, time } = temporal
+    const readers: (() => DateTimeValue)[] = []
+    if (instant !== undefined) {
+      readers.push(() => dateTimeValue(0, instant(value), undefined))
+    }
+    if (zoned !== undefined) {
+      readers.push(() => {
+        const [ms, zone] = zoned(value)
+        return dateTimeValue(0, ms, zone)
+      })
+    }
+    if (dateTime !== undefined) {
+      readers.push(() => dateTimeValue(1, dateTime(value), undefined))
+    }
+    if (date !== undefined) {
+      readers.push(() => dateTimeValue(2, date(value), undefined))
+    }
+    if (time !== undefined) {
+      readers.push(() => dateTimeValue(3, time(value), undefined))
+    }
     for (const read of readers) {
       try {
         return read()
