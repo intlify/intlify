@@ -94,6 +94,18 @@
       "mf2Source": "Сохранить"
     },
     {
+      "intentId": "db3b75732e1e02d3e663264aebc89514",
+      "intentRevision": "sha256:c41665d1cd700eac68340f82c9a46caeff506d6e0523630d1de6b161d2d25e19",
+      "definitionLocale": "ru",
+      "mf2Source": "Цена: {$price :currency}"
+    },
+    {
+      "intentId": "e3d98dedf48f48a53b8ea84bdb37ecd5",
+      "intentRevision": "sha256:d69f9b57ed34e89a3c528675da0f359d6470d88b3731b4860adb3b028cd10b65",
+      "definitionLocale": "ru",
+      "mf2Source": ".input {$count :integer}\n.local $others = {$count :offset subtract=1}\n.match $count $others\n0 * {{Этот счёт никто не просматривает.}}\n1 * {{{$name} просматривает этот счёт.}}\n* one {{{$name} и ещё {$others} человек просматривают этот счёт.}}\n* few {{{$name} и ещё {$others} человека просматривают этот счёт.}}\n* many {{{$name} и ещё {$others} человек просматривают этот счёт.}}\n* * {{{$name} и ещё {$others} человека просматривают этот счёт.}}"
+    },
+    {
       "intentId": "e42ecef1d4db773034e74470d03aa6de",
       "intentRevision": "sha256:82ab685c74fa66a6147860b54e23fd7f905e226b7b3ff7ef642ddfc15435df4b",
       "definitionLocale": "ru",
@@ -110,6 +122,12 @@
       "intentRevision": "sha256:dbe7bff89ceb3ad11194f5796885767a666fe168e90693bd8df3a0ba5a81cd27",
       "definitionLocale": "ru",
       "mf2Source": ".input {$role :string}\n.match $role\nadmin {{{$name} управляет этим пространством.}}\nmember {{{$name} — участник.}}\n* {{{$name} — гость.}}"
+    },
+    {
+      "intentId": "f60027814b43da1d4642b99be8f620f4",
+      "intentRevision": "sha256:7c5cb5aecaf08f6108c3a012782fc1cc41b8191e6722dc014a0a516bafd2dec7",
+      "definitionLocale": "ru",
+      "mf2Source": "Скидка {$discount :percent}"
     },
     {
       "intentId": "fd169315614ff3ef30687fadc95fa778",

@@ -19,7 +19,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:aadb6832ab9eb02b31ec47c58b4d556165ad782e42c125c8660b30a1c7b1a012"
+      "integrityDigest": "sha256:27362054796cf4fccd71fd13b5827a3c5e317bac99446ed145c5ab6f3492bc5c"
     },
     "update": {
       "kind": "intent-registry-update",
@@ -28,7 +28,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:2af5b82061a4cc907bc5d8b0e6213abb6ff3155575b166765e6a3f95dc37d55e"
+      "integrityDigest": "sha256:deee7e7a3d95c323c5c9efabca9ba37a38f1d8cd64bd4fc53bfdd445bf8cd338"
     },
     "entries": [
       {
@@ -502,6 +502,68 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
+          "value": "db3b75732e1e02d3e663264aebc89514"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1140",
+            "end": "1167"
+          },
+          "role": "intent-literal"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "e3d98dedf48f48a53b8ea84bdb37ecd5"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "261",
+            "end": "578"
+          },
+          "role": "mf2-declaration"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
           "value": "e42ecef1d4db773034e74470d03aa6de"
         },
         "state": "active",
@@ -595,6 +657,37 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
+          "value": "f60027814b43da1d4642b99be8f620f4"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1207",
+            "end": "1233"
+          },
+          "role": "intent-literal"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
           "value": "fd169315614ff3ef30687fadc95fa778"
         },
         "state": "active",
@@ -622,5 +715,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:27362054796cf4fccd71fd13b5827a3c5e317bac99446ed145c5ab6f3492bc5c"
+  "integrityDigest": "sha256:b5abaa2a59535f53795fbd26b360472b68cd32768210ea01e9836b68ac0a822d"
 }

@@ -7,6 +7,30 @@ import { page } from 'vite-plus/test/browser'
 /** How Russian writes 1234 in this browser, which its locale data decides. */
 const RU_1234 = new Intl.NumberFormat('ru').format(1234)
 
+/**
+ * How `locale` writes an amount of `currency`, which its locale data decides.
+ *
+ * @param locale - The locale.
+ * @param value - The amount's number.
+ * @param currency - Its currency code.
+ * @returns The amount, isolated.
+ */
+function money(locale: string, value: number, currency: string): string {
+  const text = new Intl.NumberFormat(locale, { style: 'currency', currency }).format(value)
+  return `\u2068${text}\u2069`
+}
+
+/**
+ * How `locale` writes `value` as a percent, which its locale data decides.
+ *
+ * @param locale - The locale.
+ * @param value - The fraction.
+ * @returns The percent, isolated.
+ */
+function percent(locale: string, value: number): string {
+  return `\u2068${new Intl.NumberFormat(locale, { style: 'percent' }).format(value)}\u2069`
+}
+
 /** What the page passes as the server's text while it saves, shown as it is. */
 const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
@@ -26,7 +50,10 @@ const EN = {
   hint: '',
   note: 'Done',
   member: '\u2068Ada\u2069 is a member.',
-  seats: 'Seats used: \u20687\u2069'
+  seats: 'Seats used: \u20687\u2069',
+  price: `Price: ${money('en', 1234.5, 'USD')}`,
+  discount: `${percent('en', 0.15)} off`,
+  viewers: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.'
 }
 
 /** The same elements in Japanese. */
@@ -45,7 +72,10 @@ const JA = {
   hint: '',
   note: '完了',
   member: '\u2068Ada\u2069 さんはメンバーです。',
-  seats: '使用中の席: \u20687\u2069'
+  seats: '使用中の席: \u20687\u2069',
+  price: `価格: ${money('ja', 1234.5, 'USD')}`,
+  discount: `${percent('ja', 0.15)}引き`,
+  viewers: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。'
 }
 
 /** The same elements in Russian. */
@@ -64,7 +94,10 @@ const RU = {
   hint: '',
   note: 'Выполнено',
   member: '\u2068Ada\u2069 — участник.',
-  seats: 'Занято \u20687\u2069 мест'
+  seats: 'Занято \u20687\u2069 мест',
+  price: `Цена: ${money('ru', 1234.5, 'USD')}`,
+  discount: `Скидка ${percent('ru', 0.15)}`,
+  viewers: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.'
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -357,5 +390,84 @@ describe('the seats take the form their count needs', () => {
     await switchTo(button, locale)
     enterSeats(count)
     await expect.poll(() => document.getElementById('seats')?.textContent).toBe(text)
+  })
+})
+
+/**
+ * Chooses the currency the account pays in, as a visitor does.
+ *
+ * @param currency - The currency's code.
+ */
+function pay(currency: string): void {
+  const select = document.querySelector<HTMLSelectElement>('#currency')!
+  select.value = currency
+  select.dispatchEvent(new Event('change'))
+}
+
+/**
+ * Enters how many people view the invoice, as a visitor does.
+ *
+ * @param count - The count to enter.
+ */
+function enterViewers(count: number): void {
+  const input = document.querySelector<HTMLInputElement>('#count-viewers')!
+  input.value = String(count)
+  input.dispatchEvent(new Event('input'))
+}
+
+describe('the price is written in the currency the account pays in', () => {
+  test.each<{ locale: string; button: string; currency: string; value: number; label: string }>([
+    { locale: 'en', button: 'English', currency: 'EUR', value: 1150, label: 'Price: ' },
+    { locale: 'en', button: 'English', currency: 'JPY', value: 182000, label: 'Price: ' },
+    { locale: 'ja', button: '日本語', currency: 'JPY', value: 182000, label: '価格: ' },
+    { locale: 'ru', button: 'Русский', currency: 'EUR', value: 1150, label: 'Цена: ' }
+  ])('$currency in $locale', async ({ locale, button, currency, value, label }) => {
+    await rendered()
+    await switchTo(button, locale)
+    pay(currency)
+    await expect
+      .poll(() => document.getElementById('price')?.textContent)
+      .toBe(`${label}${money(locale, value, currency)}`)
+  })
+})
+
+describe('the viewers besides the first are counted with :offset', () => {
+  test.each<{ locale: string; button: string; count: number; text: string }>([
+    { locale: 'en', button: 'English', count: 0, text: 'No one is viewing this invoice.' },
+    {
+      locale: 'en',
+      button: 'English',
+      count: 1,
+      text: '\u2068Ada\u2069 is viewing this invoice.'
+    },
+    {
+      locale: 'en',
+      button: 'English',
+      count: 2,
+      text: '\u2068Ada\u2069 and \u20681\u2069 other person are viewing this invoice.'
+    },
+    {
+      locale: 'ja',
+      button: '日本語',
+      count: 1,
+      text: '\u2068Ada\u2069 さんがこの請求書を見ています。'
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      count: 2,
+      text: '\u2068Ada\u2069 и ещё \u20681\u2069 человек просматривают этот счёт.'
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      count: 6,
+      text: '\u2068Ada\u2069 и ещё \u20685\u2069 человек просматривают этот счёт.'
+    }
+  ])('$count in $locale', async ({ locale, button, count, text }) => {
+    await rendered()
+    await switchTo(button, locale)
+    enterViewers(count)
+    await expect.poll(() => document.getElementById('viewers')?.textContent).toBe(text)
   })
 })

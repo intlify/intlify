@@ -62,6 +62,23 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
+          "unit": "src.billing.ts",
+          "revision": "b9bb62b91c609f5f",
+          "grammar": {
+            "identity": "intlify-grammar-ts-module",
+            "revision": "0"
+          },
+          "byteLength": "1316",
+          "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+        },
+        "outcome": "checked"
+      },
+      {
+        "source": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
           "unit": "src.inbox.ts",
           "revision": "b17526d75073c5f3",
           "grammar": {
@@ -80,13 +97,13 @@
             "identity": "web-vanilla-ts"
           },
           "unit": "src.main.ts",
-          "revision": "ea99503a348ed7c3",
+          "revision": "ca339128f8fa480b",
           "grammar": {
             "identity": "intlify-grammar-ts-module",
             "revision": "0"
           },
-          "byteLength": "2538",
-          "utf8Digest": "sha256:ea99503a348ed7c338d6761683d6c4ad9d8dece50cae4cf15236143bfbe9588a"
+          "byteLength": "3377",
+          "utf8Digest": "sha256:ca339128f8fa480bfeac7e545577d8485ddb6c774e2d51ac425b6e949ad97e15"
         },
         "outcome": "checked"
       },
@@ -355,6 +372,361 @@
             "source": {
               "start": "702",
               "end": "709"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "261",
+            "end": "578"
+          },
+          "role": "mf2-declaration"
+        },
+        "mf2Source": ".input {$count :integer}\n.local $others = {$count :offset subtract=1}\n.match $count $others\n0 * {{No one is viewing this invoice.}}\n1 * {{{$name} is viewing this invoice.}}\n* one {{{$name} and {$others} other person are viewing this invoice.}}\n* * {{{$name} and {$others} other people are viewing this invoice.}}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [
+              {
+                "kind": "input",
+                "name": "count",
+                "function": {
+                  "name": "integer",
+                  "options": []
+                },
+                "attributes": []
+              },
+              {
+                "kind": "local",
+                "name": "others",
+                "expression": {
+                  "kind": "expression",
+                  "operand": {
+                    "kind": "variable",
+                    "name": "count"
+                  },
+                  "function": {
+                    "name": "offset",
+                    "options": [
+                      {
+                        "name": "subtract",
+                        "value": {
+                          "kind": "literal",
+                          "value": "1"
+                        }
+                      }
+                    ]
+                  },
+                  "attributes": []
+                }
+              }
+            ],
+            "body": {
+              "kind": "match",
+              "selectors": [
+                "count",
+                "others"
+              ],
+              "variants": [
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "0"
+                    },
+                    {
+                      "kind": "catch-all"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "text",
+                      "value": "No one is viewing this invoice."
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "literal",
+                      "value": "1"
+                    },
+                    {
+                      "kind": "catch-all"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " is viewing this invoice."
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "catch-all"
+                    },
+                    {
+                      "kind": "literal",
+                      "value": "one"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " and "
+                    },
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "others"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " other person are viewing this invoice."
+                    }
+                  ]
+                },
+                {
+                  "keys": [
+                    {
+                      "kind": "catch-all"
+                    },
+                    {
+                      "kind": "catch-all"
+                    }
+                  ],
+                  "parts": [
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "name"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " and "
+                    },
+                    {
+                      "kind": "expression",
+                      "operand": {
+                        "kind": "variable",
+                        "name": "others"
+                      },
+                      "attributes": []
+                    },
+                    {
+                      "kind": "text",
+                      "value": " other people are viewing this invoice."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "count",
+            "name"
+          ],
+          "description": "Who else is viewing the invoice, with the first viewer named"
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "312"
+            },
+            "source": {
+              "start": "265",
+              "end": "577"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1140",
+            "end": "1167"
+          },
+          "role": "intent-literal"
+        },
+        "mf2Source": "Price: {$price :currency}",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "text",
+                  "value": "Price: "
+                },
+                {
+                  "kind": "expression",
+                  "operand": {
+                    "kind": "variable",
+                    "name": "price"
+                  },
+                  "function": {
+                    "name": "currency",
+                    "options": []
+                  },
+                  "attributes": []
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "price"
+          ]
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "25"
+            },
+            "source": {
+              "start": "1141",
+              "end": "1166"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1207",
+            "end": "1233"
+          },
+          "role": "intent-literal"
+        },
+        "mf2Source": "{$discount :percent} off",
+        "projection": {
+          "mf2Specification": {
+            "identity": "intlify-mf2-semantics",
+            "revision": "0"
+          },
+          "message": {
+            "declarations": [],
+            "body": {
+              "kind": "pattern",
+              "parts": [
+                {
+                  "kind": "expression",
+                  "operand": {
+                    "kind": "variable",
+                    "name": "discount"
+                  },
+                  "function": {
+                    "name": "percent",
+                    "options": []
+                  },
+                  "attributes": []
+                },
+                {
+                  "kind": "text",
+                  "value": " off"
+                }
+              ]
+            }
+          },
+          "sourceLocale": "en",
+          "parameters": [
+            "discount"
+          ]
+        },
+        "sourceLocaleBasis": "context-default",
+        "surfaceClass": "ui",
+        "extractionMap": [
+          {
+            "extracted": {
+              "start": "0",
+              "end": "24"
+            },
+            "source": {
+              "start": "1208",
+              "end": "1232"
             }
           }
         ]
@@ -1963,6 +2335,246 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1133",
+            "end": "1179"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.billing.ts",
+              "revision": "b9bb62b91c609f5f",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "1316",
+              "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+            },
+            "range": {
+              "start": "1140",
+              "end": "1167"
+            },
+            "role": "intent-literal"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "price",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.billing.ts",
+                "revision": "b9bb62b91c609f5f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "1316",
+                "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+              },
+              "range": {
+                "start": "1171",
+                "end": "1176"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1200",
+            "end": "1248"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.billing.ts",
+              "revision": "b9bb62b91c609f5f",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "1316",
+              "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+            },
+            "range": {
+              "start": "1207",
+              "end": "1233"
+            },
+            "role": "intent-literal"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "discount",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.billing.ts",
+                "revision": "b9bb62b91c609f5f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "1316",
+                "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+              },
+              "range": {
+                "start": "1237",
+                "end": "1245"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.billing.ts",
+            "revision": "b9bb62b91c609f5f",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1316",
+            "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+          },
+          "range": {
+            "start": "1274",
+            "end": "1313"
+          },
+          "role": "reference"
+        },
+        "declarations": [
+          {
+            "source": {
+              "owner": {
+                "kind": "application",
+                "identity": "web-vanilla-ts"
+              },
+              "unit": "src.billing.ts",
+              "revision": "b9bb62b91c609f5f",
+              "grammar": {
+                "identity": "intlify-grammar-ts-module",
+                "revision": "0"
+              },
+              "byteLength": "1316",
+              "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+            },
+            "range": {
+              "start": "261",
+              "end": "578"
+            },
+            "role": "mf2-declaration"
+          }
+        ],
+        "parameters": [
+          {
+            "name": "count",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.billing.ts",
+                "revision": "b9bb62b91c609f5f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "1316",
+                "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+              },
+              "range": {
+                "start": "1292",
+                "end": "1297"
+              },
+              "role": "parameter-expression"
+            }
+          },
+          {
+            "name": "name",
+            "expression": {
+              "source": {
+                "owner": {
+                  "kind": "application",
+                  "identity": "web-vanilla-ts"
+                },
+                "unit": "src.billing.ts",
+                "revision": "b9bb62b91c609f5f",
+                "grammar": {
+                  "identity": "intlify-grammar-ts-module",
+                  "revision": "0"
+                },
+                "byteLength": "1316",
+                "utf8Digest": "sha256:b9bb62b91c609f5f3090143eb4ce3861e69566b21bb3733a88a7d9bd37b8329c"
+              },
+              "range": {
+                "start": "1305",
+                "end": "1310"
+              },
+              "role": "parameter-expression"
+            }
+          }
+        ]
+      },
+      {
+        "occurrence": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
             "unit": "src.inbox.ts",
             "revision": "b17526d75073c5f3",
             "grammar": {
@@ -2858,5 +3470,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:2b1e92a51b1ef02e6e744b7e55a61bacf8f700c2c7c980702c58660077bf5e8e"
+  "integrityDigest": "sha256:8dc1f2008d3b146fca75c5eee8ca822759d696d044fc7e4fcc3ecf800e888bfe"
 }

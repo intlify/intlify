@@ -41,12 +41,18 @@ describe('a production build', () => {
     expect(services).toContain('Intl.PluralRules')
   })
 
-  test('leaves out the services no locale module uses', () => {
-    // No message takes an option from a call, so neither the services for
-    // such options nor the cache of 256 they share is kept.
+  test('keeps the cache of the currencies a call gives', () => {
+    // An amount's currency is known only when the page calls, so the
+    // number formats for options a call gives, and their cache, are kept.
     const services = chunk('services-')
-    expect(services).not.toContain('256')
-    expect(services.match(/Intl\.NumberFormat/g)).toHaveLength(1)
+    expect(services).toContain('256')
+    expect(services.match(/Intl\.NumberFormat/g)).toHaveLength(2)
+  })
+
+  test('leaves out the services no locale module uses', () => {
+    // No selector takes an option from a call, so the plural rules for
+    // such options are left out.
+    const services = chunk('services-')
     expect(services.match(/Intl\.PluralRules/g)).toHaveLength(1)
   })
 })
