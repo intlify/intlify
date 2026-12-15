@@ -31,6 +31,48 @@ function percent(locale: string, value: number): string {
   return `\u2068${new Intl.NumberFormat(locale, { style: 'percent' }).format(value)}\u2069`
 }
 
+/** When the document was last updated, as the page passes it. */
+const UPDATED = new Date(Date.UTC(2026, 11, 14, 3, 4))
+
+/**
+ * How `locale` writes the update time in `timeZone`, with the fields
+ * `:datetime` shows by default, which its locale data decides.
+ *
+ * @param locale - The locale.
+ * @param timeZone - The time zone the page chose.
+ * @returns The date and time, isolated.
+ */
+function updated(locale: string, timeZone: string): string {
+  const text = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    timeZone
+  }).format(UPDATED)
+  return `\u2068${text}\u2069`
+}
+
+/**
+ * How `locale` writes the due date, 2026-12-24, with a long month, which
+ * its locale data decides. The date has no time zone, so none is chosen.
+ *
+ * @param locale - The locale.
+ * @param weekday - Whether the translation adds the weekday.
+ * @returns The date, isolated.
+ */
+function due(locale: string, weekday = false): string {
+  const text = new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    ...(weekday ? { weekday: 'long' } : {}),
+    timeZone: 'UTC'
+  }).format(Date.UTC(2026, 11, 24))
+  return `\u2068${text}\u2069`
+}
+
 /** What the page passes as the server's text while it saves, shown as it is. */
 const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
@@ -53,7 +95,9 @@ const EN = {
   seats: 'Seats used: \u20687\u2069',
   price: `Price: ${money('en', 1234.5, 'USD')}`,
   discount: `${percent('en', 0.15)} off`,
-  viewers: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.'
+  viewers: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.',
+  updated: `Updated ${updated('en', 'Asia/Tokyo')}`,
+  due: `Due ${due('en')}`
 }
 
 /** The same elements in Japanese. */
@@ -75,7 +119,9 @@ const JA = {
   seats: '使用中の席: \u20687\u2069',
   price: `価格: ${money('ja', 1234.5, 'USD')}`,
   discount: `${percent('ja', 0.15)}引き`,
-  viewers: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。'
+  viewers: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。',
+  updated: `更新: ${updated('ja', 'Asia/Tokyo')}`,
+  due: `期日: ${due('ja', true)}`
 }
 
 /** The same elements in Russian. */
@@ -97,7 +143,9 @@ const RU = {
   seats: 'Занято \u20687\u2069 мест',
   price: `Цена: ${money('ru', 1234.5, 'USD')}`,
   discount: `Скидка ${percent('ru', 0.15)}`,
-  viewers: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.'
+  viewers: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.',
+  updated: `Обновлено ${updated('ru', 'Asia/Tokyo')}`,
+  due: `Срок: ${due('ru')}`
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -472,5 +520,41 @@ describe('the viewers besides the first are counted with :offset', () => {
     await switchTo(button, locale)
     enterViewers(count)
     await expect.poll(() => document.getElementById('viewers')?.textContent).toBe(text)
+  })
+})
+
+/**
+ * Chooses the page's time zone, as a visitor does.
+ *
+ * @param timeZone - The time zone to choose.
+ */
+function chooseZone(timeZone: string): void {
+  const select = document.querySelector<HTMLSelectElement>('#zone')!
+  select.value = timeZone
+  select.dispatchEvent(new Event('change'))
+}
+
+describe('the update follows the time zone, and the due date does not', () => {
+  test.each<{ locale: string; button: string; label: string; due: string }>([
+    { locale: 'en', button: 'English', label: 'Updated ', due: `Due ${due('en')}` },
+    { locale: 'ja', button: '日本語', label: '更新: ', due: `期日: ${due('ja', true)}` },
+    { locale: 'ru', button: 'Русский', label: 'Обновлено ', due: `Срок: ${due('ru')}` }
+  ])('in $locale', async ({ locale, button, label, due: dueText }) => {
+    await rendered()
+    await switchTo(button, locale)
+    try {
+      chooseZone('America/Los_Angeles')
+      await expect
+        .poll(() => document.getElementById('updated')?.textContent)
+        .toBe(`${label}${updated(locale, 'America/Los_Angeles')}`)
+      expect(document.getElementById('due')?.textContent).toBe(dueText)
+      // The same instant reads another day in Tokyo.
+      expect(updated(locale, 'America/Los_Angeles')).not.toBe(updated(locale, 'Asia/Tokyo'))
+    } finally {
+      chooseZone('Asia/Tokyo')
+      await expect
+        .poll(() => document.getElementById('updated')?.textContent)
+        .toBe(`${label}${updated(locale, 'Asia/Tokyo')}`)
+    }
   })
 })

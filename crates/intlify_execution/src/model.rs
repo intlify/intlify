@@ -18,6 +18,9 @@ pub enum Kind {
     /// An amount of money: a finite number with its currency, which
     /// `:currency` without a `currency` option takes.
     Amount,
+    /// A date, a time, or both: an instant or a floating value, which
+    /// `:date`, `:time`, and `:datetime` take.
+    DateTime,
 }
 
 impl Kind {
@@ -29,6 +32,20 @@ impl Kind {
             Self::Number => "number",
             Self::TextOrNumber => "text-or-number",
             Self::Amount => "amount",
+            Self::DateTime => "date-time",
+        }
+    }
+
+    /// What a source message takes for a parameter of this kind, as a
+    /// failure names it.
+    #[must_use]
+    pub const fn noun(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "a number",
+            Self::TextOrNumber => "text or a number",
+            Self::Amount => "an amount",
+            Self::DateTime => "a date or a time",
         }
     }
 }
@@ -85,6 +102,49 @@ pub enum Literal {
     /// A finite number, written as MF2's number literal: the operand of a
     /// numeric function.
     Number(String),
+    /// A date, a time, or both, read from MF2's date/time literal: the
+    /// operand of a date and time function.
+    DateTime(DateTimeValue),
+}
+
+/// A Date-time value: an instant, or a floating date-time, date, or time.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DateTimeValue {
+    /// Which kind of value it is.
+    pub kind: DateTimeKind,
+    /// For an instant, the milliseconds since the epoch; for a floating
+    /// value, those of its fields read as UTC, with 00:00:00 for a date and
+    /// 1970-01-01 for a time.
+    pub ms: i64,
+    /// The time zone an instant carries, as an offset such as `+09:00`, or
+    /// `UTC`; none for a floating value.
+    pub zone: Option<String>,
+}
+
+/// The kinds of a Date-time value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateTimeKind {
+    /// A point on the time line.
+    Instant,
+    /// A floating date and time.
+    LocalDateTime,
+    /// A floating date.
+    LocalDate,
+    /// A floating time.
+    LocalTime,
+}
+
+impl DateTimeKind {
+    /// The number the generated code and the binding give the kind.
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Instant => 0,
+            Self::LocalDateTime => 1,
+            Self::LocalDate => 2,
+            Self::LocalTime => 3,
+        }
+    }
 }
 
 /// One `.input` or `.local` declaration: the expression its variable
@@ -175,6 +235,12 @@ pub enum OptionName {
     CurrencyDisplay,
     /// `fractionDigits` of `:currency`.
     FractionDigits,
+    /// `timeZone` of the date and time functions.
+    TimeZone,
+    /// `hour12` of `:time` and `:datetime`.
+    Hour12,
+    /// `calendar` of the date and time functions.
+    Calendar,
     /// `u:dir`.
     Direction,
     /// `u:id`.
@@ -183,7 +249,7 @@ pub enum OptionName {
 
 impl OptionName {
     /// Every option a variable may set.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 22] = [
         Self::MinimumIntegerDigits,
         Self::MinimumFractionDigits,
         Self::MaximumFractionDigits,
@@ -201,6 +267,9 @@ impl OptionName {
         Self::CurrencySign,
         Self::CurrencyDisplay,
         Self::FractionDigits,
+        Self::TimeZone,
+        Self::Hour12,
+        Self::Calendar,
         Self::Direction,
         Self::Id,
     ];
@@ -226,6 +295,9 @@ impl OptionName {
             Self::CurrencySign => "currencySign",
             Self::CurrencyDisplay => "currencyDisplay",
             Self::FractionDigits => "fractionDigits",
+            Self::TimeZone => "timeZone",
+            Self::Hour12 => "hour12",
+            Self::Calendar => "calendar",
             Self::Direction => "u:dir",
             Self::Id => "u:id",
         }
@@ -258,6 +330,8 @@ pub enum Format {
     Text,
     /// `:number` or `:integer`, with its options.
     Number(NumberFormat),
+    /// `:date`, `:time`, or `:datetime`, with its options.
+    DateTime(DateTimeFormat),
 }
 
 /// The body of a prepared message.
@@ -413,6 +487,190 @@ pub enum Formatting {
     ByType,
     /// As a number in this format.
     Number(NumberFormat),
+    /// As a date, a time, or both, in this format.
+    DateTime(DateTimeFormat),
+}
+
+/// A date and time function and its options.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DateTimeFormat {
+    /// The function.
+    pub function: DateFunction,
+    /// Its literal options, composed with the override options of the value
+    /// it annotates.
+    pub options: DateTimeOptions,
+}
+
+/// The date and time functions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateFunction {
+    /// `:date`: a date.
+    Date,
+    /// `:time`: a time.
+    Time,
+    /// `:datetime`: a date and a time.
+    DateTime,
+}
+
+impl DateFunction {
+    /// The function's name, without the colon.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Date => "date",
+            Self::Time => "time",
+            Self::DateTime => "datetime",
+        }
+    }
+
+    /// Whether the function shows a date.
+    #[must_use]
+    pub const fn shows_date(self) -> bool {
+        !matches!(self, Self::Time)
+    }
+
+    /// Whether the function shows a time.
+    #[must_use]
+    pub const fn shows_time(self) -> bool {
+        !matches!(self, Self::Date)
+    }
+}
+
+/// The options of a date and time function, as literals. `None` keeps MF2's
+/// default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct DateTimeOptions {
+    /// `fields` of `:date`, or `dateFields` of `:datetime`.
+    pub fields: Option<DateFields>,
+    /// `length` of `:date`, or `dateLength` of `:datetime`.
+    pub length: Option<DateLength>,
+    /// `precision` of `:time`, or `timePrecision` of `:datetime`.
+    pub precision: Option<TimePrecision>,
+    /// `timeZoneStyle` of `:time` and `:datetime`.
+    pub time_zone_style: Option<TimeZoneStyle>,
+    /// `timeZone`: `input`, `UTC`, an offset, or an IANA name.
+    pub time_zone: Option<String>,
+    /// `hour12` of `:time` and `:datetime`.
+    pub hour12: Option<bool>,
+    /// `calendar`: a Unicode calendar identifier.
+    pub calendar: Option<String>,
+}
+
+/// The fields a date shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateFields {
+    /// `weekday`.
+    Weekday,
+    /// `day-weekday`.
+    DayWeekday,
+    /// `month-day`.
+    MonthDay,
+    /// `month-day-weekday`.
+    MonthDayWeekday,
+    /// `year-month-day`, the default.
+    YearMonthDay,
+    /// `year-month-day-weekday`.
+    YearMonthDayWeekday,
+}
+
+impl DateFields {
+    /// Every value.
+    pub const ALL: [Self; 6] = [
+        Self::Weekday,
+        Self::DayWeekday,
+        Self::MonthDay,
+        Self::MonthDayWeekday,
+        Self::YearMonthDay,
+        Self::YearMonthDayWeekday,
+    ];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Weekday => "weekday",
+            Self::DayWeekday => "day-weekday",
+            Self::MonthDay => "month-day",
+            Self::MonthDayWeekday => "month-day-weekday",
+            Self::YearMonthDay => "year-month-day",
+            Self::YearMonthDayWeekday => "year-month-day-weekday",
+        }
+    }
+}
+
+/// The length of a date.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DateLength {
+    /// `long`.
+    Long,
+    /// `medium`, the default.
+    Medium,
+    /// `short`.
+    Short,
+}
+
+impl DateLength {
+    /// Every value.
+    pub const ALL: [Self; 3] = [Self::Long, Self::Medium, Self::Short];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Long => "long",
+            Self::Medium => "medium",
+            Self::Short => "short",
+        }
+    }
+}
+
+/// The precision of a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimePrecision {
+    /// `hour`.
+    Hour,
+    /// `minute`, the default.
+    Minute,
+    /// `second`.
+    Second,
+}
+
+impl TimePrecision {
+    /// Every value.
+    pub const ALL: [Self; 3] = [Self::Hour, Self::Minute, Self::Second];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hour => "hour",
+            Self::Minute => "minute",
+            Self::Second => "second",
+        }
+    }
+}
+
+/// How a time zone is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TimeZoneStyle {
+    /// `long`.
+    Long,
+    /// `short`.
+    Short,
+}
+
+impl TimeZoneStyle {
+    /// Every value.
+    pub const ALL: [Self; 2] = [Self::Long, Self::Short];
+
+    /// The option value.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Long => "long",
+            Self::Short => "short",
+        }
+    }
 }
 
 /// How a number is formatted and selected on: the function and its options.

@@ -102,10 +102,9 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 166),
+    ("runs", 180),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 227),
-    ("later: :date, :time and :datetime", 17),
+    ("the build stops, as expected", 230),
     ("later: markup", 19),
     ("not run: the corpus's test functions", 25),
     (
@@ -293,7 +292,6 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
     match reason {
         Unsupported::Function(name) => match name.as_str() {
             "string" => Some("later: :string"),
-            "date" | "time" | "datetime" => Some("later: :date, :time and :datetime"),
             _ => None,
         },
         Unsupported::Option { option, .. } if option.starts_with("u:") => Some("later: u: options"),
@@ -333,14 +331,14 @@ fn run(modules: &[(String, Vec<String>, Value)]) -> Vec<Value> {
            const failures = []\n\
            let text = null\n\
            try {{\n\
-             const report = bindingFor(module, {{ errors: 'report', onError: error => failures.push(error.type) }})\n\
+             const report = bindingFor(module, {{ errors: 'report', onError: error => failures.push(error.type) }}, 'UTC')\n\
              text = report.format(report.handles[0], 0, parameters)\n\
            }} catch (error) {{\n\
              failures.push(`thrown: ${{error}}`)\n\
            }}\n\
            let strict\n\
            try {{\n\
-             const binding = bindingFor(module, {{ errors: 'throw', onError: () => {{}} }})\n\
+             const binding = bindingFor(module, {{ errors: 'throw', onError: () => {{}} }}, 'UTC')\n\
              strict = {{ text: binding.format(binding.handles[0], 0, parameters) }}\n\
            }} catch (error) {{\n\
              strict = error instanceof MessageError ? {{ error: error.type }} : {{ thrown: String(error) }}\n\

@@ -850,8 +850,8 @@ mod tests {
                 Unsupported::NumberParameter("count".to_owned()),
             ),
             (
-                "メッセージが {$count :datetime} 件あります",
-                Unsupported::Function("datetime".to_owned()),
+                "メッセージが {$count :unit unit=meter} 件あります",
+                Unsupported::Function("unit".to_owned()),
             ),
             (
                 "メッセージが {#b}{$count}{/b} 件あります",

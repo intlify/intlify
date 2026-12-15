@@ -5,6 +5,7 @@
 
 import { createLocalizer } from 'intlify/runtime'
 
+import * as activity from './activity'
 import * as app from './app'
 import * as billing from './billing'
 import * as inbox from './inbox'
@@ -20,6 +21,7 @@ const role = document.querySelector<HTMLSelectElement>('#role')!
 const used = document.querySelector<HTMLInputElement>('#used')!
 const currency = document.querySelector<HTMLSelectElement>('#currency')!
 const viewing = document.querySelector<HTMLInputElement>('#count-viewers')!
+const zone = document.querySelector<HTMLSelectElement>('#zone')!
 let current = 'en'
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
@@ -61,14 +63,21 @@ function viewers(): number {
   return Number.isFinite(value) ? value : 0
 }
 
+/** When the document was last updated: an instant, 2026-12-14 03:04 UTC. */
+const UPDATED = new Date(Date.UTC(2026, 11, 14, 3, 4))
+
+/** The day the document is due, which has no time zone. */
+const DUE = '2026-12-24'
+
 /**
- * Render the page in `locale`. Every locale was prepared by the first call,
- * so switching only creates another Localizer and renders again.
+ * Render the page in `locale` and the time zone the page chooses. Every
+ * locale was prepared by the first call, so switching the locale or the
+ * time zone only creates another Localizer and renders again.
  *
  * @param locale - One of the requested locales.
  */
 async function show(locale: string): Promise<void> {
-  const localizer = await createLocalizer({ locale })
+  const localizer = await createLocalizer({ locale, timeZone: zone.value })
   localizer.instantiate(app).render('Ada')
   localizer.instantiate(inbox).render(messages(), 12.3)
   localizer.instantiate(status).render(pending.checked, DETAIL)
@@ -77,6 +86,7 @@ async function show(locale: string): Promise<void> {
   localizer
     .instantiate(billing)
     .render({ value: PRICES[currency.value] ?? 0, currency: currency.value }, 0.15, viewers())
+  localizer.instantiate(activity).render(UPDATED, DUE)
   document.documentElement.lang = localizer.locale
   current = locale
 }
@@ -91,6 +101,7 @@ role.addEventListener('change', () => void show(current))
 used.addEventListener('input', () => void show(current))
 currency.addEventListener('change', () => void show(current))
 viewing.addEventListener('input', () => void show(current))
+zone.addEventListener('change', () => void show(current))
 // Registered once, not by `show`, which runs again for every locale.
 clear.addEventListener('click', () => {
   field.value = ''

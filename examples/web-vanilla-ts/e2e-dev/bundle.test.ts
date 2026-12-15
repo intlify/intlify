@@ -39,6 +39,7 @@ describe('a production build', () => {
     const services = chunk('services-')
     expect(services).toContain('Intl.NumberFormat')
     expect(services).toContain('Intl.PluralRules')
+    expect(services).toContain('Intl.DateTimeFormat')
   })
 
   test('keeps the cache of the currencies a call gives', () => {
@@ -54,5 +55,8 @@ describe('a production build', () => {
     // such options are left out.
     const services = chunk('services-')
     expect(services.match(/Intl\.PluralRules/g)).toHaveLength(1)
+    // No message names the time zone of a floating value, so nothing that
+    // places one in a time zone is kept.
+    expect(services).not.toContain('longOffset')
   })
 })

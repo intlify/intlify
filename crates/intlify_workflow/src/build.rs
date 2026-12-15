@@ -96,8 +96,8 @@ pub enum BuildFailure {
     /// Some requested locale has no definition for some message; the places
     /// of the messages' declarations, by Intent ID, name them.
     Link(LinkFailure, BTreeMap<String, Place>),
-    /// A message formats numbers or selects plural forms for a locale the
-    /// engine's `Intl` does not accept.
+    /// A message formats numbers, dates, or times, or selects plural forms,
+    /// for a locale the engine's `Intl` does not accept.
     Locale(Box<UnusableLocale>),
     /// A message is outside the execution profile.
     Unsupported(Box<UnsupportedMessage>),
@@ -234,7 +234,7 @@ impl fmt::Display for BuildFailure {
                     .map_or_else(|| message.intent_id.clone(), ToString::to_string);
                 write!(
                     f,
-                    "a message cannot be built:\n  {at}  in {}: it may format numbers or select plural forms for {}, which Intl does not accept as a locale",
+                    "a message cannot be built:\n  {at}  in {}: it may format numbers, dates, or times, or select plural forms, for {}, which Intl does not accept as a locale",
                     message.locale, message.definition_locale
                 )
             }
@@ -255,8 +255,8 @@ impl fmt::Display for BuildFailure {
                 "a use cannot be built:\n  {}: ${} takes {} in one message it may show and {} in another; annotate it alike in each",
                 mixed.place,
                 mixed.parameter,
-                taken(mixed.kinds[0]),
-                taken(mixed.kinds[1])
+                mixed.kinds[0].noun(),
+                mixed.kinds[1].noun()
             ),
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
@@ -571,17 +571,6 @@ fn message_kinds(
                 .map_err(|reason| outside(places, message, source_locale, reason))
         })
         .collect()
-}
-
-/// What a source message takes for a parameter of `kind`, whichever of
-/// the functions that fix the kind it applies.
-const fn taken(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Text => "text",
-        Kind::Number => "a number",
-        Kind::TextOrNumber => "text or a number",
-        Kind::Amount => "an amount",
-    }
 }
 
 /// Check that every use choosing among messages can pass the same values
@@ -1077,7 +1066,8 @@ mod tests {
         ));
         // When the greeting is outside the profile as well, that comes first:
         // translating it now would only have to be done again.
-        let (_dir, config) = with_ja(&APP.replace("Hello {$name}!", "Hello {$name :datetime}!"));
+        let (_dir, config) =
+            with_ja(&APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!"));
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
             Err(BuildFailure::Unsupported(message)) if message.locale == "en"
@@ -1420,6 +1410,19 @@ mod tests {
     }
 
     #[test]
+    fn a_date_for_a_locale_intl_refuses_stops_the_build() {
+        let app = APP.replace("Hello {$name}!", "Hello {$name :date}!");
+        let (_dir, config) = project_in(&CONFIG.replace("\"en\"", "\"x-demo\""), &app);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            failure.to_string().ends_with(
+                "it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
     fn a_number_for_a_locale_intl_refuses_stops_the_build() {
         // The greeting formats no number, so only the new message stops.
         let app = APP
@@ -1437,7 +1440,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.ends_with("it may format numbers or select plural forms for x-demo, which Intl does not accept as a locale"),
+            text.ends_with("it may format numbers, dates, or times, or select plural forms, for x-demo, which Intl does not accept as a locale"),
             "{text}"
         );
         // A tag the engine has no data for is still one it accepts, and a
@@ -1498,42 +1501,42 @@ mod tests {
 
     #[test]
     fn a_source_message_outside_the_profile_is_placed_where_it_is_declared() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         let failure = source_messages(&config).unwrap_err();
         assert_eq!(failure.place().map(|place| place.line), Some(3));
         assert!(
             failure
                 .to_string()
-                .ends_with("in en: the function :datetime is not supported yet"),
+                .ends_with("in en: the function :unit is not supported yet"),
             "{failure}"
         );
     }
 
     #[test]
     fn a_message_outside_the_profile_stops_the_build() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         assert!(matches!(
             prepare(&config, &BTreeMap::new()),
-            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("datetime".to_owned())
+            Err(BuildFailure::Unsupported(message)) if message.reason == Unsupported::Function("unit".to_owned())
         ));
     }
 
     #[test]
     fn a_message_outside_the_profile_is_placed_and_named() {
-        let app = APP.replace("Hello {$name}!", "Hello {$name :datetime}!");
+        let app = APP.replace("Hello {$name}!", "Hello {$name :unit unit=meter}!");
         let (_dir, config) = project(&app);
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         let place = failure.place().expect("the failure is placed");
         assert_eq!((place.path.as_str(), place.line), ("src/app.ts", 3));
         let text = failure.to_string();
         assert!(
-            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :datetime}!`  in en: "),
+            text.starts_with("a message cannot be built:\n  src/app.ts:3:18  mf2`Hello {$name :unit unit=meter}!`  in en: "),
             "{text}"
         );
         assert!(
-            text.ends_with("in en: the function :datetime is not supported yet"),
+            text.ends_with("in en: the function :unit is not supported yet"),
             "{text}"
         );
     }

@@ -5,6 +5,8 @@
 
 use std::fmt;
 
+use crate::model::Kind;
+
 /// Why a message is outside the profile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unsupported {
@@ -52,6 +54,25 @@ pub enum Unsupported {
     /// A function other than `:currency` formats a parameter the source
     /// takes as an amount.
     AmountParameter(String),
+    /// A date and time function formats a parameter the source does not
+    /// take as a Date-time.
+    NotDateTime(String),
+    /// A function other than the date and time functions formats, or an
+    /// option reads, a parameter the source takes as a Date-time.
+    DateTimeParameter(String),
+    /// A date and time option that shapes the result takes a variable.
+    ShapeVariable {
+        /// The function, without the colon.
+        function: String,
+        /// The option.
+        option: String,
+    },
+    /// `timeZone=input` annotates a literal without an offset, which has no
+    /// time zone of its own.
+    InputTimeZone(String),
+    /// A selector is formatted with a date and time function, which does
+    /// not select.
+    DateSelector(String),
     /// A translation applies a function to a parameter that the source
     /// does not apply to it.
     FunctionOf {
@@ -90,14 +111,24 @@ pub enum Unsupported {
     /// `:string` applies to a parameter the source message formats as a
     /// number.
     NumberParameter(String),
-    /// The source message formats a parameter both as text and as a number.
-    Kinds(String),
+    /// The source message takes a parameter as values of different kinds,
+    /// in the order of [`Kind`]'s nouns: text, a number, an amount, and a
+    /// date or a time.
+    Kinds {
+        /// The parameter.
+        name: String,
+        /// The kinds it takes.
+        kinds: Vec<Kind>,
+    },
     /// A selector has no numeric annotation.
     Selector(String),
     /// A variant key is neither an integer nor a plural category.
     Key(String),
     /// A numeric function applies to a literal that is not a number.
     BadOperand(String),
+    /// A date and time function applies to a literal that is not a date or
+    /// a date and time as MF2 writes one, or names one that does not exist.
+    DateLiteral(String),
     /// A placeholder has no operand.
     NoOperand,
     /// The message holds markup.
@@ -146,6 +177,26 @@ impl fmt::Display for Unsupported {
                 f,
                 "the translation writes the {option} of ${name} differently from the source, which fixes what its value means"
             ),
+            Self::NotDateTime(name) => write!(
+                f,
+                "the source message does not format ${name} as a date or a time, so a date and time function cannot format it"
+            ),
+            Self::DateTimeParameter(name) => write!(
+                f,
+                "the source message formats ${name} as a date or a time, so only :date, :time, and :datetime can read it"
+            ),
+            Self::ShapeVariable { function, option } => write!(
+                f,
+                "the option {option} of :{function} shapes the result, so it takes only a literal"
+            ),
+            Self::InputTimeZone(literal) => write!(
+                f,
+                "the literal |{literal}| has no time zone of its own, so timeZone=input cannot take it"
+            ),
+            Self::DateSelector(name) => write!(
+                f,
+                "the selector ${name} is formatted as a date or a time, which does not select"
+            ),
             Self::AmountParameter(name) => write!(
                 f,
                 "the source message formats ${name} as an amount, so only :currency can format it"
@@ -178,10 +229,27 @@ impl fmt::Display for Unsupported {
                 f,
                 "the source message formats ${name} as a number, so :string cannot format it"
             ),
-            Self::Kinds(name) => write!(
-                f,
-                "the source message formats ${name} both with :string and with a numeric function"
-            ),
+            Self::Kinds { name, kinds } => {
+                let ways: Vec<String> = kinds
+                    .iter()
+                    .map(|kind| format!("as {}", kind.noun()))
+                    .collect();
+                match ways.as_slice() {
+                    [first, second] => write!(
+                        f,
+                        "the source message takes ${name} both {first} and {second}"
+                    ),
+                    [rest @ .., last] if !rest.is_empty() => write!(
+                        f,
+                        "the source message takes ${name} {}, and {last}",
+                        rest.join(", ")
+                    ),
+                    _ => write!(
+                        f,
+                        "the source message takes ${name} as values of different kinds"
+                    ),
+                }
+            }
             Self::Selector(name) => {
                 write!(f, "the selector ${name} has no annotation to select by")
             }
@@ -191,6 +259,10 @@ impl fmt::Display for Unsupported {
             Self::BadOperand(literal) => {
                 write!(f, "the literal |{literal}| is not a number a numeric function takes")
             }
+            Self::DateLiteral(literal) => write!(
+                f,
+                "the literal |{literal}| is not a date or a date and time that exists as MF2 writes one, such as 2026-12-14 or 2026-12-14T09:30:00"
+            ),
             Self::NoOperand => f.write_str("placeholders without an operand are not supported yet"),
             Self::Markup(name) => write!(f, "the markup {{#{name}}} is not supported yet"),
             Self::UnknownVariable(name) => write!(
@@ -303,8 +375,18 @@ mod tests {
                 "the source message formats $count as a number, so :string cannot format it",
             ),
             (
-                Unsupported::Kinds("x".to_owned()),
-                "the source message formats $x both with :string and with a numeric function",
+                Unsupported::Kinds {
+                    name: "x".to_owned(),
+                    kinds: vec![Kind::Text, Kind::Number],
+                },
+                "the source message takes $x both as text and as a number",
+            ),
+            (
+                Unsupported::Kinds {
+                    name: "at".to_owned(),
+                    kinds: vec![Kind::Text, Kind::Amount, Kind::DateTime],
+                },
+                "the source message takes $at as text, as an amount, and as a date or a time",
             ),
             (
                 Unsupported::Selector("count".to_owned()),
@@ -317,6 +399,10 @@ mod tests {
             (
                 Unsupported::BadOperand("horse".to_owned()),
                 "the literal |horse| is not a number a numeric function takes",
+            ),
+            (
+                Unsupported::DateLiteral("tomorrow".to_owned()),
+                "the literal |tomorrow| is not a date or a date and time that exists as MF2 writes one, such as 2026-12-14 or 2026-12-14T09:30:00",
             ),
             (
                 Unsupported::NoOperand,

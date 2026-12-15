@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-type Context = { fail: (type: string, slot: number) => void }
+type Context = { fail: (type: string, slot: number) => void; timeZone: string }
 
 /**
  * The name as a generated message inserts it, or its fallback value after recording why.
@@ -24,23 +24,26 @@ vi.mock('virtual:intlify/locales', () => ({
     en: () =>
       Promise.resolve({
         locale: 'en',
-        parameters: [[], ['name']],
-        kinds: [[], ['text']],
+        parameters: [[], ['name'], []],
+        kinds: [[], ['text'], []],
         messages: [
           () => 'Save',
           (slots: readonly (string | null | undefined)[], context: Context) =>
-            `Hello ⁨${name(slots[0], context)}⁩!`
+            `Hello ⁨${name(slots[0], context)}⁩!`,
+          // What a date and time expression reads of its format context.
+          (_slots: readonly never[], context: Context) => context.timeZone
         ]
       }),
     ja: () =>
       Promise.resolve({
         locale: 'ja',
-        parameters: [[], ['name']],
-        kinds: [[], ['text']],
+        parameters: [[], ['name'], []],
+        kinds: [[], ['text'], []],
         messages: [
           () => '保存',
           (slots: readonly (string | null | undefined)[], context: Context) =>
-            `こんにちは、⁨${name(slots[0], context)}⁩！`
+            `こんにちは、⁨${name(slots[0], context)}⁩！`,
+          (_slots: readonly never[], context: Context) => context.timeZone
         ]
       })
   }
@@ -122,6 +125,52 @@ describe('createLocalizer', () => {
         }
       } as never)
     ).toThrow("use 7: the handle is not one of this Localizer's")
+  })
+})
+
+/** A module as the build integration lowers one, which shows the time zone its messages read. */
+const zoned = {
+  createApplication(binding: {
+    format: (handle: object, use: number, parameters?: unknown) => string
+    handles: readonly object[]
+  }) {
+    return binding.format(binding.handles[2], 2)
+  }
+}
+
+describe('createLocalizer, its time zone', () => {
+  test('binds the time zone it is given, as Intl writes it', async () => {
+    const en = await createLocalizer({ locale: 'en', timeZone: 'asia/tokyo' })
+    expect(en.timeZone).toBe('Asia/Tokyo')
+    expect(en.instantiate(zoned as never)).toBe('Asia/Tokyo')
+  })
+
+  test('binds an offset', async () => {
+    const en = await createLocalizer({ locale: 'en', timeZone: '+09:00' })
+    expect(en.instantiate(zoned as never)).toBe('+09:00')
+  })
+
+  test("binds the executing environment's time zone without one", async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    expect(en.timeZone).toBe(new Intl.DateTimeFormat().resolvedOptions().timeZone)
+  })
+
+  test('keeps two localizers of one locale in their own time zones', async () => {
+    const tokyo = await createLocalizer({ locale: 'en', timeZone: 'Asia/Tokyo' })
+    const paris = await createLocalizer({ locale: 'en', timeZone: 'Europe/Paris' })
+    expect([tokyo.instantiate(zoned as never), paris.instantiate(zoned as never)]).toEqual([
+      'Asia/Tokyo',
+      'Europe/Paris'
+    ])
+  })
+
+  test('refuses a time zone Intl does not accept, and one that is not a string', async () => {
+    await expect(createLocalizer({ locale: 'en', timeZone: 'Mars/Olympus' })).rejects.toThrow(
+      new IntlifyError('the time zone "Mars/Olympus" is not one Intl accepts')
+    )
+    await expect(createLocalizer({ locale: 'en', timeZone: 9 as never })).rejects.toThrow(
+      new IntlifyError('timeZone is not a string')
+    )
   })
 })
 
