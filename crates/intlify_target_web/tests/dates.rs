@@ -591,6 +591,37 @@ fn placing_reads_an_offset_to_the_second() {
 }
 
 #[test]
+fn placing_near_the_end_of_what_a_date_holds_probes_within_it() {
+    // The last hour a Date holds, on Kiritimati's wall clock 14 hours ahead
+    // of UTC: the day after it is beyond any Date.
+    let printed = checked(
+        "{$at :time timeZoneStyle=short}",
+        "const wall = 8.64e15 - 3600000\n\
+         console.log(JSON.stringify([\n\
+           call([floating(1, wall)], 'Pacific/Kiritimati'),\n\
+           en({ hour: 'numeric', minute: 'numeric', timeZoneName: 'short', timeZone: 'Pacific/Kiritimati' }, wall - 14 * 3600000),\n\
+         ]))",
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), []])
+    );
+    // And the first hour it holds, where the day before is beyond any Date.
+    let printed = checked(
+        "{$at :time timeZoneStyle=short}",
+        "const wall = -8.64e15 + 3600000\n\
+         console.log(JSON.stringify([\n\
+           call([floating(1, wall)], 'UTC'),\n\
+           en({ hour: 'numeric', minute: 'numeric', timeZoneName: 'short', timeZone: 'UTC' }, wall),\n\
+         ]))",
+    );
+    assert_eq!(
+        printed[0],
+        json!([isolated(printed[1].as_str().unwrap()), []])
+    );
+}
+
+#[test]
 fn placing_finds_a_skip_far_from_utc_by_the_offsets_a_day_apart() {
     // Lord Howe Island moves from 10:30 to 11 hours ahead of UTC at 02:00
     // on 2026-10-04, so 02:15 is skipped and moves forward to 02:45.

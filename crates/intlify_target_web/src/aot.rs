@@ -1543,9 +1543,12 @@ export const placedIn = /* @__PURE__ */ (() => {
     }
     return undefined
   }
+  // A probe stays within the instants a Date holds, which a day beyond a
+  // wall-clock time near either end is not.
+  const within = ms => (ms > 8.64e15 ? 8.64e15 : ms < -8.64e15 ? -8.64e15 : ms)
   return (zone, wall) => {
-    const before = offsetAt(zone, wall - 86400000)
-    const after = offsetAt(zone, wall + 86400000)
+    const before = offsetAt(zone, within(wall - 86400000))
+    const after = offsetAt(zone, within(wall + 86400000))
     if (before === undefined || after === undefined) {
       return undefined
     }
