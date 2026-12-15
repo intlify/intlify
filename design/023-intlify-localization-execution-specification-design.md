@@ -15,7 +15,7 @@ For example, the selected Japanese message `こんにちは、{$name}!` and an a
 | 027 | How does the reference Runtime physically prepare messages, own Localizers, and reuse execution state? |
 | 028 | Does the generated application preserve host behavior and render equivalent results through both physical paths? |
 
-The initial deliverable is a strict, typed, plain-text execution profile for literals and external string interpolation. A second profile, defined in [Number and Plural Profile](#number-and-plural-profile), adds numbers, MF2 declarations, and selection under the same strictness. Neither is the complete MF2 formatter, the full portable Message Value family, a public Runtime API, or a requirement that every target use the same engine.
+The initial deliverable is a strict, typed, plain-text execution profile for literals and external string interpolation. A second profile, defined in [Default Functions Profile](#default-functions-profile), adds the default functions `:string`, `:number`, `:integer`, `:offset`, `:percent`, and `:currency`, MF2 declarations, selection, and recoverable evaluation. Neither is the complete MF2 formatter, the full portable Message Value family, a public Runtime API, or a requirement that every target use the same engine.
 
 ## Goals
 
@@ -31,7 +31,7 @@ The initial deliverable is a strict, typed, plain-text execution profile for lit
 ## Non-Goals
 
 - Source recognition, Intent identity, requirement planning, translation acquisition/governance, or runtime message-locale fallback.
-- Date/time, currency, percent, unit, and string-selection functions, custom functions, attributes, rich markup, or a public structured-parts API. Numbers, declarations, selection, and number options belong only to the number/plural profile.
+- Date, time, and unit functions, custom functions, rich markup, or a public structured-parts API. Functions, declarations, selection, options, attributes, and recoverable evaluation belong only to the default functions profile.
 - General JavaScript coercion, arbitrary host objects, executable value resolvers, lazy parameter callbacks, or runtime MF2 source arguments.
 - Public function/package names, a compiled-message wire format, Runtime IR, generated-handle ABI, or FFI ownership layout.
 - Automatic locale negotiation, OS/browser locale inference, framework reactivity, SSR/hydration, or DOM lifecycle management.
@@ -78,7 +78,7 @@ The logical capability is called the **minimum text-interpolation profile** belo
 | Locale services | No locale-service calls or locale-data payload for this subset; absence is explicit |
 | Failures | Strict argument/setup/resource failures with no successful presentation value; broader recoverable MF2 evaluation is not adopted |
 
-The allowlist is closed. Function annotations, including explicit `:string`, literal-operand expressions, declarations, selectors, markup, options, attributes, and unknown node kinds are unsupported by this first execution profile. A shared parser may correctly accept them; 024 then reports an unsupported capability before output publication. The [number/plural profile](#number-and-plural-profile) admits a closed part of them. Existing 021's bounded candidate validation and this target capability check remain distinct operations.
+The allowlist is closed. Function annotations, including explicit `:string`, literal-operand expressions, declarations, selectors, markup, options, attributes, and unknown node kinds are unsupported by this first execution profile. A shared parser may correctly accept them; 024 then reports an unsupported capability before output publication. The [default functions profile](#default-functions-profile) admits a closed part of them. Existing 021's bounded candidate validation and this target capability check remain distinct operations.
 
 A reusable JavaScript declaration using an `mf2` tagged template, as in 028, is host authoring syntax, not an MF2 `.local` declaration. Reusing that host descriptor is supported when its actual message body fits this profile.
 
@@ -88,7 +88,7 @@ A reusable JavaScript declaration using an `mf2` tagged template, as in 028, is 
 | --- | --- |
 | Selected definition | One exact source or localized artifact already chosen for an Intent revision and requested locale by 020 |
 | Text | An immutable logical sequence of Unicode scalar values; not an arbitrary object with a string conversion method |
-| Parameter specification | The exact finite canonical external-name set and each name's required kind (Text, or Number under the number/plural profile) derived from admitted message facts |
+| Parameter specification | The exact finite canonical external-name set and each name's required kind (Text, or under the default functions profile Number, Amount, or Text or Number) derived from admitted message facts |
 | Admitted arguments | Values that passed the parameter and resource checks for this exact selected definition/profile |
 | Format context | Immutable requested/definition locale, message direction, execution profile, the profile's locale services or their explicit absence, and applicable limits |
 | Ready message | A semantically admitted selected message with all preparation dependencies available for synchronous formatting; not a prescribed Runtime type |
@@ -210,62 +210,75 @@ The example notation below spells invisible controls as escapes for readability.
 
 The minimum profile calls no number/date/plural, timezone, or direction-discovery service and requires no bundled CLDR/ICU payload. The absence of a locale service is an explicit capability fact with exact output and no platform-managed variation allowance. Existing parser name normalization and 015 canonicalization retain their own recorded dependencies outside the repeated text-evaluation path.
 
-## Number and Plural Profile
+## Default Functions Profile
 
-The **number/plural profile** extends the minimum text-interpolation profile with Number values, MF2 declarations, and selection. A target pins exactly one of the two profiles. A message inside the minimum profile has the same observations under both, so the minimum profile remains 028's baseline.
+The **default functions profile** extends the minimum text-interpolation profile with MF2's default functions for text and numbers, declarations, selection, and recoverable evaluation. A target pins exactly one of the two profiles. Its identity is `intlify-mf2-default` revision `"0"`. A message inside the minimum profile has the same observations under both, except that an unannotated placeholder given a Number formats it, so the minimum profile remains 028's baseline.
 
 | Dimension | Supported behavior |
 | --- | --- |
-| Message structure | `.input` and `.local` declarations, followed by one pattern or by `.match` with one or more selectors |
-| Functions | `:number` and `:integer`, as formatters and as selectors |
-| Options | Literal values only: `select` (`plural`, `ordinal`, `exact`), `useGrouping`, `signDisplay`, and the digit options `minimumIntegerDigits`, `minimumFractionDigits`, `maximumFractionDigits`, `minimumSignificantDigits`, and `maximumSignificantDigits`, each limited to the values and per-function option sets of the MF2 specification and to ranges every admitted locale service accepts |
-| Values | Text as in the minimum profile, and Number: a finite double-precision floating-point value |
-| Parameters | Each external name has the kind its source message fixes |
-| Variant keys | The catch-all `*`, integer literals without leading zeros, and the plural category names `zero`, `one`, `two`, `few`, `many`, and `other` |
+| Message structure | `.input` and `.local` declarations, followed by one pattern or by `.match` with one or more selectors; literal operands; expression attributes, which never affect formatting |
+| Functions | `:string`, `:number`, `:integer`, `:offset`, and `:percent`, as formatters and as selectors; `:currency`, as a formatter |
+| Options | Every option the MF2 specification requires of these functions, with the values it specifies, and `u:dir` and `u:id`. A value is a literal or a variable, except where the specification requires a literal (`select`). Options compose across annotations of one value as MF2 specifies |
+| Values | Text; Number, a finite double-precision value; and Amount, a finite Number with a currency code of three ASCII letters |
+| Parameters | A name the source message annotates has the kind its function fixes; a name the source leaves unannotated takes Text or Number |
+| Variant keys | The catch-all `*`; for a numeric selector, integer literals without leading zeros and the plural category names `zero`, `one`, `two`, `few`, `many`, and `other`; for a `:string` selector, any literal |
 | Locale services | Number formatting and cardinal and ordinal plural rules for the selected definition's locale, supplied by the target's declared services |
-| Output and failures | One plain-text result with every placeholder isolated as in the minimum profile; strict failures with no fallback values |
+| Output | One plain-text result with every placeholder isolated as in the minimum profile, or with the isolate its `u:dir` names |
+| Failures | Static failures stop preparation; value failures are MF2 errors with fallback values, under a strict or a recovering entry |
 
-Everything else remains a capability failure under this profile: `:string` and every other function, a literal operand, an option whose value is a variable, options or values outside the table, other variant keys, attributes, markup, and a numeric annotation on a value that already resolved through one. MF2 lets such an annotation inherit the earlier options; this profile does not adopt that composition.
+Everything else remains a capability failure under this profile: other functions, including `:unit` and namespaced functions; markup; numeric keys that are not integers; option values the declared locale service cannot represent, such as `currencyDisplay=never` under the first Web targets; and literal option combinations the service refuses.
 
 ### Parameter kinds
 
-The source message fixes each external parameter's kind. A parameter is a Number when the source applies `:number` or `:integer` to it, directly or through `.local` declarations that only rename it. Every other parameter is Text. Hosts, candidates, and targets read the kind from the source; a call value never decides it.
+A parameter the source message annotates, directly or through `.local` declarations that only rename it, has the kind its function fixes: Text for `:string`; Number for `:number`, `:integer`, `:offset`, and `:percent`, and for `:currency` with a `currency` option; and Amount for `:currency` without one. A parameter the source leaves unannotated takes Text or Number, and its placeholder formats the value by its kind: Text as it is, and a Number as `:number` with no options. Hosts, candidates, and targets read the kind from the source; a call value never changes it.
 
-A localized definition keeps its source's kinds. It may format a Number parameter with or without an annotation, annotate it with different options, select on it, or leave it out of a particular variant, but every parameter name stays required. Applying `:number` or `:integer` to a Text parameter is a profile failure. An unannotated Number placeholder formats as `:number` with no options.
+A localized definition keeps its source's parameter names and, for each name, its source's function under 021's rules. It may select on a parameter, annotate a Number parameter differently or not at all, annotate an unannotated one with `:string`, or leave a parameter out of a particular variant, but every parameter name stays required.
 
-Fixing kinds in the source lets a translator add selection to a Number parameter without consulting application code, and keeps identifiers or years passed as Text from acquiring digit grouping.
+A Number passed for an unannotated placeholder is grouped by the locale's rules, so a year or an identifier passed as a Number reads like `2,026`. Such values are passed as Text, or formatted with `useGrouping=never`.
 
-### Number values
+### Values
 
-The Number kind admits only finite double-precision values. Conversion from a host value never changes its type: a numeric string, a boolean, a null-like value, an object, and in JavaScript a `bigint` or a boxed number are not Numbers in this profile. NaN and infinities are argument failures. A Number name given a Text value and a Text name given a Number value are incompatible-value failures in the minimum profile's category order.
+The Number kind admits only finite double-precision values. Conversion from a host value never changes its type: a numeric string, a boolean, a null-like value, an object, and in JavaScript a `bigint` or a boxed number are not Numbers. An Amount pairs a Number with a currency code of three ASCII letters, compared without case; whether the code names a currency in use is not checked, as MF2 specifies. Text is as in the minimum profile.
+
+A name the call supplies without a value, which a JavaScript host represents as `undefined` or `null`, is an unresolved variable: a value failure of each expression that uses it. A name the call does not supply, or one the message does not take, remains an argument failure.
 
 ### Formatting and selection
 
-`:number` formats its value with the locale's number formatting under the expression's options. `:integer` first truncates its value toward zero, then formats the result with no fraction digits; selection uses the same truncated value.
+`:number` formats its value with the locale's number formatting under the expression's options. `:integer` first truncates its value toward zero, then formats the result with no fraction digits; selection uses the same truncated value. `:offset` adds its `add` option or subtracts its `subtract` option, exactly one of which it takes, before formatting and selection. `:percent` formats its value as a percentage and selects on the value multiplied by 100 under cardinal rules, as MF2 specifies. `:currency` formats an Amount, or a Number with its `currency` option, with the currency's digits unless `fractionDigits` sets them; it does not select. `:string` formats Text as it is.
+
+Options set by an earlier annotation of a value carry into a later annotation of the same value, which may override them, as MF2 specifies. A literal operand of a numeric function is a Number when it matches the MF2 number literal; every other literal operand is Text.
 
 Selection follows the MF2 pattern-selection procedure. For each selector:
 
-1. An integer key matches when the selector's value is an integer, none of `minimumIntegerDigits`, `minimumFractionDigits`, `minimumSignificantDigits`, and `maximumSignificantDigits` applies, and the key equals the value's decimal representation.
-2. A category key matches when it equals the plural category of the value, computed with the same digit options under cardinal rules for `select=plural` and ordinal rules for `select=ordinal`. Under `select=exact`, no category key matches.
-3. The catch-all matches every value.
+1. For a numeric selector, an integer key matches when the selector's value is an integer, none of `minimumIntegerDigits`, `minimumFractionDigits`, `minimumSignificantDigits`, and `maximumSignificantDigits` applies, and the key equals the value's decimal representation. A category key matches when it equals the plural category of the value, computed with the same digit options under cardinal rules for `select=plural` and ordinal rules for `select=ordinal`. Under `select=exact`, no category key matches.
+2. For a `:string` selector, a key matches when it equals the value after both are normalized to NFC.
+3. The catch-all matches every value, and it is the only key that a value failure matches.
 
-An integer key is preferred to a category key, and a category key to the catch-all. Among the matching variants, the first in source order wins unless a later one is preferred at the first selector where their keys differ, as the MF2 procedure compares them. The message must contain a variant whose every key is the catch-all.
+An integer or string key is preferred to a category key, and a category key to the catch-all. Among the matching variants, the first in source order wins unless a later one is preferred at the first selector where their keys differ, as the MF2 procedure compares them. The message must contain a variant whose every key is the catch-all.
 
-A formatted number is presentation text: its occurrence is isolated with FSI and PDI exactly like a Text occurrence, and its characters are never reparsed.
+A formatted value is presentation text: its occurrence is isolated with FSI and PDI exactly like a Text occurrence, unless its `u:dir` option names a direction, which isolates it with LRI or RLI. Its characters are never reparsed. `u:id` does not affect plain-text output.
+
+### Static and value failures
+
+A failure that the message text fixes, such as a function, option, option value, literal option combination, literal operand, or key the profile or the declared locale service does not admit, is a capability failure found when the message is prepared, before any call. The MF2 specification resolves some of these to fallback values at run time; this profile never admits such a message, so a target reports them where the message is built or imported.
+
+A failure that a call's values decide is a value failure: an unresolved variable, a value of another kind than its parameter takes (bad operand), a variable option value the option does not admit (bad option), or an option the platform-managed service does not take (unsupported operation). It is the MF2 error of the expression it occurs in: that expression resolves to its MF2 fallback value, such as `{$count}`, and a selector on it matches only the catch-all. The fallback value is isolated like any other placeholder, and the other expressions format as usual.
+
+The profile has two entries over the same evaluation. The strict entry fails on the first value failure and returns no text. The recovering entry returns the text with fallback values together with every value failure, in source order. Argument failures, such as a missing or unexpected name or an argument object of an unsupported shape, fail both entries; they are not MF2 errors. A value failure records its MF2 error type, parameter name, and use, never the value. The evaluator returns failures to its caller and never logs them or calls back from inside evaluation (see [Outcomes, Diagnostics, and Fallback Separation](#outcomes-diagnostics-and-fallback-separation)).
 
 ### Locale services
 
 The profile requires a declared locale service that provides number formatting and cardinal and ordinal plural rules. Every service call uses the selected definition's locale, never the requested locale. A development preview that renders a source definition for another requested locale therefore formats and selects with the source locale's rules, and the result stays in one language.
 
-The first Web targets use the executing JavaScript engine's ECMA-402 `Intl.NumberFormat` and `Intl.PluralRules`, a `platform-managed` service in [027](./027-intlify-reference-runtime-design.md#locale-services-and-function-registry) terms. Formatted characters and plural categories follow the engine's locale data and can differ between engines and versions within that envelope. Exact cross-engine reproduction requires a later `pinned` service, not a different evaluation rule.
+The first Web targets use the executing JavaScript engine's ECMA-402 `Intl.NumberFormat` and `Intl.PluralRules`, a `platform-managed` service in [027](./027-intlify-reference-runtime-design.md#locale-services-and-function-registry) terms. Formatted characters and plural categories follow the engine's locale data and can differ between engines and versions within that envelope. Exact cross-engine reproduction requires a later `pinned` service, not a different evaluation rule. An option that an engine ignores rather than refuses is detected when its service object is created, and makes each expression using it a value failure (unsupported operation) rather than formatting without it.
 
 ### Accounting under the profile
 
-The minimum profile's accounting applies with these additions. Evaluation work adds one unit per selector and per compared variant. Output size counts each formatted number's UTF-8 bytes and the six bytes of its isolation. Because formatted length depends on the service, a target checks the output limit after formatting each occurrence and before returning text.
+The minimum profile's accounting applies with these additions. Evaluation work adds one unit per selector, per compared variant, and per option value read from a variable. Output size counts each formatted value's and each fallback value's UTF-8 bytes and the six bytes of its isolation. Because formatted length depends on the service, a target checks the output limit after formatting each occurrence and before returning text.
 
 ## Outcomes, Diagnostics, and Fallback Separation
 
-The minimum logical result is either complete success with exact presentation text and no evaluation diagnostics, or failure with an owning stage, reason, and safely established subjects. Selected-definition and context identity remain associated with the observation. A host may expose a string-returning helper and a typed exception/result projection, but 024 must preserve the same logical distinction and 026 evidence.
+The minimum logical result is either complete success with exact presentation text and no evaluation diagnostics, or failure with an owning stage, reason, and safely established subjects. Under the default functions profile's recovering entry, a result may instead be presentation text with fallback values together with its value failures. Selected-definition and context identity remain associated with the observation. A host may expose a string-returning helper and a typed exception/result projection, but 024 must preserve the same logical distinction and 026 evidence.
 
 | Failure family | Required behavior |
 | --- | --- |
@@ -275,6 +288,7 @@ The minimum logical result is either complete success with exact presentation te
 | Missing/mismatched handle, artifact, or Release | 024/025 admission/integration failure; no source text, alternate handle, or second-locale fallback |
 | Invalid/duplicate/missing/unexpected argument name | Typed argument failure with the deterministic subject/category rules above |
 | Incompatible value/invalid Unicode | Typed host-value or portable-value failure; no coercion, replacement, or source fallback |
+| Value failure under the default functions profile | The MF2 error of its expression, which resolves to that expression's fallback value; the strict entry fails, and the recovering entry returns the text with every value failure |
 | Resource exhaustion/cancellation | No successful partial text or truncated diagnostic-success result; retained prior results remain valid |
 | Violated ready-message invariant | Operational implementation/integrity failure, not a user MF2 resolution error invented to hide the defect |
 
@@ -282,7 +296,7 @@ Use [019's minimum Diagnostic projection](./019-intlify-project-graph-query-and-
 
 Argument values and raw host exception text are not default diagnostic/profiler fields. Return diagnostics to the caller; do not log, invoke an untrusted callback, mutate the UI, or embed an error string in presentation text from inside the evaluator. A diagnostic sink is an adapter concern after the outcome is established.
 
-MF2 expression fallback values, message-locale fallback, and application error presentation are different operations. Unicode MF2 defines recoverable evaluation behavior for its broader formatting surface; this initial strict typed entry rejects incomplete/incompatible input before expression evaluation and does not claim that broader error-recovery surface. Since its admitted variables are all present Text values and it has no fallible functions, there is no ordinary recoverable expression failure after successful admission. A future lower-level/recovering formatter must implement the applicable [MF2 error and fallback rules](https://www.unicode.org/reports/tr35/tr35-76/tr35-messageFormat.html#error-handling) explicitly, not reinterpret these argument failures as empty text or successful source-language output.
+MF2 expression fallback values, message-locale fallback, and application error presentation are different operations. Unicode MF2 defines recoverable evaluation behavior for its broader formatting surface. The minimum profile's strict typed entry rejects incomplete/incompatible input before expression evaluation and does not claim that surface: since its admitted variables are all present Text values and it has no fallible functions, there is no ordinary recoverable expression failure after successful admission. The default functions profile implements the applicable [MF2 error and fallback rules](https://www.unicode.org/reports/tr35/tr35-76/tr35-messageFormat.html#error-handling) for value failures, as [Static and value failures](#static-and-value-failures) describes; neither profile reinterprets argument failures as empty text or successful source-language output.
 
 Call completeness applies to the affected formatting operation, not an entire render transaction. On a failed call, no partial message is returned or assigned by its generated helper. Earlier independent DOM writes or application side effects are not rolled back by 023.
 
@@ -356,9 +370,9 @@ Run the same cases through an actual Runtime evaluator and actual generated AOT 
 
 The integration also changes `Ada` to `Kai`, reuses both Localizers, and verifies that arguments containing braces or script-like text remain data. Provider invocation and source analysis counts remain zero during these repeated renders. Real browser observations and output-set/Release checks belong to 024/025/028, not a mocked selected-message evaluator.
 
-A claim covering the number/plural profile adds these cases: kinds from direct, `.input`, and renamed annotations; Number admission of finite values, negative zero, NaN, infinities, and every other host type; each option and its admitted range; `:integer` truncation; integer, category, and catch-all keys with one and several selectors under `plural`, `ordinal`, and `exact`; digit options that change a category or keep an integer key from matching; definition-locale services in a development preview; localized definitions that add, remove, or reorder variants; and every excluded feature as a capability case. Characters that depend on a platform-managed service are compared with that service's own output.
+A claim covering the default functions profile adds these cases: kinds from direct, `.input`, and renamed annotations of each function, and unannotated parameters given Text and Number; Number and Amount admission of finite values, negative zero, NaN, infinities, currency codes, and every other host type; each option and its admitted values, as a literal and as a variable; option composition; `:integer` truncation, `:offset`, `:percent` selection, and `:currency` digits; integer, category, string, and catch-all keys with one and several selectors under `plural`, `ordinal`, and `exact`; digit options that change a category or keep an integer key from matching; `u:dir` isolation; each value failure under both entries, with its fallback value and catch-all selection; definition-locale services in a development preview; localized definitions that add, remove, or reorder variants; and every excluded feature as a capability case. Characters that depend on a platform-managed service are compared with that service's own output.
 
-Full parts, functions beyond the number/plural profile, recovering MF2 errors, native bindings, and hydration equivalence are not declared capabilities of either profile. Their 026 cases become applicable only when their owning profiles are adopted; passing this suite is not full I1 or cross-platform implementation evidence.
+Full parts, functions beyond the default functions profile, native bindings, and hydration equivalence are not declared capabilities of either profile. Their 026 cases become applicable only when their owning profiles are adopted; passing this suite is not full I1 or cross-platform implementation evidence.
 
 ## Adoption with 016 and 028
 
@@ -391,6 +405,10 @@ This is a minimum owner specification, not an implementation-completion claim. E
 | 023-012 | Fix each parameter's kind from the source message's numeric annotations, and admit Number only as a finite double-precision value without host conversion | Translations can add selection safely, and values never change type at the boundary |
 | 023-013 | Format and select with the selected definition's locale through declared services; the first Web targets use platform-managed ECMA-402 services | Keeps a rendered definition consistent in one language, including development previews of source text |
 | 023-014 | Truncate `:integer` values toward zero and leave option composition across annotations unsupported | Fixes behavior that MF2 leaves implementation-defined and keeps one annotation per formatted value |
+| 023-015 | Rewrite the second profile as the default functions profile `intlify-mf2-default` `"0"`: `:string`, `:number`, `:integer`, `:offset`, `:percent`, and `:currency` with every option MF2 requires, variable option values, composition across annotations, literal operands, ignored attributes, and `u:dir` and `u:id` | Messages can use MF2 as written for text and numbers, while date, time, unit, custom functions, and markup stay capability failures; supersedes 023-011 and the composition part of 023-014 |
+| 023-016 | Let an unannotated parameter take Text or Number and format a Number as `:number`, keep the kind an annotated parameter's source function fixes, and add the Amount value | Matches MF2's reference behavior for unannotated values without letting a call value change what a translation may rely on; refines 023-012 |
+| 023-017 | Fail what the message text fixes at preparation, and resolve what a call's values decide as MF2 errors with fallback values, under a strict and a recovering entry over one evaluation | A broken message never reaches users as fallback text, a bad value at run time costs one expression rather than the page, and development can still stop at the first failure |
+| 023-018 | Treat a name supplied without a value as an unresolved variable, distinct from a name not supplied | JavaScript hosts commonly pass `undefined` or `null` for absent data, and the build already checks which names a call supplies |
 
 ## Deferred Follow-Up Notes
 
@@ -404,8 +422,8 @@ This is a minimum owner specification, not an implementation-completion claim. E
 
 ### Broader extensions
 
-- Default functions beyond `:number` and `:integer`, option composition across annotations, literal operands, fractional numeric keys, richer Text/direction metadata, portable decimal/temporal values, and immutable custom-function capability registries.
-- Recoverable MF2 resolution/function errors and fallback values, alternate strict/recovering entry profiles, and parts/markup projections with independent safety and ordering rules.
+- Date, time, and unit functions, fractional numeric keys, richer Text/direction metadata, portable decimal/temporal values, and immutable custom-function capability registries.
+- Parts and markup projections with independent safety and ordering rules.
 - Complete Locale Service Profile encodings, pinned services and data, linker-materialized fallback across definition locales, and negotiation adapters under their existing owners.
 - Native/FFI value and result ownership, broader Unicode host representations, framework/hydration behavior, richer diagnostics, and additional execution-equivalence profiles.
 - Measured specialized representations, vectorized copying/validation, more selective sharing/caches, and broader performance budgets under 026.
