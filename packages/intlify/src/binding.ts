@@ -33,6 +33,18 @@ export class IntlifyError extends Error {
 export type ParameterKind = 'text' | 'number'
 
 /**
+ * What a generated message function records the value failures of a call
+ * through.
+ */
+export type FormatContext = {
+  /**
+   * Record the MF2 error `type` of an expression reading the parameter in
+   * `slot`.
+   */
+  readonly fail: (type: string, slot: number) => void
+}
+
+/**
  * What a binding reads of a locale's generated module. Declared here rather
  * than taken from the virtual module, so the bundled declarations of
  * `intlify/runtime` do not import it.
@@ -43,7 +55,10 @@ export type LocaleMessages = {
   /** The kind of each of those parameters. */
   readonly kinds: readonly (readonly ParameterKind[])[]
   /** Each message's formatting function, in handle order. */
-  readonly messages: readonly ((slots: readonly (string | number)[]) => string)[]
+  readonly messages: readonly ((
+    slots: readonly (string | number)[],
+    context: FormatContext
+  ) => string)[]
 }
 
 /**
@@ -83,8 +98,16 @@ export function bindingFor(module: LocaleMessages): Binding {
     if (index === undefined) {
       throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
     }
-    const slots = slotValues(module.parameters[index], module.kinds[index], parameters, use)
-    return module.messages[index](slots)
+    const names = module.parameters[index]
+    const slots = slotValues(names, module.kinds[index], parameters, use)
+    // Every value is checked, so what a message records is the platform
+    // refusing a locale service.
+    const context: FormatContext = freeze({
+      fail(type: string, slot: number): never {
+        throw new IntlifyError(`use ${use}: ${names[slot]} could not be formatted (${type})`)
+      }
+    })
+    return module.messages[index](slots, context)
   }
   return freeze({ format, handles })
 }

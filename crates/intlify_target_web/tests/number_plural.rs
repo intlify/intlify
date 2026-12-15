@@ -5,6 +5,9 @@
 //! Node beside the services module they share: each message formats its
 //! numbers and selects its variant as MF2 does, with the engine's own locale
 //! data, and each service is created once, when a message first uses it.
+//! Where a value fails, the expression resolves to its MF2 fallback value
+//! and the failure is recorded through the call's context, once for each
+//! expression MF2 evaluates.
 
 use std::fs;
 use std::process::Command;
@@ -97,11 +100,27 @@ fn formats_after(
     let printed = run(
         &[("module", module)],
         &format!(
-            "import {{ messages }} from './module.mjs'\n{after_load}\nconst calls = {}\nconsole.log(JSON.stringify(calls.map(slots => messages[0](slots))))\n",
+            "import {{ messages }} from './module.mjs'\n{after_load}\nconst calls = {}\nconst failures = []\nconst context = {{ fail: (type, slot) => failures.push([type, slot]) }}\nconst texts = calls.map(slots => messages[0](slots, context))\nconsole.log(JSON.stringify({{ texts, failures }}))\n",
             Value::from(slots.to_vec())
         ),
     );
-    serde_json::from_value(printed).unwrap()
+    assert_eq!(printed["failures"], json!([]), "{source}");
+    serde_json::from_value(printed["texts"].clone()).unwrap()
+}
+
+/// The text and the failures, as `[type, slot]`, of each call of the message
+/// of `source` in English, given as a JavaScript array of slot values so a
+/// call can leave one `undefined`. `before_load` runs before the modules
+/// load.
+fn outcomes(source: &str, calls: &[&str], before_load: &str) -> Value {
+    let module = emit_locale_module("en", &[message(source, None, "en")], SERVICES_AT).unwrap();
+    run(
+        &[("module", module)],
+        &format!(
+            "{before_load}\nconst {{ messages }} = await import('./module.mjs')\nconst calls = [{}]\nconsole.log(JSON.stringify(calls.map(slots => {{\n  const failures = []\n  const text = messages[0](slots, {{ fail: (type, slot) => failures.push([type, slot]) }})\n  return [text, failures]\n}})))\n",
+            calls.join(", ")
+        ),
+    )
 }
 
 /// Where the locale modules of these tests import the services from.
@@ -491,5 +510,202 @@ fn an_integer_key_matches_a_large_integer_written_in_full() {
     assert_eq!(
         formats(source, None, "en", &[json!([1e21]), json!([1e20])]),
         ["sextillion", "other"]
+    );
+}
+
+#[test]
+fn a_missing_value_shows_the_placeholder_as_written_and_is_an_unresolved_variable() {
+    assert_eq!(
+        outcomes("Hello {$name}!", &["[undefined]"], ""),
+        json!([[
+            format!("Hello {}!", isolated("{$name}")),
+            [["unresolved-variable", 0]]
+        ]])
+    );
+    // The function does not apply to a value that has already failed.
+    assert_eq!(
+        outcomes("{$count :number} items", &["[undefined]"], ""),
+        json!([[
+            format!("{} items", isolated("{$count}")),
+            [["unresolved-variable", 0]]
+        ]])
+    );
+}
+
+#[test]
+fn a_value_of_another_kind_is_a_bad_operand_where_it_is_formatted() {
+    assert_eq!(
+        outcomes("Hello {$name}!", &["[null]"], ""),
+        json!([[
+            format!("Hello {}!", isolated("{$name}")),
+            [["bad-operand", 0]]
+        ]])
+    );
+    assert_eq!(
+        outcomes("{$count :integer} items", &["[null]"], ""),
+        json!([[
+            format!("{} items", isolated("{$count}")),
+            [["bad-operand", 0]]
+        ]])
+    );
+    // `:number` leaves the check to the placeholder that formats.
+    assert_eq!(
+        outcomes("{$count :number} items", &["[null]"], ""),
+        json!([[
+            format!("{} items", isolated("{$count}")),
+            [["bad-operand", 0]]
+        ]])
+    );
+}
+
+#[test]
+fn a_declaration_fails_once_and_its_readers_show_their_own_variable() {
+    let source = ".local $foo = {$bar :number}\n{{bar {$foo} and {$foo}}}";
+    let text = format!("bar {} and {}", isolated("{$foo}"), isolated("{$foo}"));
+    assert_eq!(
+        outcomes(source, &["[null]", "[undefined]", "[2]"], ""),
+        json!([
+            [text, [["bad-operand", 0]]],
+            [text, [["unresolved-variable", 0]]],
+            [format!("bar {} and {}", isolated("2"), isolated("2")), []],
+        ])
+    );
+}
+
+#[test]
+fn a_renaming_declaration_leaves_each_function_to_check_the_value() {
+    let source = ".local $y = {$x}\n{{{$y :integer} {$y :integer}}}";
+    let text = format!("{} {}", isolated("{$y}"), isolated("{$y}"));
+    assert_eq!(
+        outcomes(source, &["[null]", "[undefined]"], ""),
+        json!([
+            [text, [["bad-operand", 0], ["bad-operand", 0]]],
+            [text, [["unresolved-variable", 0]]],
+        ])
+    );
+}
+
+#[test]
+fn a_selector_on_a_failed_value_matches_only_the_catch_all() {
+    let source = ".input {$count :integer}\n.match $count\n1 {{one item}}\none {{one}}\n* {{{$count} items}}";
+    let text = format!("{} items", isolated("{$count}"));
+    assert_eq!(
+        outcomes(source, &["[undefined]", "[null]", "[1]"], ""),
+        json!([
+            [text, [["unresolved-variable", 0], ["bad-selector", 0]]],
+            [text, [["bad-operand", 0], ["bad-selector", 0]]],
+            ["one item", []],
+        ])
+    );
+    // Each selector is resolved in turn; a failed one leaves the other to
+    // choose.
+    let source = ".input {$a :integer}\n.input {$b :integer}\n.match $a $b\n1 1 {{both}}\n1 * {{a}}\n* 1 {{b}}\n* * {{neither}}";
+    assert_eq!(
+        outcomes(
+            source,
+            &["[1, undefined]", "[undefined, 1]", "[undefined, undefined]"],
+            ""
+        ),
+        json!([
+            ["a", [["unresolved-variable", 1], ["bad-selector", 1]]],
+            ["b", [["unresolved-variable", 0], ["bad-selector", 0]]],
+            [
+                "neither",
+                [
+                    ["unresolved-variable", 0],
+                    ["bad-selector", 0],
+                    ["unresolved-variable", 1],
+                    ["bad-selector", 1],
+                ]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn a_declaration_nothing_reads_records_nothing() {
+    assert_eq!(
+        outcomes(".input {$x :number}\n{{Hello}}", &["[undefined]"], ""),
+        json!([["Hello", []]])
+    );
+    // A declaration only an unchosen variant reads is never evaluated.
+    let source = ".input {$n :integer}\n.input {$x :number}\n.match $n\none {{{$x}}}\n* {{none}}";
+    assert_eq!(
+        outcomes(source, &["[5, undefined]", "[1, undefined]"], ""),
+        json!([
+            ["none", []],
+            [isolated("{$x}"), [["unresolved-variable", 1]]],
+        ])
+    );
+}
+
+#[test]
+fn each_variant_evaluates_the_declarations_it_reads() {
+    let source =
+        ".input {$n :integer}\n.input {$x :number}\n.match $n\none {{{$x}}}\n* {{{$x} more}}";
+    assert_eq!(
+        outcomes(source, &["[1, 2]", "[5, 3]", "[5, undefined]"], ""),
+        json!([
+            [isolated("2"), []],
+            [format!("{} more", isolated("3")), []],
+            [
+                format!("{} more", isolated("{$x}")),
+                [["unresolved-variable", 1]]
+            ],
+        ])
+    );
+}
+
+#[test]
+fn failures_are_recorded_in_the_order_the_expressions_are_written() {
+    // The parameters are `count` and `name`, in that order; the message
+    // reads `name` first.
+    let source = ".input {$count :integer}\n{{{$name} has {$count}}}";
+    assert_eq!(
+        outcomes(source, &["[undefined, undefined]"], ""),
+        json!([[
+            format!("{} has {}", isolated("{$name}"), isolated("{$count}")),
+            [["unresolved-variable", 1], ["unresolved-variable", 0]]
+        ]])
+    );
+}
+
+#[test]
+fn a_service_the_platform_refuses_is_an_unsupported_operation() {
+    // A constructor that refuses every locale and options, on the same
+    // prototype.
+    let refuse = |name: &str| {
+        format!(
+            "const original = Intl.{name}\n\
+             Intl.{name} = function () {{ throw new RangeError('refused') }}\n\
+             Intl.{name}.prototype = original.prototype\n"
+        )
+    };
+    assert_eq!(
+        outcomes(
+            "{$count :number} items",
+            &["[3]", "[4]"],
+            &refuse("NumberFormat")
+        ),
+        json!([
+            [
+                format!("{} items", isolated("{$count}")),
+                [["unsupported-operation", 0]]
+            ],
+            [
+                format!("{} items", isolated("{$count}")),
+                [["unsupported-operation", 0]]
+            ],
+        ])
+    );
+    // Without its rules, a selector matches only the catch-all, even where
+    // an integer key would match.
+    let source = ".input {$count :integer}\n.match $count\n1 {{one item}}\n* {{{$count} items}}";
+    assert_eq!(
+        outcomes(source, &["[1]"], &refuse("PluralRules")),
+        json!([[
+            format!("{} items", isolated("1")),
+            [["unsupported-operation", 0], ["bad-selector", 0]]
+        ]])
     );
 }

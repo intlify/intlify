@@ -66,6 +66,23 @@ describe('bindingFor', () => {
       new IntlifyError('use 3: the value of name is missing')
     )
   })
+
+  test('throws what a message records, naming the use and the parameter', () => {
+    const refusing: LocaleModule = {
+      ...module,
+      messages: [
+        ...module.messages.slice(0, 2),
+        (_slots, context) => {
+          context.fail('unsupported-operation', 0)
+          return '{$count} messages'
+        }
+      ]
+    }
+    const { format, handles } = bindingFor(refusing)
+    expect(() => format(handles[2], 4, { count: 1 })).toThrow(
+      new IntlifyError('use 4: count could not be formatted (unsupported-operation)')
+    )
+  })
 })
 
 describe('slotValues', () => {

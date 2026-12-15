@@ -861,7 +861,7 @@ mod tests {
             .lines()
             .position(|line| line.contains(text))
             .unwrap_or_else(|| panic!("{text} in {module}"));
-        // `function messageN(slots) {` is the line before.
+        // `function messageN(slots, context) {` is the line before.
         let header = module.lines().nth(line - 1).unwrap();
         header["function message".len()..header.find('(').unwrap()]
             .parse()
@@ -875,7 +875,9 @@ mod tests {
         assert_eq!(build.locales(), ["en"]);
         let module = build.locale_module("en").unwrap();
         assert!(module.contains("export const locale = \"en\""));
-        assert!(module.contains("return \"Hello \" + \"\\u2068\" + slots[0] + \"\\u2069\" + \"!\""));
+        assert!(module.contains(
+            "return \"Hello \" + \"\\u2068\" + text(input(slots, 0, context), 0, \"{$name}\", context) + \"\\u2069\" + \"!\""
+        ));
         let save = handle_of(module, "return \"Save\"");
         let welcome = handle_of(module, "return \"Welcome\"");
         let greeting = handle_of(module, "return \"Hello \"");
@@ -1421,7 +1423,7 @@ mod tests {
             ja.contains("const number0 = numberFormat(\"en\")\n"),
             "{ja}"
         );
-        assert!(ja.contains("number0(slots[0])"), "{ja}");
+        assert!(ja.contains("number(number0, "), "{ja}");
         assert!(ja.contains("export const kinds = "), "{ja}");
         assert!(ja.contains("[\"number\"]"), "{ja}");
         let en = build.locale_module("en").unwrap();
