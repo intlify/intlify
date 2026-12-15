@@ -28,8 +28,47 @@ impl Kind {
 pub struct Prepared {
     /// The kind of each parameter, in canonical parameter order.
     pub kinds: Vec<Kind>,
+    /// Each declaration, in source order. A target evaluates one when an
+    /// expression first reads it, and at most once per call.
+    pub declarations: Vec<Declaration>,
     /// What the message formats to.
     pub body: Body,
+}
+
+impl Prepared {
+    /// The slot of the parameter whose value `operand` reads, directly or
+    /// through declarations.
+    #[must_use]
+    pub fn slot_of(&self, operand: Operand) -> usize {
+        let mut operand = operand;
+        loop {
+            match operand {
+                Operand::Parameter(slot) => return slot,
+                Operand::Declared(index) => operand = self.declarations[index].operand,
+            }
+        }
+    }
+}
+
+/// What an expression's operand reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operand {
+    /// The call's value of the parameter in this slot.
+    Parameter(usize),
+    /// The value of the declaration at this position, which reads an
+    /// earlier one or a parameter.
+    Declared(usize),
+}
+
+/// One `.input` or `.local` declaration: the expression its variable
+/// resolves to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declaration {
+    /// What the expression reads.
+    pub operand: Operand,
+    /// The function and options the expression applies, when it is
+    /// annotated. Without one, the declaration only renames its operand.
+    pub function: Option<NumberFormat>,
 }
 
 /// The body of a prepared message.
@@ -49,8 +88,8 @@ pub enum Body {
 /// One selector of a message: the number it selects on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selector {
-    /// The slot of the parameter whose value is selected on.
-    pub slot: usize,
+    /// The declaration whose value is selected on.
+    pub declaration: usize,
     /// The function and options the value resolved through.
     pub format: NumberFormat,
 }
@@ -131,15 +170,25 @@ impl Category {
 pub enum Part {
     /// Literal text, already decoded, with adjacent runs merged.
     Text(String),
-    /// The value of the text parameter in this slot, inserted as it is.
-    Value(usize),
-    /// The value of the number parameter in this slot, formatted.
-    Number {
-        /// The parameter's slot.
-        slot: usize,
-        /// How the value is formatted.
-        format: NumberFormat,
-    },
+    /// A placeholder, whose value is formatted into the text.
+    Placeholder(Placeholder),
+}
+
+/// A placeholder: an expression whose value is formatted into the text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placeholder {
+    /// What the expression reads.
+    pub operand: Operand,
+    /// The variable the operand names, as written. When the value fails,
+    /// the placeholder shows it as `{$name}`.
+    pub variable: String,
+    /// How the value is formatted: as a number in this format, or as text,
+    /// inserted as it is, when absent.
+    pub format: Option<NumberFormat>,
+    /// Whether the placeholder's own annotation applies the format's
+    /// function, rather than a declaration it reads or the parameter's
+    /// kind.
+    pub annotated: bool,
 }
 
 /// How a number is formatted and selected on: the function and its options.

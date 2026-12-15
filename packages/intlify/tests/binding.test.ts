@@ -1,70 +1,239 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
 
-import { bindingFor, IntlifyError, slotValues } from '../src/binding.ts'
+import { bindingFor, IntlifyError, MessageError, slotValues } from '../src/binding.ts'
 
-import type { ParameterKind } from '../src/binding.ts'
+import type { FailurePolicy, FormatContext, ParameterKind, SlotValue } from '../src/binding.ts'
 
 import type { LocaleModule } from 'virtual:intlify/locales'
 
-/** A locale's module: a message without parameters, one with `name`, and one with `count`. */
+/**
+ * A value as a generated message inserts it: the value, or the
+ * placeholder's fallback value after recording why it failed.
+ *
+ * @param value - The value as the binding gives it.
+ * @param slot - The parameter's slot.
+ * @param fallback - The placeholder's fallback value.
+ * @param context - The call's format context.
+ * @returns The text the placeholder shows.
+ */
+function shown(value: SlotValue, slot: number, fallback: string, context: FormatContext): string {
+  if (value === undefined) {
+    context.fail('unresolved-variable', slot)
+    return fallback
+  }
+  if (value === null) {
+    context.fail('bad-operand', slot)
+    return fallback
+  }
+  return typeof value === 'number' ? new Intl.NumberFormat('en').format(value) : value
+}
+
+/**
+ * A locale's module: a message without parameters, one with `name`, one
+ * with `count`, and one that reads `name` twice and `count` never.
+ */
 const module: LocaleModule = {
   locale: 'en',
-  parameters: [[], ['name'], ['count']],
-  kinds: [[], ['text'], ['number']],
+  parameters: [[], ['name'], ['count'], ['count', 'name']],
+  kinds: [[], ['text'], ['number'], ['number', 'text']],
   messages: [
     () => 'Save',
-    slots => `Hello ⁨${slots[0]}⁩!`,
-    slots => `⁨${new Intl.NumberFormat('en').format(slots[0] as number)}⁩ messages`
+    (slots, context) => `Hello ⁨${shown(slots[0], 0, '{$name}', context)}⁩!`,
+    (slots, context) => `⁨${shown(slots[0], 0, '{$count}', context)}⁩ messages`,
+    (slots, context) =>
+      `⁨${shown(slots[1], 1, '{$name}', context)}⁩ and ⁨${shown(slots[1], 1, '{$who}', context)}⁩`
   ]
+}
+
+const strict: FailurePolicy = { errors: 'throw', onError: () => undefined }
+
+/**
+ * A policy that reports, and the errors it was given.
+ *
+ * @returns The policy and the list it gives each error to.
+ */
+function reporting(): { policy: FailurePolicy; errors: MessageError[] } {
+  const errors: MessageError[] = []
+  return { policy: { errors: 'report', onError: error => errors.push(error) }, errors }
 }
 
 describe('bindingFor', () => {
   test('gives one frozen handle for each message', () => {
-    const { handles } = bindingFor(module)
-    expect(handles).toHaveLength(3)
+    const { handles } = bindingFor(module, strict)
+    expect(handles).toHaveLength(4)
     expect(Object.isFrozen(handles)).toBe(true)
     expect(handles.every(handle => Object.isFrozen(handle))).toBe(true)
   })
 
   test('the binding is frozen', () => {
-    expect(Object.isFrozen(bindingFor(module))).toBe(true)
+    expect(Object.isFrozen(bindingFor(module, strict))).toBe(true)
   })
 
   test('formats a message without parameters', () => {
-    const { format, handles } = bindingFor(module)
+    const { format, handles } = bindingFor(module, strict)
     expect(format(handles[0], 0)).toBe('Save')
   })
 
   test('formats a message with its values in slot order', () => {
-    const { format, handles } = bindingFor(module)
+    const { format, handles } = bindingFor(module, strict)
     expect(format(handles[1], 0, { name: 'Ada' })).toBe('Hello ⁨Ada⁩!')
   })
 
   test("refuses another binding's handle, naming the use", () => {
-    const { format } = bindingFor(module)
-    const other = bindingFor(module)
+    const { format } = bindingFor(module, strict)
+    const other = bindingFor(module, strict)
     expect(() => format(other.handles[0], 7)).toThrow(
       new IntlifyError("use 7: the handle is not one of this Localizer's")
     )
   })
 
   test('formats a message with a number', () => {
-    const { format, handles } = bindingFor(module)
+    const { format, handles } = bindingFor(module, strict)
     expect(format(handles[2], 0, { count: 1234 })).toBe('⁨1,234⁩ messages')
   })
+})
 
-  test('refuses a value of the wrong kind, naming the use', () => {
-    const { format, handles } = bindingFor(module)
-    expect(() => format(handles[2], 5, { count: '1234' })).toThrow(
-      new IntlifyError('use 5: the value of count is not a finite number')
+describe('bindingFor, when a value fails', () => {
+  test('throws the failure under the strict entry, naming the use, the type and the parameter', () => {
+    const { format, handles } = bindingFor(module, strict)
+    const thrown = (() => {
+      try {
+        format(handles[2], 5, { count: '1234' })
+      } catch (error) {
+        return error
+      }
+      return undefined
+    })()
+    expect(thrown).toBeInstanceOf(MessageError)
+    expect(thrown).toBeInstanceOf(IntlifyError)
+    expect(thrown).toMatchObject({
+      name: 'MessageError',
+      message: 'use 5: the value of count is not a finite number (bad-operand)',
+      type: 'bad-operand',
+      parameter: 'count',
+      locale: 'en',
+      use: 5
+    })
+  })
+
+  test('returns the text with fallback values under the recovering entry, reporting each failure', () => {
+    const { policy, errors } = reporting()
+    const { format, handles } = bindingFor(module, policy)
+    expect(format(handles[3], 2, { count: 1, name: 3 })).toBe('⁨{$name}⁩ and ⁨{$who}⁩')
+    expect(
+      errors.map(({ type, parameter, locale, use }) => [type, parameter, locale, use])
+    ).toEqual([
+      ['bad-operand', 'name', 'en', 2],
+      ['bad-operand', 'name', 'en', 2]
+    ])
+    expect(errors[0].message).toBe(
+      'use 2: the value of name is a number, but the message takes text; write {$name :number} in the message to pass a number (bad-operand)'
     )
   })
 
-  test('refuses values that do not fit the message, naming the use', () => {
-    const { format, handles } = bindingFor(module)
-    expect(() => format(handles[1], 3, {})).toThrow(
-      new IntlifyError('use 3: the value of name is missing')
+  test('throws the first failure the message recorded under the strict entry', () => {
+    const twice: LocaleModule = {
+      ...module,
+      messages: [
+        ...module.messages.slice(0, 3),
+        (slots, context) =>
+          `${shown(slots[0], 0, '{$count}', context)} ${shown(slots[1], 1, '{$name}', context)}`
+      ]
+    }
+    const { format, handles } = bindingFor(twice, strict)
+    expect(() => format(handles[3], 6, { count: undefined, name: 3 })).toThrow(
+      'use 6: the value of count is undefined or null (unresolved-variable)'
     )
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'undefined', value: undefined },
+    { kind: 'null', value: null }
+  ])('takes a name given $kind as an unresolved variable', ({ value }) => {
+    const { policy, errors } = reporting()
+    const { format, handles } = bindingFor(module, policy)
+    expect(format(handles[1], 0, { name: value })).toBe('Hello ⁨{$name}⁩!')
+    expect(errors.map(error => [error.type, error.message])).toEqual([
+      ['unresolved-variable', 'use 0: the value of name is undefined or null (unresolved-variable)']
+    ])
+    const thrown = bindingFor(module, strict)
+    expect(() => thrown.format(thrown.handles[1], 0, { name: value })).toThrow(MessageError)
+  })
+
+  test('fails neither entry for a value the message does not read', () => {
+    const { policy, errors } = reporting()
+    const reported = bindingFor(module, policy)
+    expect(reported.format(reported.handles[3], 0, { count: undefined, name: 'Ada' })).toBe(
+      '⁨Ada⁩ and ⁨Ada⁩'
+    )
+    expect(errors).toEqual([])
+    const thrown = bindingFor(module, strict)
+    expect(thrown.format(thrown.handles[3], 0, { count: 'x', name: 'Ada' })).toBe('⁨Ada⁩ and ⁨Ada⁩')
+  })
+
+  test('never holds the value', () => {
+    const { policy, errors } = reporting()
+    const { format, handles } = bindingFor(module, policy)
+    format(handles[2], 0, { count: 'secret' })
+    expect(errors).toHaveLength(1)
+    expect(JSON.stringify(errors[0])).not.toContain('secret')
+    expect(errors[0].message).not.toContain('secret')
+    expect(Object.values(errors[0])).not.toContain('secret')
+  })
+
+  test('reports after the text is established, so a handler may format again', () => {
+    const seen: string[] = []
+    let format: (handle: object, use: number, parameters?: unknown) => string = () => ''
+    const binding = bindingFor(module, {
+      errors: 'report',
+      onError: error => seen.push(`${error.type}: ${format(binding.handles[0], 9)}`)
+    })
+    format = binding.format
+    expect(binding.format(binding.handles[2], 1, { count: undefined })).toBe('⁨{$count}⁩ messages')
+    expect(seen).toEqual(['unresolved-variable: Save'])
+  })
+
+  test('throws or reports what a message records, naming the use and the parameter', () => {
+    const refusing: LocaleModule = {
+      ...module,
+      messages: [
+        ...module.messages.slice(0, 2),
+        (_slots, context) => {
+          context.fail('unsupported-operation', 0)
+          return '⁨{$count}⁩ messages'
+        },
+        module.messages[3]
+      ]
+    }
+    const thrown = bindingFor(refusing, strict)
+    expect(() => thrown.format(thrown.handles[2], 4, { count: 1 })).toThrow(MessageError)
+    const { policy, errors } = reporting()
+    const { format, handles } = bindingFor(refusing, policy)
+    expect(format(handles[2], 4, { count: 1 })).toBe('⁨{$count}⁩ messages')
+    expect(errors.map(error => error.message)).toEqual([
+      'use 4: this platform cannot format count as the message asks (unsupported-operation)'
+    ])
+  })
+
+  test.each<{ kind: string; parameters: unknown; reason: string }>([
+    { kind: 'a missing name', parameters: {}, reason: 'use 3: the value of name is missing' },
+    {
+      kind: 'a name the message does not have',
+      parameters: { name: 'x', extra: 'y' },
+      reason: 'use 3: extra is not a parameter of this message'
+    },
+    {
+      kind: 'no plain object',
+      parameters: ['x'],
+      reason: 'use 3: the parameters are not a plain object'
+    }
+  ])('throws $kind under either entry, as no value failure', ({ parameters, reason }) => {
+    for (const policy of [strict, reporting().policy]) {
+      const { format, handles } = bindingFor(module, policy)
+      const call = () => format(handles[1], 3, parameters)
+      expect(call).toThrow(new IntlifyError(reason))
+      expect(call).not.toThrow(MessageError)
+    }
   })
 })
 
@@ -74,7 +243,7 @@ describe('slotValues', () => {
     names: readonly string[]
     kinds: readonly ParameterKind[]
     parameters: unknown
-    slots: (string | number)[]
+    slots: SlotValue[]
   }>([
     {
       kind: 'the values in slot order',
@@ -146,24 +315,6 @@ describe('slotValues', () => {
       reason: 'extra is not a parameter'
     },
     {
-      kind: 'a number',
-      parameters: { name: 1 },
-      reason:
-        'the value of name is a number, but the message takes text; write {$name :number} in the message to pass a number'
-    },
-    {
-      kind: 'a string object',
-      parameters: { name: new String('x') },
-      reason: 'the value of name is not a string'
-    },
-    {
-      kind: 'an undefined value',
-      parameters: { name: undefined },
-      reason: 'the value of name is not a string'
-    },
-    { kind: 'a lone high surrogate', parameters: { name: '\ud800' }, reason: 'unpaired surrogate' },
-    { kind: 'a lone low surrogate', parameters: { name: '\udc00x' }, reason: 'unpaired surrogate' },
-    {
       kind: 'a symbol name',
       parameters: { [Symbol('s')]: 'x', name: 'x' },
       reason: 'a symbol'
@@ -173,9 +324,18 @@ describe('slotValues', () => {
       parameters: Object.defineProperty({}, 'name', { get: () => 'x', enumerable: true }),
       reason: 'an accessor'
     }
-  ])('refuses $kind for a text name, naming the use', ({ parameters, reason }) => {
+  ])('refuses $kind, naming the use', ({ parameters, reason }) => {
     expect(() => slotValues(['name'], ['text'], parameters, 3)).toThrow(`use 3: `)
     expect(() => slotValues(['name'], ['text'], parameters, 3)).toThrow(reason)
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'a number', value: 1 },
+    { kind: 'a string object', value: new String('x') },
+    { kind: 'a lone high surrogate', value: '\ud800' },
+    { kind: 'a lone low surrogate', value: '\udc00x' }
+  ])('marks $kind for a text name as a value of another kind', ({ value }) => {
+    expect(slotValues(['name'], ['text'], { name: value }, 0)).toEqual([null])
   })
 
   test.each<{ kind: string; value: unknown }>([
@@ -185,13 +345,18 @@ describe('slotValues', () => {
     { kind: 'a negative infinity', value: Number.NEGATIVE_INFINITY },
     { kind: 'a bigint', value: 3n },
     { kind: 'a number object', value: new Number(3) },
-    { kind: 'a boolean', value: true },
-    { kind: 'null', value: null },
-    { kind: 'an undefined value', value: undefined }
-  ])('refuses $kind for a number name, naming the use', ({ value }) => {
-    expect(() => slotValues(['count'], ['number'], { count: value }, 4)).toThrow(
-      new IntlifyError('use 4: the value of count is not a finite number')
-    )
+    { kind: 'a boolean', value: true }
+  ])('marks $kind for a number name as a value of another kind', ({ value }) => {
+    expect(slotValues(['count'], ['number'], { count: value }, 0)).toEqual([null])
+  })
+
+  test.each<{ kind: string; value: unknown }>([
+    { kind: 'undefined', value: undefined },
+    { kind: 'null', value: null }
+  ])('marks a name given $kind as given no value', ({ value }) => {
+    expect(
+      slotValues(['name', 'count'], ['text', 'number'], { name: value, count: value }, 0)
+    ).toEqual([undefined, undefined])
   })
 
   test('never reads a value through a getter', () => {
@@ -205,9 +370,7 @@ describe('slotValues', () => {
     const original = Number.isFinite
     Number.isFinite = () => true
     try {
-      expect(() => slotValues(['count'], ['number'], { count: Number.NaN }, 0)).toThrow(
-        'not a finite number'
-      )
+      expect(slotValues(['count'], ['number'], { count: Number.NaN }, 0)).toEqual([null])
     } finally {
       Number.isFinite = original
     }

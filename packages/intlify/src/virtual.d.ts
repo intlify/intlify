@@ -17,9 +17,32 @@ declare module 'virtual:intlify/locales' {
     readonly parameters: readonly (readonly string[])[]
     /** The kind of each of those parameters, `text` or `number`. */
     readonly kinds: readonly (readonly ('text' | 'number')[])[]
-    /** Each message's formatting function, in handle order. */
-    readonly messages: readonly ((slots: readonly (string | number)[]) => string)[]
+    /**
+     * Each message's formatting function, in handle order: it takes the
+     * call's values in slot order and a context it records value failures
+     * through.
+     */
+    readonly messages: readonly ((
+      slots: readonly (string | number | null | undefined)[],
+      context: {
+        readonly fail: (
+          type:
+            | 'unresolved-variable'
+            | 'bad-operand'
+            | 'bad-option'
+            | 'bad-selector'
+            | 'unsupported-operation',
+          slot: number
+        ) => void
+      }
+    ) => string)[]
   }
+
+  /**
+   * What a Localizer does with a value failure unless the application says:
+   * `'throw'` in a development build, `'report'` in a production build.
+   */
+  export const errors: 'throw' | 'report'
 
   /** Each requested locale's module, by locale. */
   export const locales: Readonly<Record<string, () => Promise<LocaleModule>>>

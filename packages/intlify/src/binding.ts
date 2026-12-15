@@ -26,6 +26,59 @@ export class IntlifyError extends Error {
 }
 
 /**
+ * The MF2 error type of a value failure: a parameter given no value, a
+ * value of another kind than its parameter takes, an option value the
+ * option does not take, a selector whose value failed, or a locale service
+ * the platform does not provide.
+ */
+export type MessageErrorType =
+  | 'unresolved-variable'
+  | 'bad-operand'
+  | 'bad-option'
+  | 'bad-selector'
+  | 'unsupported-operation'
+
+/**
+ * A value failure: the MF2 error of one expression of a call, which
+ * resolved to its fallback value, such as `{$count}`. It names the
+ * parameter whose value failed, never the value.
+ */
+export class MessageError extends IntlifyError {
+  /** The MF2 error type. */
+  readonly type: MessageErrorType
+  /** The parameter whose value failed. */
+  readonly parameter: string
+  /** The locale of the Localizer that formatted the call. */
+  readonly locale: string
+  /** The number of the use that made the call. */
+  readonly use: number
+
+  /**
+   * Create the error.
+   *
+   * @param type - The MF2 error type.
+   * @param parameter - The parameter whose value failed.
+   * @param locale - The Localizer's locale.
+   * @param use - The use's number.
+   * @param reason - What failed, naming the parameter.
+   */
+  constructor(
+    type: MessageErrorType,
+    parameter: string,
+    locale: string,
+    use: number,
+    reason: string
+  ) {
+    super(`use ${use}: ${reason} (${type})`)
+    this.name = 'MessageError'
+    this.type = type
+    this.parameter = parameter
+    this.locale = locale
+    this.use = use
+  }
+}
+
+/**
  * The kind of a message's parameter, which its source message fixes: a
  * number when the source formats it with `:number` or `:integer`, and text
  * otherwise.
@@ -33,17 +86,52 @@ export class IntlifyError extends Error {
 export type ParameterKind = 'text' | 'number'
 
 /**
+ * A call's value as a generated message function takes it: a string or a
+ * finite number of its parameter's kind, `undefined` when the call gave
+ * the parameter no value, or `null` when it gave a value of another kind.
+ */
+export type SlotValue = string | number | null | undefined
+
+/**
+ * What a generated message function records the value failures of a call
+ * through.
+ */
+export type FormatContext = {
+  /**
+   * Record the MF2 error `type` of an expression reading the parameter in
+   * `slot`.
+   */
+  readonly fail: (type: MessageErrorType, slot: number) => void
+}
+
+/**
  * What a binding reads of a locale's generated module. Declared here rather
  * than taken from the virtual module, so the bundled declarations of
  * `intlify/runtime` do not import it.
  */
 export type LocaleMessages = {
+  /** The locale the module formats in. */
+  readonly locale: string
   /** Each message's canonical parameter names, in handle order. */
   readonly parameters: readonly (readonly string[])[]
   /** The kind of each of those parameters. */
   readonly kinds: readonly (readonly ParameterKind[])[]
   /** Each message's formatting function, in handle order. */
-  readonly messages: readonly ((slots: readonly (string | number)[]) => string)[]
+  readonly messages: readonly ((slots: readonly SlotValue[], context: FormatContext) => string)[]
+}
+
+/**
+ * What a binding does when a call's value fails.
+ */
+export type FailurePolicy = {
+  /**
+   * `'throw'` throws the call's first value failure and returns no text;
+   * `'report'` returns the text with each failed expression's fallback
+   * value, after giving each failure to `onError`.
+   */
+  readonly errors: 'throw' | 'report'
+  /** What each reported failure is given to, in the order it was recorded. */
+  readonly onError: (error: MessageError) => void
 }
 
 /**
@@ -67,45 +155,126 @@ const { isFinite: finite } = Number
 // oxlint-disable-next-line typescript/unbound-method
 const charCodeAt = String.prototype.charCodeAt
 
+/** A failure a message recorded: its type and the parameter's slot. */
+type Recorded = readonly [MessageErrorType, number]
+
 /**
  * The binding a lowered module formats with in `module`'s locale: one handle
  * per message, which no other binding accepts, and a `format` that checks
  * each call's values against the message's parameter names and kinds first.
+ * A call whose parameters do not fit the message throws whatever `policy`
+ * says. A value the message cannot take is a value failure of each
+ * expression that reads it, which `policy` throws or reports once the
+ * message has formatted.
  *
  * @param module - The locale's generated module.
+ * @param policy - What a call does when a value fails.
  * @returns The frozen binding.
  */
-export function bindingFor(module: LocaleMessages): Binding {
+export function bindingFor(module: LocaleMessages, policy: FailurePolicy): Binding {
   const handles = freeze(module.messages.map(() => freeze({})))
   const indexes = new WeakMap<object, number>(handles.map((handle, index) => [handle, index]))
+  // What the call being formatted records. Formatting runs no code an
+  // application gives it, so no other call starts before this one returns.
+  let recorded: Recorded[] | undefined
+  const context: FormatContext = freeze({
+    fail(type: MessageErrorType, slot: number): void {
+      const list = (recorded ??= [])
+      list[list.length] = [type, slot]
+    }
+  })
   const format = (handle: object, use: number, parameters?: unknown): string => {
     const index = indexes.get(handle)
     if (index === undefined) {
       throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
     }
-    const slots = slotValues(module.parameters[index], module.kinds[index], parameters, use)
-    return module.messages[index](slots)
+    const names = module.parameters[index]
+    const { slots, reasons } = checkValues(names, module.kinds[index], parameters, use)
+    recorded = undefined
+    const text = module.messages[index](slots, context)
+    const failures = recorded as Recorded[] | undefined
+    recorded = undefined
+    if (failures === undefined) {
+      return text
+    }
+    const errors: MessageError[] = []
+    for (let at = 0; at < failures.length; at++) {
+      const type = failures[at][0]
+      const slot = failures[at][1]
+      errors[at] = new MessageError(
+        type,
+        names[slot],
+        module.locale,
+        use,
+        reasonOf(type, names[slot], reasons[slot])
+      )
+    }
+    if (policy.errors === 'throw') {
+      throw errors[0]
+    }
+    for (let at = 0; at < errors.length; at++) {
+      policy.onError(errors[at])
+    }
+    return text
   }
   return freeze({ format, handles })
 }
 
 /**
+ * What a value failure of `type` says about the parameter `name`.
+ *
+ * @param type - The MF2 error type.
+ * @param name - The parameter.
+ * @param mismatch - Why the call's value is not one the parameter takes, when it is not.
+ * @returns The reason.
+ */
+function reasonOf(type: MessageErrorType, name: string, mismatch: string | undefined): string {
+  switch (type) {
+    case 'unresolved-variable':
+      return `the value of ${name} is undefined or null`
+    case 'bad-operand':
+      return `the value of ${name} ${mismatch ?? 'is not one the message can format'}`
+    case 'bad-option':
+      return `an option of the expression reading ${name} has a value it does not take`
+    case 'bad-selector':
+      return `no variant can be selected on ${name}, so the catch-all is shown`
+    case 'unsupported-operation':
+      return `this platform cannot format ${name} as the message asks`
+  }
+}
+
+/**
  * Check a call's values against its message's parameter names and kinds, and
  * give them in slot order. A text parameter takes a string, and a number
- * parameter a finite number; nothing is converted.
+ * parameter a finite number; nothing is converted. A value that is
+ * `undefined` or `null` is given as `undefined`, and a value of another kind
+ * as `null`, so the message resolves each expression reading it to its
+ * fallback value.
  *
  * @param names - The message's canonical parameter names, in slot order.
  * @param kinds - The kind of each name.
  * @param parameters - The call's parameter object, absent for none.
  * @param use - The use's number, for the error.
  * @returns The values, in slot order.
+ * @throws {IntlifyError} When the parameters do not fit the message: they
+ *   are not a plain object, a name is a symbol or an accessor, a name of the
+ *   message is not given, or a name is not one of the message's.
  */
 export function slotValues(
   names: readonly string[],
   kinds: readonly ParameterKind[],
   parameters: unknown,
   use: number
-): (string | number)[] {
+): SlotValue[] {
+  return checkValues(names, kinds, parameters, use).slots
+}
+
+function checkValues(
+  names: readonly string[],
+  kinds: readonly ParameterKind[],
+  parameters: unknown,
+  use: number
+): { slots: SlotValue[]; reasons: (string | undefined)[] } {
   const fail = (reason: string): never => {
     throw new IntlifyError(`use ${use}: ${reason}`)
   }
@@ -113,7 +282,7 @@ export function slotValues(
     if (names.length > 0) {
       fail(`the value of ${names[0]} is missing`)
     }
-    return []
+    return { slots: [], reasons: [] }
   }
   if (parameters === null || typeof parameters !== 'object' || isArray(parameters)) {
     return fail('the parameters are not a plain object')
@@ -143,27 +312,45 @@ export function slotValues(
       fail(`${key} is not a parameter of this message`)
     }
   }
-  return names.map((name, slot) => {
-    const value = values.get(name)
-    if (kinds[slot] === 'number') {
-      if (typeof value !== 'number' || !finite(value)) {
-        return fail(`the value of ${name} is not a finite number`)
-      }
-      return value
+  const slots: SlotValue[] = []
+  const reasons: (string | undefined)[] = []
+  for (let slot = 0; slot < names.length; slot++) {
+    const value = values.get(names[slot])
+    if (value === undefined || value === null) {
+      slots[slot] = undefined
+      continue
     }
-    if (typeof value === 'number') {
-      return fail(
-        `the value of ${name} is a number, but the message takes text; write {$${name} :number} in the message to pass a number`
-      )
+    const mismatch = mismatchOf(value, kinds[slot], names[slot])
+    if (mismatch === undefined) {
+      slots[slot] = value as string | number
+    } else {
+      slots[slot] = null
+      reasons[slot] = mismatch
     }
-    if (typeof value !== 'string') {
-      return fail(`the value of ${name} is not a string`)
-    }
-    if (!wellFormed(value)) {
-      fail(`the value of ${name} holds an unpaired surrogate`)
-    }
-    return value
-  })
+  }
+  return { slots, reasons }
+}
+
+/**
+ * Why `value` is not one a parameter of `kind` takes, or `undefined` when it
+ * is.
+ *
+ * @param value - The call's value, neither `undefined` nor `null`.
+ * @param kind - The parameter's kind.
+ * @param name - The parameter's name, for the reason.
+ * @returns The reason, or `undefined`.
+ */
+function mismatchOf(value: unknown, kind: ParameterKind, name: string): string | undefined {
+  if (kind === 'number') {
+    return typeof value === 'number' && finite(value) ? undefined : 'is not a finite number'
+  }
+  if (typeof value === 'number') {
+    return `is a number, but the message takes text; write {$${name} :number} in the message to pass a number`
+  }
+  if (typeof value !== 'string') {
+    return 'is not a string'
+  }
+  return wellFormed(value) ? undefined : 'holds an unpaired surrogate'
 }
 
 function wellFormed(value: string): boolean {

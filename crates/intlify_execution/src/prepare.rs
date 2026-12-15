@@ -3,22 +3,26 @@
 
 //! Reading a message under the profile.
 //!
-//! Declarations are read in order. A variable resolves to the slot of the
-//! parameter it stands for and, once `:number` or `:integer` applies, to that
+//! Declarations are read in order and kept, each with what its expression
+//! reads and the function it applies, so a target can evaluate each once.
+//! A variable resolves to its declaration or parameter, the slot of the
+//! parameter it stands for and, once `:number` or `:integer` applies, that
 //! function and its options. A `.local` declaration without a function only
 //! renames what its operand resolves to. Annotating a value that already
 //! resolved through a numeric function is not supported, so each formatted
-//! value has exactly one annotation and nothing is composed.
+//! value has exactly one annotation and nothing is composed. A placeholder
+//! keeps the variable it names as written, which its fallback value shows.
 
 use std::collections::{BTreeSet, HashMap};
 
 use intlify_authoring::{
-    Declaration, Expression, Function as SourceFunction, MessageBody, MessageProjection,
-    PatternPart, Value, Variant as SourceVariant, VariantKey,
+    Declaration as SourceDeclaration, Expression, Function as SourceFunction, MessageBody,
+    MessageProjection, PatternPart, Value, Variant as SourceVariant, VariantKey,
 };
 
 use crate::model::{
-    Body, Category, Function, Key, Kind, NumberFormat, Part, Prepared, Selector, Variant,
+    Body, Category, Declaration, Function, Key, Kind, NumberFormat, Operand, Part, Placeholder,
+    Prepared, Selector, Variant,
 };
 use crate::options::number_options;
 use crate::unsupported::Unsupported;
@@ -76,6 +80,7 @@ pub fn prepare(
     let body = reader.message(message)?;
     Ok(Prepared {
         kinds: kinds.to_vec(),
+        declarations: reader.declarations,
         body,
     })
 }
@@ -83,10 +88,20 @@ pub fn prepare(
 /// What a variable resolves to.
 #[derive(Debug, Clone)]
 struct Binding {
+    /// What an expression naming the variable reads.
+    operand: Operand,
     /// The slot of the parameter the variable stands for.
     slot: usize,
     /// The function the value resolved through, if any.
     format: Option<NumberFormat>,
+}
+
+/// An expression as read: the variable its operand names, what that
+/// resolves to, and the format its own function applies, if any.
+struct Read {
+    variable: String,
+    binding: Binding,
+    applied: Option<NumberFormat>,
 }
 
 /// One reading of a message.
@@ -96,6 +111,7 @@ struct Reader<'m> {
     /// of a source message are being found.
     kinds: Option<&'m [Kind]>,
     declared: HashMap<String, Binding>,
+    declarations: Vec<Declaration>,
     /// The slots a numeric function applies to.
     numbers: BTreeSet<usize>,
 }
@@ -106,6 +122,7 @@ impl<'m> Reader<'m> {
             parameters,
             kinds,
             declared: HashMap::new(),
+            declarations: Vec::new(),
             numbers: BTreeSet::new(),
         }
     }
@@ -135,28 +152,44 @@ impl<'m> Reader<'m> {
         }
     }
 
-    fn declare(&mut self, declaration: &Declaration) -> Result<(), Unsupported> {
-        let (name, binding) = match declaration {
-            Declaration::Input(input) => {
+    fn declare(&mut self, declaration: &SourceDeclaration) -> Result<(), Unsupported> {
+        let (name, read) = match declaration {
+            SourceDeclaration::Input(input) => {
                 if !input.attributes.is_empty() {
                     return Err(Unsupported::Attributes);
                 }
                 let binding = self.resolve(&input.name)?;
-                let binding = match &input.function {
-                    Some(function) => self.annotate(&binding, &input.name, function)?,
-                    None => binding,
+                let applied = match &input.function {
+                    Some(function) => Some(self.annotate(&binding, &input.name, function)?),
+                    None => None,
                 };
-                (input.name.clone(), binding)
+                let read = Read {
+                    variable: input.name.clone(),
+                    binding,
+                    applied,
+                };
+                (input.name.clone(), read)
             }
-            Declaration::Local(local) => (local.name.clone(), self.value(&local.expression)?),
+            SourceDeclaration::Local(local) => {
+                (local.name.clone(), self.expression(&local.expression)?)
+            }
+        };
+        let index = self.declarations.len();
+        self.declarations.push(Declaration {
+            operand: read.binding.operand,
+            function: read.applied.clone(),
+        });
+        let binding = Binding {
+            operand: Operand::Declared(index),
+            slot: read.binding.slot,
+            format: read.applied.or(read.binding.format),
         };
         self.declared.insert(name, binding);
         Ok(())
     }
 
-    /// What `expression` resolves to: its operand, annotated when it carries
-    /// a function.
-    fn value(&mut self, expression: &Expression) -> Result<Binding, Unsupported> {
+    /// What `expression` reads, and the format its function applies.
+    fn expression(&mut self, expression: &Expression) -> Result<Read, Unsupported> {
         if !expression.attributes.is_empty() {
             return Err(Unsupported::Attributes);
         }
@@ -166,10 +199,15 @@ impl<'m> Reader<'m> {
             None => return Err(Unsupported::NoOperand),
         };
         let binding = self.resolve(name)?;
-        match &expression.function {
-            Some(function) => self.annotate(&binding, name, function),
-            None => Ok(binding),
-        }
+        let applied = match &expression.function {
+            Some(function) => Some(self.annotate(&binding, name, function)?),
+            None => None,
+        };
+        Ok(Read {
+            variable: name.clone(),
+            binding,
+            applied,
+        })
     }
 
     fn resolve(&self, name: &str) -> Result<Binding, Unsupported> {
@@ -179,17 +217,21 @@ impl<'m> Reader<'m> {
         self.parameters
             .iter()
             .position(|parameter| parameter == name)
-            .map(|slot| Binding { slot, format: None })
+            .map(|slot| Binding {
+                operand: Operand::Parameter(slot),
+                slot,
+                format: None,
+            })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
 
-    /// Apply `function` to the value `name` resolved to.
+    /// The format `function` applies to the value `name` resolved to.
     fn annotate(
         &mut self,
         binding: &Binding,
         name: &str,
         function: &SourceFunction,
-    ) -> Result<Binding, Unsupported> {
+    ) -> Result<NumberFormat, Unsupported> {
         let numeric = match function.name.as_str() {
             "number" => Function::Number,
             "integer" => Function::Integer,
@@ -208,23 +250,22 @@ impl<'m> Reader<'m> {
         }
         let options = number_options(numeric, &function.options)?;
         self.numbers.insert(binding.slot);
-        Ok(Binding {
-            slot: binding.slot,
-            format: Some(NumberFormat {
-                function: numeric,
-                options,
-            }),
+        Ok(NumberFormat {
+            function: numeric,
+            options,
         })
     }
 
+    /// A selector on `name`, which has to resolve through a declaration that
+    /// applies a numeric function.
     fn selector(&self, name: &str) -> Result<Selector, Unsupported> {
         let binding = self.resolve(name)?;
-        match binding.format {
-            Some(format) => Ok(Selector {
-                slot: binding.slot,
+        match (binding.operand, binding.format) {
+            (Operand::Declared(declaration), Some(format)) => Ok(Selector {
+                declaration,
                 format,
             }),
-            None => Err(Unsupported::Selector(name.to_owned())),
+            _ => Err(Unsupported::Selector(name.to_owned())),
         }
     }
 
@@ -252,8 +293,8 @@ impl<'m> Reader<'m> {
                     _ => read.push(Part::Text(text.value.clone())),
                 },
                 PatternPart::Expression(expression) => {
-                    let binding = self.value(expression)?;
-                    read.push(self.placeholder(binding));
+                    let expression = self.expression(expression)?;
+                    read.push(Part::Placeholder(self.placeholder(expression)));
                 }
                 PatternPart::Markup(markup) => {
                     return Err(Unsupported::Markup(markup.name.clone()))
@@ -263,25 +304,26 @@ impl<'m> Reader<'m> {
         Ok(read)
     }
 
-    /// The part a placeholder resolving to `binding` formats to: a number
-    /// with its annotation's format, an unannotated number parameter with
-    /// `:number`'s defaults, or a text parameter as it is.
-    fn placeholder(&self, binding: Binding) -> Part {
-        match binding.format {
-            Some(format) => Part::Number {
-                slot: binding.slot,
-                format,
-            },
-            None if self
-                .kinds
-                .is_some_and(|kinds| kinds[binding.slot] == Kind::Number) =>
-            {
-                Part::Number {
-                    slot: binding.slot,
-                    format: NumberFormat::plain(),
-                }
-            }
-            None => Part::Value(binding.slot),
+    /// The placeholder of `expression`: a number with its own annotation's
+    /// format or the one it resolved through, an unannotated number
+    /// parameter with `:number`'s defaults, or a text parameter as it is.
+    fn placeholder(&self, expression: Read) -> Placeholder {
+        let Read {
+            variable,
+            binding,
+            applied,
+        } = expression;
+        let annotated = applied.is_some();
+        let format = applied.or(binding.format).or_else(|| {
+            self.kinds
+                .is_some_and(|kinds| kinds[binding.slot] == Kind::Number)
+                .then(NumberFormat::plain)
+        });
+        Placeholder {
+            operand: binding.operand,
+            variable,
+            format,
+            annotated,
         }
     }
 }
@@ -340,6 +382,33 @@ mod tests {
 
     fn text(value: &str) -> Part {
         Part::Text(value.to_owned())
+    }
+
+    fn integer(options: NumberOptions) -> NumberFormat {
+        NumberFormat {
+            function: Function::Integer,
+            options,
+        }
+    }
+
+    /// A placeholder reading `operand` through the variable `variable`.
+    fn placeholder(
+        operand: Operand,
+        variable: &str,
+        format: Option<NumberFormat>,
+        annotated: bool,
+    ) -> Part {
+        Part::Placeholder(Placeholder {
+            operand,
+            variable: variable.to_owned(),
+            format,
+            annotated,
+        })
+    }
+
+    /// A placeholder inserting the text parameter in `slot` as it is.
+    fn value(slot: usize, variable: &str) -> Part {
+        placeholder(Operand::Parameter(slot), variable, None, false)
     }
 
     #[test]
@@ -405,11 +474,12 @@ mod tests {
             source("Hello {$name}, {$name}!"),
             Ok(Prepared {
                 kinds: vec![Kind::Text],
+                declarations: vec![],
                 body: Body::Pattern(vec![
                     text("Hello "),
-                    Part::Value(0),
+                    value(0, "name"),
                     text(", "),
-                    Part::Value(0),
+                    value(0, "name"),
                     text("!"),
                 ]),
             })
@@ -418,6 +488,7 @@ mod tests {
             source("Save"),
             Ok(Prepared {
                 kinds: vec![],
+                declarations: vec![],
                 body: Body::Pattern(vec![text("Save")]),
             })
         );
@@ -449,7 +520,7 @@ mod tests {
             prepare(&message, &["x".to_owned()], &[Kind::Text])
                 .unwrap()
                 .body,
-            Body::Pattern(vec![text("ab"), Part::Value(0), text("cd")])
+            Body::Pattern(vec![text("ab"), value(0, "x"), text("cd")])
         );
     }
 
@@ -459,15 +530,18 @@ mod tests {
             source("{$size :number minimumFractionDigits=2 maximumFractionDigits=2} MB"),
             Ok(Prepared {
                 kinds: vec![Kind::Number],
+                declarations: vec![],
                 body: Body::Pattern(vec![
-                    Part::Number {
-                        slot: 0,
-                        format: number(NumberOptions {
+                    placeholder(
+                        Operand::Parameter(0),
+                        "size",
+                        Some(number(NumberOptions {
                             minimum_fraction_digits: Some(2),
                             maximum_fraction_digits: Some(2),
                             ..NumberOptions::default()
-                        }),
-                    },
+                        })),
+                        true,
+                    ),
                     text(" MB"),
                 ]),
             })
@@ -483,15 +557,19 @@ mod tests {
         assert_eq!(
             prepared.body,
             Body::Pattern(vec![
-                Part::Number {
-                    slot: 0,
-                    format: NumberFormat::plain(),
-                },
+                placeholder(
+                    Operand::Parameter(0),
+                    "count",
+                    Some(NumberFormat::plain()),
+                    true,
+                ),
                 text(" = "),
-                Part::Number {
-                    slot: 0,
-                    format: NumberFormat::plain(),
-                },
+                placeholder(
+                    Operand::Parameter(0),
+                    "count",
+                    Some(NumberFormat::plain()),
+                    false,
+                ),
             ])
         );
     }
@@ -500,20 +578,114 @@ mod tests {
     fn a_declared_format_applies_where_the_variable_is_used() {
         let prepared =
             source(".input {$count :integer useGrouping=never}\n{{{$count} items}}").unwrap();
+        let format = integer(NumberOptions {
+            use_grouping: Some(Grouping::Never),
+            ..NumberOptions::default()
+        });
+        assert_eq!(
+            prepared.declarations,
+            vec![Declaration {
+                operand: Operand::Parameter(0),
+                function: Some(format.clone()),
+            }]
+        );
         assert_eq!(
             prepared.body,
             Body::Pattern(vec![
-                Part::Number {
-                    slot: 0,
-                    format: NumberFormat {
-                        function: Function::Integer,
-                        options: NumberOptions {
-                            use_grouping: Some(Grouping::Never),
-                            ..NumberOptions::default()
-                        },
-                    },
-                },
+                placeholder(Operand::Declared(0), "count", Some(format), false),
                 text(" items"),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_declaration_is_kept_with_what_it_reads_and_the_function_it_applies() {
+        let prepared =
+            source(".input {$count :integer}\n.local $n = {$count}\n.local $m = {$n}\n{{{$m}}}")
+                .unwrap();
+        let truncated = integer(NumberOptions::default());
+        assert_eq!(
+            prepared.declarations,
+            vec![
+                Declaration {
+                    operand: Operand::Parameter(0),
+                    function: Some(truncated.clone()),
+                },
+                Declaration {
+                    operand: Operand::Declared(0),
+                    function: None,
+                },
+                Declaration {
+                    operand: Operand::Declared(1),
+                    function: None,
+                },
+            ]
+        );
+        assert_eq!(
+            prepared.body,
+            Body::Pattern(vec![placeholder(
+                Operand::Declared(2),
+                "m",
+                Some(truncated),
+                false
+            )])
+        );
+        // However many declarations a value passes through, it stands for
+        // one parameter.
+        assert_eq!(prepared.slot_of(Operand::Declared(2)), 0);
+        assert_eq!(prepared.slot_of(Operand::Parameter(0)), 0);
+    }
+
+    #[test]
+    fn a_placeholder_keeps_the_variable_it_names_and_where_its_function_applies() {
+        // The declaration applies the function; the placeholder names the
+        // local variable, not the parameter.
+        let prepared = source(".local $foo = {$bar :number}\n{{bar {$foo}}}").unwrap();
+        assert_eq!(
+            prepared.declarations,
+            vec![Declaration {
+                operand: Operand::Parameter(0),
+                function: Some(NumberFormat::plain()),
+            }]
+        );
+        assert_eq!(
+            prepared.body,
+            Body::Pattern(vec![
+                text("bar "),
+                placeholder(
+                    Operand::Declared(0),
+                    "foo",
+                    Some(NumberFormat::plain()),
+                    false
+                ),
+            ])
+        );
+        // A declaration that only renames leaves the function to the
+        // placeholder.
+        let prepared = source(".local $y = {$x}\n{{{$y :integer}}}").unwrap();
+        assert_eq!(
+            prepared.declarations,
+            vec![Declaration {
+                operand: Operand::Parameter(0),
+                function: None,
+            }]
+        );
+        assert_eq!(
+            prepared.body,
+            Body::Pattern(vec![placeholder(
+                Operand::Declared(0),
+                "y",
+                Some(integer(NumberOptions::default())),
+                true
+            )])
+        );
+        // An unannotated text parameter through a declaration stays text.
+        let prepared = source(".input {$name}\n{{Hi {$name}}}").unwrap();
+        assert_eq!(
+            prepared.body,
+            Body::Pattern(vec![
+                text("Hi "),
+                placeholder(Operand::Declared(0), "name", None, false),
             ])
         );
     }
@@ -532,22 +704,34 @@ mod tests {
         else {
             panic!("a match");
         };
+        let ordinal = number(NumberOptions {
+            select: Select::Ordinal,
+            ..NumberOptions::default()
+        });
+        let truncated = integer(NumberOptions::default());
+        assert_eq!(
+            prepared.declarations,
+            vec![
+                Declaration {
+                    operand: Operand::Parameter(0),
+                    function: Some(ordinal.clone()),
+                },
+                Declaration {
+                    operand: Operand::Parameter(1),
+                    function: Some(truncated.clone()),
+                },
+            ]
+        );
         assert_eq!(
             selectors,
             vec![
                 Selector {
-                    slot: 0,
-                    format: number(NumberOptions {
-                        select: Select::Ordinal,
-                        ..NumberOptions::default()
-                    }),
+                    declaration: 0,
+                    format: ordinal.clone(),
                 },
                 Selector {
-                    slot: 1,
-                    format: NumberFormat {
-                        function: Function::Integer,
-                        options: NumberOptions::default(),
-                    },
+                    declaration: 1,
+                    format: truncated.clone(),
                 },
             ]
         );
@@ -565,21 +749,9 @@ mod tests {
         assert_eq!(
             variants[1].parts,
             vec![
-                Part::Number {
-                    slot: 0,
-                    format: number(NumberOptions {
-                        select: Select::Ordinal,
-                        ..NumberOptions::default()
-                    }),
-                },
+                placeholder(Operand::Declared(0), "count", Some(ordinal), false),
                 text("st of "),
-                Part::Number {
-                    slot: 1,
-                    format: NumberFormat {
-                        function: Function::Integer,
-                        options: NumberOptions::default(),
-                    },
-                },
+                placeholder(Operand::Declared(1), "n", Some(truncated), false),
             ]
         );
     }
@@ -610,10 +782,12 @@ mod tests {
         assert_eq!(
             translated("{$count} 件", &kinds).unwrap().body,
             Body::Pattern(vec![
-                Part::Number {
-                    slot: 0,
-                    format: NumberFormat::plain(),
-                },
+                placeholder(
+                    Operand::Parameter(0),
+                    "count",
+                    Some(NumberFormat::plain()),
+                    false,
+                ),
                 text(" 件"),
             ])
         );
@@ -638,7 +812,7 @@ mod tests {
         // A text parameter stays text when inserted.
         assert_eq!(
             translated("{$year}年", &[Kind::Text]).unwrap().body,
-            Body::Pattern(vec![Part::Value(0), text("年")])
+            Body::Pattern(vec![value(0, "year"), text("年")])
         );
     }
 
@@ -725,7 +899,7 @@ mod tests {
         let (message, parameters) = analyzed(".input {$count :number}\n.match $count\n* {{x}}");
         let mut message = message;
         // The parser requires an annotation; drop it to see the check.
-        if let Declaration::Input(input) = &mut message.declarations[0] {
+        if let SourceDeclaration::Input(input) = &mut message.declarations[0] {
             input.function = None;
         }
         assert_eq!(

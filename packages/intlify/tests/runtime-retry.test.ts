@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vite-plus/test'
 const attempts = vi.hoisted(() => ({ count: 0 }))
 
 vi.mock('virtual:intlify/locales', () => ({
+  errors: 'throw',
   locales: {
     en: () => {
       attempts.count += 1

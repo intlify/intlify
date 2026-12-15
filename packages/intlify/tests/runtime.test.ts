@@ -1,25 +1,71 @@
 import { describe, expect, test, vi } from 'vite-plus/test'
 
+type Context = { fail: (type: string, slot: number) => void }
+
+/**
+ * The name as a generated message inserts it, or its fallback value after recording why.
+ *
+ * @param value - The call's value of `name`, as the binding gives it.
+ * @param context - The call's format context.
+ * @returns The text the placeholder shows.
+ */
+function name(value: string | null | undefined, context: Context): string {
+  if (typeof value === 'string') {
+    return value
+  }
+  context.fail(value === undefined ? 'unresolved-variable' : 'bad-operand', 0)
+  return '{$name}'
+}
+
 vi.mock('virtual:intlify/locales', () => ({
+  // As the development server's build decides.
+  errors: 'throw',
   locales: {
     en: () =>
       Promise.resolve({
         locale: 'en',
         parameters: [[], ['name']],
         kinds: [[], ['text']],
-        messages: [() => 'Save', (slots: readonly string[]) => `Hello ⁨${slots[0]}⁩!`]
+        messages: [
+          () => 'Save',
+          (slots: readonly (string | null | undefined)[], context: Context) =>
+            `Hello ⁨${name(slots[0], context)}⁩!`
+        ]
       }),
     ja: () =>
       Promise.resolve({
         locale: 'ja',
         parameters: [[], ['name']],
         kinds: [[], ['text']],
-        messages: [() => '保存', (slots: readonly string[]) => `こんにちは、⁨${slots[0]}⁩！`]
+        messages: [
+          () => '保存',
+          (slots: readonly (string | null | undefined)[], context: Context) =>
+            `こんにちは、⁨${name(slots[0], context)}⁩！`
+        ]
       })
   }
 }))
 
-const { createLocalizer, IntlifyError } = await import('../src/runtime.ts')
+const { createLocalizer, IntlifyError, MessageError } = await import('../src/runtime.ts')
+
+/**
+ * A lowered module whose `greet` formats the greeting at use `use`.
+ *
+ * @param use - The use's number.
+ * @returns The lowered module.
+ */
+function greeting(use: number) {
+  return {
+    createApplication(binding: {
+      format: (handle: object, use: number, parameters?: unknown) => string
+      handles: readonly object[]
+    }) {
+      return {
+        greet: (value: unknown) => binding.format(binding.handles[1], use, { name: value })
+      }
+    }
+  }
+}
 
 /** A module as the build integration lowers one. */
 const lowered = {
@@ -76,5 +122,117 @@ describe('createLocalizer', () => {
         }
       } as never)
     ).toThrow("use 7: the handle is not one of this Localizer's")
+  })
+})
+
+describe('createLocalizer, when a value fails', () => {
+  test('throws the failure where the build says so', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const app = en.instantiate(greeting(11) as never) as { greet(value: unknown): string }
+    expect(() => app.greet(undefined)).toThrow(MessageError)
+    expect(() => app.greet(undefined)).toThrow(
+      'use 11: the value of name is undefined or null (unresolved-variable)'
+    )
+  })
+
+  test('returns the fallback value and gives the failure to onError when it reports', async () => {
+    const errors: { type: string; parameter: string; locale: string; use: number }[] = []
+    const ja = await createLocalizer({
+      locale: 'ja',
+      errors: 'report',
+      onError: ({ type, parameter, locale, use }) => errors.push({ type, parameter, locale, use })
+    })
+    const app = ja.instantiate(greeting(12) as never) as { greet(value: unknown): string }
+    expect(app.greet(null)).toBe('こんにちは、⁨{$name}⁩！')
+    expect(app.greet(3)).toBe('こんにちは、⁨{$name}⁩！')
+    expect(errors).toEqual([
+      { type: 'unresolved-variable', parameter: 'name', locale: 'ja', use: 12 },
+      { type: 'bad-operand', parameter: 'name', locale: 'ja', use: 12 }
+    ])
+  })
+
+  test('still throws when only a handler is given', async () => {
+    const onError = vi.fn<(error: unknown) => void>()
+    const en = await createLocalizer({ locale: 'en', onError })
+    const app = en.instantiate(greeting(13) as never) as { greet(value: unknown): string }
+    expect(() => app.greet(undefined)).toThrow(MessageError)
+    expect(onError).not.toHaveBeenCalled()
+  })
+
+  test('writes each distinct failure to the console once without a handler', async () => {
+    const written = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const en = await createLocalizer({ locale: 'en', errors: 'report' })
+      const first = en.instantiate(greeting(14) as never) as { greet(value: unknown): string }
+      const second = en.instantiate(greeting(15) as never) as { greet(value: unknown): string }
+      expect(first.greet(undefined)).toBe('Hello ⁨{$name}⁩!')
+      first.greet(undefined)
+      // Another Localizer of the same locale shares what was written.
+      const again = await createLocalizer({ locale: 'en', errors: 'report' })
+      ;(again.instantiate(greeting(14) as never) as { greet(value: unknown): string }).greet(null)
+      second.greet(undefined)
+      first.greet(1)
+      expect(written.mock.calls.map(([error]) => [error.use, error.type])).toEqual([
+        [14, 'unresolved-variable'],
+        [15, 'unresolved-variable'],
+        [14, 'bad-operand']
+      ])
+    } finally {
+      written.mockRestore()
+    }
+  })
+
+  test('reports the failure where the build says so', async () => {
+    vi.resetModules()
+    vi.doMock('virtual:intlify/locales', () => ({
+      errors: 'report',
+      locales: {
+        en: () =>
+          Promise.resolve({
+            locale: 'en',
+            parameters: [['name']],
+            kinds: [['text']],
+            messages: [
+              (slots: readonly (string | null | undefined)[], context: Context) =>
+                `Hi ⁨${name(slots[0], context)}⁩`
+            ]
+          })
+      }
+    }))
+    try {
+      const built = await import('../src/runtime.ts')
+      const onError = vi.fn<(error: unknown) => void>()
+      const en = await built.createLocalizer({ locale: 'en', onError })
+      const app = en.instantiate({
+        createApplication: (binding: {
+          format: (handle: object, use: number, parameters?: unknown) => string
+          handles: readonly object[]
+        }) => binding.format(binding.handles[0], 16, { name: undefined })
+      } as never)
+      expect(app).toBe('Hi ⁨{$name}⁩')
+      expect(onError).toHaveBeenCalledOnce()
+      // An application's choice still wins.
+      const strict = await built.createLocalizer({ locale: 'en', errors: 'throw' })
+      expect(() =>
+        strict.instantiate({
+          createApplication: (binding: {
+            format: (handle: object, use: number, parameters?: unknown) => string
+            handles: readonly object[]
+          }) => binding.format(binding.handles[0], 16, { name: undefined })
+        } as never)
+      ).toThrow(built.MessageError)
+    } finally {
+      vi.doUnmock('virtual:intlify/locales')
+      vi.resetModules()
+    }
+  })
+
+  test('refuses an unknown way to treat failures and a handler that is not a function', async () => {
+    await expect(createLocalizer({ locale: 'en', errors: 'log' as never })).rejects.toThrow(
+      new IntlifyError(`errors is "log"; it takes 'throw' or 'report'`)
+    )
+    await expect(createLocalizer({ locale: 'en', onError: 'log' as never })).rejects.toThrow(
+      new IntlifyError('onError is not a function')
+    )
   })
 })

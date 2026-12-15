@@ -4,11 +4,32 @@
 //! The ahead-of-time module of one locale, and the services module the
 //! locale modules share.
 //!
-//! Each message becomes one function over the values the runtime has already
-//! checked, in slot order. A pattern is one concatenation; a message with
+//! Each message becomes one function over the call's values, in slot order,
+//! and the call's format context. The runtime has already checked each
+//! value against the kind its parameter takes: a slot holds a string or a
+//! finite number of that kind, `undefined` when the call gave the parameter
+//! no value, or `null` when it gave a value of another kind. A function
+//! never throws for a value. Where a value fails, the function records the
+//! MF2 error of the expression with `context.fail(type, slot)`, the
+//! expression resolves to its fallback value, such as `{$count}` for the
+//! variable it names as written, and the rest of the message formats as
+//! usual; the runtime decides afterwards whether the call fails or returns
+//! the text. A function records nothing else and calls nothing an
+//! application gives it.
+//!
+//! The function follows MF2's resolution. A declaration is evaluated where
+//! the code first reads it, and at most once on each path, so a failure in
+//! it is recorded once, and a declaration nothing reads records nothing. A
+//! missing value is an unresolved variable where an expression reads the
+//! parameter; a value of another kind is a bad operand where a function
+//! applies to it or a placeholder formats it. A function does not apply to
+//! a value that has already failed, and a selector on one is a bad selector
+//! that matches only the catch-all. A pattern is one concatenation, split
+//! where a declaration is first read after a placeholder, so failures are
+//! recorded in the order the expressions are written. A message with
 //! variants first chooses its variant and then returns that variant's
-//! concatenation. Literal text, keys, and names are written as JSON strings,
-//! so no message content becomes code.
+//! pattern. Literal text, keys, names, and fallback values are written as
+//! JSON strings, so no message content becomes code.
 //!
 //! Numbers are formatted and plural categories found with the engine's
 //! `Intl.NumberFormat` and `Intl.PluralRules`, for the locale each definition
@@ -16,17 +37,19 @@
 //! one costs far more than using it, so a locale module creates none itself:
 //! the services module creates each the first time a message uses it, and
 //! keeps it by locale and options for every locale module, including one
-//! whose messages are written in another module's locale. The modules take,
-//! when they load, the few built-in functions they call later, and the
-//! services module gives the engine its own copy of each options object,
-//! which has no prototype, so application code that changes a built-in or
-//! `Object.prototype` afterwards cannot change how a message formats.
+//! whose messages are written in another module's locale. A service the
+//! platform refuses to create is an unsupported operation where a message
+//! uses it. The modules take, when they load, the few built-in functions
+//! they call later, and the services module gives the engine its own copy
+//! of each options object, which has no prototype, so application code that
+//! changes a built-in or `Object.prototype` afterwards cannot change how a
+//! message formats.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Function, Grouping, Key, NumberFormat, Part, Prepared, Select, Selector, Variant,
+    Body, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder, Prepared, Select,
 };
 
 use crate::intl;
@@ -59,9 +82,11 @@ pub struct RefusedLocale {
 /// parameter names and their kinds, which the runtime checks the supplied
 /// values against before calling), and `messages`, one function per message
 /// in handle order. Each function takes the checked values as an array in
-/// slot order and returns the text. A module whose messages format a number
-/// or find a plural category imports what it uses from `services_module`,
-/// the specifier of the module [`emit_services_module`] generates.
+/// slot order and the call's format context, and returns the text, with
+/// the fallback value of each expression whose value failed (see the
+/// module documentation). A module whose messages format a number or find a
+/// plural category imports what it uses from `services_module`, the
+/// specifier of the module [`emit_services_module`] generates.
 ///
 /// # Errors
 ///
@@ -132,7 +157,17 @@ pub fn emit_locale_module(
 /// Whether `prepared` constructs a locale service: a number it formats, or a
 /// selector that finds a plural category.
 fn uses_services(prepared: &Prepared) -> bool {
-    let formats = |parts: &[Part]| parts.iter().any(|part| matches!(part, Part::Number { .. }));
+    let formats = |parts: &[Part]| {
+        parts.iter().any(|part| {
+            matches!(
+                part,
+                Part::Placeholder(Placeholder {
+                    format: Some(_),
+                    ..
+                })
+            )
+        })
+    };
     match &prepared.body {
         Body::Pattern(parts) => formats(parts),
         Body::Match {
@@ -149,41 +184,59 @@ fn uses_services(prepared: &Prepared) -> bool {
 
 /// The function of message `index`, with the tables it chooses from.
 fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> String {
+    let mut writer = Writer {
+        prepared: &message.prepared,
+        locale: &message.locale,
+        services,
+        evaluated: vec![false; message.prepared.declarations.len()],
+    };
     let mut out = String::new();
     match &message.prepared.body {
         Body::Pattern(parts) => {
-            let _ = writeln!(
-                out,
-                "function message{index}(slots) {{\n  return {}\n}}",
-                concatenation(parts, &message.locale, services)
-            );
+            let _ = writeln!(out, "function message{index}(slots, context) {{");
+            writer.pattern(parts, "  ", &mut out);
+            out.push_str("}\n");
         }
         Body::Match {
             selectors,
             variants,
         } => {
-            services.chooses = true;
+            writer.services.helpers.insert(Helper::Choose);
             let _ = writeln!(
                 out,
                 "const variants{index} = {}",
                 keys(variants.iter().map(|variant| &variant.keys[..]))
             );
-            let _ = writeln!(out, "function message{index}(slots) {{");
+            let _ = writeln!(out, "function message{index}(slots, context) {{");
             let mut integers = Vec::with_capacity(selectors.len());
             let mut categories = Vec::with_capacity(selectors.len());
             for (position, selector) in selectors.iter().enumerate() {
+                let operand = Operand::Declared(selector.declaration);
+                writer.evaluate(operand, "  ", &mut out);
+                let slot = writer.prepared.slot_of(operand);
+                let rules = if selector.format.options.select == Select::Exact {
+                    "null".to_owned()
+                } else {
+                    writer
+                        .services
+                        .plural_rules(writer.locale, &selector.format)
+                };
+                writer.services.helpers.insert(Helper::CategoryOf);
                 let _ = writeln!(
                     out,
-                    "  const selected{position} = {}",
-                    value(selector.slot, &selector.format, services)
+                    "  const category{position} = categoryOf(v{}, {rules}, {slot}, context)",
+                    selector.declaration
                 );
                 integers.push(if selector.format.integer_keys_apply() {
-                    services.integer_keys = true;
-                    format!("integerKey(selected{position})")
+                    writer.services.helpers.insert(Helper::IntegerKey);
+                    format!(
+                        "category{position} === undefined ? null : integerKey(v{})",
+                        selector.declaration
+                    )
                 } else {
                     "null".to_owned()
                 });
-                categories.push(category(position, selector, &message.locale, services));
+                categories.push(format!("category{position} ?? null"));
             }
             let _ = writeln!(
                 out,
@@ -191,18 +244,22 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 integers.join(", "),
                 categories.join(", ")
             );
+            let selected = writer.evaluated.clone();
             let last = variants.len().saturating_sub(1);
-            for (position, Variant { parts, .. }) in variants.iter().enumerate() {
-                if position == last {
-                    out.push_str("    default:\n");
+            for (position, variant) in variants.iter().enumerate() {
+                writer.evaluated.clone_from(&selected);
+                let label = if position == last {
+                    "    default:".to_owned()
                 } else {
-                    let _ = writeln!(out, "    case {position}:");
+                    format!("    case {position}:")
+                };
+                let mut body = String::new();
+                writer.pattern(&variant.parts, "      ", &mut body);
+                if body.lines().count() == 1 {
+                    let _ = write!(out, "{label}\n{body}");
+                } else {
+                    let _ = write!(out, "{label} {{\n{body}    }}\n");
                 }
-                let _ = writeln!(
-                    out,
-                    "      return {}",
-                    concatenation(parts, &message.locale, services)
-                );
             }
             out.push_str("  }\n}\n");
         }
@@ -210,48 +267,169 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
     out
 }
 
-/// The expression concatenating `parts`, each placeholder between U+2068 and
-/// U+2069.
-fn concatenation(parts: &[Part], locale: &str, services: &mut Services) -> String {
-    if parts.is_empty() {
-        return "\"\"".to_owned();
-    }
-    parts
-        .iter()
-        .map(|part| match part {
-            Part::Text(text) => quote(text),
-            Part::Value(slot) => format!("\"\\u2068\" + slots[{slot}] + \"\\u2069\""),
-            Part::Number { slot, format } => {
-                let formatter = services.number_format(locale, format);
-                format!(
-                    "\"\\u2068\" + {formatter}({}) + \"\\u2069\"",
-                    value(*slot, format, services)
-                )
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" + ")
+/// Writes the statements of one message's function, evaluating each
+/// declaration where the code first reads it on the path being written.
+struct Writer<'a> {
+    prepared: &'a Prepared,
+    locale: &'a str,
+    services: &'a mut Services,
+    /// Whether each declaration is already evaluated on this path.
+    evaluated: Vec<bool>,
 }
 
-/// The value of `slot` as `format` sees it: `:integer` truncates it.
-fn value(slot: usize, format: &NumberFormat, services: &mut Services) -> String {
-    match format.function {
-        Function::Number => format!("slots[{slot}]"),
-        Function::Integer => {
-            services.integers = true;
-            format!("integerOf(slots[{slot}])")
+impl Writer<'_> {
+    /// Write the statements evaluating what `operand` reads that this path
+    /// has not evaluated yet, each declaration after the one it reads.
+    fn evaluate(&mut self, operand: Operand, indent: &str, out: &mut String) {
+        let Operand::Declared(index) = operand else {
+            return;
+        };
+        if self.evaluated[index] {
+            return;
+        }
+        let prepared = self.prepared;
+        let declaration = &prepared.declarations[index];
+        self.evaluate(declaration.operand, indent, out);
+        let slot = prepared.slot_of(declaration.operand);
+        let mut value = self.read(declaration.operand);
+        if let Some(format) = &declaration.function {
+            value = self.apply(format.function, &value, slot);
+        }
+        let _ = writeln!(out, "{indent}const v{index} = {value}");
+        self.evaluated[index] = true;
+    }
+
+    /// Whether reading `operand` evaluates a declaration first.
+    fn evaluates(&self, operand: Operand) -> bool {
+        matches!(operand, Operand::Declared(index) if !self.evaluated[index])
+    }
+
+    /// The expression reading `operand`: the parameter's value, which is an
+    /// unresolved variable when the call gave none, or the declaration's.
+    fn read(&mut self, operand: Operand) -> String {
+        match operand {
+            Operand::Parameter(slot) => {
+                self.services.helpers.insert(Helper::Input);
+                format!("input(slots, {slot}, context)")
+            }
+            Operand::Declared(index) => format!("v{index}"),
         }
     }
+
+    /// `function` applied to `value`, whose parameter is in `slot`.
+    fn apply(&mut self, function: Function, value: &str, slot: usize) -> String {
+        match function {
+            Function::Number => {
+                self.services.helpers.insert(Helper::Numeric);
+                format!("numeric({value}, {slot}, context)")
+            }
+            Function::Integer => {
+                self.services.helpers.insert(Helper::Integer);
+                format!("integer({value}, {slot}, context)")
+            }
+        }
+    }
+
+    /// The expression of `placeholder`, between U+2068 and U+2069.
+    fn placeholder(&mut self, placeholder: &Placeholder) -> String {
+        let slot = self.prepared.slot_of(placeholder.operand);
+        let mut value = self.read(placeholder.operand);
+        let fallback = quote(&format!("{{${}}}", placeholder.variable));
+        let formatted = match &placeholder.format {
+            None => {
+                self.services.helpers.insert(Helper::Text);
+                format!("text({value}, {slot}, {fallback}, context)")
+            }
+            Some(format) => {
+                // `number` checks the value itself; only `:integer` changes
+                // it before it is formatted.
+                if placeholder.annotated && format.function == Function::Integer {
+                    value = self.apply(Function::Integer, &value, slot);
+                }
+                self.services.helpers.insert(Helper::Number);
+                let formatter = self.services.number_format(self.locale, format);
+                format!("number({formatter}, {value}, {slot}, {fallback}, context)")
+            }
+        };
+        format!("\"\\u2068\" + {formatted} + \"\\u2069\"")
+    }
+
+    /// Write the statements of a pattern, ending in its `return`. The
+    /// concatenation is split before a declaration evaluated after a
+    /// placeholder, so failures are recorded in the order they are written.
+    fn pattern(&mut self, parts: &[Part], indent: &str, out: &mut String) {
+        let mut pending: Vec<String> = Vec::new();
+        let mut pending_placeholder = false;
+        let mut started = false;
+        for part in parts {
+            match part {
+                Part::Text(text) => pending.push(quote(text)),
+                Part::Placeholder(placeholder) => {
+                    if self.evaluates(placeholder.operand) {
+                        if pending_placeholder {
+                            let assign = if started {
+                                "written +="
+                            } else {
+                                "let written ="
+                            };
+                            let _ = writeln!(out, "{indent}{assign} {}", pending.join(" + "));
+                            started = true;
+                            pending.clear();
+                        }
+                        self.evaluate(placeholder.operand, indent, out);
+                    }
+                    pending.push(self.placeholder(placeholder));
+                    pending_placeholder = true;
+                }
+            }
+        }
+        let rest = pending.join(" + ");
+        let value = match (started, rest.is_empty()) {
+            (false, true) => "\"\"".to_owned(),
+            (false, false) => rest,
+            (true, true) => "written".to_owned(),
+            (true, false) => format!("written + {rest}"),
+        };
+        let _ = writeln!(out, "{indent}return {value}");
+    }
 }
 
-/// The plural category of selector `position`, or `null` when it selects
-/// exactly.
-fn category(position: usize, selector: &Selector, locale: &str, services: &mut Services) -> String {
-    if selector.format.options.select == Select::Exact {
-        return "null".to_owned();
+/// A helper function a locale module declares once, when a message calls
+/// it, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Helper {
+    /// An expression reads a parameter.
+    Input,
+    /// A declaration applies `:number`.
+    Numeric,
+    /// An expression applies `:integer`.
+    Integer,
+    /// A placeholder inserts text.
+    Text,
+    /// A placeholder formats a number.
+    Number,
+    /// A selector finds a category.
+    CategoryOf,
+    /// A selector matches integer keys.
+    IntegerKey,
+    /// A message chooses among variants.
+    Choose,
+}
+
+impl Helper {
+    /// The helper's declaration.
+    const fn source(self) -> &'static str {
+        match self {
+            Self::Input => INPUT,
+            Self::Numeric => NUMERIC,
+            Self::Integer => INTEGER,
+            Self::Text => TEXT,
+            Self::Number => NUMBER,
+            Self::CategoryOf => CATEGORY_OF,
+            Self::IntegerKey => INTEGER_KEY,
+            Self::Choose => CHOOSE,
+        }
     }
-    let rules = services.plural_rules(locale, &selector.format);
-    format!("{rules}(selected{position})")
 }
 
 /// The locale services and helpers a module declares once.
@@ -261,12 +439,8 @@ struct Services {
     number_formats: BTreeMap<String, usize>,
     /// Each plural rules by its arguments, numbered in first use.
     plural_rules: BTreeMap<String, usize>,
-    /// Whether a message truncates a value for `:integer`.
-    integers: bool,
-    /// Whether a selector matches integer keys.
-    integer_keys: bool,
-    /// Whether a message chooses among variants.
-    chooses: bool,
+    /// The helpers the module's messages call.
+    helpers: BTreeSet<Helper>,
 }
 
 impl Services {
@@ -308,10 +482,10 @@ impl Services {
     /// A service's function creates nothing until a message calls it.
     fn declarations(&self) -> String {
         let mut out = String::new();
-        if self.integers {
+        if self.helpers.contains(&Helper::Integer) {
             out.push_str("const { trunc } = Math\n");
         }
-        if self.integer_keys {
+        if self.helpers.contains(&Helper::IntegerKey) {
             out.push_str("const { isInteger } = Number\nconst toBigInt = BigInt\n");
         }
         for (arguments, index) in by_index(&self.number_formats) {
@@ -320,14 +494,8 @@ impl Services {
         for (arguments, index) in by_index(&self.plural_rules) {
             let _ = writeln!(out, "const plural{index} = pluralCategory({arguments})");
         }
-        if self.integers {
-            out.push_str(INTEGER_OF);
-        }
-        if self.integer_keys {
-            out.push_str(INTEGER_KEY);
-        }
-        if self.chooses {
-            out.push_str(CHOOSE);
+        for helper in &self.helpers {
+            out.push_str(helper.source());
         }
         out
     }
@@ -341,7 +509,9 @@ impl Services {
 /// fixed order the emitter writes them, so the same service in two locale
 /// modules is one object. Only the engine's own services are cached, created
 /// from the profile's closed options for the requested locales, so it holds
-/// at most one object for each distinct service the modules declare.
+/// at most one object for each distinct service the modules declare. When
+/// the platform refuses to create a service, the function returns
+/// `undefined`, and tries again on the next call.
 ///
 /// The constructors, the `format` getter, `select`, and `Reflect.apply` are
 /// taken when the module loads. Each call copies the options it is given,
@@ -368,7 +538,13 @@ export function numberFormat(locale, written) {
   const key = keyOf(locale, options)
   let format
   return value => {
-    format ??= formats[key] ??= apply(formatOf, new NumberFormat(locale, options), [])
+    if (format === undefined) {
+      try {
+        format = formats[key] ??= apply(formatOf, new NumberFormat(locale, options), [])
+      } catch {
+        return undefined
+      }
+    }
     return format(value)
   }
 }
@@ -377,7 +553,13 @@ export function pluralCategory(locale, written) {
   const key = keyOf(locale, options)
   let selector
   return value => {
-    selector ??= rules[key] ??= new PluralRules(locale, options)
+    if (selector === undefined) {
+      try {
+        selector = rules[key] ??= new PluralRules(locale, options)
+      } catch {
+        return undefined
+      }
+    }
     return apply(selectOf, selector, [value])
   }
 }
@@ -391,11 +573,91 @@ pub fn emit_services_module() -> String {
     SERVICES.to_owned()
 }
 
-/// The value `:integer` formats and selects: truncated toward zero, with a
-/// negative zero as zero.
-const INTEGER_OF: &str = "function integerOf(value) {
-  const integer = trunc(value)
-  return integer === 0 ? 0 : integer
+/// The value of a parameter an expression reads: one the call gave no value
+/// is an unresolved variable, and resolves to the fallback value,
+/// `undefined`. A value of another kind, `null`, is reported where a
+/// function applies to it or a placeholder formats it.
+const INPUT: &str = "function input(slots, slot, context) {
+  const value = slots[slot]
+  if (value === undefined) {
+    context.fail(\"unresolved-variable\", slot)
+  }
+  return value
+}
+";
+
+/// `:number` applied in a declaration: a value of another kind is a bad
+/// operand, and a value that has already failed stays the fallback value.
+const NUMERIC: &str = "function numeric(value, slot, context) {
+  if (value === null) {
+    context.fail(\"bad-operand\", slot)
+    return undefined
+  }
+  return value
+}
+";
+
+/// `:integer` applied to a value: truncated toward zero, with a negative
+/// zero as zero. A value of another kind is a bad operand, and a value that
+/// has already failed stays the fallback value.
+const INTEGER: &str = "function integer(value, slot, context) {
+  if (value === null) {
+    context.fail(\"bad-operand\", slot)
+    return undefined
+  }
+  if (value === undefined) {
+    return undefined
+  }
+  const truncated = trunc(value)
+  return truncated === 0 ? 0 : truncated
+}
+";
+
+/// A text value as a placeholder inserts it, or the placeholder's fallback
+/// value when the value failed: a value of another kind is a bad operand.
+const TEXT: &str = "function text(value, slot, fallback, context) {
+  if (typeof value === \"string\") {
+    return value
+  }
+  if (value === null) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
+/// A number as a placeholder formats it, or the placeholder's fallback value
+/// when the value failed or the platform could not create the format: a
+/// value of another kind is a bad operand, and a refused format an
+/// unsupported operation.
+const NUMBER: &str = "function number(format, value, slot, fallback, context) {
+  if (typeof value === \"number\") {
+    const formatted = format(value)
+    if (formatted !== undefined) {
+      return formatted
+    }
+    context.fail(\"unsupported-operation\", slot)
+  } else if (value === null) {
+    context.fail(\"bad-operand\", slot)
+  }
+  return fallback
+}
+";
+
+/// The plural category a selector's value has, `null` under exact
+/// selection, or `undefined` when the selector matches only the catch-all:
+/// its value has failed, which is a bad selector, or the platform could not
+/// create its rules, which is also an unsupported operation.
+const CATEGORY_OF: &str = "function categoryOf(value, rules, slot, context) {
+  if (value !== undefined) {
+    const category = rules === null ? null : rules(value)
+    if (category !== undefined) {
+      return category
+    }
+    context.fail(\"unsupported-operation\", slot)
+  }
+  context.fail(\"bad-selector\", slot)
+  return undefined
 }
 ";
 
@@ -410,7 +672,9 @@ const INTEGER_KEY: &str = "function integerKey(value) {
 /// which matches, the first in source order unless a later one is preferred
 /// at the first selector where their keys differ. An integer key that
 /// matches is preferred to a category, and a category to the catch-all
-/// `null`. Some variant has only catch-all keys, so one always matches.
+/// `null`. A selector whose integer and category are both `null` matches
+/// only the catch-all. Some variant has only catch-all keys, so one always
+/// matches.
 ///
 /// Ranks are compared as they are found rather than collected, so choosing
 /// calls no method an application could replace after the module loads.
@@ -579,7 +843,9 @@ fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use intlify_execution::{Category, Kind, NumberOptions, SignDisplay};
+    use intlify_execution::{
+        Category, Declaration, Kind, NumberOptions, Selector, SignDisplay, Variant,
+    };
 
     use super::*;
 
@@ -594,6 +860,7 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: kinds.to_vec(),
+                declarations: vec![],
                 body: Body::Pattern(parts),
             },
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
@@ -603,6 +870,27 @@ mod tests {
 
     fn text(value: &str) -> Part {
         Part::Text(value.to_owned())
+    }
+
+    /// A placeholder inserting the text parameter `variable` in `slot`.
+    fn shown(slot: usize, variable: &str) -> Part {
+        Part::Placeholder(Placeholder {
+            operand: Operand::Parameter(slot),
+            variable: variable.to_owned(),
+            format: None,
+            annotated: false,
+        })
+    }
+
+    /// A placeholder formatting the number parameter `variable` in `slot`
+    /// with its own annotation.
+    fn formatted(slot: usize, variable: &str, format: NumberFormat) -> Part {
+        Part::Placeholder(Placeholder {
+            operand: Operand::Parameter(slot),
+            variable: variable.to_owned(),
+            format: Some(format),
+            annotated: true,
+        })
     }
 
     fn number(options: NumberOptions) -> NumberFormat {
@@ -621,15 +909,24 @@ mod tests {
 
     /// The `count` message of the example: `0`, `one`, and the catch-all.
     fn inbox(locale: &str, format: NumberFormat) -> LocaleMessage {
-        let count = Part::Number {
-            slot: 0,
-            format: format.clone(),
-        };
+        let count = Part::Placeholder(Placeholder {
+            operand: Operand::Declared(0),
+            variable: "count".to_owned(),
+            format: Some(format.clone()),
+            annotated: false,
+        });
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number],
+                declarations: vec![Declaration {
+                    operand: Operand::Parameter(0),
+                    function: Some(format.clone()),
+                }],
                 body: Body::Match {
-                    selectors: vec![Selector { slot: 0, format }],
+                    selectors: vec![Selector {
+                        declaration: 0,
+                        format,
+                    }],
                     variants: vec![
                         Variant {
                             keys: vec![Key::Integer("0".to_owned())],
@@ -652,13 +949,13 @@ mod tests {
     }
 
     #[test]
-    fn each_pattern_is_a_straight_line_function_over_its_slots() {
+    fn each_pattern_is_a_straight_line_function_over_its_slots_and_context() {
         let module = emit(
             "ja",
             &[
                 pattern(vec![text("保存")], &[], &[]),
                 pattern(
-                    vec![text("こんにちは、"), Part::Value(0), text("！")],
+                    vec![text("こんにちは、"), shown(0, "name"), text("！")],
                     &["name"],
                     &[Kind::Text],
                 ),
@@ -667,16 +964,19 @@ mod tests {
         );
         assert_eq!(
             module,
-            concat!(
+            [
                 "// Generated by intlify for the locale \"ja\". Do not edit.\n",
                 "export const locale = \"ja\"\n",
                 "export const parameters = [[], [\"name\"], []]\n",
                 "export const kinds = [[], [\"text\"], []]\n",
-                "function message0(slots) {\n  return \"保存\"\n}\n",
-                "function message1(slots) {\n  return \"こんにちは、\" + \"\\u2068\" + slots[0] + \"\\u2069\" + \"！\"\n}\n",
-                "function message2(slots) {\n  return \"\"\n}\n",
+                INPUT,
+                TEXT,
+                "function message0(slots, context) {\n  return \"保存\"\n}\n",
+                "function message1(slots, context) {\n  return \"こんにちは、\" + \"\\u2068\" + text(input(slots, 0, context), 0, \"{$name}\", context) + \"\\u2069\" + \"！\"\n}\n",
+                "function message2(slots, context) {\n  return \"\"\n}\n",
                 "export const messages = [message0, message1, message2]\n",
-            )
+            ]
+            .concat()
         );
     }
 
@@ -702,14 +1002,14 @@ mod tests {
         let module = emit(
             "en",
             &[pattern(
-                vec![Part::Value(0), Part::Value(0)],
+                vec![shown(0, "name"), shown(0, "name")],
                 &["name"],
                 &[Kind::Text],
             )],
         );
-        assert!(module.contains(
-            "return \"\\u2068\" + slots[0] + \"\\u2069\" + \"\\u2068\" + slots[0] + \"\\u2069\""
-        ));
+        let shown =
+            "\"\\u2068\" + text(input(slots, 0, context), 0, \"{$name}\", context) + \"\\u2069\"";
+        assert!(module.contains(&format!("return {shown} + {shown}\n")));
     }
 
     #[test]
@@ -718,14 +1018,15 @@ mod tests {
             "ru",
             &[pattern(
                 vec![
-                    Part::Number {
-                        slot: 0,
-                        format: number(NumberOptions {
+                    formatted(
+                        0,
+                        "count",
+                        number(NumberOptions {
                             minimum_fraction_digits: Some(2),
                             maximum_fraction_digits: Some(2),
                             ..NumberOptions::default()
                         }),
-                    },
+                    ),
                     text(" MB"),
                 ],
                 &["size"],
@@ -738,14 +1039,16 @@ mod tests {
             "const number0 = numberFormat(\"en\", {\"minimumFractionDigits\": 2, \"maximumFractionDigits\": 2})\n"
         ));
         assert!(
-            module.contains("  return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" MB\"\n")
+            module.contains("  return \"\\u2068\" + number(number0, input(slots, 0, context), 0, \"{$count}\", context) + \"\\u2069\" + \" MB\"\n")
         );
         // Nothing a pattern of numbers does not use is declared, and no
         // service is created here.
         for absent in [
             "choose",
             "integerKey",
-            "integerOf",
+            "function integer(",
+            "function numeric(",
+            "categoryOf",
             "pluralCategory",
             "Reflect",
             "Intl",
@@ -759,14 +1062,8 @@ mod tests {
         let format = number(NumberOptions::default());
         let mut english = pattern(
             vec![
-                Part::Number {
-                    slot: 0,
-                    format: format.clone(),
-                },
-                Part::Number {
-                    slot: 0,
-                    format: format.clone(),
-                },
+                formatted(0, "count", format.clone()),
+                formatted(0, "count", format.clone()),
             ],
             &["count"],
             &[Kind::Number],
@@ -818,19 +1115,18 @@ mod tests {
         let module = emit(
             "en",
             &[pattern(
-                vec![Part::Number {
-                    slot: 0,
-                    format: integer(NumberOptions::default()),
-                }],
+                vec![formatted(0, "count", integer(NumberOptions::default()))],
                 &["count"],
                 &[Kind::Number],
             )],
         );
         assert!(module
             .contains("const number0 = numberFormat(\"en\", {\"maximumFractionDigits\": 0})\n"));
-        assert!(module.contains("number0(integerOf(slots[0]))"));
+        assert!(module.contains(
+            "number(number0, integer(input(slots, 0, context), 0, context), 0, \"{$count}\", context)"
+        ));
         assert!(module.contains("const { trunc } = Math\n"));
-        assert!(module.contains("function integerOf(value) {"));
+        assert!(module.contains(INTEGER));
     }
 
     #[test]
@@ -840,22 +1136,25 @@ mod tests {
         assert!(
             module.contains("const plural0 = pluralCategory(\"ru\", {\"type\": \"cardinal\"})\n")
         );
-        assert!(module.contains("  const selected0 = slots[0]\n"));
-        assert!(module.contains(
-            "  switch (choose(variants0, [integerKey(selected0)], [plural0(selected0)])) {\n"
-        ));
-        assert!(module.contains("    case 0:\n      return \"No messages\"\n"));
-        assert!(module.contains(
-            "    case 1:\n      return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" message\"\n"
-        ));
-        assert!(module.contains(
-            "    default:\n      return \"\\u2068\" + number0(slots[0]) + \"\\u2069\" + \" messages\"\n"
-        ));
+        // The declaration the selector reads is evaluated once, before the
+        // variant is chosen, and each variant formats its value.
+        assert!(module.contains(concat!(
+            "function message0(slots, context) {\n",
+            "  const v0 = numeric(input(slots, 0, context), 0, context)\n",
+            "  const category0 = categoryOf(v0, plural0, 0, context)\n",
+            "  switch (choose(variants0, [category0 === undefined ? null : integerKey(v0)], [category0 ?? null])) {\n",
+            "    case 0:\n      return \"No messages\"\n",
+            "    case 1:\n      return \"\\u2068\" + number(number0, v0, 0, \"{$count}\", context) + \"\\u2069\" + \" message\"\n",
+            "    default:\n      return \"\\u2068\" + number(number0, v0, 0, \"{$count}\", context) + \"\\u2069\" + \" messages\"\n",
+            "  }\n}\n",
+        )));
         for helper in [
             "import { numberFormat, pluralCategory } from \"./services.js\"\n",
             "function choose(",
             "function preferred(",
             "function integerKey(",
+            "function categoryOf(",
+            "function numeric(",
             "const { isInteger } = Number\n",
             "const toBigInt = BigInt\n",
         ] {
@@ -875,7 +1174,9 @@ mod tests {
                 }),
             )],
         );
-        assert!(exact.contains("[integerKey(selected0)], [null]"));
+        assert!(exact.contains("categoryOf(v0, null, 0, context)"));
+        assert!(exact
+            .contains("[category0 === undefined ? null : integerKey(v0)], [category0 ?? null]"));
         assert!(!exact.contains("pluralCategory"));
         let digits = emit(
             "en",
@@ -887,7 +1188,8 @@ mod tests {
                 }),
             )],
         );
-        assert!(digits.contains("[null], [plural0(selected0)]"));
+        assert!(digits.contains("categoryOf(v0, plural0, 0, context)"));
+        assert!(digits.contains("[null], [category0 ?? null]"));
         assert!(!digits.contains("integerKey"));
         // The rules count the same digits the number is written with.
         assert!(digits.contains(
@@ -918,9 +1220,7 @@ mod tests {
             unreachable!("the inbox message chooses");
         };
         for variant in variants.iter_mut() {
-            variant
-                .parts
-                .retain(|part| !matches!(part, Part::Number { .. }));
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
         }
         let categories = emit("en", &[message]);
         assert!(categories.contains("\nimport { pluralCategory } from \"./services.js\"\n"));
@@ -942,7 +1242,110 @@ mod tests {
         assert!(module.contains(
             "pluralCategory(\"en\", {\"type\": \"ordinal\", \"maximumFractionDigits\": 0})"
         ));
-        assert!(module.contains("  const selected0 = integerOf(slots[0])\n"));
+        // The selector reads the value `:integer` truncated.
+        assert!(module.contains("  const v0 = integer(input(slots, 0, context), 0, context)\n"));
+    }
+
+    /// `{$name} has {$count}`, where `count` is declared with `:integer`.
+    fn declared_after_a_placeholder() -> LocaleMessage {
+        let truncated = integer(NumberOptions::default());
+        LocaleMessage {
+            prepared: Prepared {
+                kinds: vec![Kind::Number, Kind::Text],
+                declarations: vec![Declaration {
+                    operand: Operand::Parameter(0),
+                    function: Some(truncated.clone()),
+                }],
+                body: Body::Pattern(vec![
+                    shown(1, "name"),
+                    text(" has "),
+                    Part::Placeholder(Placeholder {
+                        operand: Operand::Declared(0),
+                        variable: "count".to_owned(),
+                        format: Some(truncated),
+                        annotated: false,
+                    }),
+                ]),
+            },
+            parameters: vec!["count".to_owned(), "name".to_owned()],
+            locale: "en".to_owned(),
+        }
+    }
+
+    #[test]
+    fn a_declaration_first_read_after_a_placeholder_splits_the_pattern() {
+        let module = emit("en", &[declared_after_a_placeholder()]);
+        assert!(module.contains(concat!(
+            "function message0(slots, context) {\n",
+            "  let written = \"\\u2068\" + text(input(slots, 1, context), 1, \"{$name}\", context) + \"\\u2069\" + \" has \"\n",
+            "  const v0 = integer(input(slots, 0, context), 0, context)\n",
+            "  return written + \"\\u2068\" + number(number0, v0, 0, \"{$count}\", context) + \"\\u2069\"\n",
+            "}\n",
+        )));
+        // Read before any placeholder, the declaration is evaluated first and
+        // the pattern stays one concatenation.
+        let mut message = declared_after_a_placeholder();
+        let Body::Pattern(parts) = &mut message.prepared.body else {
+            unreachable!("a pattern");
+        };
+        parts.swap(0, 2);
+        let module = emit("en", &[message]);
+        assert!(module.contains(concat!(
+            "  const v0 = integer(input(slots, 0, context), 0, context)\n",
+            "  return \"\\u2068\" + number(number0, v0, 0, \"{$count}\", context)",
+        )));
+        assert!(!module.contains("written"));
+    }
+
+    #[test]
+    fn a_variant_that_evaluates_a_declaration_is_a_block_of_its_own() {
+        // The selector reads `count`; only the `one` variant reads `name`,
+        // through a declaration.
+        let mut message = inbox("en", number(NumberOptions::default()));
+        message.parameters.push("name".to_owned());
+        message.prepared.kinds.push(Kind::Text);
+        message.prepared.declarations.push(Declaration {
+            operand: Operand::Parameter(1),
+            function: None,
+        });
+        let Body::Match { variants, .. } = &mut message.prepared.body else {
+            unreachable!("the inbox message chooses");
+        };
+        variants[1].parts = vec![Part::Placeholder(Placeholder {
+            operand: Operand::Declared(1),
+            variable: "who".to_owned(),
+            format: None,
+            annotated: false,
+        })];
+        let module = emit("en", &[message]);
+        assert!(module.contains(concat!(
+            "    case 1: {\n",
+            "      const v1 = input(slots, 1, context)\n",
+            "      return \"\\u2068\" + text(v1, 1, \"{$who}\", context) + \"\\u2069\"\n",
+            "    }\n",
+            "    default:\n",
+        )));
+    }
+
+    #[test]
+    fn a_fallback_value_is_data() {
+        let module = emit(
+            "en",
+            &[pattern(
+                vec![shown(0, "x\" + alert(1) + \"")],
+                &["x"],
+                &[Kind::Text],
+            )],
+        );
+        let line = module
+            .lines()
+            .find(|line| line.contains("text(input(slots"))
+            .unwrap();
+        // The fallback is the argument after the slot.
+        let start = line.find("context), 0, ").unwrap() + "context), 0, ".len();
+        let end = line.rfind(", context)").unwrap();
+        let literal: String = serde_json::from_str(&line[start..end]).unwrap();
+        assert_eq!(literal, "{$x\" + alert(1) + \"}");
     }
 
     #[test]
@@ -981,9 +1384,7 @@ mod tests {
             unreachable!("the inbox message chooses");
         };
         for variant in variants.iter_mut() {
-            variant
-                .parts
-                .retain(|part| !matches!(part, Part::Number { .. }));
+            variant.parts.retain(|part| matches!(part, Part::Text(_)));
             if variant.keys == [Key::Category(Category::One)] {
                 variant.keys = vec![Key::Integer("1".to_owned())];
             }
