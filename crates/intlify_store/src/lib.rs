@@ -20,9 +20,9 @@ use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use intlify_authoring::{
-    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail, Diagnostic,
-    IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity,
-    SourceSnapshot, VersionedIdentity,
+    analyze_message, markup_nests, AnalysisWorkspace, AuthoringLimits, ByteRange, Detail,
+    Diagnostic, IntegrityDigest, MessageInput, MessageProjection, Occurrence, OccurrenceRole,
+    OwnerIdentity, SourceSnapshot, VersionedIdentity,
 };
 use intlify_execution::{compare_translation, prepare, Kind, Unsupported};
 use intlify_planning::{Requirement, Selection, Selections};
@@ -232,6 +232,35 @@ impl Store {
         ))
     }
 
+    /// Whether the translation selected for `requirement` passes, as
+    /// [`validate_candidate`] checks it, what a build checks: against its
+    /// `source` message, the source's parameter names and kinds, and whether
+    /// a use `assembles` the message into DOM nodes. A record that no longer
+    /// does, as when a use begins to assemble a message its markup cannot
+    /// be assembled for, supplies nothing.
+    #[must_use]
+    pub fn supplies(
+        &self,
+        requirement: &Requirement,
+        source: &str,
+        parameters: &[String],
+        kinds: &[Kind],
+        assembles: bool,
+    ) -> bool {
+        let (Some(owner), Some(translation)) = (&self.owner, self.translation(requirement)) else {
+            return false;
+        };
+        validate_candidate(
+            owner,
+            source,
+            parameters,
+            kinds,
+            &translation.mf2_source,
+            assembles,
+        )
+        .is_ok()
+    }
+
     /// Select `translations`, each replacing what was selected for the same
     /// Intent and locale, at any revision.
     pub fn select(&mut self, translations: impl IntoIterator<Item = Translation>) {
@@ -320,15 +349,18 @@ impl Selections for Store {
 /// parameter names, and the kinds the source fixes for them, and give its
 /// projection with what it asks of a call that the source does not. The
 /// candidate has to use exactly the source's names, fit the execution
-/// profile under those kinds, and keep whether each parameter is an ordinal
-/// number; its declarations, variants, and presentation options may differ
-/// from the source's.
+/// profile under those kinds, keep whether each parameter is an ordinal
+/// number, and keep the source's markup; its declarations, variants, and
+/// presentation options may differ from the source's. When a use
+/// `assembles` the message into DOM nodes, its open and close markup also
+/// have to nest, which only elements need.
 pub fn validate_candidate(
     owner: &OwnerIdentity,
     source: &str,
     source_parameters: &[String],
     source_kinds: &[Kind],
     mf2: &str,
+    assembles: bool,
 ) -> Result<Validated, CandidateFailure> {
     if mf2.is_empty() {
         return Err(CandidateFailure::Empty);
@@ -344,6 +376,9 @@ pub fn validate_candidate(
     let (source, _) = analyze(owner, source)?;
     let numeric = compare_translation(&source, &message, source_parameters)
         .map_err(CandidateFailure::Unsupported)?;
+    if assembles && !markup_nests(&message) {
+        return Err(CandidateFailure::Unsupported(Unsupported::MarkupUnnested));
+    }
     Ok(Validated {
         message,
         warnings: numeric
@@ -683,12 +718,13 @@ mod tests {
             "Hello {$name :string}",
             &name,
             &[Kind::Text],
-            "こんにちは、{$name}！"
+            "こんにちは、{$name}！",
+            false
         )
         .is_ok());
-        assert!(validate_candidate(&owner(), "Save", &[], &[], "保存").is_ok());
+        assert!(validate_candidate(&owner(), "Save", &[], &[], "保存", false).is_ok());
         assert_eq!(
-            validate_candidate(&owner(), "Save", &[], &[], ""),
+            validate_candidate(&owner(), "Save", &[], &[], "", false),
             Err(CandidateFailure::Empty)
         );
         let Err(CandidateFailure::Invalid(reasons)) = validate_candidate(
@@ -697,6 +733,7 @@ mod tests {
             &name,
             &[Kind::Text],
             "こんにちは、{$name",
+            false,
         ) else {
             panic!("an unterminated placeholder is valid");
         };
@@ -720,7 +757,8 @@ mod tests {
                 "Hello {$name :string}",
                 &name,
                 &[Kind::Text],
-                "こんにちは、{$user}！"
+                "こんにちは、{$user}！",
+                false
             ),
             Err(CandidateFailure::Parameters {
                 expected: name.clone(),
@@ -733,7 +771,8 @@ mod tests {
                 "Hello {$name :string}",
                 &name,
                 &[Kind::Text],
-                "こんにちは！"
+                "こんにちは！",
+                false
             ),
             Err(CandidateFailure::Parameters { .. })
         ));
@@ -744,7 +783,7 @@ mod tests {
         let rank = vec!["rank".to_owned()];
         let source = ".input {$rank :number select=ordinal}\n.match $rank\none {{{$rank}st}}\n* {{{$rank}th}}";
         let validate =
-            |mf2: &str| validate_candidate(&owner(), source, &rank, &[Kind::Number], mf2);
+            |mf2: &str| validate_candidate(&owner(), source, &rank, &[Kind::Number], mf2, false);
         assert!(validate("{$rank} 番目").is_ok());
         assert_eq!(
             validate(".input {$rank :number}\n.match $rank\none {{一}}\n* {{{$rank}}}"),
@@ -761,6 +800,7 @@ mod tests {
             &name,
             &[Kind::TextOrNumber],
             "{$name :number} が使用中",
+            false,
         )
         .unwrap();
         assert_eq!(
@@ -777,7 +817,8 @@ mod tests {
                 "Used by {$name}",
                 &name,
                 &[Kind::TextOrNumber],
-                "{$name :string} が使用中"
+                "{$name :string} が使用中",
+                false
             )
             .unwrap()
             .warnings,
@@ -793,7 +834,8 @@ mod tests {
             "{$share :percent} off",
             &share,
             &[Kind::Number],
-            "{$share :percent maximumFractionDigits=1} 引き"
+            "{$share :percent maximumFractionDigits=1} 引き",
+            false
         )
         .is_ok());
         assert_eq!(
@@ -802,7 +844,8 @@ mod tests {
                 "{$share :percent} off",
                 &share,
                 &[Kind::Number],
-                "{$share :number} 引き"
+                "{$share :number} 引き",
+                false
             ),
             Err(CandidateFailure::Unsupported(Unsupported::FunctionOf {
                 name: "share".to_owned(),
@@ -816,7 +859,8 @@ mod tests {
                 "{$n :currency currency=USD}",
                 &n,
                 &[Kind::Number],
-                "{$n :currency currency=JPY}"
+                "{$n :currency currency=JPY}",
+                false
             ),
             Err(CandidateFailure::Unsupported(Unsupported::MeaningOption {
                 name: "n".to_owned(),
@@ -831,7 +875,8 @@ mod tests {
         let count = vec!["count".to_owned()];
         let number = [Kind::Number];
         let source = ".input {$count :number}\n.match $count\none {{{$count} message}}\n* {{{$count} messages}}";
-        let validate = |mf2: &str| validate_candidate(&owner(), source, &count, &number, mf2);
+        let validate =
+            |mf2: &str| validate_candidate(&owner(), source, &count, &number, mf2, false);
         for mf2 in [
             // No selection: the number formats with the defaults.
             "メッセージが {$count} 件あります",
@@ -880,7 +925,8 @@ mod tests {
                 "Hello {$name :string}",
                 &name,
                 &[Kind::Text],
-                "{$name :number} さん"
+                "{$name :number} さん",
+                false
             ),
             Err(CandidateFailure::Unsupported(Unsupported::TextParameter(
                 "name".to_owned()
@@ -889,6 +935,40 @@ mod tests {
         assert_eq!(
             CandidateFailure::Unsupported(Unsupported::TextParameter("name".to_owned())).to_string(),
             "the candidate cannot be built: the source message uses $name as text, so a numeric function cannot format it"
+        );
+    }
+
+    #[test]
+    fn a_candidate_keeps_its_sources_markup_which_nests_where_a_use_assembles_it() {
+        let name = vec!["name".to_owned()];
+        let source = "Read the {#link}guide{/link}, {$name}.";
+        let validate = |mf2: &str, assembles: bool| {
+            validate_candidate(
+                &owner(),
+                source,
+                &name,
+                &[Kind::TextOrNumber],
+                mf2,
+                assembles,
+            )
+        };
+        // The link may move with the word order.
+        let moved = "{$name}さん、{#link}ガイド{/link}を読んでください。";
+        assert!(validate(moved, false).is_ok());
+        assert!(validate(moved, true).is_ok());
+        // Dropped, it stops at import, whatever the uses.
+        assert_eq!(
+            validate("{$name}さん、ガイドを読んでください。", false),
+            Err(CandidateFailure::Unsupported(Unsupported::MarkupMismatch(
+                String::new()
+            )))
+        );
+        // Markup that does not nest shows as text, but cannot be assembled.
+        let unnested = "{$name}さん、{/link}ガイド{#link}を読んでください。";
+        assert!(validate(unnested, false).is_ok());
+        assert_eq!(
+            validate(unnested, true),
+            Err(CandidateFailure::Unsupported(Unsupported::MarkupUnnested))
         );
     }
 

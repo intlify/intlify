@@ -360,7 +360,9 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
         scope,
     } = compile_project(config, &BTreeMap::new())?;
     let places = Places::new(&units);
-    let intents = intents_in_id_order(&scope, analysis.inventory.inventory())?;
+    let inventory = analysis.inventory.inventory();
+    let outputs = outputs_by_declaration(inventory);
+    let intents = intents_in_id_order(&scope, inventory)?;
     intents
         .iter()
         .map(|(intent, declaration)| {
@@ -392,6 +394,9 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
                     .map(|usage| usage.value.as_str().to_owned()),
                 place: place.location(),
                 text: place.text,
+                assembled: outputs
+                    .get(declaration.occurrence())
+                    .is_some_and(|outputs| outputs.parts),
             })
         })
         .collect()

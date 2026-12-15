@@ -21,15 +21,15 @@
 //! the file never associates an entry with an item; a rejection names an
 //! item or entry by where its message is declared.
 
-use std::collections::{btree_map, BTreeMap};
+use std::collections::{btree_map, BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::OwnerIdentity;
-use intlify_execution::{prepare, Kind};
-use intlify_planning::{Requirement, Selections};
+use intlify_execution::Kind;
+use intlify_planning::Requirement;
 use intlify_store::{
     replace_file, validate_candidate, CandidateFailure, CandidateWarning, Store, Translation,
 };
@@ -65,6 +65,9 @@ pub struct SourceMessage {
     pub place: String,
     /// The declaration's source text, shortened.
     pub text: String,
+    /// Whether a use assembles it into DOM nodes, so the open and close
+    /// markup of a translation have to nest.
+    pub assembled: bool,
 }
 
 /// One work item, as the request file carries it.
@@ -315,9 +318,11 @@ impl fmt::Display for SyncFailure {
 /// the source's without a translation selected for exactly it, in Intent ID
 /// and locale order.
 ///
-/// A translation counts only as a build would link it: a record that no
-/// longer validates, or whose parameter names are not the message's, leaves
-/// the message to translate again.
+/// A translation counts only as a build would link and check it: a record
+/// that no longer validates, whose parameter names are not the message's,
+/// that a build would refuse against the source message, or whose markup
+/// does not nest where a use now assembles the message, leaves the message
+/// to translate again.
 pub fn derive_work_set(
     messages: &[SourceMessage],
     requested: &[String],
@@ -332,10 +337,13 @@ pub fn derive_work_set(
                 revision: message.revision.clone(),
                 locale: locale.clone(),
             };
-            let linked = store.selected(&requirement).is_some_and(|selection| {
-                selection.parameters == message.parameters
-                    && prepare(&selection.message, &message.parameters, &message.kinds).is_ok()
-            });
+            let linked = store.supplies(
+                &requirement,
+                &message.mf2_source,
+                &message.parameters,
+                &message.kinds,
+                message.assembled,
+            );
             if !linked {
                 items.push(WorkItem {
                     intent_id: message.intent_id.clone(),
@@ -451,11 +459,14 @@ pub struct Answer {
 
 /// Answer the current work set from filled entries. Every item needs the
 /// entry with exactly its key and a valid candidate, and every entry has to
-/// answer an item; otherwise nothing is returned to select.
+/// answer an item; otherwise nothing is returned to select. A candidate for
+/// a message in `assembled`, the Intent IDs of the messages a current use
+/// assembles into DOM nodes, also has to nest its open and close markup.
 pub fn answer(
     owner: &OwnerIdentity,
     current: &[WorkItem],
     filled: &[WorkItem],
+    assembled: &BTreeSet<String>,
 ) -> Result<Answer, SyncFailure> {
     let mut entries: BTreeMap<Requirement, &WorkItem> = BTreeMap::new();
     let mut rejections = Vec::new();
@@ -483,6 +494,7 @@ pub fn answer(
                     &item.names(),
                     &item.kinds(),
                     &entry.candidate,
+                    assembled.contains(&item.intent_id),
                 ) {
                     Ok(validated) => {
                         warnings.extend(
@@ -521,6 +533,7 @@ pub fn answer(
 #[cfg(test)]
 mod tests {
     use intlify_authoring::OwnerKind;
+    use intlify_execution::Unsupported;
 
     use super::*;
 
@@ -539,6 +552,7 @@ mod tests {
             usage: None,
             place: format!("src/{id}.ts:2:9"),
             text: format!("'{id}'"),
+            assembled: false,
         }
     }
 
@@ -635,7 +649,7 @@ mod tests {
         // Filled again, both items are answered.
         let answers = filled(&items, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         assert_eq!(
-            answer(&owner(), &items, &answers)
+            answer(&owner(), &items, &answers, &BTreeSet::new())
                 .unwrap()
                 .translations
                 .len(),
@@ -658,10 +672,73 @@ mod tests {
     }
 
     #[test]
+    fn a_record_a_build_would_refuse_against_its_source_is_work_again() {
+        let mut counted = message(
+            "c",
+            ".input {$count :number select=ordinal}\n.match $count\none {{{$count}st}}\n* {{{$count}th}}",
+            &["count"],
+        );
+        counted.kinds = vec![Kind::Number];
+        let mut store = Store::new(&owner());
+        // The record selects by plural categories where the source selects
+        // by ordinal ones, which the build refuses.
+        store.select([Translation {
+            intent_id: "c".to_owned(),
+            intent_revision: "rev-c".to_owned(),
+            definition_locale: "ja".to_owned(),
+            mf2_source: ".input {$count :number}\n.match $count\n* {{{$count} 番目}}".to_owned(),
+        }]);
+        let items = derive_work_set(&[counted], &locales(), "en", &store);
+        assert_eq!(items.len(), 1);
+    }
+
+    #[test]
+    fn a_record_whose_markup_a_use_now_assembles_without_nesting_is_work_again() {
+        let mut help = message("h", "Read the {#link}guide{/link}.", &[]);
+        let mut store = Store::new(&owner());
+        store.select([Translation {
+            intent_id: "h".to_owned(),
+            intent_revision: "rev-h".to_owned(),
+            definition_locale: "ja".to_owned(),
+            mf2_source: "{/link}ガイド{#link}を読んでください。".to_owned(),
+        }]);
+        // Formatted to text only, the markup shows nothing, and the record
+        // supplies the message.
+        assert!(derive_work_set(&[help.clone()], &locales(), "en", &store).is_empty());
+        // Once a use assembles the message, its revision unchanged, the
+        // record cannot be assembled and the message is listed again.
+        help.assembled = true;
+        let items = derive_work_set(&[help], &locales(), "en", &store);
+        assert_eq!(items.len(), 1);
+        // An import checks a candidate against the uses the sources have.
+        let answers = filled(&items, &[("h", "{/link}ガイド{#link}を読んでください。")]);
+        let assembled = BTreeSet::from(["h".to_owned()]);
+        let Err(SyncFailure::Rejected(rejections)) = answer(&owner(), &items, &answers, &assembled)
+        else {
+            panic!("rejected");
+        };
+        assert!(
+            matches!(
+                rejections.as_slice(),
+                [Rejection::Invalid(
+                    _,
+                    CandidateFailure::Unsupported(Unsupported::MarkupUnnested)
+                )]
+            ),
+            "{rejections:?}"
+        );
+        assert!(answer(&owner(), &items, &answers, &BTreeSet::new()).is_ok());
+        let answers = filled(&items, &[("h", "{#link}ガイド{/link}を読んでください。")]);
+        assert!(answer(&owner(), &items, &answers, &assembled).is_ok());
+    }
+
+    #[test]
     fn a_candidate_that_formats_a_text_parameter_as_a_number_is_rejected() {
         let items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         let answers = filled(&items, &[("a", "保存"), ("b", "{$name :number} さん")]);
-        let Err(SyncFailure::Rejected(rejections)) = answer(&owner(), &items, &answers) else {
+        let Err(SyncFailure::Rejected(rejections)) =
+            answer(&owner(), &items, &answers, &BTreeSet::new())
+        else {
             panic!("rejected");
         };
         assert!(
@@ -686,7 +763,7 @@ mod tests {
             )],
         );
         assert_eq!(
-            answer(&owner(), &items, &answers)
+            answer(&owner(), &items, &answers, &BTreeSet::new())
                 .unwrap()
                 .translations
                 .len(),
@@ -700,7 +777,7 @@ mod tests {
         used.kinds = vec![Kind::TextOrNumber];
         let items = derive_work_set(&[used], &locales(), "en", &Store::new(&owner()));
         let answers = filled(&items, &[("d", "{$name :number} が使用中")]);
-        let answered = answer(&owner(), &items, &answers).unwrap();
+        let answered = answer(&owner(), &items, &answers, &BTreeSet::new()).unwrap();
         assert_eq!(answered.translations.len(), 1);
         assert_eq!(
             answered.warnings,
@@ -728,7 +805,9 @@ mod tests {
         let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut reversed = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         reversed.reverse();
-        let translations = answer(&owner(), &current, &reversed).unwrap().translations;
+        let translations = answer(&owner(), &current, &reversed, &BTreeSet::new())
+            .unwrap()
+            .translations;
         assert_eq!(translations.len(), 2);
         assert_eq!(translations[0].intent_id, "a");
         assert_eq!(translations[0].mf2_source, "保存");
@@ -738,7 +817,13 @@ mod tests {
     fn a_missing_unsolicited_or_invalid_answer_rejects_them_all() {
         let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         // An empty candidate.
-        let rejected = answer(&owner(), &current, &filled(&current, &[("a", "保存")])).unwrap_err();
+        let rejected = answer(
+            &owner(),
+            &current,
+            &filled(&current, &[("a", "保存")]),
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
         assert!(
             matches!(&rejected, SyncFailure::Rejected(r) if matches!(r.as_slice(), [Rejection::Invalid(_, CandidateFailure::Empty)]))
         );
@@ -747,6 +832,7 @@ mod tests {
             &owner(),
             &current,
             &filled(&current, &[("a", "保存"), ("b", "こんにちは、{$user}！")]),
+            &BTreeSet::new(),
         )
         .unwrap_err();
         assert!(
@@ -755,7 +841,8 @@ mod tests {
         // An item without an entry, and an entry for an older revision.
         let mut stale = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         stale[1].intent_revision = "rev-old".to_owned();
-        let SyncFailure::Rejected(rejections) = answer(&owner(), &current, &stale).unwrap_err()
+        let SyncFailure::Rejected(rejections) =
+            answer(&owner(), &current, &stale, &BTreeSet::new()).unwrap_err()
         else {
             panic!("rejected");
         };
@@ -769,7 +856,7 @@ mod tests {
         // The same key twice.
         let mut twice = filled(&current, &[("a", "保存"), ("b", "こんにちは、{$name}！")]);
         twice.push(twice[0].clone());
-        assert!(answer(&owner(), &current, &twice).is_err());
+        assert!(answer(&owner(), &current, &twice, &BTreeSet::new()).is_err());
         assert!(rejected
             .to_string()
             .starts_with("1 problem(s) in the filled work set"));
@@ -783,7 +870,8 @@ mod tests {
         later.place = "src/a.ts:7:9".to_owned();
         later.candidate = String::new();
         twice.push(later);
-        let SyncFailure::Rejected(rejections) = answer(&owner(), &current, &twice).unwrap_err()
+        let SyncFailure::Rejected(rejections) =
+            answer(&owner(), &current, &twice, &BTreeSet::new()).unwrap_err()
         else {
             panic!("rejected");
         };
@@ -797,7 +885,8 @@ mod tests {
         let current = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
         let mut answers = filled(&current, &[("b", "こんにちは、{$name}！")]);
         answers[0].place = "src/elsewhere.ts:1:1".to_owned();
-        let SyncFailure::Rejected(rejections) = answer(&owner(), &current, &answers).unwrap_err()
+        let SyncFailure::Rejected(rejections) =
+            answer(&owner(), &current, &answers, &BTreeSet::new()).unwrap_err()
         else {
             panic!("rejected");
         };

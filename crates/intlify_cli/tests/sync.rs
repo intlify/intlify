@@ -456,3 +456,68 @@ fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
         update.stderr
     );
 }
+
+/// A sentence whose link the page assembles into DOM nodes is listed like
+/// any other. A translation that drops the link is refused at import, as is
+/// one whose link does not nest, which only an assembled message needs;
+/// one that moves the link with the word order is imported.
+#[test]
+fn a_translation_that_drops_or_unnests_a_link_is_refused() {
+    let dir = example_project();
+    let path = dir.path().join("src/search.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    let last = "  logo.alt = 'Intlify logo'\n";
+    assert!(text.contains(last));
+    let assembled = text.replacen(
+        last,
+        &format!(
+            "{last}  const link = () => document.createElement('a')\n  document.body.append(intentNodes('Read the {{#link}}guide{{/link}}.', {{ link }}))\n"
+        ),
+        1,
+    );
+    let assembled = format!("import {{ intentNodes }} from 'intlify/dom'\n{assembled}");
+    fs::write(&path, assembled).unwrap();
+    let update = intlify(dir.path(), &["identity", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let set = work_set(dir.path());
+    let listed: Vec<&str> = set["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["source"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "Read the {#link}guide{/link}.",
+            "Read the {#link}guide{/link}."
+        ]
+    );
+
+    let import_with = |candidate: &str| {
+        fill_work_set(dir.path(), |_, _| candidate.to_owned());
+        intlify(dir.path(), &["import"])
+    };
+    let dropped = import_with("ガイドを読んでください。");
+    assert_eq!(dropped.exit_code, 1);
+    assert!(
+        dropped.stderr.contains(
+            "a variant has no markup, while every variant of the source message has some"
+        ),
+        "{}",
+        dropped.stderr
+    );
+    let unnested = import_with("{/link}ガイド{#link}を読んでください。");
+    assert_eq!(unnested.exit_code, 1);
+    assert!(
+        unnested
+            .stderr
+            .contains("the open and close markup of a variant do not nest"),
+        "{}",
+        unnested.stderr
+    );
+    let moved = import_with("{#link}ガイド{/link}を読んでください。");
+    assert_eq!(moved.exit_code, 0, "{}", moved.stderr);
+}
