@@ -8,6 +8,38 @@
  */
 declare module 'virtual:intlify/locales' {
   /**
+   * A call's value as a generated function takes it.
+   */
+  type Slot =
+    | string
+    | number
+    | { readonly value: number; readonly currency: string }
+    | {
+        readonly kind: 0 | 1 | 2 | 3
+        readonly ms: number
+        readonly zone: string | undefined
+      }
+    | null
+    | undefined
+
+  /**
+   * What a generated function records value failures through and reads the
+   * time zone from.
+   */
+  type Context = {
+    readonly fail: (
+      type:
+        | 'unresolved-variable'
+        | 'bad-operand'
+        | 'bad-option'
+        | 'bad-selector'
+        | 'unsupported-operation',
+      slot: number
+    ) => void
+    readonly timeZone: string
+  }
+
+  /**
    * The generated module of one locale.
    */
   export interface LocaleModule {
@@ -24,38 +56,37 @@ declare module 'virtual:intlify/locales' {
       | 'date-time'
     )[])[]
     /**
-     * Each message's formatting function, in handle order: it takes the
-     * call's values in slot order, an amount as its number and currency
-     * code and a date or a time as its kind, milliseconds, and time zone,
-     * and a context it records value failures through and reads the time
-     * zone from.
+     * Each message's text function, in handle order, or `null` for a
+     * message no use formats to text: it takes the call's values in slot
+     * order, an amount as its number and currency code and a date or a
+     * time as its kind, milliseconds, and time zone, and a context it
+     * records value failures through and reads the time zone from.
      */
-    readonly messages: readonly ((
-      slots: readonly (
-        | string
-        | number
-        | { readonly value: number; readonly currency: string }
-        | {
-            readonly kind: 0 | 1 | 2 | 3
-            readonly ms: number
-            readonly zone: string | undefined
-          }
-        | null
-        | undefined
-      )[],
-      context: {
-        readonly fail: (
-          type:
-            | 'unresolved-variable'
-            | 'bad-operand'
-            | 'bad-option'
-            | 'bad-selector'
-            | 'unsupported-operation',
-          slot: number
-        ) => void
-        readonly timeZone: string
-      }
-    ) => string)[]
+    readonly messages: readonly (((slots: readonly Slot[], context: Context) => string) | null)[]
+    /**
+     * Each message's parts function, in handle order, or `null` for a
+     * message no use assembles into DOM nodes; absent when no use
+     * assembles any. It takes what a text function takes, and returns the
+     * parts: a string for each text run and each value, and for each
+     * markup its form (`0` open, `1` close, `2` standalone), its name, and
+     * its options, if any, as each name followed by its value, `undefined`
+     * for one whose value failed.
+     */
+    readonly parts?: readonly (
+      | ((
+          slots: readonly Slot[],
+          context: Context
+        ) => readonly (
+          | string
+          | readonly [0 | 1 | 2, string, (readonly (string | number | undefined)[])?]
+        )[])
+      | null
+    )[]
+    /**
+     * The markup names of the source of each message a use assembles, or
+     * `null`; absent with `parts`.
+     */
+    readonly markup?: readonly (readonly string[] | null)[]
   }
 
   /**

@@ -528,7 +528,8 @@ jobs:
   # The example application of the experimental Web build. It must build with
   # the intlify Vite integration, and Vitest's browser mode opens its page,
   # served through the same integration, in a real browser. The integration
-  # loads a native binding built here, which no other job needs.
+  # loads a native binding built here, which no other job needs. The same
+  # browser runs the package's tests of assembling DOM nodes.
   e2e:
     runs-on: ubuntu-latest
     name: E2E
@@ -566,6 +567,9 @@ jobs:
       - name: Install browser
         working-directory: examples/web-vanilla-ts
         run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Run the package's DOM tests
+        run: vp run intlify#test:dom
 
       - name: Build the example
         run: vp run web-vanilla-ts#build:app

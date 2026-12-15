@@ -4,8 +4,9 @@
  */
 
 /**
- * The binding a Localizer gives a lowered module, and the checks its
- * `format` runs before it formats.
+ * The binding a Localizer gives a lowered module, the checks its `format`
+ * and `nodes` run before they format, and the assembly of a message's
+ * parts into DOM nodes.
  *
  * @module
  */
@@ -139,6 +140,17 @@ export type FormatContext = {
 }
 
 /**
+ * One part of a message, as a generated parts function gives it: a literal
+ * text run or a formatted or fallback value, with its isolating characters,
+ * as a string; or markup, as its form (`0` open, `1` close, `2`
+ * standalone), its name, and its options, if any, as each name followed by
+ * its value, `undefined` for an option whose value failed.
+ */
+export type MessagePart =
+  | string
+  | readonly [0 | 1 | 2, string, (readonly (string | number | undefined)[])?]
+
+/**
  * What a binding reads of a locale's generated module. Declared here rather
  * than taken from the virtual module, so the bundled declarations of
  * `intlify/runtime` do not import it.
@@ -150,8 +162,27 @@ export type LocaleMessages = {
   readonly parameters: readonly (readonly string[])[]
   /** The kind of each of those parameters. */
   readonly kinds: readonly (readonly ParameterKind[])[]
-  /** Each message's formatting function, in handle order. */
-  readonly messages: readonly ((slots: readonly SlotValue[], context: FormatContext) => string)[]
+  /**
+   * Each message's text function, in handle order, or `null` for a message
+   * no use formats to text.
+   */
+  readonly messages: readonly (
+    | ((slots: readonly SlotValue[], context: FormatContext) => string)
+    | null
+  )[]
+  /**
+   * Each message's parts function, in handle order, or `null` for a message
+   * no use assembles into DOM nodes; absent when no use assembles any.
+   */
+  readonly parts?: readonly (
+    | ((slots: readonly SlotValue[], context: FormatContext) => readonly MessagePart[])
+    | null
+  )[]
+  /**
+   * The markup names of each assembled message's source, which a use's
+   * elements are read under, or `null`; absent with `parts`.
+   */
+  readonly markup?: readonly (readonly string[] | null)[]
 }
 
 /**
@@ -169,12 +200,24 @@ export type FailurePolicy = {
 }
 
 /**
- * What a lowered module formats with: a handle for each message, and a
- * `format` that checks each call's values before it formats.
+ * What a lowered module formats with: a handle for each message, a `format`
+ * that checks each call's values before it formats, and a `nodes` that
+ * does the same and assembles the parts into DOM nodes.
  */
 export type Binding = {
   /** Format the message of `handle` for use `use`, with `parameters`. */
   readonly format: (handle: object, use: number, parameters?: unknown) => string
+  /**
+   * Format the message of `handle` for use `use` to parts, with
+   * `parameters`, and assemble them with the functions `elements` gives
+   * for its markup names.
+   */
+  readonly nodes: (
+    handle: object,
+    use: number,
+    elements: unknown,
+    parameters?: unknown
+  ) => DocumentFragment
   /** One handle for each message, in the order the module lists them. */
   readonly handles: readonly object[]
 }
@@ -334,17 +377,89 @@ function temporalReaders(): TemporalReaders | undefined {
   })
 }
 
+/** What assembling nodes uses of the engine's DOM. */
+type DomMethods = {
+  readonly fragment: () => DocumentFragment
+  readonly text: (value: string) => Node
+  readonly append: (parent: Node, child: Node) => void
+  readonly isElement: (value: unknown) => boolean
+}
+
+const dom = domMethods()
+
+/**
+ * The methods of the engine's DOM that assembly uses, taken as the binding
+ * loads, so application code that changes them later cannot change how
+ * nodes are assembled, or `undefined` when the engine has no DOM.
+ *
+ * @returns The methods, or `undefined`.
+ */
+function domMethods(): DomMethods | undefined {
+  const found = globalThis as {
+    readonly document?: unknown
+    readonly Node?: unknown
+    readonly Document?: unknown
+  }
+  const { document: page, Node: node, Document: document } = found
+  if (
+    typeof node !== 'function' ||
+    typeof document !== 'function' ||
+    page === null ||
+    typeof page !== 'object'
+  ) {
+    return undefined
+  }
+  const nodePrototype = (node as { readonly prototype: object }).prototype
+  const documentPrototype = (document as { readonly prototype: object }).prototype
+  const member = (prototype: object, name: string): ((...rest: unknown[]) => unknown) =>
+    getOwnPropertyDescriptor(prototype, name)?.value as (...rest: unknown[]) => unknown
+  // The getter checks that its receiver is a node, of any realm, without
+  // reading anything the value itself defines.
+  // oxlint-disable-next-line typescript/unbound-method
+  const nodeType = getOwnPropertyDescriptor(nodePrototype, 'nodeType')?.get
+  const createFragment = member(documentPrototype, 'createDocumentFragment')
+  const createText = member(documentPrototype, 'createTextNode')
+  const appendChild = member(nodePrototype, 'appendChild')
+  if (
+    nodeType === undefined ||
+    typeof createFragment !== 'function' ||
+    typeof createText !== 'function' ||
+    typeof appendChild !== 'function'
+  ) {
+    return undefined
+  }
+  return freeze({
+    fragment: () => apply(createFragment, page, []) as DocumentFragment,
+    text: (value: string) => apply(createText, page, [value]) as Node,
+    append: (parent: Node, child: Node): void => {
+      apply(appendChild, parent, [child])
+    },
+    isElement: (value: unknown): boolean => {
+      if (value === null || typeof value !== 'object') {
+        return false
+      }
+      try {
+        return apply(nodeType, value, []) === 1
+      } catch {
+        return false
+      }
+    }
+  })
+}
+
 /** A failure a message recorded: its type and the parameter's slot. */
 type Recorded = readonly [MessageErrorType, number]
 
 /**
  * The binding a lowered module formats with in `module`'s locale: one handle
- * per message, which no other binding accepts, and a `format` that checks
- * each call's values against the message's parameter names and kinds first.
- * A call whose parameters do not fit the message throws whatever `policy`
- * says. A value the message cannot take is a value failure of each
- * expression that reads it, which `policy` throws or reports once the
- * message has formatted.
+ * per message, which no other binding accepts, a `format` that checks each
+ * call's values against the message's parameter names and kinds first, and
+ * a `nodes` that checks its elements and values alike and assembles the
+ * message's parts into DOM nodes. A call whose parameters or elements do
+ * not fit the message throws whatever `policy` says. A value the message
+ * cannot take is a value failure of each expression that reads it, which
+ * `policy` throws or reports once the message has formatted, before any
+ * element is created.
  *
  * @param module - The locale's generated module.
  * @param policy - What a call does when a value fails.
@@ -360,7 +475,8 @@ export function bindingFor(
   const handles = freeze(module.messages.map(() => freeze({})))
   const indexes = new WeakMap<object, number>(handles.map((handle, index) => [handle, index]))
   // What the call being formatted records. Formatting runs no code an
-  // application gives it, so no other call starts before this one returns.
+  // application gives it, so no other call starts before this one returns;
+  // assembly calls the application's functions only after it is taken.
   let recorded: Recorded[] | undefined
   const context: FormatContext = freeze({
     fail(type: MessageErrorType, slot: number): void {
@@ -369,19 +485,27 @@ export function bindingFor(
     },
     timeZone
   })
-  const format = (handle: object, use: number, parameters?: unknown): string => {
+  const indexOf = (handle: object, use: number): number => {
     const index = indexes.get(handle)
     if (index === undefined) {
       throw new IntlifyError(`use ${use}: the handle is not one of this Localizer's`)
     }
+    return index
+  }
+  const formatted = <T>(
+    index: number,
+    use: number,
+    parameters: unknown,
+    write: (slots: readonly SlotValue[], context: FormatContext) => T
+  ): T => {
     const names = module.parameters[index]
     const { slots, reasons } = checkValues(names, module.kinds[index], parameters, use)
     recorded = undefined
-    const text = module.messages[index](slots, context)
+    const output = write(slots, context)
     const failures = recorded as Recorded[] | undefined
     recorded = undefined
     if (failures === undefined) {
-      return text
+      return output
     }
     const errors: MessageError[] = []
     for (let at = 0; at < failures.length; at++) {
@@ -402,9 +526,158 @@ export function bindingFor(
     for (let at = 0; at < errors.length; at++) {
       policy.onError(errors[at])
     }
-    return text
+    return output
   }
-  return freeze({ format, handles })
+  const format = (handle: object, use: number, parameters?: unknown): string => {
+    const index = indexOf(handle, use)
+    const write = module.messages[index]
+    if (typeof write !== 'function') {
+      throw new IntlifyError(`use ${use}: the message is not built to be formatted to text`)
+    }
+    return formatted(index, use, parameters, write)
+  }
+  const nodes = (
+    handle: object,
+    use: number,
+    elements: unknown,
+    parameters?: unknown
+  ): DocumentFragment => {
+    const index = indexOf(handle, use)
+    const write = module.parts?.[index]
+    const names = module.markup?.[index]
+    if (typeof write !== 'function' || names === null || names === undefined) {
+      throw new IntlifyError(`use ${use}: the message is not built to be assembled into nodes`)
+    }
+    if (dom === undefined) {
+      throw new IntlifyError(`use ${use}: this platform has no DOM to assemble nodes in`)
+    }
+    const creators = creatorsOf(names, elements, use)
+    return assemble(formatted(index, use, parameters, write), creators, use, dom)
+  }
+  return freeze({ format, nodes, handles })
+}
+
+/** What creates the element of one markup name, with the markup's options. */
+type Create = (options: Readonly<Record<string, string | number>>) => unknown
+
+/**
+ * The functions `elements` gives under `names`, the markup names the build
+ * fixed from the source message, each read as an own data property. A
+ * name a translation writes is never read, so message content never
+ * chooses a property of the application's object.
+ *
+ * @param names - The source message's markup names.
+ * @param elements - The use's elements, as the call gives them.
+ * @param use - The use's number, for the error.
+ * @returns Each function, by markup name.
+ * @throws {IntlifyError} When `elements` is not an object, or a name has no
+ *   function as its own data property.
+ */
+function creatorsOf(
+  names: readonly string[],
+  elements: unknown,
+  use: number
+): ReadonlyMap<string, Create> {
+  if (elements === null || typeof elements !== 'object') {
+    throw new IntlifyError(`use ${use}: the elements are not an object`)
+  }
+  const creators = new Map<string, Create>()
+  for (let at = 0; at < names.length; at++) {
+    const creator: unknown = getOwnPropertyDescriptor(elements, names[at])?.value
+    if (typeof creator !== 'function') {
+      throw new IntlifyError(
+        `use ${use}: the elements give no function for the markup ${names[at]}`
+      )
+    }
+    creators.set(names[at], creator as Create)
+  }
+  return creators
+}
+
+/**
+ * Assemble `parts` into a fragment: each string as a Text node, which
+ * parses nothing, and each open or standalone markup as the element its
+ * function creates with its options, appended after the children the
+ * function gave it. The nodes up to an open markup's close markup, which
+ * the build has checked nest, are appended to its element.
+ *
+ * @param parts - The message's parts.
+ * @param creators - The function of each source markup name.
+ * @param use - The use's number, for the error.
+ * @param methods - The engine's DOM methods.
+ * @returns The fragment.
+ * @throws {IntlifyError} When a function returns something other than an
+ *   element, or an element this call has already placed, or when markup
+ *   is not one the source message names.
+ */
+function assemble(
+  parts: readonly MessagePart[],
+  creators: ReadonlyMap<string, Create>,
+  use: number,
+  methods: DomMethods
+): DocumentFragment {
+  const fragment = methods.fragment()
+  const parents: Node[] = [fragment]
+  const placed = new Set<unknown>()
+  for (let at = 0; at < parts.length; at++) {
+    const part = parts[at]
+    const parent = parents[parents.length - 1]
+    if (typeof part === 'string') {
+      methods.append(parent, methods.text(part))
+      continue
+    }
+    // Read by position, not through the array's iterator.
+    const form = part[0]
+    const name = part[1]
+    if (form === 1) {
+      if (parents.length > 1) {
+        parents.length -= 1
+      }
+      continue
+    }
+    const creator = creators.get(name)
+    if (creator === undefined) {
+      throw new IntlifyError(`use ${use}: the markup ${name} is not one the source message names`)
+    }
+    const element = creator(optionsOf(part[2]))
+    if (!methods.isElement(element)) {
+      throw new IntlifyError(`use ${use}: the function for the markup ${name} returned no element`)
+    }
+    if (placed.has(element)) {
+      throw new IntlifyError(
+        `use ${use}: the function for the markup ${name} returned an element this call already placed`
+      )
+    }
+    placed.add(element)
+    methods.append(parent, element as Node)
+    if (form === 0) {
+      parents[parents.length] = element as Node
+    }
+  }
+  return fragment
+}
+
+/**
+ * The options a markup's function is called with: each option whose value
+ * did not fail, frozen, without a prototype, so a name such as `__proto__`
+ * is an option like any other.
+ *
+ * @param options - Each name followed by its value, if the markup has any.
+ * @returns The options.
+ */
+function optionsOf(
+  options: readonly (string | number | undefined)[] | undefined
+): Readonly<Record<string, string | number>> {
+  const resolved = create(null) as Record<string, string | number>
+  if (options !== undefined) {
+    for (let at = 0; at + 1 < options.length; at += 2) {
+      const value = options[at + 1]
+      if (value !== undefined) {
+        resolved[options[at] as string] = value
+      }
+    }
+  }
+  return freeze(resolved)
 }
 
 /**
