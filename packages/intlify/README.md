@@ -80,6 +80,29 @@ A translation keeps the function its source gives each of these parameters, and 
 
 `:number`, `:percent`, and `:currency` also take `roundingMode`, `roundingPriority`, `trailingZeroDisplay`, and, but for `:percent`, `roundingIncrement`. A rounding increment rounds to one number of fraction digits, so the build stops where it is written with significant digits or two numbers of fraction digits. An engine too old to know an option ignores it instead of refusing it: each call through that format then reports an `unsupported-operation` failure, and the value is written as the engine writes it.
 
+## Dates and times
+
+`:date`, `:time`, and `:datetime` write a date, a time, or both, with the browser's `Intl.DateTimeFormat`:
+
+```ts
+deadline.textContent = intent('Due {$due :date length=long}', { due: '2026-12-24' })
+changed.textContent = intent('Updated {$when :datetime}', { when: new Date() })
+```
+
+A parameter they format takes a `DateTime`: a `Date`, which is an instant; a string as MessageFormat 2 writes a date or a date and time, such as `2026-12-24`, `2026-12-24T09:30:00`, or `2026-12-24T09:30:00+09:00`; or, where the browser has `Temporal`, a `Temporal.Instant`, `ZonedDateTime`, `PlainDateTime`, `PlainDate`, or `PlainTime`. The binding reads each once. A number is not one, since it does not say whether it counts seconds or milliseconds, and neither is a value of a `Temporal` polyfill, which a page passes as a string instead.
+
+An instant is shown in the time zone the expression's `timeZone` names, such as `timeZone=|America/New_York|` or `timeZone=$zone`, or else in the Localizer's. `createLocalizer` takes it as `timeZone`, and without one reads the browser's once, when it creates the Localizer; a time zone `Intl` does not accept fails the creation:
+
+```ts
+const localizer = await createLocalizer({ locale: 'ja', timeZone: 'Asia/Tokyo' })
+```
+
+A value without an offset, such as `2026-12-24` or a `Temporal.PlainDate`, is floating: it reads the same in every time zone, as a due date or a birthday should. Shown with the name of a time zone, under `timeZoneStyle`, it is first placed at that zone's wall-clock time: a time the zone skips moves forward by the skip, and one it repeats takes the earlier instant. `timeZone=input` shows an instant in its own time zone, the offset its string writes or a `ZonedDateTime`'s, and reports a floating value, which has none, as a `bad-operand` failure while showing it in the Localizer's.
+
+The options that shape the text, such as `fields`, `length`, `precision`, and `timeZoneStyle`, take only a literal. `timeZone`, `hour12`, and `calendar` also take a variable, whose value is text: `hour12=$h` takes `'true'` or `'false'`. A literal time zone the build does not know stops the build; one a call gives that the browser does not know is a `bad-option` failure, and the expression is shown in the message's or the Localizer's time zone. A translation keeps the function and the time zone its source gives each date, so it may add the weekday or change the length but not move the moment shown; `intlify import` refuses one that does.
+
+Dates and times need the browser's `Intl.DateTimeFormat` to accept IANA time zone names and offsets such as `+09:00`, and to name a time zone by its offset (`timeZoneName: 'longOffset'`), which placing a floating value uses.
+
 ## When a value fails
 
 A value a message cannot take fails the expressions that read it: `undefined` or `null` for a name the call gives, or a value of another kind, such as a string where the message formats a number. What a call does then is chosen when the Localizer is created:
@@ -99,7 +122,7 @@ const localizer = await createLocalizer({
 - `errors: 'throw'` throws the first failure as a `MessageError`, and the call shows nothing.
 - `errors: 'report'` shows the text with each failed expression as its fallback value, such as `{$count}`, isolated like any value, and chooses the catch-all variant where the message selects on that value. It then gives each failure to `onError`, or, without a handler, writes each distinct failure to the console once.
 
-Without `errors`, the build decides: the dev server, and the tests run on it, throw, and a production build (`vite build`) reports, whatever its mode. Giving `onError` does not change that. A `MessageError` holds the MF2 error type (`unresolved-variable`, `bad-operand`, `bad-selector` or `unsupported-operation`, when the browser's `Intl` cannot create what the message asks for), the parameter, the locale, and the number the build gave the call, never the value. A failure is reported once for each expression that reads the value, so a declaration that fails is reported once, and a value only an unchosen variant reads fails nothing. Parameters that do not fit the message, such as a name it does not take, one it needs left out, or something other than a plain object, throw either way.
+Without `errors`, the build decides: the dev server, and the tests run on it, throw, and a production build (`vite build`) reports, whatever its mode. Giving `onError` does not change that. A `MessageError` holds the MF2 error type (`unresolved-variable`, `bad-operand`, `bad-option`, `bad-selector` or `unsupported-operation`, when the browser's `Intl` cannot create what the message asks for), the parameter, the locale, and the number the build gave the call, never the value. A failure is reported once for each expression that reads the value, so a declaration that fails is reported once, and a value only an unchosen variant reads fails nothing. Parameters that do not fit the message, such as a name it does not take, one it needs left out, or something other than a plain object, throw either way.
 
 ## Text chosen by state
 
