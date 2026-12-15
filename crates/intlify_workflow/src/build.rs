@@ -255,8 +255,8 @@ impl fmt::Display for BuildFailure {
                 "a use cannot be built:\n  {}: ${} takes {} in one message it may show and {} in another; annotate it alike in each",
                 mixed.place,
                 mixed.parameter,
-                taken(mixed.kinds[0]),
-                taken(mixed.kinds[1])
+                mixed.kinds[0].noun(),
+                mixed.kinds[1].noun()
             ),
             Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
@@ -571,18 +571,6 @@ fn message_kinds(
                 .map_err(|reason| outside(places, message, source_locale, reason))
         })
         .collect()
-}
-
-/// What a source message takes for a parameter of `kind`, whichever of
-/// the functions that fix the kind it applies.
-const fn taken(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Text => "text",
-        Kind::Number => "a number",
-        Kind::TextOrNumber => "text or a number",
-        Kind::Amount => "an amount",
-        Kind::DateTime => "a date or a time",
-    }
 }
 
 /// Check that every use choosing among messages can pass the same values

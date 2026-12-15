@@ -35,6 +35,19 @@ impl Kind {
             Self::DateTime => "date-time",
         }
     }
+
+    /// What a source message takes for a parameter of this kind, as a
+    /// failure names it.
+    #[must_use]
+    pub const fn noun(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "a number",
+            Self::TextOrNumber => "text or a number",
+            Self::Amount => "an amount",
+            Self::DateTime => "a date or a time",
+        }
+    }
 }
 
 /// A message the profile admits, ready for a target to generate code from.

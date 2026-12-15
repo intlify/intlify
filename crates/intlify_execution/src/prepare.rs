@@ -53,18 +53,22 @@ pub fn source_kinds(
     reader.message(message)?;
     (0..parameters.len())
         .map(|slot| {
-            match (
-                reader.numbers.contains(&slot),
-                reader.strings.contains(&slot),
-                reader.amounts.contains(&slot),
-                reader.dates.contains(&slot),
-            ) {
-                (false, false, false, false) => Ok(Kind::TextOrNumber),
-                (true, false, false, false) => Ok(Kind::Number),
-                (false, true, false, false) => Ok(Kind::Text),
-                (false, false, true, false) => Ok(Kind::Amount),
-                (false, false, false, true) => Ok(Kind::DateTime),
-                _ => Err(Unsupported::Kinds(parameters[slot].clone())),
+            let kinds: Vec<Kind> = [
+                (&reader.strings, Kind::Text),
+                (&reader.numbers, Kind::Number),
+                (&reader.amounts, Kind::Amount),
+                (&reader.dates, Kind::DateTime),
+            ]
+            .into_iter()
+            .filter_map(|(slots, kind)| slots.contains(&slot).then_some(kind))
+            .collect();
+            match kinds.as_slice() {
+                [] => Ok(Kind::TextOrNumber),
+                [kind] => Ok(*kind),
+                _ => Err(Unsupported::Kinds {
+                    name: parameters[slot].clone(),
+                    kinds,
+                }),
             }
         })
         .collect()
@@ -912,7 +916,7 @@ impl<'m> Reader<'m> {
             ));
         }
         if let Some(text) = &binding.literal {
-            date_time_literal(text).ok_or_else(|| Unsupported::BadOperand(text.clone()))?;
+            date_time_literal(text).ok_or_else(|| Unsupported::DateLiteral(text.clone()))?;
         }
         let (mut isolation, mut variables) = unicode_options(&function.options)?;
         let (mut own, date_variables) = date_options(date, &function.options)?;
@@ -1408,7 +1412,10 @@ mod tests {
     fn a_parameter_formatted_as_text_and_as_a_number_has_no_kind() {
         assert_eq!(
             kinds_of("{$x :string} and {$x :number}"),
-            Err(Unsupported::Kinds("x".to_owned()))
+            Err(Unsupported::Kinds {
+                name: "x".to_owned(),
+                kinds: vec![Kind::Text, Kind::Number],
+            })
         );
     }
 
@@ -1985,7 +1992,10 @@ mod tests {
         // One parameter both an amount and a number has no kind.
         assert_eq!(
             kinds_of("{$p :currency} or {$p :currency currency=EUR}"),
-            Err(Unsupported::Kinds("p".to_owned()))
+            Err(Unsupported::Kinds {
+                name: "p".to_owned(),
+                kinds: vec![Kind::Number, Kind::Amount],
+            })
         );
         let prepared = source("{$n :currency currency=usd}").unwrap();
         let Body::Pattern(parts) = prepared.body else {
@@ -2104,14 +2114,17 @@ mod tests {
             Ok(vec![Kind::DateTime, Kind::TextOrNumber])
         );
         // One parameter both a date and something else has no kind.
-        for mf2 in [
-            "{$at :date} {$at :number}",
-            "{$at :date} {$at :string}",
-            "{$at :date} {$at :currency}",
+        for (mf2, other) in [
+            ("{$at :date} {$at :number}", Kind::Number),
+            ("{$at :date} {$at :string}", Kind::Text),
+            ("{$at :date} {$at :currency}", Kind::Amount),
         ] {
             assert_eq!(
                 kinds_of(mf2),
-                Err(Unsupported::Kinds("at".to_owned())),
+                Err(Unsupported::Kinds {
+                    name: "at".to_owned(),
+                    kinds: vec![other, Kind::DateTime],
+                }),
                 "{mf2}"
             );
         }
@@ -2296,7 +2309,7 @@ mod tests {
         for literal in ["2026-02-29", "tomorrow", "2026-12-14T09:30"] {
             assert_eq!(
                 source(&format!("{{|{literal}| :date}}")).err(),
-                Some(Unsupported::BadOperand(literal.to_owned())),
+                Some(Unsupported::DateLiteral(literal.to_owned())),
                 "{literal}"
             );
         }
