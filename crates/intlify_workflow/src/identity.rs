@@ -53,7 +53,9 @@ use crate::describe;
 use crate::limits::CONFIRMATIONS;
 use crate::limits::{host_limits, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
-use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
+use crate::project::{
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
+};
 use crate::sources::{CaptureFailure, CapturedUnit};
 
 /// The host's identity for the project's registry destination.
@@ -61,6 +63,15 @@ const BINDING: &str = "intlify-local-registry";
 
 /// The one principal the local host establishes.
 const PRINCIPAL: &str = "local-developer";
+
+/// What one update did, and the warnings its analysis of the sources gave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateOutcome {
+    /// What the update did.
+    pub report: UpdateReport,
+    /// The diagnostics that stopped nothing, in reporting order.
+    pub warnings: Vec<Warning>,
+}
 
 /// What one update did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +246,15 @@ pub struct Blocking {
     /// Where it is; only the unit's name at line 0 for a whole unit.
     pub place: Place,
     /// Why it blocks the analysis.
+    pub reason: String,
+}
+
+/// A diagnostic that stops nothing, at the place it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    /// Where it is; only the unit's name at line 0 for a whole unit.
+    pub place: Place,
+    /// What it reports.
     pub reason: String,
 }
 
@@ -554,14 +574,14 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
 
 /// Update the registry from the project's current sources, as an explicit
 /// manual update.
-pub fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+pub fn update(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
     update_in(config, UpdateMode::Manual, &[])
 }
 
 /// Update the registry in an explicitly enabled development session: only
 /// proven continuations, new declarations and retirements are published,
 /// and a plan that needs an explicit decision is refused as manual work.
-pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateOutcome, IdentityFailure> {
     update_in(config, UpdateMode::Development, &[])
 }
 
@@ -573,7 +593,7 @@ pub fn update_in_development(config: &ProjectConfig) -> Result<UpdateReport, Ide
 pub fn confirm(
     config: &ProjectConfig,
     choices: &[Choice],
-) -> Result<UpdateReport, IdentityFailure> {
+) -> Result<UpdateOutcome, IdentityFailure> {
     update_in(config, UpdateMode::Manual, choices)
 }
 
@@ -581,7 +601,7 @@ fn update_in(
     config: &ProjectConfig,
     mode: UpdateMode,
     choices: &[Choice],
-) -> Result<UpdateReport, IdentityFailure> {
+) -> Result<UpdateOutcome, IdentityFailure> {
     let dir = state_dir(&config.root);
     let kept = read_kept(&dir)?;
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
@@ -598,6 +618,7 @@ fn update_in(
     grant(&host)?;
 
     let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
+    let warnings = warnings(&units, &analysis.diagnostics);
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;
@@ -646,7 +667,12 @@ fn update_in(
         )
         .map_err(IdentityFailure::Host)?;
     let prepared = match preparation {
-        Preparation::Unchanged => return Ok(UpdateReport::Unchanged),
+        Preparation::Unchanged => {
+            return Ok(UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings,
+            })
+        }
         Preparation::Unresolved(report) => {
             return Err(IdentityFailure::Unresolved(unestablished(
                 &report,
@@ -729,7 +755,10 @@ fn update_in(
         },
     )
     .map_err(IdentityFailure::State)?;
-    Ok(UpdateReport::Updated(changes))
+    Ok(UpdateOutcome {
+        report: UpdateReport::Updated(changes),
+        warnings,
+    })
 }
 
 /// One choice checked against the sources and the registry: the current
@@ -1114,6 +1143,19 @@ mod tests {
     use intlify_authoring_identity::Replacement;
 
     use super::*;
+
+    /// What an update did, without the warnings it gave.
+    fn update(config: &ProjectConfig) -> Result<UpdateReport, IdentityFailure> {
+        super::update(config).map(|outcome| outcome.report)
+    }
+
+    /// What a confirmation did, without the warnings it gave.
+    fn confirm(
+        config: &ProjectConfig,
+        choices: &[Choice],
+    ) -> Result<UpdateReport, IdentityFailure> {
+        super::confirm(config, choices).map(|outcome| outcome.report)
+    }
 
     fn range(start: u64, end: u64) -> ByteRange {
         ByteRange::new(start, end).unwrap()
@@ -1530,6 +1572,81 @@ mod tests {
             .map(|(id, place)| (place.text, id))
             .collect();
         (dir, config, ids)
+    }
+
+    /// More lines than one derived edit may carry.
+    fn filler() -> String {
+        "// filler\n".repeat(5000)
+    }
+
+    #[test]
+    fn a_unit_without_a_declaration_changed_beyond_one_edit_stops_no_update() {
+        let (dir, config, _) = project();
+        let main = dir.path().join("src/main.ts");
+        std::fs::write(&main, "export const ready = true\n").unwrap();
+        // An update that publishes keeps a copy of every unit.
+        edit(dir.path(), "'Save'", "'Save now'");
+        assert!(matches!(update(&config), Ok(UpdateReport::Updated(_))));
+        let copy = dir.path().join(STATE_DIR).join("sources/src.main.ts");
+        assert!(copy.exists());
+
+        std::fs::write(&main, format!("{}export const ready = true\n", filler())).unwrap();
+        assert_eq!(update(&config), Ok(UpdateReport::Unchanged));
+        // The copy stays the evidence of the update that kept it.
+        assert_eq!(
+            std::fs::read_to_string(&copy).unwrap(),
+            "export const ready = true\n"
+        );
+    }
+
+    #[test]
+    fn a_unit_with_declarations_changed_beyond_one_edit_leaves_them_to_a_choice() {
+        let (dir, config, ids) = project();
+        let path = dir.path().join("src/app.ts");
+        std::fs::write(&path, format!("{}{APP}", filler())).unwrap();
+        let Err(IdentityFailure::Unresolved(items)) = update(&config) else {
+            panic!("without an edit, nothing establishes the IDs");
+        };
+        assert!(!items.is_empty());
+        let Ok(UpdateReport::Updated(changes)) = confirm(
+            &config,
+            &[
+                keep("src/app.ts:5006:22", &ids["'Save'"]),
+                keep("src/app.ts:5007:32", &ids["'Welcome'"]),
+                keep("src/app.ts:5009:23", &ids["'Draft'"]),
+            ],
+        ) else {
+            panic!("the choices keep every ID");
+        };
+        assert_eq!(changes.continued.len(), 3);
+        assert!(changes.allocated.is_empty() && changes.retired.is_empty());
+    }
+
+    #[test]
+    fn an_update_gives_the_warnings_of_its_analysis_and_goes_on() {
+        let (dir, config, _) = project();
+        edit(
+            dir.path(),
+            "  draft.textContent = 'Draft'\n",
+            "  draft.textContent = 'Draft'\n  draft.title = draft.id\n",
+        );
+        let outcome = super::update(&config).unwrap();
+        assert!(matches!(outcome.report, UpdateReport::Updated(_)));
+        assert_eq!(
+            outcome.warnings,
+            [Warning {
+                place: place(10, 17, "draft.id"),
+                reason: "attribute-value-dynamic".to_owned(),
+            }]
+        );
+        // Nothing about it is kept: the next update finds the same.
+        assert_eq!(
+            super::update(&config).unwrap(),
+            UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: outcome.warnings,
+            }
+        );
     }
 
     fn edit(dir: &Path, from: &str, to: &str) {

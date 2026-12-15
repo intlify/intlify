@@ -18,7 +18,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::config::read_config;
-use crate::identity::{self, Choice, ChoiceKind, IdentityFailure, UpdateReport};
+use crate::identity::{
+    self, Choice, ChoiceKind, IdentityFailure, UpdateOutcome, UpdateReport, Warning,
+};
 use crate::project::STATE_DIR;
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
@@ -295,18 +297,29 @@ fn execute(
     }
 }
 
-/// What an update or a confirmation of `choices` printed. A command the
-/// report of a stopped one suggests is given `options` first.
+/// What an update or a confirmation of `choices` printed: what it did on
+/// standard output, and the warnings its analysis gave on standard error. A
+/// command the report of a stopped one suggests is given `options` first.
 fn updated(
-    result: Result<UpdateReport, IdentityFailure>,
+    result: Result<UpdateOutcome, IdentityFailure>,
     options: &[String],
     choices: &[Choice],
 ) -> CommandOutput {
     match result {
-        Ok(UpdateReport::Unchanged) => {
-            CommandOutput::success("The identity registry is up to date.\n".to_owned())
-        }
-        Ok(UpdateReport::Updated(changes)) => {
+        Ok(outcome) => CommandOutput {
+            exit_code: 0,
+            stdout: reported(&outcome.report),
+            stderr: warned(&outcome.warnings),
+        },
+        Err(failure) => CommandOutput::failure(1, &failure.report_with(options, choices)),
+    }
+}
+
+/// What an update did.
+fn reported(report: &UpdateReport) -> String {
+    match report {
+        UpdateReport::Unchanged => "The identity registry is up to date.\n".to_owned(),
+        UpdateReport::Updated(changes) => {
             let mut out = format!("Updated the identity registry in {STATE_DIR}:\n");
             for (label, count) in [
                 ("kept", changes.kept),
@@ -336,10 +349,25 @@ fn updated(
             for id in &changes.retired {
                 let _ = writeln!(out, "retired    {id}");
             }
-            CommandOutput::success(out)
+            out
         }
-        Err(failure) => CommandOutput::failure(1, &failure.report_with(options, choices)),
     }
+}
+
+/// The warnings an analysis gave, each at its place; nothing when it gave
+/// none.
+fn warned(warnings: &[Warning]) -> String {
+    if warnings.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "warning: the sources have {} diagnostic(s) that stop nothing:\n",
+        warnings.len()
+    );
+    for warning in warnings {
+        let _ = writeln!(out, "  {}\n    {}", warning.place, warning.reason);
+    }
+    out
 }
 
 fn identity_help() -> String {
@@ -399,6 +427,7 @@ fn import_help() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::place::Place;
 
     fn parse_identity(args: &[String]) -> Result<Parsed, String> {
         parse(args, None)
@@ -406,6 +435,53 @@ mod tests {
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn an_update_prints_what_it_did_and_warns_on_standard_error() {
+        let warning = |line, reason: &str| Warning {
+            place: Place {
+                path: "src/search.ts".to_owned(),
+                line,
+                column: 17,
+                text: "'record.name'".to_owned(),
+            },
+            reason: reason.to_owned(),
+        };
+        let output = updated(
+            Ok(UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: vec![
+                    warning(4, "attribute-value-dynamic"),
+                    warning(9, "authoring-form-unsupported"),
+                ],
+            }),
+            &[],
+            &[],
+        );
+        assert_eq!(output.exit_code, 0);
+        assert_eq!(output.stdout, "The identity registry is up to date.\n");
+        assert_eq!(
+            output.stderr,
+            concat!(
+                "warning: the sources have 2 diagnostic(s) that stop nothing:\n",
+                "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic\n",
+                "  src/search.ts:9:17  'record.name'\n    authoring-form-unsupported\n",
+            )
+        );
+    }
+
+    #[test]
+    fn an_update_without_warnings_prints_nothing_on_standard_error() {
+        let output = updated(
+            Ok(UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: vec![],
+            }),
+            &[],
+            &[],
+        );
+        assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
     }
 
     #[test]

@@ -14,17 +14,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
-use intlify_authoring::{Detail, Diagnostic, SourceBytes, SourceSnapshot, Token};
+use intlify_authoring::{Detail, Diagnostic, Severity, SourceBytes, SourceSnapshot, Token};
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
-    derive_edit, read_state, RestoredGeneration, StateRead, StoredSource, StoredState,
+    derive_edit, read_state, DeriveFailure, RestoredGeneration, StateRead, StoredSource,
+    StoredState,
 };
 
 use crate::analysis::{self, Analysis, AnalysisFailure};
 use crate::config::ProjectConfig;
-use crate::identity::{Blocking, IdentityFailure};
+use crate::identity::{Blocking, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
-use crate::place::Places;
+use crate::place::{Place, Places};
 use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
 
 /// Where the registry state is kept, below the project root.
@@ -74,21 +75,40 @@ pub(crate) fn capture_and_analyze(
 
 /// Each blocking diagnostic, at the place in the captured units it is about.
 fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking> {
+    located(units, diagnostics, Severity::Error)
+        .map(|(place, reason)| Blocking { place, reason })
+        .collect()
+}
+
+/// Each warning, the diagnostics that stop nothing, at the place in the
+/// captured units it is about.
+pub(crate) fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
+    located(units, diagnostics, Severity::Warning)
+        .map(|(place, reason)| Warning { place, reason })
+        .collect()
+}
+
+/// The place and the reason of each diagnostic of `severity`, named by its
+/// detail when it has one and by its code otherwise.
+fn located<'a>(
+    units: &'a [CapturedUnit],
+    diagnostics: &'a [Diagnostic],
+    severity: Severity,
+) -> impl Iterator<Item = (Place, String)> + 'a {
     let places = Places::new(units);
     diagnostics
         .iter()
-        .filter(|diagnostic| diagnostic.is_blocking())
-        .map(|diagnostic| {
+        .filter(move |diagnostic| diagnostic.severity() == severity)
+        .map(move |diagnostic| {
             let location = diagnostic.location();
-            Blocking {
-                place: places.at(location.source(), location.range()),
-                reason: diagnostic
+            (
+                places.at(location.source(), location.range()),
+                diagnostic
                     .detail()
                     .map_or(diagnostic.origin().code(), Detail::as_str)
                     .to_owned(),
-            }
+            )
         })
-        .collect()
 }
 
 /// The edits since the kept sources, and the bytes of every snapshot they
@@ -96,7 +116,8 @@ fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking>
 pub(crate) type KeptEdits<'a> = (Vec<SourceEdit>, Vec<(SourceSnapshot, &'a [u8])>);
 
 /// The edit of each unit whose snapshot changed, was added or was removed
-/// since `kept`, and the bytes of every snapshot they name.
+/// since `kept`, but for one too large to derive, and the bytes of every
+/// snapshot they name.
 pub(crate) fn edits_from_kept<'a>(
     kept: &'a StoredState,
     units: &'a [CapturedUnit],
@@ -120,10 +141,17 @@ pub(crate) fn edits_from_kept<'a>(
                 continue;
             }
         }
-        edits.push(
-            derive_edit(before, after, MAX_CHANGED_LINES)
-                .map_err(|failure| IdentityFailure::Derive(unit.as_str().to_owned(), failure))?,
-        );
+        match derive_edit(before, after, MAX_CHANGED_LINES) {
+            Ok(edit) => edits.push(edit),
+            // Deriving an edit acquires evidence; it proves nothing. One too
+            // large to derive is evidence missing, which leaves what it
+            // would have carried unresolved and changes nothing for a unit
+            // without a declaration.
+            Err(DeriveFailure::TooManyChanges) => {}
+            Err(failure) => {
+                return Err(IdentityFailure::Derive(unit.as_str().to_owned(), failure));
+            }
+        }
         retained.extend(before.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
         retained.extend(after.map(|(snapshot, bytes)| (snapshot.clone(), bytes)));
     }
@@ -162,7 +190,9 @@ pub(crate) fn restored(
 mod tests {
     use std::fs;
 
-    use intlify_authoring::{detail, DiagnosticOrigin, Location, ReasonFamily, Severity, Stage};
+    use intlify_authoring::{
+        detail, ByteRange, DiagnosticOrigin, Location, ReasonFamily, Region, Stage,
+    };
 
     use super::*;
     use crate::config::read_config;
@@ -249,6 +279,45 @@ mod tests {
             .map(|item| item.reason)
             .collect::<Vec<_>>();
         assert_eq!(reasons, ["parameter-missing", "unclosed-expression"]);
+    }
+
+    #[test]
+    fn only_a_warning_is_listed_as_one_at_its_place() {
+        let (_dir, config) = project();
+        let context = analysis::context_for(&config).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let source = units[0].snapshot.clone();
+        let at = |severity, location| {
+            Diagnostic::new(
+                Stage::HostDiscovery,
+                DiagnosticOrigin::Authoring(ReasonFamily::AuthoringFormUnsupported),
+                severity,
+                location,
+            )
+        };
+        let save = Region::new(source.clone(), ByteRange::new(60, 66).unwrap()).unwrap();
+        let diagnostics = [
+            at(Severity::Error, Location::Unit(source.clone()))
+                .with_detail(detail::parameter_missing()),
+            at(Severity::Warning, Location::Region(save)),
+            at(Severity::Information, Location::Unit(source.clone())),
+            at(Severity::Warning, Location::Unit(source)).with_detail(detail::parameter_extra()),
+        ];
+        let found = warnings(&units, &diagnostics)
+            .into_iter()
+            .map(|item| (item.place.location(), item.reason))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            found,
+            [
+                (
+                    "src/app.ts:2:28".to_owned(),
+                    "authoring-form-unsupported".to_owned()
+                ),
+                // A whole unit is named by the unit at line 0.
+                ("src.app.ts:0:0".to_owned(), "parameter-extra".to_owned()),
+            ]
+        );
     }
 
     #[test]

@@ -232,6 +232,26 @@ describe('after a source unit is created', () => {
   })
 })
 
+describe('after a value computed at run time is written in an attribute', () => {
+  let earlier = 0
+
+  beforeAll(async () => {
+    earlier = reloads
+    writeFileSync(
+      created,
+      "export function render(name: string): void {\n  const field = document.querySelector('#field')!\n  field.title = name\n}\n"
+    )
+    await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
+    await server.transformRequest('virtual:intlify/locales')
+  })
+
+  test('the dev server warns of it at its place and still builds', () => {
+    expect(warnings.join('\n')).toContain(
+      '1 diagnostic(s) stop nothing:\n  src/created.ts:3:17  name  attribute-value-dynamic'
+    )
+  })
+})
+
 describe('after an edit that needs an explicit decision', () => {
   let earlier = 0
   let before: string[] = []

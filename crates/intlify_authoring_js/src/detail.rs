@@ -200,6 +200,13 @@ pub fn sink_value_dynamic() -> Detail {
     Detail::literal("sink-value-dynamic")
 }
 
+/// A proven attribute sink assigned a value computed at run time, which is
+/// left as written.
+#[must_use]
+pub fn attribute_value_dynamic() -> Detail {
+    Detail::literal("attribute-value-dynamic")
+}
+
 /// A proven `textContent` sink updated with a compound operator.
 #[must_use]
 pub fn sink_compound_assignment() -> Detail {
@@ -358,6 +365,7 @@ mod tests {
             (origin_argument_unsupported(), "origin-argument-unsupported"),
             (origin_scope_dynamic(), "origin-scope-dynamic"),
             (sink_value_dynamic(), "sink-value-dynamic"),
+            (attribute_value_dynamic(), "attribute-value-dynamic"),
             (sink_compound_assignment(), "sink-compound-assignment"),
             (sink_descriptor(), "sink-descriptor"),
             (limit(JsLimitKind::InputSegments), "input-segments"),

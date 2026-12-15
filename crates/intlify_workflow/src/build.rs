@@ -36,10 +36,12 @@ use intlify_target_web::{
 use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
-use crate::identity::IdentityFailure;
+use crate::identity::{IdentityFailure, Warning};
 use crate::limits::identity_limits;
 use crate::place::{Place, Places};
-use crate::project::{capture_and_analyze, edits_from_kept, read_kept, restored, state_dir};
+use crate::project::{
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
+};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::read_store;
 
@@ -64,6 +66,7 @@ pub struct Build {
     modules: BTreeMap<String, String>,
     untranslated: Vec<Requirement>,
     places: BTreeMap<String, Place>,
+    warnings: Vec<Warning>,
 }
 
 #[derive(Debug, Clone)]
@@ -448,6 +451,7 @@ pub fn prepare_for(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
+    let warnings = warnings(&units, &analysis.diagnostics);
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -489,6 +493,7 @@ pub fn prepare_for(
         modules,
         untranslated,
         places,
+        warnings,
     })
 }
 
@@ -768,6 +773,12 @@ impl Build {
         self.places.get(intent_id)
     }
 
+    /// The diagnostics of the analysis that stopped nothing, in reporting
+    /// order.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
+    }
+
     /// The lowered code of the unit at `path`, when it uses the intrinsics
     /// or imports them; `None` for a unit that does neither, or a path that
     /// is no unit.
@@ -837,6 +848,42 @@ mod tests {
 
     const MAIN: &str =
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
+
+    #[test]
+    fn a_unit_without_a_declaration_changed_beyond_one_edit_stops_no_build() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/main.ts"),
+            format!("{}{MAIN}", "// filler\n".repeat(5000)),
+        )
+        .unwrap();
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        assert!(build.locale_module("en").is_some());
+    }
+
+    #[test]
+    fn a_build_keeps_the_warnings_of_its_analysis_and_leaves_the_value_as_written() {
+        let app = APP.replace(
+            "  save.textContent = 'Save'\n",
+            "  save.textContent = 'Save'\n  save.title = name\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Production).unwrap();
+        let warnings: Vec<(String, &str)> = build
+            .warnings()
+            .iter()
+            .map(|warning| (warning.place.to_string(), warning.reason.as_str()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(
+                "src/app.ts:11:16  name".to_owned(),
+                "attribute-value-dynamic"
+            )]
+        );
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered.contains("  save.title = name\n"));
+    }
 
     fn project(app: &str) -> (tempfile::TempDir, ProjectConfig) {
         project_in(CONFIG, app)
@@ -1499,7 +1546,7 @@ mod tests {
         let edited = APP.replace("'Save'", "'Save changes'");
         fs::write(&path, &edited).unwrap();
         assert!(matches!(
-            crate::identity::update_in_development(&config),
+            crate::identity::update_in_development(&config).map(|outcome| outcome.report),
             Ok(crate::identity::UpdateReport::Updated(changes))
                 if (changes.kept, changes.continued.len()) == (2, 1)
         ));

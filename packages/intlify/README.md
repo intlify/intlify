@@ -51,4 +51,10 @@ clear.setAttribute('aria-label', 'Clear the search')
 logo.alt = 'Intlify logo'
 ```
 
-Each text is listed for translation with its attribute, so the same wording as a placeholder and as a button's name is translated for each. A value known only at run time stops the build there, as it does for `textContent`; exclude it with `noIntent()` when it is not to be translated.
+Each text is listed for translation with its attribute, so the same wording as a placeholder and as a button's name is translated for each.
+
+A value known only at run time, such as an `alt` text taken from a record, is shown as written: unlike at `textContent`, it does not stop the build. The build warns of it instead, at its place, so it is not left untranslated without a word; a conditional with such a branch is left as written whole. Excluding the value with `noIntent()` says it is not to be translated and removes the warning.
+
+## Warnings
+
+What stops nothing is reported as a warning, each at its place: by `intlify identity update` and `intlify identity confirm` on standard error, by the dev server in its log, and by a build through Vite's warnings.

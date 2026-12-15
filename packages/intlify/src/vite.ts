@@ -47,9 +47,11 @@ import {
   invalidateGenerated,
   isWatchedChange,
   reportUntranslated,
+  reportWarnings,
   RESOLVED,
   scheduleReload,
-  unitPath
+  unitPath,
+  warned
 } from './watch.ts'
 
 import type { FailurePlace, NativeBinding } from './native.ts'
@@ -91,6 +93,7 @@ export default function intlify(
   let config = configPath(process.cwd(), options.config)
   let development = false
   let reported = ''
+  let warnedAbout = ''
   const profile = options.profile ?? null
   // On the dev server, a failed build is shown where it is about.
   const built = <T>(build: () => T): T => {
@@ -125,7 +128,15 @@ export default function intlify(
     },
     load(id) {
       if (id === RESOLVED + CATALOG) {
-        return built(() => native().catalogModule(config, profile, development))
+        return built(() => {
+          const { code, warnings: lines } = native().catalogModule(config, profile, development)
+          if (development) {
+            warnedAbout = reportWarnings(devServer, lines, warnedAbout)
+          } else if (lines.length > 0) {
+            this.warn(warned(lines))
+          }
+          return code
+        })
       }
       if (id === RESOLVED + SERVICES) {
         // The same for every project, so nothing about the build can fail it.
