@@ -33,6 +33,11 @@ export { IntlifyError, MessageError, slotValues } from './binding.ts'
 export type { MessageErrorType, ParameterKind } from './binding.ts'
 
 const { freeze } = Object
+const { apply } = Reflect
+const DateTimeFormat = Intl.DateTimeFormat
+// Applied with `Reflect.apply`, never through the format.
+// oxlint-disable-next-line typescript/unbound-method
+const resolvedOf = DateTimeFormat.prototype.resolvedOptions
 
 /**
  * What {@link createLocalizer} takes.
@@ -55,14 +60,24 @@ export interface LocalizerOptions {
    * each distinct failure is written to the console once.
    */
   readonly onError?: (error: MessageError) => void
+  /**
+   * The time zone instants are shown in, unless a message names one: an
+   * IANA time zone name such as `Asia/Tokyo`, `UTC`, or an offset such as
+   * `+09:00`. Without it, the executing environment's time zone, read once
+   * when the Localizer is created. A time zone `Intl` does not accept fails
+   * the creation.
+   */
+  readonly timeZone?: string
 }
 
 /**
- * A formatting context bound to one locale.
+ * A formatting context bound to one locale and one time zone.
  */
 export interface Localizer {
   /** The bound locale. */
   readonly locale: string
+  /** The time zone instants are shown in, unless a message names one. */
+  readonly timeZone: string
   /**
    * Instantiate an application module that the Intlify build integration
    * lowered.
@@ -101,9 +116,11 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
       `the locale ${JSON.stringify(options.locale)} was not built; built: ${[...modules.keys()].join(', ')}`
     )
   }
-  const binding = bindingFor(module, { errors, onError })
+  const timeZone = timeZoneOf(options.timeZone)
+  const binding = bindingFor(module, { errors, onError }, timeZone)
   return freeze({
     locale: module.locale,
+    timeZone,
     instantiate<T extends object>(application: T): T {
       const lowered = application as unknown as Partial<LoweredModule<T>>
       if (typeof lowered.createApplication !== 'function') {
@@ -114,6 +131,28 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
       return lowered.createApplication(binding)
     }
   })
+}
+
+/**
+ * The time zone a Localizer binds: `given`, checked with `Intl`, or the
+ * executing environment's.
+ *
+ * @param given - The time zone the application gave, if any.
+ * @returns The time zone, as `Intl` resolves it.
+ * @throws {IntlifyError} When `Intl` does not accept `given`.
+ */
+function timeZoneOf(given: unknown): string {
+  if (given !== undefined && typeof given !== 'string') {
+    throw new IntlifyError('timeZone is not a string')
+  }
+  let format: Intl.DateTimeFormat
+  try {
+    format =
+      given === undefined ? new DateTimeFormat() : new DateTimeFormat('en', { timeZone: given })
+  } catch {
+    throw new IntlifyError(`the time zone ${JSON.stringify(given)} is not one Intl accepts`)
+  }
+  return (apply(resolvedOf, format, []) as Intl.ResolvedDateTimeFormatOptions).timeZone
 }
 
 // The failures the console has been given, by locale, use, type and parameter.

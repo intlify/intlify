@@ -82,10 +82,11 @@ export class MessageError extends IntlifyError {
  * The kind of a message's parameter, which its source message fixes by the
  * function it applies: a number for `:number`, `:integer`, `:percent`,
  * `:offset`, and `:currency` with a currency, text for `:string`, an amount
- * for `:currency` without one, and text or a number, which the message
- * formats by its type, when it applies none.
+ * for `:currency` without one, a date, a time, or both for `:date`,
+ * `:time`, and `:datetime`, and text or a number, which the message formats
+ * by its type, when it applies none.
  */
-export type ParameterKind = 'text' | 'number' | 'text-or-number' | 'amount'
+export type ParameterKind = 'text' | 'number' | 'text-or-number' | 'amount' | 'date-time'
 
 /**
  * An amount as the binding gives it to a generated message function: the
@@ -100,12 +101,28 @@ export type AmountValue = {
 }
 
 /**
- * A call's value as a generated message function takes it: a string, a
- * finite number, or an amount of its parameter's kind, `undefined` when the
- * call gave the parameter no value, or `null` when it gave a value of
- * another kind.
+ * A date, a time, or both as the binding gives it to a generated message
+ * function, frozen, without a prototype: an instant (`kind` 0) at `ms`
+ * milliseconds since the epoch, with the time zone it carries, if any; or a
+ * floating date-time (1), date (2), or time (3), whose `ms` are its fields
+ * read as UTC.
  */
-export type SlotValue = string | number | AmountValue | null | undefined
+export type DateTimeValue = {
+  /** 0 for an instant, 1 for a date-time, 2 for a date, and 3 for a time. */
+  readonly kind: 0 | 1 | 2 | 3
+  /** The milliseconds, as `kind` says. */
+  readonly ms: number
+  /** An instant's own time zone, or `undefined`. */
+  readonly zone: string | undefined
+}
+
+/**
+ * A call's value as a generated message function takes it: a string, a
+ * finite number, an amount, or a Date-time of its parameter's kind,
+ * `undefined` when the call gave the parameter no value, or `null` when it
+ * gave a value of another kind.
+ */
+export type SlotValue = string | number | AmountValue | DateTimeValue | null | undefined
 
 /**
  * What a generated message function records the value failures of a call
@@ -117,6 +134,8 @@ export type FormatContext = {
    * `slot`, or reading a literal when `slot` is `-1`.
    */
   readonly fail: (type: MessageErrorType, slot: number) => void
+  /** The time zone instants are shown in, unless a message names one. */
+  readonly timeZone: string
 }
 
 /**
@@ -176,6 +195,104 @@ const { fromCharCode } = String
 // Applied with `Reflect.apply`, never through the value's prototype.
 // oxlint-disable-next-line typescript/unbound-method
 const charCodeAt = String.prototype.charCodeAt
+const { floor } = Math
+// Applied with `Reflect.apply`; it throws for anything but a `Date`.
+// oxlint-disable-next-line typescript/unbound-method
+const getTime = Date.prototype.getTime
+// oxlint-disable-next-line typescript/unbound-method
+const functionSource = Function.prototype.toString
+
+/** How each of the engine's own Temporal types is read, if the engine has Temporal. */
+type TemporalReaders = {
+  readonly instant: (value: object) => number
+  readonly zoned: (value: object) => readonly [number, string]
+  readonly dateTime: (value: object) => number
+  readonly date: (value: object) => number
+  readonly time: (value: object) => number
+}
+
+const temporal = temporalReaders()
+
+/**
+ * Readers for the engine's own Temporal types, made of their getters and
+ * methods as the binding loads, or `undefined` when the engine has no
+ * Temporal of its own: one a library installed is not native code. Each
+ * reader throws for a value of another type, without running its code.
+ *
+ * @returns The readers, or `undefined`.
+ */
+function temporalReaders(): TemporalReaders | undefined {
+  const found = (globalThis as { readonly Temporal?: unknown }).Temporal
+  if (found === undefined || found === null || typeof found !== 'object') {
+    return undefined
+  }
+  const global = found as Readonly<Record<string, { readonly prototype: object }>>
+  const types = ['Instant', 'ZonedDateTime', 'PlainDateTime', 'PlainDate', 'PlainTime']
+  for (const type of types) {
+    const constructor = global[type] as unknown
+    if (
+      typeof constructor !== 'function' ||
+      !(apply(functionSource, constructor, []) as string).includes('[native code]')
+    ) {
+      return undefined
+    }
+  }
+  const getter = (type: string, name: string): ((value: object) => unknown) => {
+    // Applied with `Reflect.apply`, never through the value.
+    // oxlint-disable-next-line typescript/unbound-method
+    const read = getOwnPropertyDescriptor(global[type].prototype, name)?.get
+    if (read === undefined) {
+      throw new IntlifyError(`Temporal.${type} has no ${name}`)
+    }
+    return (value: object) => apply(read, value, [])
+  }
+  const method = (type: string, name: string): ((value: object, ...rest: unknown[]) => object) => {
+    const call = getOwnPropertyDescriptor(global[type].prototype, name)?.value as (
+      ...rest: unknown[]
+    ) => object
+    return (value: object, ...rest: unknown[]) => apply(call, value, rest) as object
+  }
+  try {
+    const instantMs = getter('Instant', 'epochMilliseconds')
+    const zonedMs = getter('ZonedDateTime', 'epochMilliseconds')
+    const zonedId = getter('ZonedDateTime', 'timeZoneId')
+    const isoDateTime = method('PlainDateTime', 'withCalendar')
+    const isoDate = method('PlainDate', 'withCalendar')
+    const fields = (type: string, names: string[]): ((value: object) => number[]) => {
+      const reads = names.map(name => getter(type, name))
+      return (value: object) => reads.map(read => read(value) as number)
+    }
+    const dateTimeFields = fields('PlainDateTime', [
+      'year',
+      'month',
+      'day',
+      'hour',
+      'minute',
+      'second',
+      'millisecond'
+    ])
+    const dateFields = fields('PlainDate', ['year', 'month', 'day'])
+    const timeFields = fields('PlainTime', ['hour', 'minute', 'second', 'millisecond'])
+    return freeze({
+      instant: (value: object) => instantMs(value) as number,
+      zoned: (value: object) => [zonedMs(value) as number, zonedId(value) as string] as const,
+      dateTime: (value: object) => {
+        const [y, m, d, h, mi, s, ms] = dateTimeFields(isoDateTime(value, 'iso8601'))
+        return utcMs(y, m, d, h, mi, s, ms)
+      },
+      date: (value: object) => {
+        const [y, m, d] = dateFields(isoDate(value, 'iso8601'))
+        return utcMs(y, m, d, 0, 0, 0, 0)
+      },
+      time: (value: object) => {
+        const [h, mi, s, ms] = timeFields(value)
+        return utcMs(1970, 1, 1, h, mi, s, ms)
+      }
+    })
+  } catch {
+    return undefined
+  }
+}
 
 /** A failure a message recorded: its type and the parameter's slot. */
 type Recorded = readonly [MessageErrorType, number]
@@ -191,9 +308,15 @@ type Recorded = readonly [MessageErrorType, number]
  *
  * @param module - The locale's generated module.
  * @param policy - What a call does when a value fails.
+ * @param timeZone - The time zone instants are shown in, unless a message
+ *   names one.
  * @returns The frozen binding.
  */
-export function bindingFor(module: LocaleMessages, policy: FailurePolicy): Binding {
+export function bindingFor(
+  module: LocaleMessages,
+  policy: FailurePolicy,
+  timeZone: string
+): Binding {
   const handles = freeze(module.messages.map(() => freeze({})))
   const indexes = new WeakMap<object, number>(handles.map((handle, index) => [handle, index]))
   // What the call being formatted records. Formatting runs no code an
@@ -203,7 +326,8 @@ export function bindingFor(module: LocaleMessages, policy: FailurePolicy): Bindi
     fail(type: MessageErrorType, slot: number): void {
       const list = (recorded ??= [])
       list[list.length] = [type, slot]
-    }
+    },
+    timeZone
   })
   const format = (handle: object, use: number, parameters?: unknown): string => {
     const index = indexes.get(handle)
@@ -347,6 +471,16 @@ function checkValues(
       slots[slot] = undefined
       continue
     }
+    if (kinds[slot] === 'date-time') {
+      const date = dateTimeOf(value)
+      if (typeof date === 'string') {
+        slots[slot] = null
+        reasons[slot] = date
+      } else {
+        slots[slot] = date
+      }
+      continue
+    }
     if (kinds[slot] === 'amount') {
       const amount = amountOf(value)
       if (typeof amount === 'string') {
@@ -471,6 +605,218 @@ function currencyCode(text: string): string | undefined {
     code += fromCharCode(unit)
   }
   return code
+}
+
+/**
+ * The Date-time `value` is, or why it is not one: a `Date`, read once; a
+ * string in MF2's date/time literal form naming a date that exists; or one
+ * of the engine's own Temporal types, read once. A number is not one.
+ *
+ * @param value - The call's value, neither `undefined` nor `null`.
+ * @returns The Date-time, or the reason.
+ */
+function dateTimeOf(value: unknown): DateTimeValue | string {
+  const other = 'is not a Date, a date string, or a Temporal date or time of this engine'
+  if (typeof value === 'string') {
+    return (
+      dateTimeLiteral(value) ??
+      'is a string, but not a date or a date and time as MF2 writes one, such as 2026-12-14T09:30:00'
+    )
+  }
+  if (typeof value === 'number') {
+    return 'is a number, not a date; give a Date for an instant'
+  }
+  if (typeof value !== 'object' || value === null) {
+    return other
+  }
+  let ms: number | undefined
+  try {
+    ms = apply(getTime, value, []) as number
+  } catch {
+    // Not a Date.
+  }
+  if (ms !== undefined) {
+    return ms === ms ? dateTimeValue(0, ms, undefined) : 'is an invalid Date'
+  }
+  if (temporal !== undefined) {
+    const readers: readonly (() => DateTimeValue)[] = [
+      () => dateTimeValue(0, temporal.instant(value), undefined),
+      () => {
+        const [instant, zone] = temporal.zoned(value)
+        return dateTimeValue(0, instant, zone)
+      },
+      () => dateTimeValue(1, temporal.dateTime(value), undefined),
+      () => dateTimeValue(2, temporal.date(value), undefined),
+      () => dateTimeValue(3, temporal.time(value), undefined)
+    ]
+    for (const read of readers) {
+      try {
+        return read()
+      } catch {
+        // Another type.
+      }
+    }
+  }
+  return other
+}
+
+/**
+ * The milliseconds since the epoch of a date and time of the proleptic
+ * Gregorian calendar read as UTC. Unlike `Date.UTC`, which reads the years
+ * 0 to 99 as 1900 to 1999, it takes every year as written.
+ *
+ * @param year - The year.
+ * @param month - The month, 1 to 12.
+ * @param day - The day of the month.
+ * @param hour - The hour.
+ * @param minute - The minute.
+ * @param second - The second.
+ * @param millisecond - The millisecond.
+ * @returns The milliseconds.
+ */
+function utcMs(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  millisecond: number
+): number {
+  const shifted = month <= 2 ? year - 1 : year
+  const era = floor(shifted / 400)
+  const ofEra = shifted - era * 400
+  const ofYear = floor((153 * (month > 2 ? month - 3 : month + 9) + 2) / 5) + day - 1
+  const days = era * 146097 + ofEra * 365 + floor(ofEra / 4) - floor(ofEra / 100) + ofYear - 719468
+  return ((days * 24 + hour) * 60 + minute) * 60000 + second * 1000 + millisecond
+}
+
+/**
+ * A frozen Date-time without a prototype.
+ *
+ * @param kind - 0 for an instant, 1 for a date-time, 2 for a date, 3 for a time.
+ * @param ms - The milliseconds, as `kind` says.
+ * @param zone - An instant's own time zone, or `undefined`.
+ * @returns The Date-time.
+ */
+function dateTimeValue(kind: 0 | 1 | 2 | 3, ms: number, zone: string | undefined): DateTimeValue {
+  const value = create(null) as { kind: 0 | 1 | 2 | 3; ms: number; zone: string | undefined }
+  value.kind = kind
+  value.ms = ms
+  value.zone = zone
+  return freeze(value)
+}
+
+/**
+ * The Date-time MF2's date/time literal `text` is: a date, a floating date
+ * and time with seconds and up to three fraction digits, or an instant with
+ * `Z` or an offset up to 14 hours, naming a date that exists; or
+ * `undefined`.
+ *
+ * @param text - The string.
+ * @returns The Date-time, or `undefined`.
+ */
+function dateTimeLiteral(text: string): DateTimeValue | undefined {
+  const code = (at: number): number =>
+    at < text.length ? (apply(charCodeAt, text, [at]) as number) : -1
+  const digits = (from: number, to: number): number | undefined => {
+    let number = 0
+    for (let at = from; at < to; at++) {
+      const unit = code(at) - 0x30
+      if (unit < 0 || unit > 9) {
+        return undefined
+      }
+      number = number * 10 + unit
+    }
+    return number
+  }
+  if (text.length < 10 || code(4) !== 0x2d || code(7) !== 0x2d) {
+    return undefined
+  }
+  const year = digits(0, 4)
+  const month = digits(5, 7)
+  const day = digits(8, 10)
+  if (year === undefined || month === undefined || day === undefined || year === 0) {
+    return undefined
+  }
+  const lengths = [
+    31,
+    year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31
+  ]
+  if (month < 1 || month > 12 || day < 1 || day > lengths[month - 1]) {
+    return undefined
+  }
+  if (text.length === 10) {
+    return dateTimeValue(2, utcMs(year, month, day, 0, 0, 0, 0), undefined)
+  }
+  if (text.length < 19 || code(10) !== 0x54 || code(13) !== 0x3a || code(16) !== 0x3a) {
+    return undefined
+  }
+  const hour = digits(11, 13)
+  const minute = digits(14, 16)
+  const second = digits(17, 19)
+  if (
+    hour === undefined ||
+    minute === undefined ||
+    second === undefined ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return undefined
+  }
+  let at = 19
+  let millisecond = 0
+  if (code(at) === 0x2e) {
+    let count = 0
+    while (code(at + 1 + count) >= 0x30 && code(at + 1 + count) <= 0x39) {
+      count++
+    }
+    const fraction = count >= 1 && count <= 3 ? digits(at + 1, at + 1 + count) : undefined
+    if (fraction === undefined) {
+      return undefined
+    }
+    millisecond = fraction * (count === 1 ? 100 : count === 2 ? 10 : 1)
+    at += 1 + count
+  }
+  const local = utcMs(year, month, day, hour, minute, second, millisecond)
+  if (at === text.length) {
+    return dateTimeValue(1, local, undefined)
+  }
+  if (at + 1 === text.length && code(at) === 0x5a) {
+    return dateTimeValue(0, local, 'UTC')
+  }
+  const sign = code(at)
+  const hours = digits(at + 1, at + 3)
+  const minutes = digits(at + 4, at + 6)
+  if (
+    at + 6 !== text.length ||
+    (sign !== 0x2b && sign !== 0x2d) ||
+    code(at + 3) !== 0x3a ||
+    hours === undefined ||
+    minutes === undefined ||
+    minutes > 59 ||
+    hours > 14 ||
+    (hours === 14 && minutes !== 0)
+  ) {
+    return undefined
+  }
+  const offset = (hours * 60 + minutes) * (sign === 0x2d ? -1 : 1)
+  let zone = ''
+  for (let index = at; index < text.length; index++) {
+    zone += text[index]
+  }
+  return dateTimeValue(0, local - offset * 60000, zone)
 }
 
 function wellFormed(value: string): boolean {

@@ -16,17 +16,30 @@ declare module 'virtual:intlify/locales' {
     /** Each message's canonical parameter names, in handle order. */
     readonly parameters: readonly (readonly string[])[]
     /** The kind of each of those parameters. */
-    readonly kinds: readonly (readonly ('text' | 'number' | 'text-or-number' | 'amount')[])[]
+    readonly kinds: readonly (readonly (
+      | 'text'
+      | 'number'
+      | 'text-or-number'
+      | 'amount'
+      | 'date-time'
+    )[])[]
     /**
      * Each message's formatting function, in handle order: it takes the
      * call's values in slot order, an amount as its number and currency
-     * code, and a context it records value failures through.
+     * code and a date or a time as its kind, milliseconds, and time zone,
+     * and a context it records value failures through and reads the time
+     * zone from.
      */
     readonly messages: readonly ((
       slots: readonly (
         | string
         | number
         | { readonly value: number; readonly currency: string }
+        | {
+            readonly kind: 0 | 1 | 2 | 3
+            readonly ms: number
+            readonly zone: string | undefined
+          }
         | null
         | undefined
       )[],
@@ -40,6 +53,7 @@ declare module 'virtual:intlify/locales' {
             | 'unsupported-operation',
           slot: number
         ) => void
+        readonly timeZone: string
       }
     ) => string)[]
   }

@@ -35,13 +35,37 @@ export type Amount = {
 }
 
 /**
+ * A date, a time, or both: a `Date`, an instant; a string as MessageFormat
+ * 2 writes a date/time literal, such as `2026-12-14`,
+ * `2026-12-14T09:30:00`, or `2026-12-14T09:30:00+09:00`, a floating date
+ * or date and time without an offset and an instant with one; or a value
+ * of the engine's own Temporal: an `Instant`, a `ZonedDateTime`, a
+ * `PlainDateTime`, a `PlainDate`, or a `PlainTime`. The Temporal types are
+ * written by the tag each carries, so these declarations need no Temporal
+ * of their own; a value of a Temporal library is refused when it is
+ * formatted, and is given as a string instead. A number is not one.
+ */
+export type DateTime =
+  | Date
+  | string
+  | {
+      readonly [Symbol.toStringTag]:
+        | 'Temporal.Instant'
+        | 'Temporal.ZonedDateTime'
+        | 'Temporal.PlainDateTime'
+        | 'Temporal.PlainDate'
+        | 'Temporal.PlainTime'
+    }
+
+/**
  * The values a message's parameters take, as its source message fixes by
  * the function it applies to each: a string for `:string`; a finite number
  * for `:number`, `:integer`, `:percent`, `:offset`, and `:currency` with a
- * currency; an {@link Amount} for `:currency` without one; and a string or
- * a finite number for a parameter it leaves unannotated.
+ * currency; an {@link Amount} for `:currency` without one; a
+ * {@link DateTime} for `:date`, `:time`, and `:datetime`; and a string or a
+ * finite number for a parameter it leaves unannotated.
  */
-export type MessageParameters = Readonly<Record<string, string | number | Amount>>
+export type MessageParameters = Readonly<Record<string, string | number | Amount | DateTime>>
 
 /**
  * Localize UI text where it is used.
