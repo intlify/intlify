@@ -26,7 +26,7 @@ use crate::model::{
     Body, Category, Declaration, Format, Formatting, Function, Isolation, Key, Kind, Literal,
     NumberFormat, Operand, Part, Placeholder, Prepared, Selector, Variant,
 };
-use crate::options::{number_options, unicode_options};
+use crate::options::{composed, number_options, unicode_options};
 use crate::unsupported::Unsupported;
 
 /// The kind of each of `parameters`, the canonical parameter names of the
@@ -108,13 +108,29 @@ struct Binding {
     literal: Option<String>,
     /// The isolate a `u:dir` the value resolved through names, if any.
     isolation: Option<Isolation>,
+    /// Where the `select` of the value's numeric function comes from.
+    select: SelectFrom,
 }
 
-/// A function an expression applies: its format, and the isolate its
-/// `u:dir` names, if any.
+/// Where the `select` of a numeric value comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum SelectFrom {
+    /// The default, for a value no annotation set it on.
+    #[default]
+    Default,
+    /// A literal on the value's own annotation.
+    Literal,
+    /// A literal on the annotation of the value it annotates, which MF2
+    /// does not select on.
+    Operand,
+}
+
+/// A function an expression applies: its format, the isolate its `u:dir`
+/// names, if any, and where its `select` comes from.
 struct Applied {
     format: Format,
     isolation: Option<Isolation>,
+    select: SelectFrom,
 }
 
 /// An expression as read: what its fallback value shows, what its operand
@@ -211,16 +227,18 @@ impl<'m> Reader<'m> {
             operand,
             function: read.applied.as_ref().map(|applied| applied.format.clone()),
         });
-        let (format, isolation, literal) = match read.applied {
+        let (format, isolation, literal, select) = match read.applied {
             Some(applied) => (
                 Some(applied.format),
                 applied.isolation.or(read.binding.isolation),
                 None,
+                applied.select,
             ),
             None => (
                 read.binding.format,
                 read.binding.isolation,
                 read.binding.literal,
+                read.binding.select,
             ),
         };
         let binding = Binding {
@@ -229,6 +247,7 @@ impl<'m> Reader<'m> {
             format,
             literal,
             isolation,
+            select,
         };
         self.declared.insert(name, binding);
         Ok(())
@@ -252,6 +271,7 @@ impl<'m> Reader<'m> {
                     format: None,
                     literal: Some(literal.value.clone()),
                     isolation: None,
+                    select: SelectFrom::Default,
                 },
                 literal.value.as_str(),
             ),
@@ -281,6 +301,7 @@ impl<'m> Reader<'m> {
                 format: None,
                 literal: None,
                 isolation: None,
+                select: SelectFrom::Default,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
@@ -302,7 +323,10 @@ impl<'m> Reader<'m> {
     }
 
     /// The function `function` applies to the value `name` resolved to:
-    /// its format, and the isolate its `u:dir` names.
+    /// its format, and the isolate its `u:dir` names. A numeric function
+    /// over a value that already resolved through one composes with it, as
+    /// MF2 composes their options; `:string` and the numeric functions do
+    /// not annotate each other's values.
     fn annotate(
         &mut self,
         binding: &Binding,
@@ -315,9 +339,11 @@ impl<'m> Reader<'m> {
             "string" => None,
             other => return Err(Unsupported::Function(other.to_owned())),
         };
-        if binding.format.is_some() {
-            return Err(Unsupported::Reannotated(name.to_owned()));
-        }
+        let previous = match (&binding.format, numeric) {
+            (None, _) => None,
+            (Some(Format::Number(previous)), Some(_)) => Some(previous),
+            (Some(_), _) => return Err(Unsupported::Reannotated(name.to_owned())),
+        };
         let isolation = unicode_options(&function.options)?;
         let kind = self
             .kinds
@@ -342,6 +368,7 @@ impl<'m> Reader<'m> {
             return Ok(Applied {
                 format: Format::Text,
                 isolation,
+                select: SelectFrom::Default,
             });
         };
         if kind == Some(Kind::Text) {
@@ -352,7 +379,23 @@ impl<'m> Reader<'m> {
                 return Err(Unsupported::BadOperand(literal.clone()));
             }
         }
-        let options = number_options(numeric, &function.options)?;
+        let own = number_options(numeric, &function.options)?;
+        let set = function
+            .options
+            .iter()
+            .any(|option| option.name == "select");
+        let (options, select) = match previous {
+            None if set => (own, SelectFrom::Literal),
+            None => (own, SelectFrom::Default),
+            Some(previous) => {
+                let select = match (set, binding.select) {
+                    (true, _) => SelectFrom::Literal,
+                    (false, SelectFrom::Default) => SelectFrom::Default,
+                    (false, _) => SelectFrom::Operand,
+                };
+                (composed(&previous.options, &own, numeric)?, select)
+            }
+        };
         self.numbers.extend(binding.slot);
         Ok(Applied {
             format: Format::Number(NumberFormat {
@@ -360,13 +403,18 @@ impl<'m> Reader<'m> {
                 options,
             }),
             isolation,
+            select,
         })
     }
 
     /// A selector on `name`, which has to resolve through a declaration that
-    /// applies a function.
+    /// applies a function, and not take its `select` from the value that
+    /// function annotates.
     fn selector(&self, name: &str) -> Result<Selector, Unsupported> {
         let binding = self.resolve(name)?;
+        if binding.select == SelectFrom::Operand {
+            return Err(Unsupported::InheritedSelect(name.to_owned()));
+        }
         match (binding.operand, binding.format) {
             (Operand::Declared(declaration), Some(format)) => Ok(Selector {
                 declaration,
@@ -540,7 +588,7 @@ fn is_integer(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Grouping, NumberOptions, Select};
+    use crate::model::{Grouping, NumberOptions, Select, SignDisplay};
     use crate::test_support::analyzed;
 
     fn kinds_of(mf2: &str) -> Result<Vec<Kind>, Unsupported> {
@@ -782,9 +830,6 @@ mod tests {
 
     #[test]
     fn an_unannotated_number_placeholder_formats_with_the_defaults() {
-        let prepared = source(".input {$count :integer}\n{{{$count} and {$count :number}}}");
-        // The second placeholder annotates a value that already resolved.
-        assert_eq!(prepared, Err(Unsupported::Reannotated("count".to_owned())));
         let prepared = source("{$count :number} = {$count}").unwrap();
         assert_eq!(
             prepared.body,
@@ -1063,6 +1108,59 @@ mod tests {
     }
 
     #[test]
+    fn a_numeric_function_over_a_numeric_value_composes_with_it() {
+        let format_of = |mf2: &str| {
+            let prepared = source(mf2).unwrap();
+            let Body::Pattern(parts) = prepared.body else {
+                panic!("a pattern");
+            };
+            parts
+                .iter()
+                .find_map(|part| match part {
+                    Part::Placeholder(placeholder) => Some(placeholder.format.clone()),
+                    Part::Text(_) => None,
+                })
+                .unwrap()
+        };
+        // The placeholder's own options override the declaration's.
+        assert_eq!(
+            format_of(
+                ".input {$n :number minimumFractionDigits=2 signDisplay=always}\n{{{$n :number minimumFractionDigits=1}}}"
+            ),
+            Formatting::Number(number(NumberOptions {
+                minimum_fraction_digits: Some(1),
+                sign_display: Some(SignDisplay::Always),
+                ..NumberOptions::default()
+            }))
+        );
+        // `:integer` takes none of the fraction digits and minimum
+        // significant digits.
+        assert_eq!(
+            format_of(
+                ".input {$n :number minimumFractionDigits=2 maximumFractionDigits=3 minimumSignificantDigits=2 maximumSignificantDigits=4 useGrouping=never}\n{{{$n :integer}}}"
+            ),
+            Formatting::Number(integer(NumberOptions {
+                maximum_significant_digits: Some(4),
+                use_grouping: Some(Grouping::Never),
+                ..NumberOptions::default()
+            }))
+        );
+        // A value truncated by `:integer` keeps its value under `:number`.
+        let prepared =
+            source(".local $x = {1.25 :integer}\n.local $y = {$x :number}\n{{{$y}}}").unwrap();
+        assert_eq!(prepared.declarations[1].operand, Operand::Declared(0));
+        assert_eq!(
+            prepared.declarations[1].function,
+            Some(Format::Number(NumberFormat::plain()))
+        );
+        // A selector may set its own select on a value whose select was set.
+        assert!(source(
+            ".local $sel = {1 :integer select=exact}\n.local $ok = {$sel :integer select=plural}\n.match $ok\n1 {{one}}\n* {{other}}"
+        )
+        .is_ok());
+    }
+
+    #[test]
     fn a_match_keeps_its_selectors_and_variants_in_source_order() {
         let prepared = source(
             ".input {$count :number select=ordinal}\n.local $n = {$total :integer}\n.match $count $n\n1 0 {{first, none}}\none * {{{$count}st of {$n}}}\n* * {{other}}",
@@ -1329,8 +1427,23 @@ mod tests {
                 Unsupported::Key("some".to_owned()),
             ),
             (
-                ".input {$count :number}\n.local $n = {$count :integer}\n{{{$n}}}",
+                ".input {$count :number}\n{{{$count :string}}}",
                 Unsupported::Reannotated("count".to_owned()),
+            ),
+            (
+                ".input {$name :string}\n.local $n = {$name :integer}\n{{{$n}}}",
+                Unsupported::Reannotated("name".to_owned()),
+            ),
+            (
+                ".local $sel = {1 :integer select=exact}\n.local $bad = {$sel :integer}\n.match $bad\n1 {{one}}\n* {{other}}",
+                Unsupported::InheritedSelect("bad".to_owned()),
+            ),
+            (
+                ".input {$n :number minimumFractionDigits=3}\n{{{$n :number maximumFractionDigits=1}}}",
+                Unsupported::OptionOrder {
+                    minimum: "minimumFractionDigits".to_owned(),
+                    maximum: "maximumFractionDigits".to_owned(),
+                },
             ),
         ] {
             assert_eq!(source(mf2), Err(reason), "{mf2}");

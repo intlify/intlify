@@ -35,9 +35,11 @@ pub enum Unsupported {
         /// The option that should not be the lesser.
         maximum: String,
     },
-    /// A value that already resolved through `:number` or `:integer` is
-    /// annotated again.
+    /// `:string` annotates a value that resolved through a numeric function,
+    /// or a numeric function one that resolved through `:string`.
     Reannotated(String),
+    /// A selector takes its `select` from the value its function annotates.
+    InheritedSelect(String),
     /// A numeric function applies to a parameter the source message uses as
     /// text.
     TextParameter(String),
@@ -79,7 +81,11 @@ impl fmt::Display for Unsupported {
             }
             Self::Reannotated(name) => write!(
                 f,
-                "${name} already resolved through :number or :integer; annotating it again is not supported yet"
+                "${name} already resolved through another kind of function; :string and the numeric functions do not annotate each other's values"
+            ),
+            Self::InheritedSelect(name) => write!(
+                f,
+                "the selector ${name} takes select from the value its function annotates, which MF2 does not select on"
             ),
             Self::TextParameter(name) => write!(
                 f,
@@ -150,7 +156,11 @@ mod tests {
             ),
             (
                 Unsupported::Reannotated("count".to_owned()),
-                "$count already resolved through :number or :integer; annotating it again is not supported yet",
+                "$count already resolved through another kind of function; :string and the numeric functions do not annotate each other's values",
+            ),
+            (
+                Unsupported::InheritedSelect("bad".to_owned()),
+                "the selector $bad takes select from the value its function annotates, which MF2 does not select on",
             ),
             (
                 Unsupported::TextParameter("year".to_owned()),

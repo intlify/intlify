@@ -70,18 +70,7 @@ pub(crate) fn number_options(
             _ => return Err(unknown(function, name)),
         }
     }
-    ordered(
-        read.minimum_fraction_digits,
-        read.maximum_fraction_digits,
-        "minimumFractionDigits",
-        "maximumFractionDigits",
-    )?;
-    ordered(
-        read.minimum_significant_digits,
-        read.maximum_significant_digits,
-        "minimumSignificantDigits",
-        "maximumSignificantDigits",
-    )?;
+    in_order(&read)?;
     Ok(read)
 }
 
@@ -121,6 +110,69 @@ pub(crate) fn unicode_options(options: &[Opt]) -> Result<Option<Isolation>, Unsu
         }
     }
     Ok(isolation)
+}
+
+/// The options of `function` applied to a value that resolved through a
+/// numeric function with `previous`: `own` override them, `select` is
+/// never taken from them, and `:integer` does not take their fraction digits
+/// and minimum significant digits, as MF2 composes them.
+pub(crate) fn composed(
+    previous: &NumberOptions,
+    own: &NumberOptions,
+    function: Function,
+) -> Result<NumberOptions, Unsupported> {
+    let integer = function == Function::Integer;
+    let taken = |own: Option<u8>, previous: Option<u8>, dropped: bool| {
+        own.or(if dropped { None } else { previous })
+    };
+    let read = NumberOptions {
+        select: own.select,
+        minimum_integer_digits: taken(
+            own.minimum_integer_digits,
+            previous.minimum_integer_digits,
+            false,
+        ),
+        minimum_fraction_digits: taken(
+            own.minimum_fraction_digits,
+            previous.minimum_fraction_digits,
+            integer,
+        ),
+        maximum_fraction_digits: taken(
+            own.maximum_fraction_digits,
+            previous.maximum_fraction_digits,
+            integer,
+        ),
+        minimum_significant_digits: taken(
+            own.minimum_significant_digits,
+            previous.minimum_significant_digits,
+            integer,
+        ),
+        maximum_significant_digits: taken(
+            own.maximum_significant_digits,
+            previous.maximum_significant_digits,
+            false,
+        ),
+        use_grouping: own.use_grouping.or(previous.use_grouping),
+        sign_display: own.sign_display.or(previous.sign_display),
+    };
+    in_order(&read)?;
+    Ok(read)
+}
+
+/// Whether no minimum of `options` exceeds its maximum.
+fn in_order(options: &NumberOptions) -> Result<(), Unsupported> {
+    ordered(
+        options.minimum_fraction_digits,
+        options.maximum_fraction_digits,
+        "minimumFractionDigits",
+        "maximumFractionDigits",
+    )?;
+    ordered(
+        options.minimum_significant_digits,
+        options.maximum_significant_digits,
+        "minimumSignificantDigits",
+        "maximumSignificantDigits",
+    )
 }
 
 fn unknown(function: Function, option: &str) -> Unsupported {

@@ -923,3 +923,36 @@ fn u_dir_names_the_isolate_of_the_value() {
         json!([["hello \u{2066}world\u{2069}", []]])
     );
 }
+
+#[test]
+fn annotations_of_one_value_compose_their_options() {
+    assert_eq!(
+        outcomes(
+            ".input {$n :number minimumFractionDigits=2 signDisplay=always}\n{{{$n} or {$n :number minimumFractionDigits=1}}}",
+            &["[3]"],
+            ""
+        ),
+        json!([[format!("{} or {}", isolated("+3.00"), isolated("+3.0")), []]])
+    );
+    // `:integer` truncates where it applies, and `:number` keeps that value.
+    assert_eq!(
+        outcomes(
+            ".local $x = {1.25 :integer}\n.local $y = {$x :number}\n{{{$y}}}",
+            &["[]"],
+            ""
+        ),
+        json!([[isolated("1"), []]])
+    );
+    // A failure in the first annotation is the second's fallback too.
+    assert_eq!(
+        outcomes(
+            ".input {$n :integer}\n.local $m = {$n :number signDisplay=always}\n{{{$m}}}",
+            &["[null]", "[undefined]"],
+            ""
+        ),
+        json!([
+            [isolated("{$m}"), [["bad-operand", 0]]],
+            [isolated("{$m}"), [["unresolved-variable", 0]]],
+        ])
+    );
+}
