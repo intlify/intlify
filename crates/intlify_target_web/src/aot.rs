@@ -12,10 +12,11 @@
 //! never throws for a value. Where a value fails, the function records the
 //! MF2 error of the expression with `context.fail(type, slot)`, the
 //! expression resolves to its fallback value, such as `{$count}` for the
-//! variable it names as written, and the rest of the message formats as
-//! usual; the runtime decides afterwards whether the call fails or returns
-//! the text. A function records nothing else and calls nothing an
-//! application gives it.
+//! variable it names as written or `{|42|}` for a literal, and the rest of
+//! the message formats as usual; the runtime decides afterwards whether the
+//! call fails or returns the text. A failure of an expression that reads a
+//! literal names the slot `-1`. A function records nothing else and calls
+//! nothing an application gives it.
 //!
 //! The function follows MF2's resolution. A declaration is evaluated where
 //! the code first reads it, and at most once on each path, so a failure in
@@ -49,8 +50,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use intlify_execution::{
-    Body, Format, Formatting, Function, Grouping, Key, NumberFormat, Operand, Part, Placeholder,
-    Prepared, Select,
+    Body, Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Operand,
+    Part, Placeholder, Prepared, Select,
 };
 
 use crate::intl;
@@ -209,7 +210,7 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
             for (position, selector) in selectors.iter().enumerate() {
                 let operand = Operand::Declared(selector.declaration);
                 writer.evaluate(operand, "  ", &mut out);
-                let slot = writer.prepared.slot_of(operand);
+                let slot = slot_of(writer.prepared, operand);
                 let declaration = selector.declaration;
                 let Format::Number(format) = &selector.format else {
                     // A text selector matches its keys exactly, in NFC.
@@ -292,10 +293,10 @@ impl Writer<'_> {
         let prepared = self.prepared;
         let declaration = &prepared.declarations[index];
         self.evaluate(declaration.operand, indent, out);
-        let slot = prepared.slot_of(declaration.operand);
+        let slot = slot_of(prepared, declaration.operand);
         let mut value = self.read(declaration.operand);
         if let Some(format) = &declaration.function {
-            value = self.apply(format, &value, slot);
+            value = self.apply(format, &value, &slot);
         }
         let _ = writeln!(out, "{indent}const v{index} = {value}");
         self.evaluated[index] = true;
@@ -307,7 +308,8 @@ impl Writer<'_> {
     }
 
     /// The expression reading `operand`: the parameter's value, which is an
-    /// unresolved variable when the call gave none, or the declaration's.
+    /// unresolved variable when the call gave none, the declaration's, or the
+    /// literal, as a string or as a number.
     fn read(&mut self, operand: Operand) -> String {
         match operand {
             Operand::Parameter(slot) => {
@@ -315,12 +317,17 @@ impl Writer<'_> {
                 format!("input(slots, {slot}, context)")
             }
             Operand::Declared(index) => format!("v{index}"),
+            Operand::Literal(index) => match &self.prepared.literals[index] {
+                Literal::Text(text) => quote(text),
+                // MF2's number literal is a JavaScript one.
+                Literal::Number(number) => number.clone(),
+            },
         }
     }
 
     /// The function of `format` applied to `value`, whose parameter is in
     /// `slot`.
-    fn apply(&mut self, format: &Format, value: &str, slot: usize) -> String {
+    fn apply(&mut self, format: &Format, value: &str, slot: &str) -> String {
         match format {
             Format::Text => {
                 self.services.helpers.insert(Helper::String);
@@ -343,11 +350,11 @@ impl Writer<'_> {
         }
     }
 
-    /// The expression of `placeholder`, between U+2068 and U+2069.
+    /// The expression of `placeholder`, between its isolate and U+2069.
     fn placeholder(&mut self, placeholder: &Placeholder) -> String {
-        let slot = self.prepared.slot_of(placeholder.operand);
+        let slot = slot_of(self.prepared, placeholder.operand);
         let mut value = self.read(placeholder.operand);
-        let fallback = quote(&format!("{{${}}}", placeholder.variable));
+        let fallback = quote(&format!("{{{}}}", placeholder.source));
         let formatted = match &placeholder.format {
             // `text` checks the value itself, which also applies `:string`.
             Formatting::Text => {
@@ -365,14 +372,19 @@ impl Writer<'_> {
                 // `number` checks the value itself; only `:integer` changes
                 // it before it is formatted.
                 if placeholder.annotated && format.function == Function::Integer {
-                    value = self.apply(&Format::Number(format.clone()), &value, slot);
+                    value = self.apply(&Format::Number(format.clone()), &value, &slot);
                 }
                 self.services.helpers.insert(Helper::Number);
                 let formatter = self.services.number_format(self.locale, format);
                 format!("number({formatter}, {value}, {slot}, {fallback}, context)")
             }
         };
-        format!("\"\\u2068\" + {formatted} + \"\\u2069\"")
+        let isolate = match placeholder.isolation {
+            Isolation::FirstStrong => "\\u2068",
+            Isolation::LeftToRight => "\\u2066",
+            Isolation::RightToLeft => "\\u2067",
+        };
+        format!("\"{isolate}\" + {formatted} + \"\\u2069\"")
     }
 
     /// Write the statements of a pattern, ending in its `return`. The
@@ -460,6 +472,14 @@ impl Helper {
             Self::Choose => CHOOSE,
         }
     }
+}
+
+/// The slot a failure of an expression reading `operand` names: the
+/// parameter's, or `-1` for a literal, which names none.
+fn slot_of(prepared: &Prepared, operand: Operand) -> String {
+    prepared
+        .slot_of(operand)
+        .map_or_else(|| "-1".to_owned(), |slot| slot.to_string())
 }
 
 /// The locale services and helpers a module declares once.
@@ -941,6 +961,7 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: kinds.to_vec(),
+                literals: vec![],
                 declarations: vec![],
                 body: Body::Pattern(parts),
             },
@@ -957,7 +978,8 @@ mod tests {
     fn shown(slot: usize, variable: &str) -> Part {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
-            variable: variable.to_owned(),
+            source: format!("${variable}"),
+            isolation: Isolation::FirstStrong,
             format: Formatting::Text,
             annotated: false,
         })
@@ -968,7 +990,8 @@ mod tests {
     fn formatted(slot: usize, variable: &str, format: NumberFormat) -> Part {
         Part::Placeholder(Placeholder {
             operand: Operand::Parameter(slot),
-            variable: variable.to_owned(),
+            source: format!("${variable}"),
+            isolation: Isolation::FirstStrong,
             format: Formatting::Number(format),
             annotated: true,
         })
@@ -992,13 +1015,15 @@ mod tests {
     fn inbox(locale: &str, format: NumberFormat) -> LocaleMessage {
         let count = Part::Placeholder(Placeholder {
             operand: Operand::Declared(0),
-            variable: "count".to_owned(),
+            source: "$count".to_owned(),
+            isolation: Isolation::FirstStrong,
             format: Formatting::Number(format.clone()),
             annotated: false,
         });
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number],
+                literals: vec![],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
                     function: Some(Format::Number(format.clone())),
@@ -1333,6 +1358,7 @@ mod tests {
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number, Kind::Text],
+                literals: vec![],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
                     function: Some(Format::Number(truncated.clone())),
@@ -1342,7 +1368,8 @@ mod tests {
                     text(" has "),
                     Part::Placeholder(Placeholder {
                         operand: Operand::Declared(0),
-                        variable: "count".to_owned(),
+                        source: "$count".to_owned(),
+                        isolation: Isolation::FirstStrong,
                         format: Formatting::Number(truncated),
                         annotated: false,
                     }),
@@ -1394,7 +1421,8 @@ mod tests {
         };
         variants[1].parts = vec![Part::Placeholder(Placeholder {
             operand: Operand::Declared(1),
-            variable: "who".to_owned(),
+            source: "$who".to_owned(),
+            isolation: Isolation::FirstStrong,
             format: Formatting::Text,
             annotated: false,
         })];
@@ -1434,7 +1462,8 @@ mod tests {
         let message = pattern(
             vec![Part::Placeholder(Placeholder {
                 operand: Operand::Parameter(0),
-                variable: "n".to_owned(),
+                source: "$n".to_owned(),
+                isolation: Isolation::FirstStrong,
                 format: Formatting::ByType,
                 annotated: false,
             })],

@@ -33,6 +33,9 @@ impl Kind {
 pub struct Prepared {
     /// The kind of each parameter, in canonical parameter order.
     pub kinds: Vec<Kind>,
+    /// Each literal an expression reads, as the function applied to it
+    /// takes it.
+    pub literals: Vec<Literal>,
     /// Each declaration, in source order. A target evaluates one when an
     /// expression first reads it, and at most once per call.
     pub declarations: Vec<Declaration>,
@@ -42,14 +45,15 @@ pub struct Prepared {
 
 impl Prepared {
     /// The slot of the parameter whose value `operand` reads, directly or
-    /// through declarations.
+    /// through declarations, or `None` when it reads a literal.
     #[must_use]
-    pub fn slot_of(&self, operand: Operand) -> usize {
+    pub fn slot_of(&self, operand: Operand) -> Option<usize> {
         let mut operand = operand;
         loop {
             match operand {
-                Operand::Parameter(slot) => return slot,
+                Operand::Parameter(slot) => return Some(slot),
                 Operand::Declared(index) => operand = self.declarations[index].operand,
+                Operand::Literal(_) => return None,
             }
         }
     }
@@ -61,8 +65,21 @@ pub enum Operand {
     /// The call's value of the parameter in this slot.
     Parameter(usize),
     /// The value of the declaration at this position, which reads an
-    /// earlier one or a parameter.
+    /// earlier one, a parameter, or a literal.
     Declared(usize),
+    /// The literal at this position.
+    Literal(usize),
+}
+
+/// A literal operand, as the function applied to it takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Literal {
+    /// Text, already decoded: the operand of `:string` or of an expression
+    /// without a function.
+    Text(String),
+    /// A finite number, written as MF2's number literal: the operand of a
+    /// numeric function.
+    Number(String),
 }
 
 /// One `.input` or `.local` declaration: the expression its variable
@@ -197,15 +214,31 @@ pub enum Part {
 pub struct Placeholder {
     /// What the expression reads.
     pub operand: Operand,
-    /// The variable the operand names, as written. When the value fails,
-    /// the placeholder shows it as `{$name}`.
-    pub variable: String,
+    /// What the placeholder shows between braces when its value fails: the
+    /// variable its operand names, as written, such as `$name`, or its
+    /// literal operand between bars, such as `|42|`.
+    pub source: String,
+    /// The isolate the value is shown in.
+    pub isolation: Isolation,
     /// How the value is formatted.
     pub format: Formatting,
     /// Whether the placeholder's own annotation applies the format's
     /// function, rather than a declaration it reads or the parameter's
     /// kind.
     pub annotated: bool,
+}
+
+/// The isolate a placeholder shows its value in: the one `u:dir` names, or
+/// first-strong isolation when it names none or `auto` or `inherit`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Isolation {
+    /// U+2068 FIRST STRONG ISOLATE.
+    #[default]
+    FirstStrong,
+    /// U+2066 LEFT-TO-RIGHT ISOLATE, for `u:dir=ltr`.
+    LeftToRight,
+    /// U+2067 RIGHT-TO-LEFT ISOLATE, for `u:dir=rtl`.
+    RightToLeft,
 }
 
 /// How a placeholder formats its value.

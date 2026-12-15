@@ -58,8 +58,20 @@ const STATIC: [&str; 8] = [
 /// outside it uses.
 const TEST_FUNCTIONS: [&str; 3] = [":test:function", ":test:select", ":test:format"];
 
+/// Why a test that expects a number without isolation is not run: under
+/// the default bidi strategy, an implementation that knows a formatted
+/// number reads left to right in a left-to-right message may leave it
+/// unisolated, but Intlify does not determine directionality, and isolates
+/// every placeholder whose `u:dir` names no direction with FSI.
+const UNKNOWN_DIRECTION: &str =
+    "expects a number left unisolated, whose direction Intlify does not determine";
+
 /// Tests not run, by file and position, with why.
-const NOT_RUN: &[(&str, &str)] = &[];
+const NOT_RUN: &[(&str, &str)] = &[
+    ("bidi.json#16", UNKNOWN_DIRECTION),
+    ("bidi.json#19", UNKNOWN_DIRECTION),
+    ("bidi.json#20", UNKNOWN_DIRECTION),
+];
 
 /// Tests that build but format as they expect only once a later increment
 /// lands, by file and position, with what they need.
@@ -82,15 +94,19 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
 
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 47),
+    ("runs", 135),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 192),
-    ("later: :offset, :percent and :currency", 6),
-    ("later: :date, :time and :datetime", 2),
-    ("later: literal operands", 158),
-    ("later: attributes", 10),
+    ("the build stops, as expected", 209),
+    ("later: :offset, :percent and :currency", 38),
+    ("later: :date, :time and :datetime", 17),
+    ("later: annotating an annotated value", 5),
+    ("later: option values from variables", 8),
     ("later: markup", 19),
     ("not run: the corpus's test functions", 25),
+    (
+        "not run: expects a number left unisolated, whose direction Intlify does not determine",
+        3,
+    ),
 ];
 
 /// One test of the corpus.
@@ -272,8 +288,6 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
         Unsupported::Option { .. } => Some("later: the other options of :number and :integer"),
         Unsupported::OptionVariable(_) => Some("later: option values from variables"),
         Unsupported::Reannotated(_) => Some("later: annotating an annotated value"),
-        Unsupported::Attributes => Some("later: attributes"),
-        Unsupported::LiteralOperand => Some("later: literal operands"),
         Unsupported::Markup(_) => Some("later: markup"),
         _ => None,
     }

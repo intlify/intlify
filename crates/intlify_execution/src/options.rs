@@ -1,17 +1,19 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The options of `:number` and `:integer`.
+//! The options of `:number` and `:integer`, and the `u:` options every
+//! function takes.
 //!
 //! Every option takes a literal. A digit option takes the MF2 digit size, a
 //! number from 0 to 99 without leading zeros, limited further to what every
 //! locale service accepts: integer and significant digits from 1 to 21. A
 //! minimum may not exceed its maximum. `:integer` has no fraction or minimum
-//! significant digits.
+//! significant digits. `u:dir` names the isolate of the value, and `u:id`
+//! does not affect plain text.
 
 use intlify_authoring::{Opt, Value};
 
-use crate::model::{Function, Grouping, NumberOptions, Select, SignDisplay};
+use crate::model::{Function, Grouping, Isolation, NumberOptions, Select, SignDisplay};
 use crate::unsupported::Unsupported;
 
 /// The options `:integer` takes; `:number` takes these and the fraction and
@@ -32,6 +34,9 @@ pub(crate) fn number_options(
     let mut read = NumberOptions::default();
     for option in options {
         let name = option.name.as_str();
+        if is_unicode(name) {
+            continue;
+        }
         if function == Function::Integer && !INTEGER_OPTIONS.contains(&name) {
             return Err(unknown(function, name));
         }
@@ -78,6 +83,44 @@ pub(crate) fn number_options(
         "maximumSignificantDigits",
     )?;
     Ok(read)
+}
+
+/// Whether `name` is a `u:` option every function takes.
+fn is_unicode(name: &str) -> bool {
+    matches!(name, "u:dir" | "u:id")
+}
+
+/// The isolate `options` name with `u:dir`: left-to-right or right-to-left
+/// for `ltr` and `rtl`, first-strong for `auto`, and none for `inherit`, which
+/// keeps the isolate of the value it annotates. `u:id` does not affect plain
+/// text; it still takes only a literal here.
+pub(crate) fn unicode_options(options: &[Opt]) -> Result<Option<Isolation>, Unsupported> {
+    let mut isolation = None;
+    for option in options {
+        let name = option.name.as_str();
+        if !is_unicode(name) {
+            continue;
+        }
+        let value = match &option.value {
+            Value::Literal(literal) => literal.value.as_str(),
+            Value::Variable(_) => return Err(Unsupported::OptionVariable(name.to_owned())),
+        };
+        if name == "u:dir" {
+            isolation = match value {
+                "ltr" => Some(Isolation::LeftToRight),
+                "rtl" => Some(Isolation::RightToLeft),
+                "auto" => Some(Isolation::FirstStrong),
+                "inherit" => None,
+                _ => {
+                    return Err(Unsupported::OptionValue {
+                        option: name.to_owned(),
+                        value: value.to_owned(),
+                    })
+                }
+            };
+        }
+    }
+    Ok(isolation)
 }
 
 fn unknown(function: Function, option: &str) -> Unsupported {

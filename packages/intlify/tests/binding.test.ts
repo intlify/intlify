@@ -215,6 +215,29 @@ describe('bindingFor, when a value fails', () => {
     ])
   })
 
+  test('names no parameter for a failure of a literal', () => {
+    const literal: LocaleModule = {
+      ...module,
+      messages: [
+        (_slots, context) => {
+          context.fail('unsupported-operation', -1)
+          return '⁨{|42|}⁩'
+        },
+        ...module.messages.slice(1)
+      ]
+    }
+    const { policy, errors } = reporting()
+    const { format, handles } = bindingFor(literal, policy)
+    expect(format(handles[0], 8)).toBe('⁨{|42|}⁩')
+    expect(errors.map(error => [error.type, error.parameter, error.message])).toEqual([
+      [
+        'unsupported-operation',
+        '',
+        'use 8: this platform cannot format a literal of the message as it asks (unsupported-operation)'
+      ]
+    ])
+  })
+
   test.each<{ kind: string; parameters: unknown; reason: string }>([
     { kind: 'a missing name', parameters: {}, reason: 'use 3: the value of name is missing' },
     {

@@ -857,3 +857,69 @@ fn a_function_a_translation_adds_checks_the_value_where_it_applies() {
         ])
     );
 }
+
+#[test]
+fn a_literal_operand_is_text_or_a_number_as_its_function_takes_it() {
+    let expected = [
+        isolated("42"),
+        isolated("4"),
+        isolated("-1.50"),
+        isolated("foo"),
+        isolated("a b"),
+    ]
+    .join(" ");
+    assert_eq!(
+        outcomes(
+            "{42 :number} {|0.42e+1| :integer} {|-1.5| :number minimumFractionDigits=2} {foo} {|a b| :string}",
+            &["[]"],
+            ""
+        ),
+        json!([[expected, []]])
+    );
+    // A declaration applies its function to the literal once.
+    assert_eq!(
+        outcomes(
+            ".local $x = {1.25 :integer}\n.match $x\n1 {{one: {$x}}}\n* {{other}}",
+            &["[]"],
+            ""
+        ),
+        json!([[format!("one: {}", isolated("1")), []]])
+    );
+}
+
+#[test]
+fn a_literal_operand_that_fails_shows_itself_and_names_no_parameter() {
+    let refuse = "const original = Intl.NumberFormat\n\
+                  Intl.NumberFormat = function () { throw new RangeError('refused') }\n\
+                  Intl.NumberFormat.prototype = original.prototype\n";
+    assert_eq!(
+        outcomes("{42 :number} and {-1.5 :integer}", &["[]"], refuse),
+        json!([[
+            format!("{} and {}", isolated("{|42|}"), isolated("{|-1.5|}")),
+            [["unsupported-operation", -1], ["unsupported-operation", -1]]
+        ]])
+    );
+}
+
+#[test]
+fn u_dir_names_the_isolate_of_the_value() {
+    assert_eq!(
+        outcomes(
+            "{$a :string u:dir=rtl} {$b :string u:dir=ltr} {$c :string u:dir=auto} {$d :string u:dir=inherit}",
+            &["['x', 'y', 'z', 'w']"],
+            ""
+        ),
+        json!([[
+            "\u{2067}x\u{2069} \u{2066}y\u{2069} \u{2068}z\u{2069} \u{2068}w\u{2069}",
+            []
+        ]])
+    );
+    assert_eq!(
+        outcomes(
+            ".local $world = {world :string u:dir=ltr u:id=foo}\n{{hello {$world}}}",
+            &["[]"],
+            ""
+        ),
+        json!([["hello \u{2066}world\u{2069}", []]])
+    );
+}

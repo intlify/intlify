@@ -50,10 +50,8 @@ pub enum Unsupported {
     Selector(String),
     /// A variant key is neither an integer nor a plural category.
     Key(String),
-    /// An expression or declaration carries attributes.
-    Attributes,
-    /// A placeholder's or declaration's operand is a literal.
-    LiteralOperand,
+    /// A numeric function applies to a literal that is not a number.
+    BadOperand(String),
     /// A placeholder has no operand.
     NoOperand,
     /// The message holds markup.
@@ -101,8 +99,9 @@ impl fmt::Display for Unsupported {
             Self::Key(key) => {
                 write!(f, "the key {key} is neither an integer nor a plural category")
             }
-            Self::Attributes => f.write_str("attributes are not supported yet"),
-            Self::LiteralOperand => f.write_str("literal operands are not supported yet"),
+            Self::BadOperand(literal) => {
+                write!(f, "the literal |{literal}| is not a number a numeric function takes")
+            }
             Self::NoOperand => f.write_str("placeholders without an operand are not supported yet"),
             Self::Markup(name) => write!(f, "the markup {{#{name}}} is not supported yet"),
             Self::UnknownVariable(name) => write!(
@@ -173,10 +172,9 @@ mod tests {
                 Unsupported::Key("1.5".to_owned()),
                 "the key 1.5 is neither an integer nor a plural category",
             ),
-            (Unsupported::Attributes, "attributes are not supported yet"),
             (
-                Unsupported::LiteralOperand,
-                "literal operands are not supported yet",
+                Unsupported::BadOperand("horse".to_owned()),
+                "the literal |horse| is not a number a numeric function takes",
             ),
             (
                 Unsupported::NoOperand,

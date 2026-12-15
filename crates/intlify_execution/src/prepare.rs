@@ -23,10 +23,10 @@ use intlify_authoring::{
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::{
-    Body, Category, Declaration, Format, Formatting, Function, Key, Kind, NumberFormat, Operand,
-    Part, Placeholder, Prepared, Selector, Variant,
+    Body, Category, Declaration, Format, Formatting, Function, Isolation, Key, Kind, Literal,
+    NumberFormat, Operand, Part, Placeholder, Prepared, Selector, Variant,
 };
-use crate::options::number_options;
+use crate::options::{number_options, unicode_options};
 use crate::unsupported::Unsupported;
 
 /// The kind of each of `parameters`, the canonical parameter names of the
@@ -87,28 +87,42 @@ pub fn prepare(
     let body = reader.message(message)?;
     Ok(Prepared {
         kinds: kinds.to_vec(),
+        literals: reader.literals,
         declarations: reader.declarations,
         body,
     })
 }
 
-/// What a variable resolves to.
+/// What a variable or a literal operand resolves to.
 #[derive(Debug, Clone)]
 struct Binding {
-    /// What an expression naming the variable reads.
+    /// What an expression naming the variable reads; for a literal, set when
+    /// the function applied to it says how it is taken.
     operand: Operand,
-    /// The slot of the parameter the variable stands for.
-    slot: usize,
+    /// The slot of the parameter the variable stands for, or `None` for a
+    /// literal.
+    slot: Option<usize>,
     /// The function the value resolved through, if any.
     format: Option<Format>,
+    /// The literal the value is, through declarations that only rename it.
+    literal: Option<String>,
+    /// The isolate a `u:dir` the value resolved through names, if any.
+    isolation: Option<Isolation>,
 }
 
-/// An expression as read: the variable its operand names, what that
-/// resolves to, and the format its own function applies, if any.
+/// A function an expression applies: its format, and the isolate its
+/// `u:dir` names, if any.
+struct Applied {
+    format: Format,
+    isolation: Option<Isolation>,
+}
+
+/// An expression as read: what its fallback value shows, what its operand
+/// resolves to, and the function it applies, if any.
 struct Read {
-    variable: String,
+    source: String,
     binding: Binding,
-    applied: Option<Format>,
+    applied: Option<Applied>,
 }
 
 /// One reading of a message.
@@ -118,6 +132,7 @@ struct Reader<'m> {
     /// of a source message are being found.
     kinds: Option<&'m [Kind]>,
     declared: HashMap<String, Binding>,
+    literals: Vec<Literal>,
     declarations: Vec<Declaration>,
     /// The slots a numeric function applies to.
     numbers: BTreeSet<usize>,
@@ -131,6 +146,7 @@ impl<'m> Reader<'m> {
             parameters,
             kinds,
             declared: HashMap::new(),
+            literals: Vec::new(),
             declarations: Vec::new(),
             numbers: BTreeSet::new(),
             strings: BTreeSet::new(),
@@ -163,18 +179,16 @@ impl<'m> Reader<'m> {
     }
 
     fn declare(&mut self, declaration: &SourceDeclaration) -> Result<(), Unsupported> {
+        // Attributes never affect formatting.
         let (name, read) = match declaration {
             SourceDeclaration::Input(input) => {
-                if !input.attributes.is_empty() {
-                    return Err(Unsupported::Attributes);
-                }
                 let binding = self.resolve(&input.name)?;
                 let applied = match &input.function {
                     Some(function) => Some(self.annotate(&binding, &input.name, function)?),
                     None => None,
                 };
                 let read = Read {
-                    variable: input.name.clone(),
+                    source: format!("${}", input.name),
                     binding,
                     applied,
                 };
@@ -184,37 +198,71 @@ impl<'m> Reader<'m> {
                 (local.name.clone(), self.expression(&local.expression)?)
             }
         };
+        let numeric = matches!(
+            read.applied,
+            Some(Applied {
+                format: Format::Number(_),
+                ..
+            })
+        );
+        let operand = self.operand_of(&read.binding, numeric);
         let index = self.declarations.len();
         self.declarations.push(Declaration {
-            operand: read.binding.operand,
-            function: read.applied.clone(),
+            operand,
+            function: read.applied.as_ref().map(|applied| applied.format.clone()),
         });
+        let (format, isolation, literal) = match read.applied {
+            Some(applied) => (
+                Some(applied.format),
+                applied.isolation.or(read.binding.isolation),
+                None,
+            ),
+            None => (
+                read.binding.format,
+                read.binding.isolation,
+                read.binding.literal,
+            ),
+        };
         let binding = Binding {
             operand: Operand::Declared(index),
             slot: read.binding.slot,
-            format: read.applied.or(read.binding.format),
+            format,
+            literal,
+            isolation,
         };
         self.declared.insert(name, binding);
         Ok(())
     }
 
-    /// What `expression` reads, and the format its function applies.
+    /// What `expression` reads, and the function it applies. Attributes
+    /// never affect formatting.
     fn expression(&mut self, expression: &Expression) -> Result<Read, Unsupported> {
-        if !expression.attributes.is_empty() {
-            return Err(Unsupported::Attributes);
-        }
-        let name = match &expression.operand {
-            Some(Value::Variable(variable)) => &variable.name,
-            Some(Value::Literal(_)) => return Err(Unsupported::LiteralOperand),
+        let (source, binding, name) = match &expression.operand {
+            Some(Value::Variable(variable)) => (
+                format!("${}", variable.name),
+                self.resolve(&variable.name)?,
+                variable.name.as_str(),
+            ),
+            Some(Value::Literal(literal)) => (
+                format!("|{}|", escaped(&literal.value)),
+                Binding {
+                    // Set when the function applied to it is known.
+                    operand: Operand::Literal(usize::MAX),
+                    slot: None,
+                    format: None,
+                    literal: Some(literal.value.clone()),
+                    isolation: None,
+                },
+                literal.value.as_str(),
+            ),
             None => return Err(Unsupported::NoOperand),
         };
-        let binding = self.resolve(name)?;
         let applied = match &expression.function {
             Some(function) => Some(self.annotate(&binding, name, function)?),
             None => None,
         };
         Ok(Read {
-            variable: name.clone(),
+            source,
             binding,
             applied,
         })
@@ -229,19 +277,38 @@ impl<'m> Reader<'m> {
             .position(|parameter| parameter == name)
             .map(|slot| Binding {
                 operand: Operand::Parameter(slot),
-                slot,
+                slot: Some(slot),
                 format: None,
+                literal: None,
+                isolation: None,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
     }
 
-    /// The format `function` applies to the value `name` resolved to.
+    /// What an expression reads of `binding`: its operand, or, for a value
+    /// that is a literal, the literal as a number when a numeric function
+    /// applies to it and as text otherwise. Declarations that only rename a
+    /// literal are not read.
+    fn operand_of(&mut self, binding: &Binding, numeric: bool) -> Operand {
+        let Some(literal) = &binding.literal else {
+            return binding.operand;
+        };
+        self.literals.push(if numeric {
+            Literal::Number(literal.clone())
+        } else {
+            Literal::Text(literal.clone())
+        });
+        Operand::Literal(self.literals.len() - 1)
+    }
+
+    /// The function `function` applies to the value `name` resolved to:
+    /// its format, and the isolate its `u:dir` names.
     fn annotate(
         &mut self,
         binding: &Binding,
         name: &str,
         function: &SourceFunction,
-    ) -> Result<Format, Unsupported> {
+    ) -> Result<Applied, Unsupported> {
         let numeric = match function.name.as_str() {
             "number" => Some(Function::Number),
             "integer" => Some(Function::Integer),
@@ -251,33 +318,49 @@ impl<'m> Reader<'m> {
         if binding.format.is_some() {
             return Err(Unsupported::Reannotated(name.to_owned()));
         }
-        let kind = self.kinds.map(|kinds| kinds[binding.slot]);
+        let isolation = unicode_options(&function.options)?;
+        let kind = self
+            .kinds
+            .zip(binding.slot)
+            .map(|(kinds, slot)| kinds[slot]);
+        let parameter = || self.parameters[binding.slot.unwrap_or_default()].clone();
         let Some(numeric) = numeric else {
             if kind == Some(Kind::Number) {
-                return Err(Unsupported::NumberParameter(
-                    self.parameters[binding.slot].clone(),
-                ));
+                return Err(Unsupported::NumberParameter(parameter()));
             }
-            if let Some(option) = function.options.first() {
+            if let Some(option) = function
+                .options
+                .iter()
+                .find(|option| !matches!(option.name.as_str(), "u:dir" | "u:id"))
+            {
                 return Err(Unsupported::Option {
                     function: "string".to_owned(),
                     option: option.name.clone(),
                 });
             }
-            self.strings.insert(binding.slot);
-            return Ok(Format::Text);
+            self.strings.extend(binding.slot);
+            return Ok(Applied {
+                format: Format::Text,
+                isolation,
+            });
         };
         if kind == Some(Kind::Text) {
-            return Err(Unsupported::TextParameter(
-                self.parameters[binding.slot].clone(),
-            ));
+            return Err(Unsupported::TextParameter(parameter()));
+        }
+        if let Some(literal) = &binding.literal {
+            if !is_number_literal(literal) {
+                return Err(Unsupported::BadOperand(literal.clone()));
+            }
         }
         let options = number_options(numeric, &function.options)?;
-        self.numbers.insert(binding.slot);
-        Ok(Format::Number(NumberFormat {
-            function: numeric,
-            options,
-        }))
+        self.numbers.extend(binding.slot);
+        Ok(Applied {
+            format: Format::Number(NumberFormat {
+                function: numeric,
+                options,
+            }),
+            isolation,
+        })
     }
 
     /// A selector on `name`, which has to resolve through a declaration that
@@ -334,32 +417,98 @@ impl<'m> Reader<'m> {
     }
 
     /// The placeholder of `expression`: formatted with its own annotation's
-    /// format or the one it resolved through, or, unannotated, by its
-    /// parameter's kind: a number with `:number`'s defaults, text as it is,
-    /// and a parameter that takes either by the value's type.
-    fn placeholder(&self, expression: Read) -> Placeholder {
+    /// format or the one it resolved through, or, unannotated, as text for a
+    /// literal and by its parameter's kind: a number with `:number`'s
+    /// defaults, text as it is, and a parameter that takes either by the
+    /// value's type. It is isolated as the last `u:dir` it resolved through
+    /// names.
+    fn placeholder(&mut self, expression: Read) -> Placeholder {
         let Read {
-            variable,
+            source,
             binding,
             applied,
         } = expression;
         let annotated = applied.is_some();
-        let format = match applied.or(binding.format) {
+        let (format, isolation) = match applied {
+            Some(applied) => (
+                Some(applied.format),
+                applied.isolation.or(binding.isolation),
+            ),
+            None => (binding.format.clone(), binding.isolation),
+        };
+        let format = match format {
             Some(Format::Text) => Formatting::Text,
             Some(Format::Number(format)) => Formatting::Number(format),
-            None => match self.kinds.map(|kinds| kinds[binding.slot]) {
+            None if binding.literal.is_some() => Formatting::Text,
+            None => match self
+                .kinds
+                .zip(binding.slot)
+                .map(|(kinds, slot)| kinds[slot])
+            {
                 Some(Kind::Text) => Formatting::Text,
                 Some(Kind::Number) => Formatting::Number(NumberFormat::plain()),
                 Some(Kind::TextOrNumber) | None => Formatting::ByType,
             },
         };
+        let operand = self.operand_of(&binding, matches!(format, Formatting::Number(_)));
         Placeholder {
-            operand: binding.operand,
-            variable,
+            operand,
+            source,
+            isolation: isolation.unwrap_or_default(),
             format,
             annotated,
         }
     }
+}
+
+/// `text` as MF2 writes it between bars: with each `\\` and `|` escaped.
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(character, '\\' | '|') {
+            out.push('\\');
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// Whether `text` is MF2's number literal of a finite number: an optional
+/// `-`, `0` or digits without a leading zero, optional fraction digits, and
+/// an optional exponent.
+fn is_number_literal(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = usize::from(bytes.first() == Some(&b'-'));
+    let digits = |at: &mut usize| {
+        let start = *at;
+        while bytes.get(*at).is_some_and(u8::is_ascii_digit) {
+            *at += 1;
+        }
+        *at - start
+    };
+    let integer = at;
+    match digits(&mut at) {
+        0 => return false,
+        1 => {}
+        _ if bytes[integer] == b'0' => return false,
+        _ => {}
+    }
+    if bytes.get(at) == Some(&b'.') {
+        at += 1;
+        if digits(&mut at) == 0 {
+            return false;
+        }
+    }
+    if matches!(bytes.get(at), Some(b'e' | b'E')) {
+        at += 1;
+        if matches!(bytes.get(at), Some(b'-' | b'+')) {
+            at += 1;
+        }
+        if digits(&mut at) == 0 {
+            return false;
+        }
+    }
+    at == bytes.len() && text.parse::<f64>().is_ok_and(f64::is_finite)
 }
 
 /// The key a literal key value is under a selector of `format`: any text, in
@@ -434,7 +583,8 @@ mod tests {
     fn placeholder(operand: Operand, variable: &str, format: Formatting, annotated: bool) -> Part {
         Part::Placeholder(Placeholder {
             operand,
-            variable: variable.to_owned(),
+            source: format!("${variable}"),
+            isolation: Isolation::FirstStrong,
             format,
             annotated,
         })
@@ -539,6 +689,7 @@ mod tests {
             source("Hello {$name}, {$name}!"),
             Ok(Prepared {
                 kinds: vec![Kind::TextOrNumber],
+                literals: vec![],
                 declarations: vec![],
                 body: Body::Pattern(vec![
                     text("Hello "),
@@ -553,6 +704,7 @@ mod tests {
             source("Save"),
             Ok(Prepared {
                 kinds: vec![],
+                literals: vec![],
                 declarations: vec![],
                 body: Body::Pattern(vec![text("Save")]),
             })
@@ -561,9 +713,23 @@ mod tests {
 
     #[test]
     fn adjacent_text_runs_are_merged() {
-        let prepared = source("a{|{|}b").unwrap_err();
-        // A literal placeholder is not text; quoted literals are operands.
-        assert_eq!(prepared, Unsupported::LiteralOperand);
+        // A literal placeholder is not text: its value is isolated.
+        let prepared = source("a{|{|}b").unwrap();
+        assert_eq!(prepared.literals, vec![Literal::Text("{".to_owned())]);
+        assert_eq!(
+            prepared.body,
+            Body::Pattern(vec![
+                text("a"),
+                Part::Placeholder(Placeholder {
+                    operand: Operand::Literal(0),
+                    source: "|{|".to_owned(),
+                    isolation: Isolation::FirstStrong,
+                    format: Formatting::Text,
+                    annotated: false,
+                }),
+                text("b"),
+            ])
+        );
         let prepared = source("a\\{b").unwrap();
         assert_eq!(prepared.body, Body::Pattern(vec![text("a{b")]));
         // Runs the parser gives apart are one run.
@@ -595,6 +761,7 @@ mod tests {
             source("{$size :number minimumFractionDigits=2 maximumFractionDigits=2} MB"),
             Ok(Prepared {
                 kinds: vec![Kind::Number],
+                literals: vec![],
                 declarations: vec![],
                 body: Body::Pattern(vec![
                     placeholder(
@@ -702,8 +869,8 @@ mod tests {
         );
         // However many declarations a value passes through, it stands for
         // one parameter.
-        assert_eq!(prepared.slot_of(Operand::Declared(2)), 0);
-        assert_eq!(prepared.slot_of(Operand::Parameter(0)), 0);
+        assert_eq!(prepared.slot_of(Operand::Declared(2)), Some(0));
+        assert_eq!(prepared.slot_of(Operand::Parameter(0)), Some(0));
     }
 
     #[test]
@@ -759,6 +926,140 @@ mod tests {
                 placeholder(Operand::Declared(0), "name", Formatting::ByType, false),
             ])
         );
+    }
+
+    #[test]
+    fn a_literal_operand_is_text_unless_a_numeric_function_takes_it() {
+        let prepared = source("{42 :number} {|horse| :string} {foo}").unwrap();
+        assert_eq!(
+            prepared.literals,
+            vec![
+                Literal::Number("42".to_owned()),
+                Literal::Text("horse".to_owned()),
+                Literal::Text("foo".to_owned()),
+            ]
+        );
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let shown: Vec<(Operand, &str, &Formatting, bool)> = parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Placeholder(placeholder) => Some((
+                    placeholder.operand,
+                    placeholder.source.as_str(),
+                    &placeholder.format,
+                    placeholder.annotated,
+                )),
+                Part::Text(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (
+                    Operand::Literal(0),
+                    "|42|",
+                    &Formatting::Number(NumberFormat::plain()),
+                    true
+                ),
+                (Operand::Literal(1), "|horse|", &Formatting::Text, true),
+                (Operand::Literal(2), "|foo|", &Formatting::Text, false),
+            ]
+        );
+        // A declaration applies its function to the literal; one that only
+        // renames a literal is not read where a numeric function takes it.
+        let prepared =
+            source(".local $x = {1.25 :integer}\n.local $y = {|42|}\n{{{$x} {$y :number}}}")
+                .unwrap();
+        assert_eq!(
+            prepared.literals,
+            vec![
+                Literal::Number("1.25".to_owned()),
+                Literal::Text("42".to_owned()),
+                Literal::Number("42".to_owned()),
+            ]
+        );
+        assert_eq!(prepared.declarations[0].operand, Operand::Literal(0));
+        assert_eq!(prepared.slot_of(Operand::Declared(0)), None);
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(y) = &parts[2] else {
+            panic!("a placeholder");
+        };
+        assert_eq!((y.operand, y.source.as_str()), (Operand::Literal(2), "$y"));
+        // A literal's fallback escapes backslashes and bars.
+        let prepared = source("{|C:\\\\ a\\|b| :string}").unwrap();
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        let Part::Placeholder(placeholder) = &parts[0] else {
+            panic!("a placeholder");
+        };
+        assert_eq!(placeholder.source, "|C:\\\\ a\\|b|");
+    }
+
+    #[test]
+    fn number_literals_are_those_of_mf2_with_a_finite_value() {
+        for literal in ["0", "-0", "42", "-1.5", "0.42e+1", "1E3", "1e-7", "12.50"] {
+            assert!(is_number_literal(literal), "{literal}");
+        }
+        for literal in [
+            "", "-", "01", "1.", ".5", "1e", "1e+", "+1", "0x1", "1_000", "１", "1e400", "- 1",
+        ] {
+            assert!(!is_number_literal(literal), "{literal}");
+        }
+        assert_eq!(escaped("C:\\"), "C:\\\\");
+        assert_eq!(escaped("a|b"), "a\\|b");
+    }
+
+    #[test]
+    fn u_dir_names_the_isolate_of_the_value_and_its_readers() {
+        let isolation = |mf2: &str| {
+            let prepared = source(mf2).unwrap();
+            let Body::Pattern(parts) = prepared.body else {
+                panic!("a pattern");
+            };
+            parts
+                .iter()
+                .find_map(|part| match part {
+                    Part::Placeholder(placeholder) => Some(placeholder.isolation),
+                    Part::Text(_) => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            isolation("{$name :string u:dir=rtl}"),
+            Isolation::RightToLeft
+        );
+        assert_eq!(
+            isolation("{$n :number u:dir=ltr u:id=count}"),
+            Isolation::LeftToRight
+        );
+        assert_eq!(
+            isolation("{$name :string u:dir=auto}"),
+            Isolation::FirstStrong
+        );
+        assert_eq!(
+            isolation("{$name :string u:dir=inherit}"),
+            Isolation::FirstStrong
+        );
+        assert_eq!(isolation("{$name}"), Isolation::FirstStrong);
+        // A declaration's isolate carries to the placeholders that read it.
+        assert_eq!(
+            isolation(".local $w = {world :string u:dir=ltr}\n{{hello {$w}}}"),
+            Isolation::LeftToRight
+        );
+    }
+
+    #[test]
+    fn attributes_never_affect_a_message() {
+        assert_eq!(
+            source("{$name @translate=no}").unwrap().body,
+            source("{$name}").unwrap().body
+        );
+        assert!(source(".input {$name @x}\n{{{$name}}}").is_ok());
     }
 
     #[test]
@@ -978,24 +1279,36 @@ mod tests {
                 Unsupported::Function("datetime".to_owned()),
             ),
             (
-                "{$name :string u:dir=rtl}",
-                Unsupported::Option {
-                    function: "string".to_owned(),
+                "{$name :string u:dir=sideways}",
+                Unsupported::OptionValue {
                     option: "u:dir".to_owned(),
+                    value: "sideways".to_owned(),
                 },
             ),
-            ("The answer is {42 :number}.", Unsupported::LiteralOperand),
             (
-                ".local $x = {|5| :number}\n{{{$x}}}",
-                Unsupported::LiteralOperand,
+                "{$name :string u:locale=en}",
+                Unsupported::Option {
+                    function: "string".to_owned(),
+                    option: "u:locale".to_owned(),
+                },
+            ),
+            (
+                "{$name :string u:dir=$d}",
+                Unsupported::OptionVariable("u:dir".to_owned()),
+            ),
+            (
+                "The answer is {|horse| :number}.",
+                Unsupported::BadOperand("horse".to_owned()),
+            ),
+            (
+                ".local $x = {|1e400|}\n{{{$x :integer}}}",
+                Unsupported::BadOperand("1e400".to_owned()),
             ),
             ("{:number}", Unsupported::NoOperand),
             (
                 "Read the {#link}documentation{/link}.",
                 Unsupported::Markup("link".to_owned()),
             ),
-            ("{$name @translate=no}", Unsupported::Attributes),
-            (".input {$name @x}\n{{{$name}}}", Unsupported::Attributes),
             (
                 "{$count :number roundingMode=floor}",
                 Unsupported::Option {

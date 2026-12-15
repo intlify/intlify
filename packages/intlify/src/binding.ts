@@ -46,7 +46,7 @@ export type MessageErrorType =
 export class MessageError extends IntlifyError {
   /** The MF2 error type. */
   readonly type: MessageErrorType
-  /** The parameter whose value failed. */
+  /** The parameter whose value failed, or `''` for a literal, which names none. */
   readonly parameter: string
   /** The locale of the Localizer that formatted the call. */
   readonly locale: string
@@ -100,7 +100,7 @@ export type SlotValue = string | number | null | undefined
 export type FormatContext = {
   /**
    * Record the MF2 error `type` of an expression reading the parameter in
-   * `slot`.
+   * `slot`, or reading a literal when `slot` is `-1`.
    */
   readonly fail: (type: MessageErrorType, slot: number) => void
 }
@@ -202,12 +202,13 @@ export function bindingFor(module: LocaleMessages, policy: FailurePolicy): Bindi
     for (let at = 0; at < failures.length; at++) {
       const type = failures[at][0]
       const slot = failures[at][1]
+      const parameter = slot < 0 ? '' : names[slot]
       errors[at] = new MessageError(
         type,
-        names[slot],
+        parameter,
         module.locale,
         use,
-        reasonOf(type, names[slot], reasons[slot])
+        reasonOf(type, parameter, reasons[slot])
       )
     }
     if (policy.errors === 'throw') {
@@ -230,6 +231,9 @@ export function bindingFor(module: LocaleMessages, policy: FailurePolicy): Bindi
  * @returns The reason.
  */
 function reasonOf(type: MessageErrorType, name: string, mismatch: string | undefined): string {
+  if (name === '') {
+    return 'this platform cannot format a literal of the message as it asks'
+  }
   switch (type) {
     case 'unresolved-variable':
       return `the value of ${name} is undefined or null`
