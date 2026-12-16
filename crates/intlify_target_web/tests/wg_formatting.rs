@@ -15,7 +15,11 @@
 //!   when none is expected. The test's values are passed by the names an
 //!   analysis gives them, without bidi marks and in NFC, and a name of the
 //!   message the test gives no value is passed as `undefined`, which is how
-//!   a call gives a name without a value.
+//!   a call gives a name without a value. A test that expects parts also
+//!   has its message's parts function, as a use that assembles it into DOM
+//!   nodes would, whose parts have to be the expected ones, as [`compared`]
+//!   reads both, with the same failures, and whose text is joined from
+//!   them.
 //! - The build stops, as the test expects a failure the message text fixes.
 //! - It needs something the profile does not take yet: the build stops for
 //!   it, or [`LATER`] names it. Such tests are counted by what they need,
@@ -32,9 +36,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use intlify_authoring::{
-    analyze_message, AnalysisWorkspace, AuthoringLimits, ByteRange, IntegrityDigest, MessageInput,
-    MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind, SourceSnapshot,
-    VersionedIdentity,
+    analyze_message, markup_names, AnalysisWorkspace, AuthoringLimits, ByteRange, IntegrityDigest,
+    MessageInput, MessageProjection, Occurrence, OccurrenceRole, OwnerIdentity, OwnerKind,
+    SourceSnapshot, VersionedIdentity,
 };
 use intlify_execution::{prepare, source_kinds, Unsupported};
 use intlify_shared_json::encoding::digest_bytes;
@@ -100,12 +104,14 @@ const DIVERGENT: &[(&str, &[&str], &str)] = &[
     ),
 ];
 
+/// How many of the tests that run have their parts compared.
+const PARTS_COMPARED: usize = 17;
+
 /// How many tests each way accounts for.
 const COUNTS: &[(&str, usize)] = &[
-    ("runs", 180),
+    ("runs", 198),
     ("runs, reporting failures as the specification says", 2),
-    ("the build stops, as expected", 230),
-    ("later: markup", 19),
+    ("the build stops, as expected", 231),
     ("not run: the corpus's test functions", 25),
     (
         "not run: expects a number left unisolated, whose direction Intlify does not determine",
@@ -132,6 +138,8 @@ struct Case {
     errors: Vec<String>,
     /// Whether the expected text has its placeholders isolated.
     isolated: bool,
+    /// The expected parts, when the test gives them.
+    parts: Option<Vec<Value>>,
 }
 
 /// Why a build stops.
@@ -214,6 +222,7 @@ fn cases() -> Vec<Case> {
                     })
                     .unwrap_or_default(),
                 isolated: property("bidiIsolation").and_then(Value::as_str) == Some("default"),
+                parts: test.get("expParts").and_then(Value::as_array).cloned(),
             });
         }
     }
@@ -279,6 +288,13 @@ fn build(case: &Case) -> Result<(String, Vec<String>), Stop> {
             prepared,
             parameters: parameters.clone(),
             locale: case.locale.clone(),
+            text: true,
+            markup: case.parts.as_ref().map(|_| {
+                markup_names(&message)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            }),
         }],
         "./services.mjs",
     )
@@ -295,7 +311,6 @@ fn later(reason: &Unsupported) -> Option<&'static str> {
             _ => None,
         },
         Unsupported::Option { option, .. } if option.starts_with("u:") => Some("later: u: options"),
-        Unsupported::Markup(_) => Some("later: markup"),
         _ => None,
     }
 }
@@ -320,7 +335,7 @@ fn run(modules: &[(String, Vec<String>, Value)]) -> Vec<Value> {
         );
     }
     let script = format!(
-        "import {{ bindingFor, MessageError }} from './binding.mts'\n\
+        "import {{ bindingFor, MessageError, slotValues }} from './binding.mts'\n\
          const cook = name => name.replace(/[\\u061c\\u200e\\u200f\\u2066-\\u2069]/gu, '').normalize('NFC')\n\
          const calls = [\n{calls}]\n\
          const results = []\n\
@@ -343,7 +358,13 @@ fn run(modules: &[(String, Vec<String>, Value)]) -> Vec<Value> {
            }} catch (error) {{\n\
              strict = error instanceof MessageError ? {{ error: error.type }} : {{ thrown: String(error) }}\n\
            }}\n\
-           results.push({{ text, failures, strict }})\n\
+           let parts = null\n\
+           const partsFailures = []\n\
+           if (module.parts) {{\n\
+             const slots = slotValues(module.parameters[0], module.kinds[0], parameters, 0)\n\
+             parts = module.parts[0](slots, {{ fail: type => partsFailures.push(type), timeZone: 'UTC' }})\n\
+           }}\n\
+           results.push({{ text, failures, strict, parts, partsFailures }})\n\
          }}\n\
          console.log(JSON.stringify(results))\n"
     );
@@ -359,6 +380,73 @@ fn run(modules: &[(String, Vec<String>, Value)]) -> Vec<Value> {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// Parts as both sides are compared: the text between two markup joined
+/// into one string, since the corpus lists isolating characters and a
+/// number's digits as parts of their own, and each markup as its form, its
+/// name, and its options by name. `u:id` is left out, as Intlify leaves it
+/// out of markup, and a value's `dir`, `id`, and `locale` are not compared,
+/// since parts carry a value as its text. Either side's isolating controls
+/// are dropped where the test asks for no bidi isolation.
+fn compared(parts: &[Value], isolated: bool) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    let mut text = String::new();
+    let push_text = |text: &mut String, out: &mut Vec<Value>| {
+        if !text.is_empty() {
+            let joined = if isolated {
+                text.clone()
+            } else {
+                unisolated(text)
+            };
+            out.push(Value::from(joined));
+            text.clear();
+        }
+    };
+    for part in parts {
+        match part {
+            // Intlify's string, or its markup as `[form, name, options]`.
+            Value::String(value) => text.push_str(value),
+            Value::Array(markup) => {
+                push_text(&mut text, &mut out);
+                let kind = ["open", "close", "standalone"][markup[0].as_u64().unwrap() as usize];
+                let mut options = serde_json::Map::new();
+                if let Some(pairs) = markup.get(2).and_then(Value::as_array) {
+                    for pair in pairs.chunks(2) {
+                        if !pair[1].is_null() {
+                            options.insert(pair[0].as_str().unwrap().to_owned(), pair[1].clone());
+                        }
+                    }
+                }
+                out.push(serde_json::json!([kind, markup[1], options]));
+            }
+            // The corpus's parts.
+            Value::Object(object) => match object["type"].as_str().unwrap() {
+                "markup" => {
+                    push_text(&mut text, &mut out);
+                    let options = object
+                        .get("options")
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+                    out.push(serde_json::json!([object["kind"], object["name"], options]));
+                }
+                "fallback" => {
+                    let _ = write!(text, "{{{}}}", object["source"].as_str().unwrap());
+                }
+                _ => match object.get("parts").and_then(Value::as_array) {
+                    Some(inner) => {
+                        for inner in inner {
+                            text.push_str(inner["value"].as_str().unwrap());
+                        }
+                    }
+                    None => text.push_str(object["value"].as_str().unwrap()),
+                },
+            },
+            other => panic!("not a part: {other}"),
+        }
+    }
+    push_text(&mut text, &mut out);
+    out
 }
 
 /// `text` without the isolating controls.
@@ -429,6 +517,7 @@ fn the_working_group_corpus_formats_as_it_expects_or_is_accounted_for() {
     let modules: Vec<(String, Vec<String>, Value)> =
         runnable.iter().map(|(_, module)| module.clone()).collect();
     let results = run(&modules);
+    let mut compared_parts = 0;
     for ((case, _), result) in runnable.iter().zip(&results) {
         let divergent = DIVERGENT.iter().find(|(id, _, _)| *id == case.id);
         let errors: Vec<String> = match divergent {
@@ -462,6 +551,29 @@ fn the_working_group_corpus_formats_as_it_expects_or_is_accounted_for() {
                 case.id, case.src
             ));
         }
+        if let Some(expected) = &case.parts {
+            compared_parts += 1;
+            let parts = result["parts"].as_array().cloned().unwrap_or_default();
+            if compared(&parts, case.isolated) != compared(expected, case.isolated) {
+                problems.push(format!(
+                    "{}: {:?} gives the parts {parts:?}, not {expected:?}",
+                    case.id, case.src
+                ));
+            }
+            let joined: String = parts.iter().filter_map(Value::as_str).collect();
+            if text != Some(joined.as_str()) {
+                problems.push(format!(
+                    "{}: {:?} formats to {text:?}, not the text of its parts",
+                    case.id, case.src
+                ));
+            }
+            if result["partsFailures"] != result["failures"] {
+                problems.push(format!(
+                    "{}: {:?} reports {} in parts, not {}",
+                    case.id, case.src, result["partsFailures"], result["failures"]
+                ));
+            }
+        }
         let strict = &result["strict"];
         let strict_fits = match errors.first() {
             Some(first) => strict["error"].as_str() == Some(first.as_str()),
@@ -488,6 +600,7 @@ fn the_working_group_corpus_formats_as_it_expects_or_is_accounted_for() {
         let _ = writeln!(table, "  {count:4}  {way}");
     }
     assert!(problems.is_empty(), "{}\n{table}", problems.join("\n"));
+    assert_eq!(compared_parts, PARTS_COMPARED);
     let expected: BTreeMap<String, usize> = COUNTS
         .iter()
         .map(|(way, count)| ((*way).to_owned(), *count))

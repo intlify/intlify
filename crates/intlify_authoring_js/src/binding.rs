@@ -36,11 +36,15 @@ use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
 
-/// One of the three authoring intrinsics.
+/// One of the four authoring intrinsics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Intrinsic {
     /// `intent(source, parameters?)`: a message and its use site.
     Intent,
+    /// `intentNodes(source, elements, parameters?)`: a message and a use
+    /// site that assembles it into DOM nodes, with a mapping from its markup
+    /// names to the functions that create their elements.
+    IntentNodes,
     /// `` mf2`...` ``: a reusable message declaration.
     Mf2,
     /// `noIntent(value, reason)`: a value excluded from localization.

@@ -7,6 +7,7 @@
 //! Both compile the project against its kept registry first, so they refuse
 //! a source the registry does not cover. Neither runs a build.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -81,7 +82,13 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
     );
     let path = work_set_path(&config.root);
     let filled = read_filled(&path).map_err(SyncError::Sync)?;
-    let answered = answer(&config.owner, &current, &filled).map_err(SyncError::Sync)?;
+    // A candidate is checked against the uses the sources have now.
+    let assembled: BTreeSet<String> = messages
+        .iter()
+        .filter(|message| message.assembled)
+        .map(|message| message.intent_id.clone())
+        .collect();
+    let answered = answer(&config.owner, &current, &filled, &assembled).map_err(SyncError::Sync)?;
     let count = answered.translations.len();
     store.select(answered.translations);
     let locales: Vec<String> = config

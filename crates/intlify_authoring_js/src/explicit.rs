@@ -125,6 +125,8 @@ struct Pending {
     names: Vec<(Span, ReferenceId)>,
     occurrence: Occurrence,
     parameters: Option<Vec<ParameterBinding>>,
+    /// The names of the mapping, for a use that assembles DOM nodes.
+    elements: Option<Vec<String>>,
 }
 
 /// What an identifier handed to `intent()` turned out to name.
@@ -249,6 +251,7 @@ where
         declarations: Vec<usize>,
         shared: bool,
         parameters: Vec<ParameterBinding>,
+        elements: Option<Vec<String>>,
     ) -> Result<(), ProducerFailure> {
         if self.found.uses.len() as u64 >= self.limits.references {
             return Err(ProducerFailure::Limit(JsLimitKind::References));
@@ -258,6 +261,7 @@ where
             declarations,
             shared,
             parameters,
+            elements,
         });
         Ok(())
     }
@@ -294,27 +298,70 @@ where
         Ok(Some(index))
     }
 
-    /// Read one direct `intent()` call.
-    fn intent(&mut self, call: &CallExpression<'_>) -> Result<(), ProducerFailure> {
+    /// Read one direct `intent()` call, or, when it `assembles`, one
+    /// `intentNodes()` call, whose second argument is the mapping from
+    /// markup names to the functions that create their elements. The
+    /// message takes the same forms in both.
+    fn intent(
+        &mut self,
+        call: &CallExpression<'_>,
+        assembles: bool,
+    ) -> Result<(), ProducerFailure> {
         let unsupported = ReasonFamily::AuthoringFormUnsupported;
+        let arguments = if assembles {
+            detail::intent_nodes_arguments
+        } else {
+            detail::intent_arguments
+        };
         if let Some(spread) = call.arguments.iter().find(|argument| argument.is_spread()) {
-            return self.report(unsupported, detail::intent_arguments(), spread.span());
+            return self.report(unsupported, arguments(), spread.span());
         }
-        let (source, parameters) = match call.arguments.as_slice() {
-            [] => return self.report(unsupported, detail::intent_arguments(), call.span),
-            [source] => (source, None),
-            [source, parameters] => (source, Some(parameters)),
-            // There is no third argument: metadata is not an argument.
-            [_, _, extra, ..] => {
-                return self.report(unsupported, detail::intent_arguments(), extra.span())
+        let (source, mapping, parameters) = match (assembles, call.arguments.as_slice()) {
+            (false, [source]) => (source, None, None),
+            (false, [source, parameters]) => (source, None, Some(parameters)),
+            (true, [source, mapping]) => (source, Some(mapping), None),
+            (true, [source, mapping, parameters]) => (source, Some(mapping), Some(parameters)),
+            // There is no further argument: metadata is not an argument.
+            (false, [_, _, extra, ..]) | (true, [_, _, _, extra, ..]) => {
+                return self.report(unsupported, arguments(), extra.span())
             }
+            _ => return self.report(unsupported, arguments(), call.span),
         };
         let Some(source) = source.as_expression() else {
             return Ok(());
         };
-        let supplied = match parameters {
+        let mut supplied = match parameters {
             None => Some(Vec::new()),
-            Some(argument) => parameters::read(argument, self.text, self.limits, self.reporter)?,
+            Some(argument) => parameters::read(
+                argument,
+                self.text,
+                self.limits,
+                self.reporter,
+                &parameters::PARAMETERS,
+            )?,
+        };
+        // A mapping that cannot be read establishes no use, as a parameter
+        // object that cannot be read does not.
+        let elements = match mapping {
+            None => None,
+            Some(argument) => {
+                let read = parameters::read(
+                    argument,
+                    self.text,
+                    self.limits,
+                    self.reporter,
+                    &parameters::ELEMENTS,
+                )?;
+                if read.is_none() {
+                    supplied = None;
+                }
+                Some(
+                    read.unwrap_or_default()
+                        .iter()
+                        .map(|binding| binding.name().to_owned())
+                        .collect(),
+                )
+            }
         };
         let occurrence = self
             .reporter
@@ -325,7 +372,7 @@ where
                 return Ok(());
             };
             let cooked = settle(cooked, literal.span(), self.reporter)?;
-            return self.inline(literal.span(), cooked, occurrence, supplied);
+            return self.inline(literal.span(), cooked, occurrence, supplied, elements);
         }
         match transparent(source) {
             Expression::TemplateLiteral(_) => self.report(
@@ -340,9 +387,13 @@ where
                         return Ok(());
                     };
                     match supplied {
-                        Some(parameters) => {
-                            self.use_declaration(occurrence, vec![index], false, parameters)
-                        }
+                        Some(parameters) => self.use_declaration(
+                            occurrence,
+                            vec![index],
+                            false,
+                            parameters,
+                            elements,
+                        ),
                         None => Ok(()),
                     }
                 }
@@ -358,6 +409,7 @@ where
                         names: vec![(identifier.span, reference)],
                         occurrence,
                         parameters: supplied,
+                        elements,
                     });
                 }
                 Ok(())
@@ -370,6 +422,7 @@ where
                             names,
                             occurrence,
                             parameters: supplied,
+                            elements,
                         });
                         Ok(())
                     }
@@ -405,6 +458,7 @@ where
         cooked: Option<Cooked>,
         occurrence: Occurrence,
         supplied: Option<Vec<ParameterBinding>>,
+        elements: Option<Vec<String>>,
     ) -> Result<(), ProducerFailure> {
         let Some(cooked) = cooked else {
             return Ok(());
@@ -416,7 +470,9 @@ where
             supplied.clone(),
         )?;
         match supplied {
-            Some(parameters) => self.use_declaration(occurrence, vec![index], false, parameters),
+            Some(parameters) => {
+                self.use_declaration(occurrence, vec![index], false, parameters, elements)
+            }
             None => Ok(()),
         }
     }
@@ -444,7 +500,9 @@ where
         // The order the two are written in does not decide between them.
         match transparent(value) {
             Expression::CallExpression(inner) => {
-                if let Some((Intrinsic::Intent, reference)) = self.called(inner) {
+                if let Some((Intrinsic::Intent | Intrinsic::IntentNodes, reference)) =
+                    self.called(inner)
+                {
                     self.claim(inner.span, reference);
                     return self.report(unsupported, detail::explicit_forms_nested(), call.span);
                 }
@@ -532,7 +590,13 @@ where
                 }
             }
             if let (true, Some(parameters)) = (settled, pending.parameters) {
-                self.use_declaration(pending.occurrence, declarations, true, parameters)?;
+                self.use_declaration(
+                    pending.occurrence,
+                    declarations,
+                    true,
+                    parameters,
+                    pending.elements,
+                )?;
             }
         }
         Ok(())
@@ -603,13 +667,16 @@ where
             return;
         }
         match self.called(call) {
-            Some((intrinsic @ (Intrinsic::Intent | Intrinsic::NoIntent), reference)) => {
+            Some((
+                intrinsic @ (Intrinsic::Intent | Intrinsic::IntentNodes | Intrinsic::NoIntent),
+                reference,
+            )) => {
                 self.allowed.insert(reference);
                 if !self.claimed.contains(&key(call.span)) {
-                    let result = if intrinsic == Intrinsic::Intent {
-                        self.intent(call)
-                    } else {
-                        self.exclusion(call)
+                    let result = match intrinsic {
+                        Intrinsic::Intent => self.intent(call, false),
+                        Intrinsic::IntentNodes => self.intent(call, true),
+                        _ => self.exclusion(call),
                     };
                     self.record(result);
                 }

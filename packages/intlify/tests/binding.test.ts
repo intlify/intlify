@@ -140,6 +140,55 @@ describe('bindingFor', () => {
   })
 })
 
+describe('bindingFor, by the forms a message is built in', () => {
+  /** A module whose second message only a use that assembles it reads. */
+  const assembled: LocaleModule = {
+    ...module,
+    parameters: [[], []],
+    kinds: [[], []],
+    messages: [() => 'Save', null],
+    parts: [null, () => [[0, 'b'], 'Bold', [1, 'b']]],
+    markup: [null, ['b']]
+  }
+
+  test('refuses to format a message to text that no use formats to text', () => {
+    const { format, handles } = bindingFor(assembled, strict, 'UTC')
+    expect(() => format(handles[1], 3)).toThrow(
+      new IntlifyError('use 3: the message is not built to be formatted to text')
+    )
+  })
+
+  test.each<{ kind: string; module: LocaleModule; handle: number }>([
+    { kind: 'a module without parts', module, handle: 0 },
+    { kind: 'a message without parts', module: assembled, handle: 0 },
+    {
+      kind: 'a message whose parts have no markup names',
+      module: { ...assembled, markup: [null, null] },
+      handle: 1
+    }
+  ])('refuses to assemble $kind', ({ module: built, handle }) => {
+    const { nodes, handles } = bindingFor(built, strict, 'UTC')
+    expect(() => nodes(handles[handle], 2, {})).toThrow(
+      new IntlifyError('use 2: the message is not built to be assembled into nodes')
+    )
+  })
+
+  test('refuses to assemble where the platform has no DOM', () => {
+    const { nodes, handles } = bindingFor(assembled, strict, 'UTC')
+    expect(() => nodes(handles[1], 2, { b: () => undefined })).toThrow(
+      new IntlifyError('use 2: this platform has no DOM to assemble nodes in')
+    )
+  })
+
+  test("refuses another binding's handle when it assembles, naming the use", () => {
+    const { nodes } = bindingFor(assembled, strict, 'UTC')
+    const other = bindingFor(assembled, strict, 'UTC')
+    expect(() => nodes(other.handles[1], 6, {})).toThrow(
+      new IntlifyError("use 6: the handle is not one of this Localizer's")
+    )
+  })
+})
+
 describe('bindingFor, when a value fails', () => {
   test('throws the failure under the strict entry, naming the use, the type and the parameter', () => {
     const { format, handles } = bindingFor(module, strict, 'UTC')

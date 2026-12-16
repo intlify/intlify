@@ -244,6 +244,7 @@ fn display(
         declarations: vec![found.declarations.len() - 1],
         shared: false,
         parameters: Vec::new(),
+        elements: None,
     });
     Ok(())
 }

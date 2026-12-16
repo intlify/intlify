@@ -2,7 +2,7 @@
 
 Write the UI text of an application in its source, and let Intlify localize it.
 
-This package stays private while Intlify is experimental. Its root entry exports only the authoring intrinsics `intent`, `mf2`, and `noIntent`. A build integration replaces every call to them and removes the import, so none of them runs in an application; calling one that was not replaced throws.
+This package stays private while Intlify is experimental. Its root entry exports only the authoring intrinsics `intent`, `mf2`, and `noIntent`, and its `intlify/dom` entry only `intentNodes`. A build integration replaces every call to them and removes the import, so none of them runs in an application; calling one that was not replaced throws.
 
 ## Numbers and plural forms
 
@@ -156,6 +156,32 @@ logo.alt = 'Intlify logo'
 Each text is listed for translation with its attribute, so the same wording as a placeholder and as a button's name is translated for each.
 
 A value known only at run time, such as an `alt` text taken from a record, is shown as written: unlike at `textContent`, it does not stop the build. The build warns of it instead, at its place, so it is not left untranslated without a word; a conditional with such a branch is left as written whole. Excluding the value with `noIntent()` says it is not to be translated and removes the warning.
+
+## Links inside a sentence
+
+Markup marks where a sentence needs an element, such as a link or emphasis, so each translation can place it where its word order puts it. `intentNodes`, from `intlify/dom`, assembles such a message into DOM nodes, with a function for each markup name that creates its element:
+
+```ts
+import { mf2 } from 'intlify'
+import { intentNodes } from 'intlify/dom'
+
+const help = mf2`Read the {#link}documentation{/link} or {#strong}ask us{/strong}.`
+
+box.replaceChildren(
+  intentNodes(help, {
+    link: () => {
+      const anchor = document.createElement('a')
+      anchor.href = '/docs'
+      return anchor
+    },
+    strong: () => document.createElement('strong')
+  })
+)
+```
+
+It returns a `DocumentFragment`. The text and each value become Text nodes, which parse nothing, so neither a translation nor a value can add an element or an attribute: the application creates every element. An open markup, such as `{#link}`, or a standalone one, such as `{#icon/}`, calls its function once with the markup's options, such as `href` of `{#link href=$url}`, each text or a number a parameter gives; the text up to its close markup, `{/link}`, is appended after any children the function gave the element. A function has to return an element, and not one the call has already placed; anything else fails the call, whatever `errors` says, as does a mapping without a function for a markup name. The message takes the forms `intent()` takes, and the parameters come after the mapping.
+
+The mapping is an object written at the call. It has to name every markup of the message, or of each message a conditional may choose, and the message's open and close markup have to nest as elements do; otherwise the build stops. A translation keeps the markup of its source, which it may move: `intlify import` refuses one that drops, adds, or renames markup or changes its options, and, where a use assembles the message, one whose markup does not nest. A build generates the code that assembles only for the messages a use assembles. Shown as text, by `intent()` or at an attribute, a message has no markup, so a message with markup that no use assembles is warned of at its declaration.
 
 ## Warnings
 

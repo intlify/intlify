@@ -78,6 +78,8 @@ fn message(source: &str, translation: Option<&str>, locale: &str) -> LocaleMessa
         prepared: prepare(&definition, &parameters, &kinds).unwrap(),
         parameters,
         locale: locale.to_owned(),
+        text: true,
+        markup: None,
     }
 }
 

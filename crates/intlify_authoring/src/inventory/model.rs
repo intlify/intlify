@@ -91,18 +91,42 @@ impl UnitResult {
     }
 }
 
+/// The form in which a use formats its declarations: text, or parts that a
+/// use assembles into DOM nodes. It belongs to the use, so references to one
+/// declaration may differ in it, and it is part of no projection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReferenceOutput {
+    /// Text, for `intent()` and the automatic sinks.
+    #[default]
+    Text,
+    /// Parts, for a use that assembles a message into DOM nodes.
+    Parts,
+}
+
+impl ReferenceOutput {
+    /// Whether the use formats to text, which an inventory leaves unwritten.
+    #[must_use]
+    pub const fn is_text(&self) -> bool {
+        matches!(self, Self::Text)
+    }
+}
+
 /// One use site and the declarations it may use.
 ///
 /// The declarations are a finite set: the first reference form names one or
 /// more declarations in the same inventory, and a later extension may name
 /// several. The parameters keep the host's evaluation order, because that is
-/// the order a later lowering has to preserve.
+/// the order a later lowering has to preserve. The output form is written
+/// only for parts, so an inventory of text uses reads as it always has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReferenceFacts {
     occurrence: Occurrence,
     declarations: Box<[Occurrence]>,
     parameters: Box<[ParameterBinding]>,
+    #[serde(default, skip_serializing_if = "ReferenceOutput::is_text")]
+    output: ReferenceOutput,
 }
 
 impl ReferenceFacts {
@@ -120,7 +144,21 @@ impl ReferenceFacts {
             occurrence,
             declarations: declarations.into_boxed_slice(),
             parameters: parameters.into_boxed_slice(),
+            output: ReferenceOutput::Text,
         }
+    }
+
+    /// The same reference, formatting its declarations in `output`.
+    #[must_use]
+    pub const fn with_output(mut self, output: ReferenceOutput) -> Self {
+        self.output = output;
+        self
+    }
+
+    /// The form in which the use formats its declarations.
+    #[must_use]
+    pub const fn output(&self) -> ReferenceOutput {
+        self.output
     }
 
     /// Borrow the use site.
@@ -579,5 +617,65 @@ impl InventoryBuilder {
         };
         inventory.validate()?;
         Ok(inventory)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use intlify_shared_json::token::VersionedIdentity;
+
+    use super::*;
+    use crate::primitives::{ByteRange, OccurrenceRole, OwnerIdentity, OwnerKind, SourceSnapshot};
+
+    /// A use site at `start..end` of a 64-byte unit.
+    fn occurrence(start: u64, end: u64, role: OccurrenceRole) -> Occurrence {
+        let source = SourceSnapshot::new(
+            OwnerIdentity::new(OwnerKind::Application, "storefront").unwrap(),
+            "checkout",
+            "1",
+            VersionedIdentity::literal("intlify-js-grammar", "0"),
+            64,
+            &format!("sha256:{}", "0".repeat(64)),
+        )
+        .unwrap();
+        Occurrence::new(source, ByteRange::new(start, end).unwrap(), role).unwrap()
+    }
+
+    fn reference() -> ReferenceFacts {
+        ReferenceFacts::new(
+            occurrence(10, 20, OccurrenceRole::Reference),
+            vec![occurrence(0, 8, OccurrenceRole::Mf2Declaration)],
+            Vec::new(),
+        )
+    }
+
+    #[test]
+    fn a_text_use_writes_no_output_and_reads_back_as_text() {
+        let text = reference();
+        assert_eq!(text.output(), ReferenceOutput::Text);
+        let value = serde_json::to_value(&text).unwrap();
+        assert!(value.get("output").is_none(), "{value}");
+        assert_eq!(
+            serde_json::from_value::<ReferenceFacts>(value).unwrap(),
+            text
+        );
+    }
+
+    #[test]
+    fn a_parts_use_writes_its_output_and_reads_it_back() {
+        let parts = reference().with_output(ReferenceOutput::Parts);
+        let value = serde_json::to_value(&parts).unwrap();
+        assert_eq!(value["output"], "parts");
+        assert_eq!(
+            serde_json::from_value::<ReferenceFacts>(value).unwrap(),
+            parts
+        );
+        // `text` may be written too, and reads as the default.
+        let mut written = serde_json::to_value(reference()).unwrap();
+        written["output"] = serde_json::Value::from("text");
+        assert_eq!(
+            serde_json::from_value::<ReferenceFacts>(written).unwrap(),
+            reference()
+        );
     }
 }

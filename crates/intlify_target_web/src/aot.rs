@@ -32,6 +32,20 @@
 //! pattern. Literal text, keys, names, and fallback values are written as
 //! JSON strings, so no message content becomes code.
 //!
+//! A message has a function for each form its uses ask for. A text
+//! function returns the text, where markup is the empty string. A parts
+//! function returns the parts, in pattern order: each literal text run and
+//! each formatted or fallback value as a string, a value with its isolating
+//! characters, and each markup as `[form, name, options]`, its form `0` for
+//! open, `1` for close, and `2` for standalone, its options, omitted when it
+//! has none, as an array of each name followed by its value. A literal
+//! option is text from the definition; a variable option is the call's
+//! string or number, never formatted, or `undefined` once it fails, which
+//! leaves the option out. A parts function creates no node; the binding
+//! assembles the parts. A message asked for in both forms has its parts
+//! function, and its text joins the strings of those parts, so the two
+//! come from one evaluation.
+//!
 //! Numbers are formatted and plural categories found with the engine's
 //! `Intl.NumberFormat` and `Intl.PluralRules`, for the locale each definition
 //! is written in and with options from the profile's closed set. Creating
@@ -51,9 +65,9 @@ use std::fmt::Write as _;
 
 use intlify_execution::{
     Body, CurrencyDisplay, CurrencySign, DateFields, DateFunction, DateLength, DateTimeFormat,
-    Format, Formatting, Function, Grouping, Isolation, Key, Literal, NumberFormat, Offset, Operand,
-    OptionName, Part, Placeholder, Prepared, RoundingMode, RoundingPriority, RuntimeOptions,
-    Select, TimePrecision, TrailingZeroDisplay,
+    Format, Formatting, Function, Grouping, Isolation, Key, Literal, MarkupForm, MarkupValue,
+    NumberFormat, Offset, Operand, OptionName, Part, Placeholder, Prepared, RoundingMode,
+    RoundingPriority, RuntimeOptions, Select, TimePrecision, TrailingZeroDisplay,
 };
 
 use crate::intl;
@@ -68,6 +82,14 @@ pub struct LocaleMessage {
     /// The locale its definition is written in, which formats its numbers
     /// and selects its variants.
     pub locale: String,
+    /// Whether a use formats the message to text, which gives it a text
+    /// function.
+    pub text: bool,
+    /// For a message a use assembles into DOM nodes, which gives it a parts
+    /// function, the markup names of its source message, which the binding
+    /// reads the use's mapping under; `None` for a message no use
+    /// assembles.
+    pub markup: Option<Vec<String>>,
 }
 
 /// A message whose numbers or plural forms would be found for a locale the
@@ -84,13 +106,17 @@ pub struct RefusedLocale {
 ///
 /// The module exports `locale`, `parameters` and `kinds` (each message's
 /// parameter names and their kinds, which the runtime checks the supplied
-/// values against before calling), and `messages`, one function per message
-/// in handle order. Each function takes the checked values as an array in
-/// slot order and the call's format context, and returns the text, with
-/// the fallback value of each expression whose value failed (see the
-/// module documentation). A module whose messages format a number or find a
-/// plural category imports what it uses from `services_module`, the
-/// specifier of the module [`emit_services_module`] generates.
+/// values against before calling), and `messages`, each message's text
+/// function in handle order, or `null` for a message no use formats to
+/// text. Each function takes the checked values as an array in slot order
+/// and the call's format context, and returns the text, with the fallback
+/// value of each expression whose value failed (see the module
+/// documentation). When a use assembles some message into DOM nodes, it
+/// also exports `parts`, each message's parts function or `null`, and
+/// `markup`, the markup names of each such message's source or `null`. A
+/// module whose messages format a number or find a plural category imports
+/// what it uses from `services_module`, the specifier of the module
+/// [`emit_services_module`] generates.
 ///
 /// # Errors
 ///
@@ -115,7 +141,7 @@ pub fn emit_locale_module(
     let functions: Vec<String> = messages
         .iter()
         .enumerate()
-        .map(|(index, message)| function(index, message, &mut services))
+        .map(|(index, message)| functions(index, message, &mut services))
         .collect();
 
     let mut out = String::new();
@@ -147,14 +173,42 @@ pub fn emit_locale_module(
     for function in functions {
         out.push_str(&function);
     }
-    out.push_str("export const messages = [");
-    for index in 0..messages.len() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        let _ = write!(out, "message{index}");
+    let entries = |name: &str, present: &dyn Fn(&LocaleMessage) -> bool| {
+        let entries: Vec<String> = messages
+            .iter()
+            .enumerate()
+            .map(|(index, message)| {
+                if present(message) {
+                    format!("{name}{index}")
+                } else {
+                    "null".to_owned()
+                }
+            })
+            .collect();
+        format!("[{}]", entries.join(", "))
+    };
+    let _ = writeln!(
+        out,
+        "export const messages = {}",
+        entries("message", &|message| message.text)
+    );
+    if messages.iter().any(|message| message.markup.is_some()) {
+        let _ = writeln!(
+            out,
+            "export const parts = {}",
+            entries("parts", &|message| message.markup.is_some())
+        );
+        let markup: Vec<String> = messages
+            .iter()
+            .map(|message| {
+                message
+                    .markup
+                    .as_ref()
+                    .map_or_else(|| "null".to_owned(), |names| list(names))
+            })
+            .collect();
+        let _ = writeln!(out, "export const markup = [{}]", markup.join(", "));
     }
-    out.push_str("]\n");
     Ok(out)
 }
 
@@ -165,7 +219,7 @@ fn uses_services(prepared: &Prepared) -> bool {
     let formats = |parts: &[Part]| {
         parts.iter().any(|part| match part {
             Part::Placeholder(placeholder) => placeholder.format != Formatting::Text,
-            Part::Text(_) => false,
+            Part::Text(_) | Part::Markup(_) => false,
         })
     };
     match &prepared.body {
@@ -181,20 +235,63 @@ fn uses_services(prepared: &Prepared) -> bool {
     }
 }
 
-/// The function of message `index`, with the tables it chooses from.
-fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> String {
+/// The form a function returns a message in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// One string, where markup is the empty string.
+    Text,
+    /// The parts, as the module documentation describes them.
+    Parts,
+}
+
+impl Form {
+    /// The prefix of the name of a function of this form.
+    const fn prefix(self) -> &'static str {
+        match self {
+            Self::Text => "message",
+            Self::Parts => "parts",
+        }
+    }
+}
+
+/// The functions of message `index` that its uses ask for, with the tables
+/// they choose from: a text function, a parts function, or a parts function
+/// and a text function joining its strings.
+fn functions(index: usize, message: &LocaleMessage, services: &mut Services) -> String {
+    match (message.text, message.markup.is_some()) {
+        (false, false) => String::new(),
+        (true, false) => function(index, message, Form::Text, services),
+        (false, true) => function(index, message, Form::Parts, services),
+        (true, true) => {
+            let mut out = function(index, message, Form::Parts, services);
+            services.helpers.insert(Helper::Joined);
+            let _ = writeln!(
+                out,
+                "function message{index}(slots, context) {{\n  return joined(parts{index}(slots, context))\n}}"
+            );
+            out
+        }
+    }
+}
+
+/// The function of message `index` in `form`, with the tables it chooses
+/// from.
+fn function(index: usize, message: &LocaleMessage, form: Form, services: &mut Services) -> String {
     let mut writer = Writer {
         prepared: &message.prepared,
         locale: &message.locale,
         services,
+        form,
         evaluated: vec![false; message.prepared.declarations.len()],
         flagged: flagged(&message.prepared),
         resolved: 0,
+        read_ahead: 0,
     };
+    let name = form.prefix();
     let mut out = String::new();
     match &message.prepared.body {
         Body::Pattern(parts) => {
-            let _ = writeln!(out, "function message{index}(slots, context) {{");
+            let _ = writeln!(out, "function {name}{index}(slots, context) {{");
             writer.hoist(&mut out);
             writer.pattern(parts, "  ", &mut out);
             out.push_str("}\n");
@@ -209,7 +306,7 @@ fn function(index: usize, message: &LocaleMessage, services: &mut Services) -> S
                 "const variants{index} = {}",
                 keys(variants.iter().map(|variant| &variant.keys[..]))
             );
-            let _ = writeln!(out, "function message{index}(slots, context) {{");
+            let _ = writeln!(out, "function {name}{index}(slots, context) {{");
             writer.hoist(&mut out);
             let mut integers = Vec::with_capacity(selectors.len());
             let mut categories = Vec::with_capacity(selectors.len());
@@ -324,6 +421,8 @@ struct Writer<'a> {
     prepared: &'a Prepared,
     locale: &'a str,
     services: &'a mut Services,
+    /// The form the function returns the message in.
+    form: Form,
     /// Whether each declaration is already evaluated on this path.
     evaluated: Vec<bool>,
     /// Whether each declaration is evaluated behind a flag, as `flagged`
@@ -331,6 +430,9 @@ struct Writer<'a> {
     flagged: Vec<bool>,
     /// How many placeholders have resolved options of their own so far.
     resolved: usize,
+    /// How many markup options in parts were read ahead of the markup so
+    /// far, each into a variable of its own.
+    read_ahead: usize,
 }
 
 impl Writer<'_> {
@@ -882,27 +984,41 @@ impl Writer<'_> {
         format!("{opening} + {formatted} + \"\\u2069\"")
     }
 
-    /// Write the statements of a pattern, ending in its `return`. The
-    /// concatenation is split before a declaration evaluated after a
-    /// placeholder, so failures are recorded in the order they are written.
+    /// Write the statements of a pattern, ending in its `return`: of one
+    /// concatenation in text form, or of one array of parts. Either is
+    /// split before a declaration evaluated after an expression that may
+    /// record a failure, so failures are recorded in the order they are
+    /// written.
     fn pattern(&mut self, parts: &[Part], indent: &str, out: &mut String) {
+        let form = self.form;
         let mut pending: Vec<String> = Vec::new();
         let mut pending_placeholder = false;
         let mut started = false;
+        // What is written so far, before a declaration first read here is
+        // evaluated, so failures are recorded in reading order.
+        let flush = |pending: &mut Vec<String>, started: &mut bool, out: &mut String| {
+            let _ = match (form, *started) {
+                (Form::Text, false) => {
+                    writeln!(out, "{indent}let written = {}", pending.join(" + "))
+                }
+                (Form::Text, true) => writeln!(out, "{indent}written += {}", pending.join(" + ")),
+                (Form::Parts, false) => {
+                    writeln!(out, "{indent}const written = [{}]", pending.join(", "))
+                }
+                (Form::Parts, true) => {
+                    writeln!(out, "{indent}written.push({})", pending.join(", "))
+                }
+            };
+            *started = true;
+            pending.clear();
+        };
         for part in parts {
             match part {
                 Part::Text(text) => pending.push(quote(text)),
                 Part::Placeholder(placeholder) => {
                     if self.evaluates(placeholder.operand) || Self::resolves(placeholder) {
                         if pending_placeholder {
-                            let assign = if started {
-                                "written +="
-                            } else {
-                                "let written ="
-                            };
-                            let _ = writeln!(out, "{indent}{assign} {}", pending.join(" + "));
-                            started = true;
-                            pending.clear();
+                            flush(&mut pending, &mut started, out);
                         }
                         self.evaluate(placeholder.operand, indent, out);
                     }
@@ -910,14 +1026,76 @@ impl Writer<'_> {
                     pending.push(expression);
                     pending_placeholder = true;
                 }
+                // Markup resolves alike in both forms: text shows none of
+                // it, and parts carry it with its options.
+                Part::Markup(markup) => {
+                    let mut options = Vec::with_capacity(markup.options.len() * 2);
+                    // In parts, the options read so far wait in the markup,
+                    // which is written after its last option: those that may
+                    // record a failure are read ahead of a declaration a later
+                    // option evaluates, as text reads them.
+                    let mut waiting = Vec::new();
+                    for option in &markup.options {
+                        let operand = match &option.value {
+                            MarkupValue::Literal(value) => {
+                                options.push(quote(&option.name));
+                                options.push(quote(value));
+                                continue;
+                            }
+                            MarkupValue::Variable(operand) => *operand,
+                        };
+                        if self.evaluates(operand) {
+                            if pending_placeholder {
+                                flush(&mut pending, &mut started, out);
+                            }
+                            for at in waiting.drain(..) {
+                                let variable = format!("m{}", self.read_ahead);
+                                self.read_ahead += 1;
+                                let _ = writeln!(out, "{indent}const {variable} = {}", options[at]);
+                                options[at] = variable;
+                            }
+                            self.evaluate(operand, indent, out);
+                        }
+                        let slot = slot_of(self.prepared, operand);
+                        let value = self.read(operand);
+                        pending_placeholder = true;
+                        if form == Form::Text {
+                            self.services.helpers.insert(Helper::Unmarked);
+                            pending.push(format!("unmarked({value}, {slot}, context)"));
+                        } else {
+                            self.services.helpers.insert(Helper::Marked);
+                            options.push(quote(&option.name));
+                            waiting.push(options.len());
+                            options.push(format!("marked({value}, {slot}, context)"));
+                        }
+                    }
+                    if form == Form::Parts {
+                        let shape = match markup.form {
+                            MarkupForm::Open => 0,
+                            MarkupForm::Close => 1,
+                            MarkupForm::Standalone => 2,
+                        };
+                        let name = quote(&markup.name);
+                        pending.push(if options.is_empty() {
+                            format!("[{shape}, {name}]")
+                        } else {
+                            format!("[{shape}, {name}, [{}]]", options.join(", "))
+                        });
+                    }
+                }
             }
         }
-        let rest = pending.join(" + ");
-        let value = match (started, rest.is_empty()) {
-            (false, true) => "\"\"".to_owned(),
-            (false, false) => rest,
-            (true, true) => "written".to_owned(),
-            (true, false) => format!("written + {rest}"),
+        let rest = pending.join(if form == Form::Text { " + " } else { ", " });
+        let value = match (form, started, rest.is_empty()) {
+            (Form::Text, false, true) => "\"\"".to_owned(),
+            (Form::Text, false, false) => rest,
+            (_, true, true) => "written".to_owned(),
+            (Form::Text, true, false) => format!("written + {rest}"),
+            (Form::Parts, false, _) => format!("[{rest}]"),
+            (Form::Parts, true, false) => {
+                let _ = writeln!(out, "{indent}written.push({rest})");
+                "written".to_owned()
+            }
         };
         let _ = writeln!(out, "{indent}return {value}");
     }
@@ -965,6 +1143,10 @@ enum Helper {
     Priced,
     /// A placeholder formats a currency.
     Money,
+    /// A variable option of markup in text output.
+    Unmarked,
+    /// A variable option of markup in parts output.
+    Marked,
     /// A call gives `timeZone` a value.
     ZoneOption,
     /// A call gives `hour12` a value.
@@ -995,6 +1177,8 @@ enum Helper {
     IntegerKeyWith,
     /// A message chooses among variants.
     Choose,
+    /// A text function joins the strings of its message's parts.
+    Joined,
 }
 
 impl Helper {
@@ -1020,6 +1204,8 @@ impl Helper {
             Self::FractionOption => FRACTION_OPTION,
             Self::Priced => PRICED,
             Self::Money => MONEY,
+            Self::Unmarked => UNMARKED,
+            Self::Marked => MARKED,
             Self::ZoneOption => ZONE_OPTION,
             Self::Hour12Option => HOUR12_OPTION,
             Self::CalendarOption => CALENDAR_OPTION,
@@ -1035,6 +1221,7 @@ impl Helper {
             Self::IntegerKey => INTEGER_KEY,
             Self::IntegerKeyWith => INTEGER_KEY_WITH,
             Self::Choose => CHOOSE,
+            Self::Joined => JOINED,
         }
     }
 }
@@ -2003,6 +2190,29 @@ const MONEY: &str = "function money(formats, value, options, priced, slot, fallb
 }
 ";
 
+/// A variable option of markup in text output, which shows no markup: a
+/// value that is neither text nor a number, `undefined` included, is a bad
+/// option, as MF2 resolves markup.
+const UNMARKED: &str = "function unmarked(value, slot, context) {
+  if (typeof value !== \"string\" && typeof value !== \"number\") {
+    context.fail(\"bad-option\", slot)
+  }
+  return \"\"
+}
+";
+
+/// A variable option of markup in parts, which carry it to the function
+/// that creates the markup's element: text or a number, as it is. Anything
+/// else, `undefined` included, is a bad option, and the option is left out.
+const MARKED: &str = "function marked(value, slot, context) {
+  if (typeof value === \"string\" || typeof value === \"number\") {
+    return value
+  }
+  context.fail(\"bad-option\", slot)
+  return undefined
+}
+";
+
 /// `timeZone` a call gives: `input`, or a time zone the date and time
 /// service knows, checked before it takes the place of one the value
 /// resolved through. Anything else is a bad option, and ignored, as is text
@@ -2362,6 +2572,19 @@ function preferred(keys, than, integers, categories) {
 }
 ";
 
+/// A message's text from its parts, for a message some uses show as text and
+/// others assemble: its strings joined, its markup left out.
+const JOINED: &str = "function joined(parts) {
+  let text = \"\"
+  for (let index = 0; index < parts.length; index += 1) {
+    if (typeof parts[index] === \"string\") {
+      text += parts[index]
+    }
+  }
+  return text
+}
+";
+
 /// The entries of `map` in the order of their numbers.
 fn by_index(map: &BTreeMap<String, usize>) -> Vec<(&String, usize)> {
     let mut entries: Vec<_> = map.iter().map(|(key, index)| (key, *index)).collect();
@@ -2541,16 +2764,15 @@ where
 {
     let inner: Vec<String> = lists
         .into_iter()
-        .map(|list| {
-            let items: Vec<String> = list
-                .as_ref()
-                .iter()
-                .map(|item| quote(item.as_ref()))
-                .collect();
-            format!("[{}]", items.join(", "))
-        })
+        .map(|items| list(items.as_ref()))
         .collect();
     format!("[{}]", inner.join(", "))
+}
+
+/// A JavaScript array of `items`, each as a string.
+fn list<S: AsRef<str>>(items: &[S]) -> String {
+    let items: Vec<String> = items.iter().map(|item| quote(item.as_ref())).collect();
+    format!("[{}]", items.join(", "))
 }
 
 /// A JavaScript array of each variant's keys: a key as its string, and the
@@ -2602,6 +2824,8 @@ mod tests {
             },
             parameters: parameters.iter().map(|name| (*name).to_owned()).collect(),
             locale: "en".to_owned(),
+            text: true,
+            markup: None,
         }
     }
 
@@ -2691,6 +2915,8 @@ mod tests {
             },
             parameters: vec!["count".to_owned()],
             locale: locale.to_owned(),
+            text: true,
+            markup: None,
         }
     }
 
@@ -3028,6 +3254,8 @@ mod tests {
             },
             parameters: vec!["count".to_owned(), "name".to_owned()],
             locale: "en".to_owned(),
+            text: true,
+            markup: None,
         }
     }
 

@@ -14,13 +14,18 @@
 //! Each linked definition keeps the locale it is written in, which locale
 //! services format and select it with: the source locale for a source
 //! definition, even where a development link shows it for another locale.
+//!
+//! A message also keeps the forms its uses ask for, text or parts. They are
+//! not part of a requirement: one selected definition serves a message
+//! formatted to text at one use and assembled into DOM nodes at another,
+//! and generation reads them to emit only the forms in use.
 
 use std::fmt;
 
 use intlify_authoring::MessageProjection;
 
-/// One message of a build: its identity, its parameters, and the definition
-/// its source declares.
+/// One message of a build: its identity, its parameters, the definition its
+/// source declares, and the forms its uses ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     /// The Intent ID.
@@ -31,6 +36,18 @@ pub struct Message {
     pub parameters: Vec<String>,
     /// The definition the source declares, in the source locale.
     pub source: MessageProjection,
+    /// The forms its uses ask for.
+    pub outputs: Outputs,
+}
+
+/// The forms the uses of a message ask for. A message no use reads asks for
+/// neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Outputs {
+    /// Some use formats the message to text.
+    pub text: bool,
+    /// Some use assembles the message into DOM nodes, from its parts.
+    pub parts: bool,
 }
 
 /// One requirement: a message's identity and a locale.
@@ -249,6 +266,10 @@ mod tests {
             revision: format!("rev-{id}"),
             parameters: vec![],
             source: text(source),
+            outputs: Outputs {
+                text: true,
+                parts: false,
+            },
         }
     }
 
@@ -354,6 +375,44 @@ mod tests {
             link(&[with_parameter], &locales(&["ja"]), "en", &table),
             Err(LinkFailure::Missing(missing)) if missing.len() == 1
         ));
+    }
+
+    #[test]
+    fn the_forms_a_message_is_used_in_are_not_part_of_its_requirements() {
+        let table = Table(BTreeMap::from([(
+            ("a".to_owned(), "rev-a".to_owned(), "ja".to_owned()),
+            text("保存"),
+        )]));
+        let requested = locales(&["en", "ja", "fr"]);
+        let linked = |outputs| {
+            let mut used = message("a", "Save");
+            used.outputs = outputs;
+            (
+                link_for_development(&[used.clone()], &requested, "en", &table),
+                link(&[used], &requested, "en", &table),
+            )
+        };
+        let text_only = linked(Outputs {
+            text: true,
+            parts: false,
+        });
+        // A message also assembled into DOM nodes, or only assembled, or
+        // read by no use, links the same definitions and misses the same
+        // requirements.
+        for outputs in [
+            Outputs {
+                text: true,
+                parts: true,
+            },
+            Outputs {
+                text: false,
+                parts: true,
+            },
+            Outputs::default(),
+        ] {
+            assert_eq!(linked(outputs), text_only, "{outputs:?}");
+        }
+        assert_eq!(text_only.0 .1.len(), 1);
     }
 
     #[test]

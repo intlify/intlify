@@ -17,7 +17,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:b5abaa2a59535f53795fbd26b360472b68cd32768210ea01e9836b68ac0a822d"
+      "integrityDigest": "sha256:5ab986490d44f145a8326ed73026721fc3cd9671ae4b557c31c618f2b43f3e00"
     },
     "inventory": {
       "kind": "authoring-inventory",
@@ -26,7 +26,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:ade872776d403b3d2a6715a19e5c3c80f74f41ad956f353cb3312010380d0220"
+      "integrityDigest": "sha256:41e8c4ce4970493811b2b7396fbf68638df80b0cfd18ab7ade576b132fb86f73"
     },
     "decisions": [
       {
@@ -36,7 +36,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "8335cbd8a82a5430a429ed73629322ff"
+          "value": "5c05fee4bec7b0d7b6801bb68e9f4e35"
         },
         "to": {
           "source": {
@@ -44,54 +44,20 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.activity.ts",
-            "revision": "c89ce2976fda9306",
+            "unit": "src.help.ts",
+            "revision": "4551cd30b86f5767",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "779",
-            "utf8Digest": "sha256:c89ce2976fda930608e11e3da7ee7a009a2a60f06762e226568f09ade7b8af3d"
+            "byteLength": "834",
+            "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
           },
           "range": {
-            "start": "656",
-            "end": "683"
+            "start": "156",
+            "end": "226"
           },
-          "role": "intent-literal"
-        },
-        "basis": {
-          "kind": "confirmed-new"
-        }
-      },
-      {
-        "kind": "allocate",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "d95dd9f2bcdaf4416c84dca89b98157b"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.activity.ts",
-            "revision": "c89ce2976fda9306",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "779",
-            "utf8Digest": "sha256:c89ce2976fda930608e11e3da7ee7a009a2a60f06762e226568f09ade7b8af3d"
-          },
-          "range": {
-            "start": "736",
-            "end": "766"
-          },
-          "role": "intent-literal"
+          "role": "mf2-declaration"
         },
         "basis": {
           "kind": "confirmed-new"
@@ -100,5 +66,5 @@
     ],
     "lineageLinks": []
   },
-  "integrityDigest": "sha256:a31f3a822e3f13531d2bc07d078ede586e2d406dd8bac43eec5193969bb923b6"
+  "integrityDigest": "sha256:621b5cb350bccb8870f92f009fbdabec13755432514ac39138b961b798dffff2"
 }

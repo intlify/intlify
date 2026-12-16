@@ -69,9 +69,9 @@ pub use context::{
     SurfaceVocabulary,
 };
 pub use declaration::{
-    compare_parameters, resolve_declarations, resolve_declarations_with_cancellation,
-    AuthoringFailure, AuthoringResult, DeclarationFacts, DeclarationInput, DeclarationMetadata,
-    Outcome, ParameterBinding, SourceLocaleBasis,
+    compare_elements, compare_parameters, resolve_declarations,
+    resolve_declarations_with_cancellation, AuthoringFailure, AuthoringResult, DeclarationFacts,
+    DeclarationInput, DeclarationMetadata, Outcome, ParameterBinding, SourceLocaleBasis,
 };
 pub use diagnostic::{
     detail, Detail, Diagnostic, DiagnosticOrigin, Location, MessageRange, ReasonFamily, Region,
@@ -79,8 +79,8 @@ pub use diagnostic::{
 };
 pub use inventory::{
     admit_inventory, AdmissionFailure, AdmittedInventory, AuthoringInventory, Completeness,
-    Exclusion, InventoryArtifact, InventoryBuilder, InventoryFailure, ReferenceFacts, SourceBytes,
-    UnitOutcome, UnitResult,
+    Exclusion, InventoryArtifact, InventoryBuilder, InventoryFailure, ReferenceFacts,
+    ReferenceOutput, SourceBytes, UnitOutcome, UnitResult,
 };
 pub use limits::{AuthoringLimitKind, AuthoringLimits, AuthoringLimitsError, LimitScope};
 pub use message::{
@@ -93,12 +93,13 @@ pub use primitives::{
 };
 pub use primitives::{Occurrence, OccurrenceRole};
 pub use projection::{
-    intent_projection, intent_revision, projection_specification, revision_preimage, Attribute,
-    CatchAllKey, CatchAllTag, Declaration, Expression, ExpressionTag, Function, InputDeclaration,
-    InputTag, IntentProjection, LiteralKey, LiteralTag, LiteralValue, LocalDeclaration, LocalTag,
-    MarkupForm, MarkupPart, MarkupTag, MatchBody, MatchTag, MessageBody, MessageProjection, Opt,
-    PatternBody, PatternPart, PatternTag, RevisionFailure, TextPart, TextTag, Usage, Value,
-    VariableTag, VariableValue, Variant, VariantKey, PROJECTION_IDENTITY, PROJECTION_REVISION,
+    intent_projection, intent_revision, markup_names, markup_nests, projection_specification,
+    revision_preimage, Attribute, CatchAllKey, CatchAllTag, Declaration, Expression, ExpressionTag,
+    Function, InputDeclaration, InputTag, IntentProjection, LiteralKey, LiteralTag, LiteralValue,
+    LocalDeclaration, LocalTag, MarkupForm, MarkupPart, MarkupTag, MatchBody, MatchTag,
+    MessageBody, MessageProjection, Opt, PatternBody, PatternPart, PatternTag, RevisionFailure,
+    TextPart, TextTag, Usage, Value, VariableTag, VariableValue, Variant, VariantKey,
+    PROJECTION_IDENTITY, PROJECTION_REVISION,
 };
 pub use specification::{mf2_specification, MF2_SEMANTICS_IDENTITY, MF2_SEMANTICS_REVISION};
 pub use workspace::{AnalysisWorkspace, WorkspaceCapacities};

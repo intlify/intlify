@@ -8,6 +8,7 @@ import { createLocalizer } from 'intlify/runtime'
 import * as activity from './activity'
 import * as app from './app'
 import * as billing from './billing'
+import * as help from './help'
 import * as inbox from './inbox'
 import * as members from './members'
 import * as search from './search'
@@ -87,6 +88,7 @@ async function show(locale: string): Promise<void> {
     .instantiate(billing)
     .render({ value: PRICES[currency.value] ?? 0, currency: currency.value }, 0.15, viewers())
   localizer.instantiate(activity).render(UPDATED, DUE)
+  localizer.instantiate(help).render()
   document.documentElement.lang = localizer.locale
   current = locale
 }

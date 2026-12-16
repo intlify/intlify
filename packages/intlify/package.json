@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./dom": {
+      "types": "./dist/dom.d.ts",
+      "import": "./dist/dom.js"
+    },
     "./runtime": {
       "types": "./dist/runtime.d.ts",
       "import": "./dist/runtime.js"
@@ -23,7 +27,8 @@
   "scripts": {
     "build": "vp pack",
     "build:native": "napi build --release --manifest-path ../../crates/intlify_napi/Cargo.toml --output-dir dist --dts native-binding.d.ts",
-    "test": "vp test"
+    "test": "vp test",
+    "test:dom": "vp test --config tests/dom/vite.config.ts"
   },
   "devDependencies": {
     "@napi-rs/cli": "^3.7.2",

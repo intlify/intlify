@@ -26,5 +26,5 @@ pub use admit::{admit_inventory, AdmissionFailure, AdmittedInventory, SourceByte
 pub use artifact::InventoryArtifact;
 pub use model::{
     AuthoringInventory, Completeness, Exclusion, InventoryBuilder, InventoryFailure,
-    ReferenceFacts, UnitOutcome, UnitResult,
+    ReferenceFacts, ReferenceOutput, UnitOutcome, UnitResult,
 };

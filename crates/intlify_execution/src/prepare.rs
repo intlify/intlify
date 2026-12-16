@@ -16,8 +16,9 @@
 use std::collections::{BTreeSet, HashMap};
 
 use intlify_authoring::{
-    Declaration as SourceDeclaration, Expression, Function as SourceFunction, MessageBody,
-    MessageProjection, PatternPart, Value, Variant as SourceVariant, VariantKey,
+    Declaration as SourceDeclaration, Expression, Function as SourceFunction,
+    MarkupForm as SourceMarkupForm, MarkupPart, MessageBody, MessageProjection, PatternPart, Value,
+    Variant as SourceVariant, VariantKey,
 };
 
 use unicode_normalization::UnicodeNormalization;
@@ -25,8 +26,9 @@ use unicode_normalization::UnicodeNormalization;
 use crate::dates::date_time_literal;
 use crate::model::{
     Body, Category, DateFunction, DateTimeFormat, DateTimeOptions, Declaration, Format, Formatting,
-    Function, Isolation, Key, Kind, Literal, NumberFormat, NumberOptions, Operand, OptionName,
-    Part, Placeholder, Prepared, RuntimeOptions, Select, Selector, VariableOption, Variant,
+    Function, Isolation, Key, Kind, Literal, Markup, MarkupForm, MarkupOption, MarkupValue,
+    NumberFormat, NumberOptions, Operand, OptionName, Part, Placeholder, Prepared, RuntimeOptions,
+    Select, Selector, VariableOption, Variant,
 };
 use crate::options::{
     composed, composed_date, date_options, date_set_names, direction, in_order, number_options,
@@ -229,6 +231,15 @@ pub fn compare_translation(
             });
         }
     }
+    // Each variant keeps the markup of some variant of the source, at any
+    // position and in any order.
+    if let Some(markup) = read_translation
+        .markups
+        .iter()
+        .find(|markup| !read_source.markups.contains(markup))
+    {
+        return Err(Unsupported::MarkupMismatch(markup.join(" ")));
+    }
     for &slot in &read_translation.raw {
         let Some(first) = source_uses(slot).next() else {
             continue;
@@ -280,6 +291,12 @@ struct Binding {
     runtime: Option<usize>,
     /// What the options that fix a value's meaning made of it on its way.
     meaning: Meaning,
+    /// What the declarations on its way did to the value itself, in order:
+    /// each truncation by `:integer`, written `:integer`, and each amount
+    /// `:offset` added or subtracted, written as [`Meaning`] writes it. A
+    /// markup option carries the value as it is, where a placeholder shows
+    /// it, so it compares these, and a placeholder only the offsets.
+    steps: Vec<String>,
     /// The literal the value was read from, through declarations that
     /// annotate it or only rename it, if any.
     constant: Option<String>,
@@ -379,6 +396,16 @@ struct Reader<'m> {
     uses: Vec<Use>,
     /// The slots a placeholder reads without a function.
     raw: BTreeSet<usize>,
+    /// The markup of each pattern, in reading order, each written as
+    /// `{#name option=value}`, `{/name}`, or `{#name/}` with its options by
+    /// name, and sorted: what a translation's variant keeps of a source
+    /// variant.
+    markups: Vec<Vec<String>>,
+}
+
+/// `text` as the inside of an MF2 quoted literal: `\\` and `|` escaped.
+fn quoted_literal(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('|', "\\|")
 }
 
 /// A function a message applies to a parameter, by name, and what the
@@ -452,6 +479,7 @@ impl<'m> Reader<'m> {
             selections: Vec::new(),
             uses: Vec::new(),
             raw: BTreeSet::new(),
+            markups: Vec::new(),
         }
     }
 
@@ -533,6 +561,21 @@ impl<'m> Reader<'m> {
             || read.binding.meaning.clone(),
             |applied| applied.meaning.clone(),
         );
+        // What the declaration does to the value it reads: `:integer`
+        // truncates it, and the offsets its function adds come after those
+        // of that value, as `meaning_of` adds them.
+        let mut steps = read.binding.steps.clone();
+        if let Some(applied) = &read.applied {
+            if matches!(&applied.format, Format::Number(format) if format.function == Function::Integer)
+            {
+                steps.push(":integer".to_owned());
+            }
+            steps.extend(
+                applied.meaning.offsets[read.binding.meaning.offsets.len()..]
+                    .iter()
+                    .cloned(),
+            );
+        }
         let (format, isolation, literal, select) = match read.applied {
             Some(applied) => (
                 Some(applied.format),
@@ -556,6 +599,7 @@ impl<'m> Reader<'m> {
             select,
             runtime: carried,
             meaning,
+            steps,
             constant: read.binding.constant,
         };
         self.declared.insert(name, binding);
@@ -583,6 +627,7 @@ impl<'m> Reader<'m> {
                     select: SelectFrom::Default,
                     runtime: None,
                     meaning: Meaning::default(),
+                    steps: Vec::new(),
                     constant: Some(literal.value.clone()),
                 },
                 literal.value.as_str(),
@@ -616,6 +661,7 @@ impl<'m> Reader<'m> {
                 select: SelectFrom::Default,
                 runtime: None,
                 meaning: Meaning::default(),
+                steps: Vec::new(),
                 constant: None,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
@@ -866,22 +912,36 @@ impl<'m> Reader<'m> {
     /// What the option value `value` stands for where a translation is
     /// compared with its source, and whether it is a literal: a literal by
     /// its value, and a variable by what its declarations read, a parameter
-    /// by its name or a literal by its value, with the offsets they applied
-    /// to it. A declaration's own name says nothing: another message may
-    /// give it another value.
+    /// by its name or a literal by its value, with what they did to it on
+    /// the way in parentheses with it, so that an offset whose amount is
+    /// itself shifted never reads as two offsets. A declaration's own name
+    /// says nothing: another message may give it another value.
     fn option_value(&self, value: &Value) -> (String, bool) {
+        let (read, literal, steps) = self.option_read(value);
+        if steps.is_empty() {
+            (read, literal)
+        } else {
+            (format!("({read} {})", steps.join(" ")), literal)
+        }
+    }
+
+    /// What the option value `value` reads, as [`Self::option_value`] finds
+    /// it, apart from what the declarations on the way did to it: the
+    /// literal's value or the parameter's name, whether it is a literal,
+    /// and those steps.
+    fn option_read(&self, value: &Value) -> (String, bool, &[String]) {
         let name = match value {
-            Value::Literal(literal) => return (literal.value.clone(), true),
+            Value::Literal(literal) => return (literal.value.clone(), true, &[]),
             Value::Variable(variable) => &variable.name,
         };
         let Some(bound) = self.declared.get(name) else {
-            return (format!("${name}"), false);
+            return (format!("${name}"), false, &[]);
         };
         let mut operand = bound.operand;
         while let Operand::Declared(index) = operand {
             operand = self.declarations[index].operand;
         }
-        let (mut read, literal) = match operand {
+        let (read, literal) = match operand {
             Operand::Parameter(slot) => (format!("${}", self.parameters[slot]), false),
             Operand::Literal(index) => match &self.literals[index] {
                 Literal::Text(text) | Literal::Number(text) => (text.clone(), true),
@@ -891,11 +951,7 @@ impl<'m> Reader<'m> {
             },
             Operand::Declared(_) => unreachable!("every declaration read was followed"),
         };
-        for offset in &bound.meaning.offsets {
-            read.push(' ');
-            read.push_str(offset);
-        }
-        (read, literal)
+        (read, literal, &bound.steps)
     }
 
     /// The date and time function `function`, named `name`, applied to
@@ -1110,6 +1166,7 @@ impl<'m> Reader<'m> {
 
     fn pattern(&mut self, parts: &[PatternPart]) -> Result<Vec<Part>, Unsupported> {
         let mut read = Vec::with_capacity(parts.len());
+        self.markups.push(Vec::new());
         for part in parts {
             match part {
                 PatternPart::Text(text) => match read.last_mut() {
@@ -1120,12 +1177,94 @@ impl<'m> Reader<'m> {
                     let expression = self.expression(expression)?;
                     read.push(Part::Placeholder(self.placeholder(expression)));
                 }
-                PatternPart::Markup(markup) => {
-                    return Err(Unsupported::Markup(markup.name.clone()))
-                }
+                PatternPart::Markup(markup) => read.push(Part::Markup(self.markup(markup)?)),
             }
         }
+        if let Some(markups) = self.markups.last_mut() {
+            markups.sort();
+        }
         Ok(read)
+    }
+
+    /// The markup `markup`: its form, name, and options. `u:id` is left out,
+    /// as it shows nowhere, and `u:dir` refused, which MF2 makes a bad option
+    /// of markup whatever its value. A variable option reads a parameter or
+    /// a declaration, whose value has to be text or a number when the markup
+    /// resolves; one that renames a literal gives the literal.
+    fn markup(&mut self, markup: &MarkupPart) -> Result<Markup, Unsupported> {
+        let mut options = Vec::with_capacity(markup.options.len());
+        let mut written = Vec::with_capacity(markup.options.len());
+        for option in &*markup.options {
+            match option.name.as_str() {
+                "u:dir" => return Err(Unsupported::MarkupDirection(markup.name.clone())),
+                "u:id" => continue,
+                _ => {}
+            }
+            let value = match &option.value {
+                Value::Literal(literal) => MarkupValue::Literal(literal.value.clone()),
+                Value::Variable(variable) => {
+                    let bound = self.resolve(&variable.name)?;
+                    self.not_a_date(&bound, &variable.name)?;
+                    match &bound.literal {
+                        Some(literal) => MarkupValue::Literal(literal.clone()),
+                        None => MarkupValue::Variable(bound.operand),
+                    }
+                }
+            };
+            // A literal is compared by its value, and a variable by what it
+            // reads, never by a declaration's own name, which another message
+            // may give another value. What the declarations on the way did to
+            // the value, each truncation and each offset, is written in
+            // parentheses with it, as no option list is.
+            written.push(match (&value, &option.value) {
+                (MarkupValue::Variable(_), Value::Variable(_)) => {
+                    let (read, literal, steps) = self.option_read(&option.value);
+                    let read = if literal {
+                        format!("|{}|", quoted_literal(&read))
+                    } else {
+                        read
+                    };
+                    if steps.is_empty() {
+                        format!(" {}={read}", option.name)
+                    } else {
+                        format!(" {}=({read} {})", option.name, steps.join(" "))
+                    }
+                }
+                (MarkupValue::Literal(literal), _) => {
+                    format!(" {}=|{}|", option.name, quoted_literal(literal))
+                }
+                (MarkupValue::Variable(_), Value::Literal(_)) => {
+                    unreachable!("a literal option is a literal value")
+                }
+            });
+            options.push(MarkupOption {
+                name: option.name.clone(),
+                value,
+            });
+        }
+        written.sort();
+        let form = match markup.form {
+            SourceMarkupForm::Open => MarkupForm::Open,
+            SourceMarkupForm::Close => MarkupForm::Close,
+            SourceMarkupForm::Standalone => MarkupForm::Standalone,
+        };
+        let (sigil, end) = match form {
+            MarkupForm::Open => ("#", ""),
+            MarkupForm::Close => ("/", ""),
+            MarkupForm::Standalone => ("#", "/"),
+        };
+        if let Some(markups) = self.markups.last_mut() {
+            markups.push(format!(
+                "{{{sigil}{}{}{end}}}",
+                markup.name,
+                written.concat()
+            ));
+        }
+        Ok(Markup {
+            form,
+            name: markup.name.clone(),
+            options,
+        })
     }
 
     /// The placeholder of `expression`: formatted with its own annotation's
@@ -1384,7 +1523,7 @@ mod tests {
             .into_iter()
             .find_map(|part| match part {
                 Part::Placeholder(placeholder) => Some(placeholder),
-                Part::Text(_) => None,
+                Part::Text(_) | Part::Markup(_) => None,
             })
             .expect("a placeholder")
     }
@@ -1751,7 +1890,7 @@ mod tests {
                     &placeholder.format,
                     placeholder.annotated,
                 )),
-                Part::Text(_) => None,
+                Part::Text(_) | Part::Markup(_) => None,
             })
             .collect();
         assert_eq!(
@@ -1825,7 +1964,7 @@ mod tests {
                 .iter()
                 .find_map(|part| match part {
                     Part::Placeholder(placeholder) => Some(placeholder.isolation),
-                    Part::Text(_) => None,
+                    Part::Text(_) | Part::Markup(_) => None,
                 })
                 .unwrap()
         };
@@ -1873,7 +2012,7 @@ mod tests {
                 .iter()
                 .find_map(|part| match part {
                     Part::Placeholder(placeholder) => Some(placeholder.format.clone()),
-                    Part::Text(_) => None,
+                    Part::Text(_) | Part::Markup(_) => None,
                 })
                 .unwrap()
         };
@@ -2500,7 +2639,7 @@ mod tests {
             .iter()
             .filter_map(|part| match part {
                 Part::Placeholder(placeholder) => Some(placeholder.runtime.clone()),
-                Part::Text(_) => None,
+                Part::Text(_) | Part::Markup(_) => None,
             })
             .collect();
         assert_eq!(
@@ -2547,7 +2686,7 @@ mod tests {
             .iter()
             .find_map(|part| match part {
                 Part::Placeholder(placeholder) => Some(placeholder.runtime.own.clone()),
-                Part::Text(_) => None,
+                Part::Text(_) | Part::Markup(_) => None,
             })
             .expect("a placeholder")
     }
@@ -2968,6 +3107,30 @@ mod tests {
                 option: "add or subtract".to_owned(),
             })
         );
+        // So are their truncations, and an offset whose amount is itself
+        // shifted is kept apart from two offsets in a row: `$x - ($y + 1)`
+        // is not `($x - $y) + 1`.
+        let shifted = ".local $d = {$y :offset add=1}\n.local $a = {$x :offset subtract=$d}\n\
+                       .local $c = {$x :offset subtract=$y}\n.local $b = {$c :offset add=1}\n";
+        for (source, candidate) in [
+            (
+                ".local $a = {$x :integer}\n{{{$n :offset add=$a}}}".to_owned(),
+                ".local $a = {$x :number}\n{{{$n :offset add=$a}}}".to_owned(),
+            ),
+            (
+                format!("{shifted}{{{{{{$n :offset add=$a}} {{$a}} {{$b}}}}}}"),
+                format!("{shifted}{{{{{{$n :offset add=$b}} {{$a}} {{$b}}}}}}"),
+            ),
+        ] {
+            assert_eq!(
+                compared(&source, &candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "add or subtract".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
     }
 
     #[test]
@@ -3346,8 +3509,8 @@ mod tests {
             ),
             ("{:number}", Unsupported::NoOperand),
             (
-                "Read the {#link}documentation{/link}.",
-                Unsupported::Markup("link".to_owned()),
+                "Read the {#link u:dir=rtl}documentation{/link}.",
+                Unsupported::MarkupDirection("link".to_owned()),
             ),
             (
                 "{$count :number notation=compact}",
@@ -3437,5 +3600,252 @@ mod tests {
     fn kinds_must_cover_every_parameter() {
         let (message, parameters) = analyzed("{$a} {$b}");
         let _ = prepare(&message, &parameters, &[Kind::Text]);
+    }
+
+    #[test]
+    fn markup_keeps_its_form_name_and_options_but_u_id() {
+        // The parameters are `t`; `u` renames a literal.
+        let prepared = source(
+            ".local $u = {|/docs|}\n{{Read the {#link href=$u title=$t u:id=x}docs{/link}{#icon/}.}}",
+        )
+        .unwrap();
+        assert_eq!(prepared.kinds, vec![Kind::TextOrNumber]);
+        let Body::Pattern(parts) = prepared.body else {
+            panic!("a pattern");
+        };
+        assert_eq!(
+            parts,
+            vec![
+                text("Read the "),
+                Part::Markup(Markup {
+                    form: MarkupForm::Open,
+                    name: "link".to_owned(),
+                    options: vec![
+                        MarkupOption {
+                            name: "href".to_owned(),
+                            value: MarkupValue::Literal("/docs".to_owned()),
+                        },
+                        MarkupOption {
+                            name: "title".to_owned(),
+                            value: MarkupValue::Variable(Operand::Parameter(0)),
+                        },
+                    ],
+                }),
+                text("docs"),
+                Part::Markup(Markup {
+                    form: MarkupForm::Close,
+                    name: "link".to_owned(),
+                    options: vec![],
+                }),
+                Part::Markup(Markup {
+                    form: MarkupForm::Standalone,
+                    name: "icon".to_owned(),
+                    options: vec![],
+                }),
+                text("."),
+            ]
+        );
+    }
+
+    #[test]
+    fn markup_refuses_u_dir_and_a_date_as_an_option_value() {
+        for mf2 in [
+            "{#link u:dir=rtl}docs{/link}",
+            "{#link u:dir=$d}docs{/link}",
+        ] {
+            assert_eq!(
+                source(mf2).err(),
+                Some(Unsupported::MarkupDirection("link".to_owned())),
+                "{mf2}"
+            );
+        }
+        assert_eq!(
+            source(".local $d = {$at :date}\n{{{#link when=$d}docs{/link}}}").err(),
+            Some(Unsupported::DateTimeParameter("d".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_translation_keeps_the_markup_of_the_source_anywhere_in_any_order() {
+        let source = "Read the {#link href=|/docs|}documentation{/link} or {#b}ask us{/b}.";
+        for candidate in [
+            "{#b}質問{/b}するか、{#link href=|/docs|}資料{/link}を読んでください。",
+            ".local $h = {|/docs|}\n{{{#link href=$h}資料{/link}を読むか{#b}質問{/b}}}",
+            "{#link href=|/docs| u:id=x}資料{/link}{#b}質問{/b}",
+            "{#link href=|/docs| @rel=help}資料{/link}{#b}質問{/b}",
+        ] {
+            assert_eq!(compared(source, candidate), Ok(vec![]), "{candidate}");
+        }
+        // Options are named, so they may come in any order.
+        assert_eq!(
+            compared(
+                "{#link href=|/docs| title=$t}docs{/link}",
+                "{#link title=$t href=|/docs|}資料{/link}"
+            ),
+            Ok(vec![])
+        );
+        for (candidate, markup) in [
+            ("資料を読むか{#b}質問{/b}", "{#b} {/b}"),
+            (
+                "{#a href=|/docs|}資料{/a}{#b}質問{/b}",
+                "{#a href=|/docs|} {#b} {/a} {/b}",
+            ),
+            (
+                "{#link href=|/help|}資料{/link}{#b}質問{/b}",
+                "{#b} {#link href=|/help|} {/b} {/link}",
+            ),
+            (
+                "{#link}資料{/link}{#b}質問{/b}",
+                "{#b} {#link} {/b} {/link}",
+            ),
+            (
+                "{#link href=|/docs|}資料{/link}{#b}質{/b}{#b}問{/b}",
+                "{#b} {#b} {#link href=|/docs|} {/b} {/b} {/link}",
+            ),
+        ] {
+            assert_eq!(
+                compared(source, candidate),
+                Err(Unsupported::MarkupMismatch(markup.to_owned())),
+                "{candidate}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_variant_of_a_translation_keeps_the_markup_of_some_source_variant() {
+        let source = ".input {$n :number}\n.match $n\none {{{#b}one{/b}}}\n* {{{#b}{$n}{/b} and {#i}more{/i}}}";
+        assert_eq!(
+            compared(
+                source,
+                ".input {$n :number}\n.match $n\none {{{#b}一{/b}}}\nfew {{{#i}x{/i}{#b}{$n}{/b}}}\n* {{{#b}{$n}{/b}}}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                source,
+                ".input {$n :number}\n.match $n\none {{{#b}一{/b}}}\n* {{{$n} 件}}"
+            ),
+            Err(Unsupported::MarkupMismatch(String::new()))
+        );
+        // A variable option is compared by what it reads: the parameter,
+        // under any name a declaration gives it, or a literal.
+        for candidate in [
+            "{#link href=$url}資料{/link}",
+            ".local $u = {$url}\n{{{#link href=$u}資料{/link}}}",
+        ] {
+            assert_eq!(
+                compared("{#link href=$url}docs{/link}", candidate),
+                Ok(vec![]),
+                "{candidate}"
+            );
+        }
+        assert_eq!(
+            compared(
+                ".local $h = {|/help| :string}\n{{{#link href=$h}help{/link}}}",
+                "{#link href=|/help|}ヘルプ{/link}"
+            ),
+            Ok(vec![])
+        );
+        assert_eq!(
+            compared(
+                ".local $u = {$url}\n{{{#link href=$u}docs{/link} {$other}}}",
+                ".local $u = {$other}\n{{{#link href=$u}資料{/link} {$url}}}"
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#link href=$other} {/link}".to_owned()
+            ))
+        );
+        // The offsets on the way are kept with the value they shift, apart
+        // from the options the markup has: a markup's `a=$p add=$k` is two
+        // options, not a value shifted.
+        let shifted = ".local $n = {$p :offset add=$k}\n{{{#x a=$n/}}}";
+        assert_eq!(
+            compared(shifted, ".local $m = {$p :offset add=$k}\n{{{#x a=$m/}}}"),
+            Ok(vec![])
+        );
+        for (candidate, markup) in [
+            ("{#x a=$p/}", "{#x a=$p/}"),
+            ("{#x a=$p add=$k/}", "{#x a=$p add=$k/}"),
+        ] {
+            assert_eq!(
+                compared(shifted, candidate),
+                Err(Unsupported::MarkupMismatch(markup.to_owned())),
+                "{candidate}"
+            );
+        }
+        assert_eq!(
+            compared(
+                "{#link href=$url}docs{/link}",
+                "{#link href=|https://example.com|}資料{/link}"
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#link href=|https://example.com|} {/link}".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_markup_option_keeps_what_its_declarations_do_to_its_value() {
+        // A markup option carries the value itself, where a placeholder only
+        // shows it: `:integer` truncating it in the place of `:number`
+        // changes the option, as another name for it does not.
+        assert_eq!(
+            compared(
+                ".local $v = {$p :number}\n{{{#x v=$v/}}}",
+                ".local $v = {$p :integer}\n{{{#x v=$v/}}}"
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#x v=($p :integer)/}".to_owned()
+            ))
+        );
+        assert_eq!(
+            compared(
+                ".input {$p :integer}\n{{{#x v=$p/}}}",
+                ".local $w = {$p :integer}\n{{{#x v=$w/}}}"
+            ),
+            Ok(vec![])
+        );
+        // An offset whose amount is itself shifted is kept apart from two
+        // offsets in a row: `$p - ($k + 1)` is not `($p - $k) + 1`.
+        let shifted = ".local $d = {$k :offset add=1}\n.local $a = {$p :offset subtract=$d}\n\
+                       .local $c = {$p :offset subtract=$k}\n.local $b = {$c :offset add=1}\n";
+        assert_eq!(
+            compared(
+                &format!("{shifted}{{{{{{#x v=$a/}} {{$a}} {{$b}}}}}}"),
+                &format!("{shifted}{{{{{{#x v=$b/}} {{$a}} {{$b}}}}}}")
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#x v=($p subtract=$k add=1)/}".to_owned()
+            ))
+        );
+        assert_eq!(
+            compared(
+                &format!("{shifted}{{{{{{#x v=$a/}} {{$a}} {{$b}}}}}}"),
+                &format!("{shifted}.local $e = {{$a}}\n{{{{{{#x v=$e/}} {{$a}} {{$b}}}}}}")
+            ),
+            Ok(vec![])
+        );
+    }
+
+    #[test]
+    fn a_markup_literal_is_written_as_mf2_quotes_it() {
+        assert_eq!(quoted_literal("a|b\\c"), "a\\|b\\\\c");
+        assert_eq!(
+            compared("{#x v=|a\\|b|/}", "{#x v=|a|/}"),
+            Err(Unsupported::MarkupMismatch("{#x v=|a|/}".to_owned()))
+        );
+        // A literal with `|` in it, given or read through a declaration,
+        // never reads as two options.
+        for source in [
+            "{#x v=|a\\| w=\\|b|/}",
+            ".local $s = {|a\\| w=\\|b| :string}\n{{{#x v=$s/}}}",
+        ] {
+            assert_eq!(
+                compared(source, "{#x v=|a| w=|b|/}"),
+                Err(Unsupported::MarkupMismatch("{#x v=|a| w=|b|/}".to_owned())),
+                "{source}"
+            );
+        }
     }
 }

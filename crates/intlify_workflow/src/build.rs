@@ -17,8 +17,8 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
-    AuthoringArtifact, AuthoringInventory, DeclarationFacts, Detail, Diagnostic, Occurrence,
-    OccurrenceRole,
+    markup_names, markup_nests, AuthoringArtifact, AuthoringInventory, DeclarationFacts, Detail,
+    Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
 };
 use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
@@ -27,7 +27,9 @@ use intlify_authoring_identity::{
 use intlify_execution::{
     compare_translation, prepare as prepare_message, source_kinds, Kind, Unsupported,
 };
-use intlify_planning::{link, link_for_development, LinkFailure, Linked, Message, Requirement};
+use intlify_planning::{
+    link, link_for_development, LinkFailure, Linked, Message, Outputs, Requirement,
+};
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
@@ -35,7 +37,7 @@ use intlify_target_web::{
     LoweringFailure, Site,
 };
 
-use crate::analysis::{self, Analysis, INTRINSICS_MODULE};
+use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::identity::{IdentityFailure, Warning};
@@ -358,7 +360,9 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
         scope,
     } = compile_project(config, &BTreeMap::new())?;
     let places = Places::new(&units);
-    let intents = intents_in_id_order(&scope, analysis.inventory.inventory())?;
+    let inventory = analysis.inventory.inventory();
+    let outputs = outputs_by_declaration(inventory);
+    let intents = intents_in_id_order(&scope, inventory)?;
     intents
         .iter()
         .map(|(intent, declaration)| {
@@ -390,6 +394,9 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
                     .map(|usage| usage.value.as_str().to_owned()),
                 place: place.location(),
                 text: place.text,
+                assembled: outputs
+                    .get(declaration.occurrence())
+                    .is_some_and(|outputs| outputs.parts),
             })
         })
         .collect()
@@ -468,6 +475,7 @@ pub fn prepare_for(
         .enumerate()
         .map(|(handle, (intent, _))| (intent.declaration(), handle))
         .collect();
+    let outputs = outputs_by_declaration(inventory);
     let messages: Vec<Message> = intents
         .iter()
         .map(|(intent, declaration)| Message {
@@ -475,6 +483,10 @@ pub fn prepare_for(
             revision: intent.intent_revision().as_str().to_owned(),
             parameters: declaration.projection().parameters.to_vec(),
             source: declaration.projection().message.clone(),
+            outputs: outputs
+                .get(intent.declaration())
+                .copied()
+                .unwrap_or_default(),
         })
         .collect();
     let store = read_store(config).map_err(BuildFailure::Store)?;
@@ -510,6 +522,24 @@ pub fn prepare_for(
         places,
         warnings,
     })
+}
+
+/// The forms the uses of each declaration ask for: text where some use
+/// formats it to text, and parts where some use assembles it into DOM
+/// nodes. A use choosing among declarations asks each of them for its form,
+/// and a declaration no use reads asks for neither.
+fn outputs_by_declaration(inventory: &AuthoringInventory) -> BTreeMap<&Occurrence, Outputs> {
+    let mut outputs: BTreeMap<&Occurrence, Outputs> = BTreeMap::new();
+    for reference in inventory.references() {
+        for declaration in reference.declarations() {
+            let output = outputs.entry(declaration).or_default();
+            match reference.output() {
+                ReferenceOutput::Text => output.text = true,
+                ReferenceOutput::Parts => output.parts = true,
+            }
+        }
+    }
+    outputs
 }
 
 /// Link every message for every requested locale: strictly in production,
@@ -641,6 +671,13 @@ fn locale_modules(
                 prepared,
                 parameters: message.parameters.clone(),
                 locale: definition.locale.clone(),
+                text: message.outputs.text,
+                markup: message.outputs.parts.then(|| {
+                    markup_names(&message.source)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                }),
             });
         }
         let module = emit_locale_module(locale, &entries, SERVICES_MODULE).map_err(|refused| {
@@ -660,9 +697,13 @@ fn locale_modules(
 /// Check each selected translation against its source message, as
 /// `intlify import` does, since a Store can be edited by hand: a translation
 /// keeps the function its source applies to each parameter, the options that
-/// fix what a value means, and whether a number is an ordinal, or the build
-/// stops at the message. A numeric function on a parameter the source leaves
-/// unannotated is a warning, since a call may give the parameter text.
+/// fix what a value means, whether a number is an ordinal, and the source's
+/// markup, and where a use assembles the message into DOM nodes, its open and
+/// close markup nest, or the build stops at the message. Nesting is judged by
+/// the uses of this build, since a use can begin to assemble a message
+/// without a new revision. A numeric function on a parameter the source
+/// leaves unannotated is a warning, since a call may give the parameter
+/// text.
 fn translations_agree(
     linked: &Linked,
     messages: &[Message],
@@ -678,6 +719,14 @@ fn translations_agree(
             let numeric =
                 compare_translation(&message.source, &definition.message, &message.parameters)
                     .map_err(|reason| outside(places, message, &definition.locale, reason))?;
+            if message.outputs.parts && !markup_nests(&definition.message) {
+                return Err(outside(
+                    places,
+                    message,
+                    &definition.locale,
+                    Unsupported::MarkupUnnested,
+                ));
+            }
             let Some(place) = places.get(&message.intent_id) else {
                 continue;
             };
@@ -741,6 +790,7 @@ fn sites_by_unit(
         )
     });
     for (use_index, facts) in references.into_iter().enumerate() {
+        let assembles = facts.output() == ReferenceOutput::Parts;
         let declaration = match facts.declarations() {
             [declaration] => declaration,
             [] => {
@@ -764,6 +814,7 @@ fn sites_by_unit(
                     Site::DeclarationUse {
                         call: range(facts.occurrence()),
                         use_index,
+                        assembles,
                     },
                 );
                 continue;
@@ -782,10 +833,12 @@ fn sites_by_unit(
                 call: range(facts.occurrence()),
                 handle,
                 use_index,
+                assembles,
             },
             _ => Site::DeclarationUse {
                 call: range(facts.occurrence()),
                 use_index,
+                assembles,
             },
         };
         push(facts.occurrence(), site);
@@ -843,10 +896,15 @@ impl Build {
             return Err(BuildFailure::Stale(path.to_owned()));
         }
         let source_type = unit.kind.grammar().source_type();
-        if unit.sites.is_empty() && !imports_values_from(code, source_type, INTRINSICS_MODULE) {
+        let modules = [INTRINSICS_MODULE, DOM_INTRINSICS_MODULE];
+        if unit.sites.is_empty()
+            && !modules
+                .iter()
+                .any(|module| imports_values_from(code, source_type, module))
+        {
             return Ok(None);
         }
-        lower_module(code, source_type, INTRINSICS_MODULE, &unit.sites)
+        lower_module(code, source_type, &modules, &unit.sites)
             .map(Some)
             .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }
@@ -1812,5 +1870,228 @@ mod tests {
             crate::identity::update_in_development(&config),
             Err(IdentityFailure::Unresolved(items)) if !items.is_empty()
         ));
+    }
+
+    /// The application with a help sentence whose link the page assembles
+    /// into DOM nodes, `help` written in place of its use.
+    fn with_help(help: &str) -> String {
+        APP.replace(
+            "import { intent, mf2, noIntent } from 'intlify'\n",
+            "import { intent, mf2, noIntent } from 'intlify'\nimport { intentNodes } from 'intlify/dom'\n\nconst help = mf2`Read the {#link}guide{/link}, {$name}.`\n",
+        )
+        .replace(
+            "  brand.textContent = noIntent('Intlify', 'Product name')\n",
+            &format!("  brand.textContent = noIntent('Intlify', 'Product name')\n{help}"),
+        )
+    }
+
+    #[test]
+    fn an_assembling_use_is_lowered_to_the_bindings_nodes_and_its_message_has_parts() {
+        let app = with_help(
+            "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(help, { link }, { name }))\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        // The help sentence has parts and no text function; the others
+        // have text and no parts.
+        let line = module
+            .lines()
+            .find(|line| line.starts_with("export const parts = "))
+            .unwrap();
+        let entries: Vec<&str> = line["export const parts = [".len()..line.len() - 1]
+            .split(", ")
+            .collect();
+        let help = entries.iter().position(|entry| *entry != "null").unwrap();
+        assert_eq!(entries.iter().filter(|entry| **entry != "null").count(), 1);
+        assert!(module.contains(&format!("function parts{help}(slots, context) {{")));
+        assert!(!module.contains(&format!("function message{help}(")));
+        assert!(module.contains("[0, \"link\"], \"guide\", [1, \"link\"]"));
+        let markup = module
+            .lines()
+            .find(|line| line.starts_with("export const markup = "))
+            .unwrap();
+        assert_eq!(markup.matches("[\"link\"]").count(), 1);
+
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(!lowered.contains("from 'intlify"));
+        assert!(lowered.contains("  const nodes = binding.nodes\n"));
+        // The mapping and the parameters are kept as written, in order.
+        assert!(lowered.contains("document.body.append(nodes(help, 3, { link }, { name }))"));
+    }
+
+    #[test]
+    fn a_choice_and_an_inline_message_are_assembled_as_a_declaration_is() {
+        let app = with_help(
+            "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(name ? help : other, { link }, { name }))\n  document.body.append(intentNodes('Open the {#link}guide{/link}.', { link }))\n",
+        )
+        .replace(
+            "const help = mf2`Read the {#link}guide{/link}, {$name}.`\n",
+            "const help = mf2`Read the {#link}guide{/link}, {$name}.`\nconst other = mf2`See the {#link}guide{/link}, {$name}.`\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let line = module
+            .lines()
+            .position(|line| line.contains("return [\"Open the \""))
+            .unwrap();
+        // `function partsN(slots, context) {` is the line before.
+        let header = module.lines().nth(line - 1).unwrap();
+        let open: usize = header["function parts".len()..header.find('(').unwrap()]
+            .parse()
+            .unwrap();
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered
+            .contains("document.body.append(nodes(name ? help : other, 3, { link }, { name }))"));
+        assert!(lowered.contains(&format!(
+            "document.body.append(nodes(handles[{open}], 4, {{ link }}))"
+        )));
+    }
+
+    #[test]
+    fn a_module_no_use_assembles_ships_no_parts() {
+        let (_dir, config) = project(APP);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        assert!(!module.contains("export const parts"));
+        let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
+        assert!(!lowered.contains("binding.nodes"));
+    }
+
+    #[test]
+    fn a_message_no_use_reads_is_built_in_neither_form() {
+        // Declared and never used, the help sentence is an intent all the
+        // same, which nothing formats to text or assembles.
+        let (_dir, config) = project(&with_help(""));
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let module = build.locale_module("en").unwrap();
+        let messages = module
+            .lines()
+            .find(|line| line.starts_with("export const messages = "))
+            .unwrap();
+        assert_eq!(messages.matches("null").count(), 1, "{messages}");
+        assert!(!module.contains("export const parts"));
+    }
+
+    #[test]
+    fn a_unit_that_imports_only_the_dom_intrinsics_is_lowered() {
+        // As with `intlify`, the import is removed though nothing uses it.
+        let (dir, config) = project(APP);
+        let unused = "import { intentNodes } from 'intlify/dom'\nexport function render() {}\n";
+        fs::write(dir.path().join("src/unused.ts"), unused).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let lowered = build.transform("src/unused.ts", unused).unwrap().unwrap();
+        assert!(!lowered.contains("from 'intlify/dom'"), "{lowered}");
+    }
+
+    #[test]
+    fn a_message_formatted_to_text_and_assembled_has_both_forms_from_one_evaluation() {
+        let app = with_help(
+            "  const link = () => document.createElement('a')\n  save.title = intent(help, { name })\n  document.body.append(intentNodes(help, { link }, { name }))\n",
+        );
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        // The text use draws no warning once a use assembles the message.
+        assert!(build.warnings().is_empty(), "{:?}", build.warnings());
+        let module = build.locale_module("en").unwrap();
+        // The text function joins the strings of the parts function.
+        let handle = handle_of(module, "  return joined(parts");
+        assert!(module.contains(&format!("  return joined(parts{handle}(slots, context))\n")));
+        assert!(module.contains(&format!("function parts{handle}(slots, context) {{")));
+        let lowered = build.transform("src/app.ts", &app).unwrap().unwrap();
+        assert!(lowered.contains("save.title = format(help, 3, { name })"));
+        assert!(lowered.contains("nodes(help, 4, { link }, { name })"));
+    }
+
+    #[test]
+    fn a_message_with_markup_only_formatted_to_text_warns_at_its_declaration() {
+        let app = with_help("  save.title = intent(help, { name })\n");
+        let (_dir, config) = project(&app);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let warnings: Vec<(String, &str)> = build
+            .warnings()
+            .iter()
+            .map(|warning| (warning.place.location(), warning.reason.as_str()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [("src/app.ts:4:14".to_owned(), "markup-not-assembled")]
+        );
+        let module = build.locale_module("en").unwrap();
+        assert!(!module.contains("export const parts"));
+    }
+
+    #[test]
+    fn a_mapping_without_a_markup_name_of_the_message_stops_the_build() {
+        let assembling = with_help(
+            "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(help, { link }, { name }))\n",
+        );
+        let (_dir, config) = project(&assembling);
+        let edited = assembling.replace("{ link }, { name }", "{ anchor: link }, { name }");
+        let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
+        let failure = prepare(&config, &overrides).unwrap_err();
+        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+            panic!("a blocked analysis: {failure}");
+        };
+        assert_eq!(items.len(), 1);
+        let text = failure.to_string();
+        assert!(text.contains("link"), "{text}");
+    }
+
+    /// The Japanese Store of the help sentence's project in `dir`, with
+    /// `help` as its translation.
+    fn help_in_japanese(dir: &tempfile::TempDir, help: &str) -> ProjectConfig {
+        translated_into_ja(dir, |message| {
+            if message.mf2_source.contains("{#link}") {
+                help.to_owned()
+            } else if message.parameters.is_empty() {
+                "訳".to_owned()
+            } else {
+                "こんにちは、{$name}".to_owned()
+            }
+        })
+    }
+
+    #[test]
+    fn a_translation_whose_markup_does_not_nest_stops_only_a_build_that_assembles_it() {
+        // The same markup as the source's, in another order.
+        let unnested = "{$name}さん、{/link}ガイド{#link}を読んでください。";
+        // A text use shows no markup, so the translation builds.
+        let (dir, _config) = project(&with_help("  save.title = intent(help, { name })\n"));
+        let config = help_in_japanese(&dir, unnested);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert!(build.locale_module("ja").unwrap().contains("ガイド"));
+
+        let (dir, _config) = project(&with_help(
+            "  const link = () => document.createElement('a')\n  document.body.append(intentNodes(help, { link }, { name }))\n",
+        ));
+        let config = help_in_japanese(&dir, unnested);
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the build does not stop at the message: {failure}");
+        };
+        assert_eq!(message.locale, "ja");
+        assert_eq!(message.reason, Unsupported::MarkupUnnested);
+        assert!(message.place.is_some());
+        // A translation that nests builds, with its link moved.
+        let config = help_in_japanese(&dir, "{$name}さん、{#link}ガイド{/link}を読んでください。");
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        assert!(build
+            .locale_module("ja")
+            .unwrap()
+            .contains("\"さん、\", [0, \"link\"], \"ガイド\", [1, \"link\"]"));
+    }
+
+    #[test]
+    fn a_translation_that_drops_a_link_stops_the_build() {
+        let (dir, _config) = project(&with_help("  save.title = intent(help, { name })\n"));
+        let config = help_in_japanese(&dir, "{$name}さん、ガイドを読んでください。");
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        let BuildFailure::Unsupported(message) = &failure else {
+            panic!("the build does not stop at the message: {failure}");
+        };
+        assert_eq!(message.reason, Unsupported::MarkupMismatch(String::new()));
     }
 }

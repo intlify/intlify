@@ -10,9 +10,16 @@ export default defineConfig({
     '*': 'vp check --fix'
   },
   test: {
-    // The examples' browser tests run from each example, in Vitest's browser
-    // mode with the example's own configuration.
-    exclude: ['**/node_modules/**', '**/.git/**', 'refers/**', 'examples/*/e2e*/**']
+    // The examples' browser tests run from each example, and the intlify
+    // package's DOM tests from the package, in Vitest's browser mode with
+    // their own configuration.
+    exclude: [
+      '**/node_modules/**',
+      '**/.git/**',
+      'refers/**',
+      'examples/*/e2e*/**',
+      'packages/intlify/tests/dom/**'
+    ]
   },
   fmt: defineFmtConfig({
     ignorePatterns: [
