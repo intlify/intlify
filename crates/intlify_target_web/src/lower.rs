@@ -5,7 +5,11 @@
 //! locale-bound formatting binding.
 //!
 //! The module may hold only intrinsic imports, immutable `mf2` declarations,
-//! type declarations and one exported `render` function. Each recognized site
+//! `const` declarations of the mappings its assembling uses name, type
+//! declarations and one exported `render` function. A mapping at the top level
+//! holds only function expressions, arrow functions and identifiers none of
+//! which a later top-level declaration binds, or renames such a mapping
+//! declared before it, so evaluating it has no effect. Each recognized site
 //! is replaced in place: a UI literal and an inline `intent()` call become a
 //! call of the binding's `format` with the message's handle and the use's
 //! number, `intent(local, ...)` keeps the read of its local declaration, an
@@ -24,8 +28,9 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Declaration, ImportDeclaration, ImportDeclarationSpecifier, Program, Statement,
-    VariableDeclarationKind,
+    BindingPattern, CallExpression, Declaration, Expression, ImportDeclaration,
+    ImportDeclarationSpecifier, ObjectPropertyKind, Program, PropertyKind, Statement,
+    VariableDeclarationKind, VariableDeclarator,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
@@ -108,12 +113,12 @@ pub fn lower_module(
 ) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
     let program = parse(&allocator, source, source_type)?;
+    let mut calls = Calls::default();
+    calls.visit_program(&program);
     let TopLevel {
         mut edits,
         insert_at,
-    } = top_level(source, &program, modules, sites)?;
-    let mut calls = Calls::default();
-    calls.visit_program(&program);
+    } = top_level(source, &program, modules, sites, &calls.mappings(sites))?;
     let names = Names::new(source);
     let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
     // Each of the binding's entries is bound only where a use calls it: the
@@ -186,12 +191,14 @@ struct TopLevel {
 }
 
 /// Check that the module's top level is in the bounded shape, and find what
-/// the lowering removes from it and where the factory opens.
+/// the lowering removes from it and where the factory opens. `mappings` are
+/// the names the assembling uses give their mappings by.
 fn top_level(
     source: &str,
     program: &Program<'_>,
     modules: &[&str],
     sites: &[Site],
+    mappings: &BTreeSet<String>,
 ) -> Result<TopLevel, LoweringFailure> {
     let mf2_ranges: BTreeSet<(usize, usize)> = sites
         .iter()
@@ -200,6 +207,7 @@ fn top_level(
             _ => None,
         })
         .collect();
+    let constants = Constants::of(program, mappings);
     let mut edits: Vec<Edit> = Vec::new();
     let mut opening_imports_end = None;
     let mut first_statement = None;
@@ -248,20 +256,25 @@ fn top_level(
                 }
             },
             Statement::VariableDeclaration(declaration)
-                if declaration.kind == VariableDeclarationKind::Const
-                    && declaration.declarations.iter().all(|declarator| {
-                        declarator.init.as_ref().is_some_and(|init| {
-                            let span = init.span();
-                            mf2_ranges.contains(&(span.start as usize, span.end as usize))
-                        })
-                    }) => {}
+                if declaration.kind == VariableDeclarationKind::Const =>
+            {
+                for declarator in &declaration.declarations {
+                    let mf2 = declarator.init.as_ref().is_some_and(|init| {
+                        let span = init.span();
+                        mf2_ranges.contains(&(span.start as usize, span.end as usize))
+                    });
+                    if !mf2 {
+                        constants.admit(declarator)?;
+                    }
+                }
+            }
             Statement::TSTypeAliasDeclaration(_)
             | Statement::TSInterfaceDeclaration(_)
             | Statement::EmptyStatement(_) => {}
             _ => {
                 return Err(failure(
                     span.start,
-                    "only `mf2` declarations, types and `export function render` may be at the top level",
+                    "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level",
                 ));
             }
         }
@@ -276,6 +289,124 @@ fn top_level(
         edits,
         insert_at: opening_imports_end.or(first_statement).unwrap_or(0),
     })
+}
+
+/// The top level's variable bindings, and which of its `const` bindings hold
+/// a mapping an assembling use names.
+struct Constants {
+    /// Where each top-level variable binding is declared, by its name.
+    declared: BTreeMap<String, u32>,
+    /// The names an assembling use gives its mapping by, with every binding
+    /// one of them renames at the top level.
+    mappings: BTreeSet<String>,
+}
+
+impl Constants {
+    fn of(program: &Program<'_>, used: &BTreeSet<String>) -> Self {
+        let mut declared = BTreeMap::new();
+        let mut renamings = BTreeMap::new();
+        for statement in &program.body {
+            let Statement::VariableDeclaration(declaration) = statement else {
+                continue;
+            };
+            for declarator in &declaration.declarations {
+                let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+                    continue;
+                };
+                declared.insert(binding.name.to_string(), declarator.span.start);
+                if let Some(Expression::Identifier(target)) =
+                    declarator.init.as_ref().map(unwrapped)
+                {
+                    renamings.insert(binding.name.to_string(), target.name.to_string());
+                }
+            }
+        }
+        let mut mappings = used.clone();
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for (name, target) in &renamings {
+                if mappings.contains(name) && !mappings.contains(target) {
+                    mappings.insert(target.clone());
+                    grew = true;
+                }
+            }
+        }
+        Self { declared, mappings }
+    }
+
+    /// Whether `name` is bound by a top-level declaration before `start`,
+    /// whose binding a read at `start` finds initialized.
+    fn bound_before(&self, name: &str, start: u32) -> bool {
+        self.declared.get(name).is_some_and(|at| *at < start)
+    }
+
+    /// Whether `name` is bound by a top-level declaration at or after
+    /// `start`, which a read at `start` would find uninitialized.
+    fn bound_later(&self, name: &str, start: u32) -> bool {
+        self.declared.get(name).is_some_and(|at| *at >= start)
+    }
+
+    /// Admit one top-level `const` declarator other than an `mf2`
+    /// declaration: a mapping whose evaluation has no effect.
+    fn admit(&self, declarator: &VariableDeclarator<'_>) -> Result<(), LoweringFailure> {
+        let start = declarator.span.start;
+        let mapping = match &declarator.id {
+            BindingPattern::BindingIdentifier(binding) => {
+                self.mappings.contains(binding.name.as_str())
+            }
+            _ => false,
+        };
+        if !mapping {
+            return Err(failure(
+                start,
+                "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level",
+            ));
+        }
+        let admitted = match declarator.init.as_ref().map(unwrapped) {
+            Some(Expression::ObjectExpression(object)) => {
+                object.properties.iter().all(|property| match property {
+                    ObjectPropertyKind::ObjectProperty(property) => {
+                        property.kind == PropertyKind::Init
+                            && !property.method
+                            && !property.computed
+                            && match unwrapped(&property.value) {
+                                Expression::FunctionExpression(_)
+                                | Expression::ArrowFunctionExpression(_) => true,
+                                Expression::Identifier(identifier) => {
+                                    !self.bound_later(&identifier.name, start)
+                                }
+                                _ => false,
+                            }
+                    }
+                    ObjectPropertyKind::SpreadProperty(_) => false,
+                })
+            }
+            Some(Expression::Identifier(target)) => self.bound_before(&target.name, start),
+            _ => false,
+        };
+        if admitted {
+            Ok(())
+        } else {
+            Err(failure(
+                start,
+                "a mapping at the top level may hold only function expressions, arrow functions and identifiers no later top-level declaration binds, or rename a mapping declared before it",
+            ))
+        }
+    }
+}
+
+/// `expression` seen through parentheses and TypeScript's assertions, none
+/// of which changes its value.
+fn unwrapped<'x, 'a>(expression: &'x Expression<'a>) -> &'x Expression<'a> {
+    match expression {
+        Expression::ParenthesizedExpression(inner) => unwrapped(&inner.expression),
+        Expression::TSAsExpression(inner) => unwrapped(&inner.expression),
+        Expression::TSSatisfiesExpression(inner) => unwrapped(&inner.expression),
+        Expression::TSNonNullExpression(inner) => unwrapped(&inner.expression),
+        Expression::TSTypeAssertion(inner) => unwrapped(&inner.expression),
+        _ => expression,
+    }
 }
 
 /// The edit that replaces one site.
@@ -455,10 +586,12 @@ fn after_newline(source: &str, end: usize) -> usize {
     }
 }
 
-/// Every call in the module, by its range, with its arguments' ranges.
+/// Every call in the module, by its range, with its arguments' ranges and
+/// the name of each argument that is an identifier.
 #[derive(Default)]
 struct Calls {
     by_range: BTreeMap<(usize, usize), Vec<Range<usize>>>,
+    names: BTreeMap<(usize, usize), Vec<Option<String>>>,
 }
 
 impl Calls {
@@ -467,6 +600,27 @@ impl Calls {
             .get(&(call.start, call.end))
             .map(Vec::as_slice)
             .ok_or_else(|| failure(call.start as u32, "no call is at the recognized site"))
+    }
+
+    /// The names the assembling uses among `sites` give their mappings by,
+    /// for those that name it by an identifier.
+    fn mappings(&self, sites: &[Site]) -> BTreeSet<String> {
+        sites
+            .iter()
+            .filter_map(|site| match site {
+                Site::InlineIntent {
+                    call,
+                    assembles: true,
+                    ..
+                }
+                | Site::DeclarationUse {
+                    call,
+                    assembles: true,
+                    ..
+                } => self.names.get(&(call.start, call.end))?.get(1)?.clone(),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -483,6 +637,15 @@ impl<'a> Visit<'a> for Calls {
             .collect();
         self.by_range
             .insert((start as usize, end as usize), arguments);
+        let names = call
+            .arguments
+            .iter()
+            .map(|argument| match argument.as_expression().map(unwrapped) {
+                Some(Expression::Identifier(identifier)) => Some(identifier.name.to_string()),
+                _ => None,
+            })
+            .collect();
+        self.names.insert((start as usize, end as usize), names);
         walk::walk_call_expression(self, call);
     }
 }
@@ -1098,5 +1261,218 @@ mod tests {
             "  const handles = binding.handles\n",
         )));
         assert!(!lowered.contains("binding.format"));
+    }
+
+    /// A module whose two sentences share one mapping at its top level, the
+    /// second through a TypeScript assertion.
+    fn shared(mapping: &str) -> String {
+        [
+            "import { mf2 } from 'intlify'\n",
+            "import { intentNodes } from 'intlify/dom'\n",
+            "\n",
+            "const help = mf2`Read the {#link}guide{/link}.`\n",
+            "const reply = mf2`We reply within {#strong}one day{/strong}.`\n",
+            mapping,
+            "\n",
+            "export function render(): void {\n",
+            "  document.body.append(intentNodes(help, elements))\n",
+            "  document.body.append(intentNodes(reply, elements as Elements))\n",
+            "}\n",
+        ]
+        .concat()
+    }
+
+    fn shared_sites(source: &str) -> Vec<Site> {
+        vec![
+            Site::Mf2Declaration {
+                range: range(source, "mf2`Read the {#link}guide{/link}.`"),
+                handle: 0,
+            },
+            Site::Mf2Declaration {
+                range: range(source, "mf2`We reply within {#strong}one day{/strong}.`"),
+                handle: 1,
+            },
+            Site::DeclarationUse {
+                call: range(source, "intentNodes(help, elements)"),
+                use_index: 0,
+                assembles: true,
+            },
+            Site::DeclarationUse {
+                call: range(source, "intentNodes(reply, elements as Elements)"),
+                use_index: 1,
+                assembles: true,
+            },
+        ]
+    }
+
+    fn lower_shared(mapping: &str) -> Result<String, LoweringFailure> {
+        let source = shared(mapping);
+        lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &shared_sites(&source),
+        )
+    }
+
+    #[test]
+    fn a_mapping_at_the_top_level_moves_into_the_factory_as_written() {
+        let mapping = concat!(
+            "const elements = {\n",
+            "  link: () => document.createElement('a'),\n",
+            "  strong: function () { return document.createElement('strong') },\n",
+            "}\n",
+        );
+        assert_eq!(
+            lower_shared(mapping).unwrap(),
+            [
+                "export function createApplication(binding) {\n",
+                "  const nodes = binding.nodes\n",
+                "  const handles = binding.handles\n",
+                "\n",
+                "const help = handles[0]\n",
+                "const reply = handles[1]\n",
+                mapping,
+                "\n",
+                "function render(): void {\n",
+                "  document.body.append(nodes(help, 0, elements))\n",
+                "  document.body.append(nodes(reply, 1, elements as Elements))\n",
+                "}\n",
+                "  return { render }\n",
+                "}\n",
+            ]
+            .concat()
+        );
+    }
+
+    #[test]
+    fn a_mapping_at_the_top_level_may_rename_one_declared_before_it() {
+        for mapping in [
+            "const shared = { link: () => a(), strong: () => b() }\nconst elements = shared\n",
+            "const shared = { link: () => a() }\nconst elements = (shared as Elements)\n",
+            // An identifier no later top-level declaration binds: a function
+            // declaration, which is hoisted, a global, or an earlier `const`.
+            "const elements = { link: render, strong: makeStrong, b: help }\n",
+            "const elements = { render }\n",
+            // A renaming of a renaming, in either order of their names.
+            "const a0 = { link: () => a() }\nconst b1 = a0\nconst elements = b1\n",
+            // A renaming seen through TypeScript's assertions.
+            "const shared = { link: () => a() }\nconst elements = shared!\n",
+            "const shared = { link: () => a() }\nconst elements = (shared satisfies Elements)\n",
+            "const shared = { link: () => a() }\nconst elements = <Elements>shared\n",
+        ] {
+            assert!(lower_shared(mapping).is_ok(), "{mapping}");
+        }
+    }
+
+    #[test]
+    fn a_mapping_at_the_top_level_that_evaluation_could_observe_is_refused() {
+        let reason = "a mapping at the top level may hold only function expressions, arrow functions and identifiers no later top-level declaration binds, or rename a mapping declared before it";
+        for mapping in [
+            "const elements = { link: make() }\n",
+            "const elements = { link: document.createElement }\n",
+            "const elements = { link: () => a(), strong: `strong` }\n",
+            "const elements = { ...more }\n",
+            "const elements = { link() { return a() } }\n",
+            "const elements = { get link() { return a } }\n",
+            "const elements = { [name]: () => a() }\n",
+            // `later` is uninitialized when the mapping is evaluated.
+            "const elements = { link: later }\nconst later = { link: () => a() }\n",
+            "const elements = { elements }\n",
+            "const elements = shared\nconst shared = { link: () => a() }\n",
+            "const elements = elements\n",
+            "const elements = make()\n",
+        ] {
+            let source = shared(mapping);
+            let failure = lower_module(
+                &source,
+                SourceType::ts(),
+                &["intlify", "intlify/dom"],
+                &shared_sites(&source),
+            )
+            .unwrap_err();
+            assert_eq!(failure.reason, reason, "{mapping}");
+            assert_eq!(failure.at, range(&source, "elements = ").start, "{mapping}");
+        }
+        // A `const` object no assembling use names is not a mapping.
+        let mapping = "const elements = { link: () => a() }\nconst other = { link: () => a() }\n";
+        let source = shared(mapping);
+        let failure = lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &shared_sites(&source),
+        )
+        .unwrap_err();
+        assert_eq!(
+            failure.reason,
+            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
+        );
+        assert_eq!(failure.at, range(&source, "other = ").start);
+    }
+
+    #[test]
+    fn a_mapping_named_only_through_an_assertion_is_a_mapping() {
+        let source = concat!(
+            "import { mf2 } from 'intlify'\n",
+            "import { intentNodes } from 'intlify/dom'\n",
+            "\n",
+            "const help = mf2`Read the {#link}guide{/link}.`\n",
+            "const elements = { link: () => document.createElement('a') }\n",
+            "\n",
+            "export function render(): void {\n",
+            "  document.body.append(intentNodes(help, (elements as Elements)))\n",
+            "}\n",
+        );
+        let sites = [
+            Site::Mf2Declaration {
+                range: range(source, "mf2`Read the {#link}guide{/link}.`"),
+                handle: 0,
+            },
+            Site::DeclarationUse {
+                call: range(source, "intentNodes(help, (elements as Elements))"),
+                use_index: 0,
+                assembles: true,
+            },
+        ];
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &sites,
+        )
+        .unwrap();
+        assert!(lowered.contains("const elements = { link: () => document.createElement('a') }\n"));
+    }
+
+    #[test]
+    fn the_parameters_a_formatting_use_names_are_no_mapping() {
+        let source = concat!(
+            "import { intent, mf2 } from 'intlify'\n",
+            "\n",
+            "const greeting = mf2`Hello {$name}!`\n",
+            "const parameters = { name: () => 'Ada' }\n",
+            "\n",
+            "export function render(): void {\n",
+            "  document.title = intent(greeting, parameters)\n",
+            "}\n",
+        );
+        let sites = [
+            Site::Mf2Declaration {
+                range: range(source, "mf2`Hello {$name}!`"),
+                handle: 0,
+            },
+            Site::DeclarationUse {
+                call: range(source, "intent(greeting, parameters)"),
+                use_index: 0,
+                assembles: false,
+            },
+        ];
+        let failure = lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap_err();
+        assert_eq!(
+            failure.reason,
+            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
+        );
+        assert_eq!(failure.at, range(source, "parameters = ").start);
     }
 }
