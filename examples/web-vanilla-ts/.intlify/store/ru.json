@@ -64,6 +64,12 @@
       "mf2Source": "Готово"
     },
     {
+      "intentId": "8fab8bb580b1936f462c6f0bff17b8df",
+      "intentRevision": "sha256:6152e6e9da7b42ba257108752ed0b28e14c1342630a962c4a74637b2a5d8d1fa",
+      "definitionLocale": "ru",
+      "mf2Source": "Мы ответим {#strong}в течение одного дня{/strong}."
+    },
+    {
       "intentId": "9d8f8ba57c30586cd3841782399f513e",
       "intentRevision": "sha256:20280272d933a93d2b047be906f2632be0273c77ae6a7c2400754b256c7334f3",
       "definitionLocale": "ru",

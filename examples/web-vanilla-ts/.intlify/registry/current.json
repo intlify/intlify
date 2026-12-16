@@ -65,13 +65,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.help.ts",
-      "revision": "4551cd30b86f5767",
+      "revision": "0aa3229444d8dcaf",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "834",
-      "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+      "byteLength": "1277",
+      "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
     },
     {
       "owner": {
