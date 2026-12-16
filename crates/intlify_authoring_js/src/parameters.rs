@@ -9,7 +9,9 @@
 //! has a static name, and its value is an expression kept by its position and
 //! never evaluated. Anything whose names could depend on run time is refused,
 //! because a comparison with the message's requirements would then describe
-//! names nobody can be sure the object has.
+//! names nobody can be sure the object has. A mapping may also be such an
+//! object held by a `const` declaration of the unit; the recognizer finds it
+//! and reads it here as one written at the call.
 //!
 //! Properties are kept in source order, which is the order a lowering has to
 //! evaluate them in. Whether the names match what the message requires is
@@ -17,7 +19,9 @@
 //! diagnostics, not this module's.
 
 use intlify_authoring::{Detail, OccurrenceRole, ParameterBinding, ReasonFamily};
-use oxc_ast::ast::{Argument, Expression, ObjectPropertyKind, PropertyKey, PropertyKind};
+use oxc_ast::ast::{
+    Argument, Expression, ObjectExpression, ObjectPropertyKind, PropertyKey, PropertyKind,
+};
 use oxc_span::GetSpan;
 
 use crate::cooked::{cook_string, settle};
@@ -69,13 +73,30 @@ pub(crate) fn read(
     reporter: &mut Reporter,
     details: &ObjectDetails,
 ) -> Result<Option<Vec<ParameterBinding>>, ProducerFailure> {
-    let unsupported = ReasonFamily::AuthoringFormUnsupported;
     let Some(Expression::ObjectExpression(object)) = argument.as_expression().map(transparent)
     else {
-        reporter.at(unsupported, (details.opaque)(), argument.span())?;
+        reporter.at(
+            ReasonFamily::AuthoringFormUnsupported,
+            (details.opaque)(),
+            argument.span(),
+        )?;
         return Ok(None);
     };
+    read_object(object, text, limits, reporter, details)
+}
 
+/// Read a plain object literal as a use site's parameter object, or as its
+/// mapping, reporting with `details`.
+///
+/// Returns `None` when the object cannot be read, as [`read`] does.
+pub(crate) fn read_object(
+    object: &ObjectExpression<'_>,
+    text: &str,
+    limits: &JsAuthoringLimits,
+    reporter: &mut Reporter,
+    details: &ObjectDetails,
+) -> Result<Option<Vec<ParameterBinding>>, ProducerFailure> {
+    let unsupported = ReasonFamily::AuthoringFormUnsupported;
     let mut bindings = Vec::new();
     let mut readable = true;
     for property in &object.properties {

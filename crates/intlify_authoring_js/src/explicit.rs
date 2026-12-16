@@ -39,8 +39,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily};
 use oxc_ast::ast::{
-    BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
-    TaggedTemplateExpression, VariableDeclarationKind, VariableDeclarator,
+    Argument, BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
+    Program, TaggedTemplateExpression, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -51,6 +51,7 @@ use crate::binding::{self, Bindings, Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, cook_template, settle, Cooked};
 use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::mapping::Survey;
 use crate::parameters;
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
@@ -64,7 +65,7 @@ use crate::syntax::{static_literal, static_string, transparent};
 ///
 /// Identifier references are read without being entered, so they do not
 /// count toward the interval.
-const PROBE_INTERVAL: u32 = 1024;
+pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
 /// Recognize the explicit authoring forms of one accepted unit.
 pub(crate) fn recognize<C>(
@@ -81,6 +82,7 @@ where
     let intrinsics = binding::scan(parsed.program, bindings, reporter)?;
     let mut recognizer = Recognizer {
         text,
+        program: parsed.program,
         scoping: parsed.semantic.scoping(),
         intrinsics: &intrinsics,
         bindings,
@@ -94,6 +96,8 @@ where
         constants: BTreeMap::new(),
         tags: BTreeMap::new(),
         pending: Vec::new(),
+        survey: None,
+        mappings: BTreeMap::new(),
         found: Recognized::default(),
     };
     recognizer.visit_program(parsed.program);
@@ -143,8 +147,9 @@ enum Named {
     Dynamic,
 }
 
-struct Recognizer<'r, C: ?Sized> {
+struct Recognizer<'r, 'p, C: ?Sized> {
     text: &'r str,
+    program: &'r Program<'p>,
     scoping: &'r Scoping,
     intrinsics: &'r IntrinsicSymbols,
     bindings: &'r Bindings,
@@ -162,6 +167,12 @@ struct Recognizer<'r, C: ?Sized> {
     /// `mf2` declarations by the span of their tag.
     tags: BTreeMap<(u32, u32), usize>,
     pending: Vec<Pending>,
+    /// What one walk of the unit found about its `const` bindings, made the
+    /// first time a use names its mapping by an identifier.
+    survey: Option<Survey>,
+    /// The names of each `const` object a use took as its mapping, by the
+    /// object's span, or `None` when it cannot serve as one.
+    mappings: BTreeMap<(u32, u32), Option<Vec<String>>>,
     found: Recognized,
 }
 
@@ -169,7 +180,7 @@ const fn key(span: Span) -> (u32, u32) {
     (span.start, span.end)
 }
 
-impl<C> Recognizer<'_, C>
+impl<C> Recognizer<'_, '_, C>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -345,22 +356,11 @@ where
         let elements = match mapping {
             None => None,
             Some(argument) => {
-                let read = parameters::read(
-                    argument,
-                    self.text,
-                    self.limits,
-                    self.reporter,
-                    &parameters::ELEMENTS,
-                )?;
-                if read.is_none() {
+                let names = self.mapping(argument)?;
+                if names.is_none() {
                     supplied = None;
                 }
-                Some(
-                    read.unwrap_or_default()
-                        .iter()
-                        .map(|binding| binding.name().to_owned())
-                        .collect(),
-                )
+                Some(names.unwrap_or_default())
             }
         };
         let occurrence = self
@@ -449,6 +449,71 @@ where
                 source.span(),
             ),
         }
+    }
+
+    /// Read the mapping of one `intentNodes()` call: an object literal
+    /// written at the call, or one a `const` declaration of the unit holds,
+    /// directly or through `const` declarations that only rename it.
+    ///
+    /// A `const` object is read once, whichever uses name it, and a write of
+    /// one of its properties anywhere in the unit is reported at the member
+    /// written; the object then serves no use.
+    fn mapping(&mut self, argument: &Argument<'_>) -> Result<Option<Vec<String>>, ProducerFailure> {
+        let symbol = match argument.as_expression().map(transparent) {
+            Some(Expression::Identifier(identifier)) => identifier
+                .reference_id
+                .get()
+                .and_then(|reference| self.scoping.get_reference(reference).symbol_id()),
+            _ => None,
+        };
+        if let Some(symbol) = symbol {
+            if self.survey.is_none() {
+                self.survey = Some(Survey::of(
+                    self.program,
+                    self.scoping,
+                    self.text,
+                    self.limits,
+                    self.reporter.source(),
+                    self.cancelled,
+                )?);
+            }
+            let held = self
+                .survey
+                .as_ref()
+                .and_then(|survey| survey.mapping(symbol))
+                .map(|mapping| (key(mapping.span), mapping.reading.clone(), mapping.writes));
+            if let Some((object, reading, writes)) = held {
+                if let Some(names) = self.mappings.get(&object) {
+                    return Ok(names.clone());
+                }
+                for record in reading.records {
+                    self.reporter.push(record)?;
+                }
+                for member in &writes {
+                    self.report(
+                        ReasonFamily::AuthoringFormUnsupported,
+                        detail::elements_written(),
+                        *member,
+                    )?;
+                }
+                let names = reading.names.filter(|_| writes.is_empty());
+                self.mappings.insert(object, names.clone());
+                return Ok(names);
+            }
+        }
+        let read = parameters::read(
+            argument,
+            self.text,
+            self.limits,
+            self.reporter,
+            &parameters::ELEMENTS,
+        )?;
+        Ok(read.map(|bindings| {
+            bindings
+                .iter()
+                .map(|binding| binding.name().to_owned())
+                .collect()
+        }))
     }
 
     /// Declare a literal `intent()` source and its use at the call.
@@ -651,7 +716,7 @@ where
     }
 }
 
-impl<'a, C> Visit<'a> for Recognizer<'_, C>
+impl<'a, C> Visit<'a> for Recognizer<'_, '_, C>
 where
     C: Fn() -> bool + ?Sized,
 {
