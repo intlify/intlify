@@ -310,6 +310,47 @@ fn a_variable_option_of_markup_carries_the_value_or_is_left_out() {
 }
 
 #[test]
+fn parts_read_a_markup_option_before_a_later_one_evaluates_a_declaration() {
+    // Slots: `$n`, `$x`, `$y`, `$z`. The second and third options each read
+    // a declaration evaluated there: parts record the failures of what comes
+    // before each, the placeholder and the options before it, first, as text
+    // does.
+    let source = ".local $b = {$y :number}\n.local $c = {$z :number}\n\
+                  {{{$n :number} {#link a=$x b=$b c=$c/}}}";
+    let printed = printed(
+        &[
+            assembled(message(source, None, "en"), &["link"]),
+            message(source, None, "en"),
+        ],
+        "const slots = [null, undefined, undefined, undefined]\n\
+         console.log(JSON.stringify([call(0, slots), text(1, slots)]))",
+    );
+    let failures = json!([
+        ["bad-operand", 0],
+        ["unresolved-variable", 1],
+        ["bad-option", 1],
+        ["unresolved-variable", 2],
+        ["bad-option", 2],
+        ["unresolved-variable", 3],
+        ["bad-option", 3]
+    ]);
+    assert_eq!(
+        printed,
+        json!([
+            [
+                [
+                    isolated("{$n}"),
+                    " ",
+                    [2, "link", ["a", null, "b", null, "c", null]]
+                ],
+                failures
+            ],
+            [format!("{} ", isolated("{$n}")), failures]
+        ])
+    );
+}
+
+#[test]
 fn a_message_in_both_forms_joins_its_parts_for_its_text() {
     let mut both = message(
         ".local $u = {$url :string}\n{{{$n :number} {#link href=$u}docs{/link} {$u}}}",

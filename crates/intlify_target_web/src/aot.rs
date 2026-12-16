@@ -285,6 +285,7 @@ fn function(index: usize, message: &LocaleMessage, form: Form, services: &mut Se
         evaluated: vec![false; message.prepared.declarations.len()],
         flagged: flagged(&message.prepared),
         resolved: 0,
+        read_ahead: 0,
     };
     let name = form.prefix();
     let mut out = String::new();
@@ -429,6 +430,9 @@ struct Writer<'a> {
     flagged: Vec<bool>,
     /// How many placeholders have resolved options of their own so far.
     resolved: usize,
+    /// How many markup options in parts were read ahead of the markup so
+    /// far, each into a variable of its own.
+    read_ahead: usize,
 }
 
 impl Writer<'_> {
@@ -1026,6 +1030,11 @@ impl Writer<'_> {
                 // it, and parts carry it with its options.
                 Part::Markup(markup) => {
                     let mut options = Vec::with_capacity(markup.options.len() * 2);
+                    // In parts, the options read so far wait in the markup,
+                    // which is written after its last option: those that may
+                    // record a failure are read ahead of a declaration a later
+                    // option evaluates, as text reads them.
+                    let mut waiting = Vec::new();
                     for option in &markup.options {
                         let operand = match &option.value {
                             MarkupValue::Literal(value) => {
@@ -1039,6 +1048,12 @@ impl Writer<'_> {
                             if pending_placeholder {
                                 flush(&mut pending, &mut started, out);
                             }
+                            for at in waiting.drain(..) {
+                                let variable = format!("m{}", self.read_ahead);
+                                self.read_ahead += 1;
+                                let _ = writeln!(out, "{indent}const {variable} = {}", options[at]);
+                                options[at] = variable;
+                            }
                             self.evaluate(operand, indent, out);
                         }
                         let slot = slot_of(self.prepared, operand);
@@ -1050,6 +1065,7 @@ impl Writer<'_> {
                         } else {
                             self.services.helpers.insert(Helper::Marked);
                             options.push(quote(&option.name));
+                            waiting.push(options.len());
                             options.push(format!("marked({value}, {slot}, context)"));
                         }
                     }
