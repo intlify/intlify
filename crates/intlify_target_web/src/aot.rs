@@ -574,7 +574,7 @@ impl Writer<'_> {
     }
 
     /// Write, after `indent`, the statements that set `target`, declared
-    /// unless `declared` is false, to the options `runtime` resolves when
+    /// unless `declare` is false, to the options `runtime` resolves when
     /// `value` is a `kind`, and to `null` when it is not: MF2 resolves an
     /// expression's options only once its operand has a value. A
     /// declaration an option reads that this path has not evaluated is
