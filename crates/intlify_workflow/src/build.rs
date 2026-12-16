@@ -1755,22 +1755,25 @@ mod tests {
         // Untranslated, the Japanese module formats the English source with
         // English rules, which the services module shares with the English
         // module. The greeting leaves its name unannotated, so a number
-        // given for it takes a format of its own that does not group.
+        // given for it takes a format of its own that does not group. The
+        // messages are ordered by their IDs, which each run allocates anew,
+        // so each format is found by its arguments.
         let ja = build.locale_module("ja").unwrap();
         assert!(
             ja.contains("import { numberFormat } from \"virtual:intlify/services\"\n"),
             "{ja}"
         );
-        assert!(
-            ja.contains("const number0 = numberFormat(\"en\", {\"useGrouping\": false})\n"),
-            "{ja}"
-        );
-        assert!(ja.contains("shown(number0, "), "{ja}");
-        assert!(
-            ja.contains("const number1 = numberFormat(\"en\")\n"),
-            "{ja}"
-        );
-        assert!(ja.contains("number(number1, "), "{ja}");
+        let service = |arguments: &str| {
+            let declared = format!(" = numberFormat({arguments})");
+            ja.lines()
+                .find_map(|line| line.strip_prefix("const ")?.strip_suffix(declared.as_str()))
+                .unwrap_or_else(|| panic!("no format for {arguments} in {ja}"))
+        };
+        let ungrouped = service("\"en\", {\"useGrouping\": false}");
+        let grouped = service("\"en\"");
+        assert_ne!(ungrouped, grouped);
+        assert!(ja.contains(&format!("shown({ungrouped}, ")), "{ja}");
+        assert!(ja.contains(&format!("number({grouped}, ")), "{ja}");
         assert!(ja.contains("export const kinds = "), "{ja}");
         assert!(ja.contains("[\"number\"]"), "{ja}");
         let en = build.locale_module("en").unwrap();
