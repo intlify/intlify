@@ -518,6 +518,8 @@ fn text_and_numbers_take_their_slots() {
 
 #[test]
 fn a_translation_formats_an_unannotated_number_in_its_own_locale() {
+    // The source fixes `count` as a Number with `:number`, so the
+    // translation's placeholder formats it as `:number` does, grouped.
     assert_eq!(
         formats(
             "{$count :number} saved",
@@ -752,12 +754,23 @@ fn a_value_without_an_annotation_is_formatted_by_its_type() {
     assert_eq!(
         outcomes(
             "{$n} left",
-            &["['three']", "[1234.5]", "[null]", "[undefined]"],
+            &[
+                "['three']",
+                "[1234.5]",
+                "[2026]",
+                "[12345]",
+                "[null]",
+                "[undefined]"
+            ],
             ""
         ),
         json!([
             [format!("{} left", isolated("three")), []],
-            [format!("{} left", isolated("1,234.5")), []],
+            // A number is not grouped at any magnitude, so a year or an
+            // identifier reads as written.
+            [format!("{} left", isolated("1234.5")), []],
+            [format!("{} left", isolated("2026")), []],
+            [format!("{} left", isolated("12345")), []],
             [format!("{} left", isolated("{$n}")), [["bad-operand", 0]]],
             [
                 format!("{} left", isolated("{$n}")),
@@ -765,10 +778,65 @@ fn a_value_without_an_annotation_is_formatted_by_its_type() {
             ],
         ])
     );
-    // A number is written for the definition's locale.
+    // Its digits and decimal separator are the definition's locale's, still
+    // without grouping.
     assert_eq!(
         translated_outcomes("{$n} left", Some("{$n} restant"), "fr", &["[1234.5]"], ""),
-        json!([[format!("{} restant", isolated("1\u{202f}234,5")), []]])
+        json!([[format!("{} restant", isolated("1234,5")), []]])
+    );
+}
+
+#[test]
+fn an_unannotated_number_and_a_number_function_format_apart() {
+    // In one message, the unannotated placeholder does not group, and the
+    // one the source formats with `:number` does.
+    assert_eq!(
+        outcomes(
+            "{$id} / {$count :number}",
+            &["[1234, 1234]", "[12345, 12345]"],
+            ""
+        ),
+        json!([
+            [format!("{} / {}", isolated("1234"), isolated("1,234")), []],
+            [
+                format!("{} / {}", isolated("12345"), isolated("12,345")),
+                []
+            ],
+        ])
+    );
+}
+
+#[test]
+fn a_translation_that_annotates_an_unannotated_number_groups_it_in_its_locale_alone() {
+    let source = "{$n} left";
+    assert_eq!(
+        outcomes(source, &["[12345]"], ""),
+        json!([[format!("{} left", isolated("12345")), []]])
+    );
+    // The French translation formats the number with `:number`, so French
+    // alone groups it.
+    assert_eq!(
+        translated_outcomes(
+            source,
+            Some(".input {$n :number}\n{{{$n} restants}}"),
+            "fr",
+            &["[12345]"],
+            ""
+        ),
+        json!([[format!("{} restants", isolated("12\u{202f}345")), []]])
+    );
+}
+
+#[test]
+fn an_unannotated_number_is_not_grouped_by_an_engine_with_boolean_grouping() {
+    // An engine that reports `useGrouping` as a boolean still turns grouping
+    // off, and nothing is reported as ignored.
+    assert_eq!(
+        outcomes("{$n} left", &["[1234]", "[12345]"], OLD_ENGINE),
+        json!([
+            [format!("{} left", isolated("1234")), []],
+            [format!("{} left", isolated("12345")), []],
+        ])
     );
 }
 

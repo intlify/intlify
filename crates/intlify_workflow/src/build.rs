@@ -1754,21 +1754,31 @@ mod tests {
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
         // Untranslated, the Japanese module formats the English source with
         // English rules, which the services module shares with the English
-        // module.
+        // module. The greeting leaves its name unannotated, so a number
+        // given for it takes a format of its own that does not group.
         let ja = build.locale_module("ja").unwrap();
         assert!(
             ja.contains("import { numberFormat } from \"virtual:intlify/services\"\n"),
             "{ja}"
         );
         assert!(
-            ja.contains("const number0 = numberFormat(\"en\")\n"),
+            ja.contains("const number0 = numberFormat(\"en\", {\"useGrouping\": false})\n"),
             "{ja}"
         );
-        assert!(ja.contains("number(number0, "), "{ja}");
+        assert!(ja.contains("shown(number0, "), "{ja}");
+        assert!(
+            ja.contains("const number1 = numberFormat(\"en\")\n"),
+            "{ja}"
+        );
+        assert!(ja.contains("number(number1, "), "{ja}");
         assert!(ja.contains("export const kinds = "), "{ja}");
         assert!(ja.contains("[\"number\"]"), "{ja}");
         let en = build.locale_module("en").unwrap();
         assert!(en.contains("numberFormat(\"en\")"), "{en}");
+        assert!(
+            en.contains("numberFormat(\"en\", {\"useGrouping\": false})"),
+            "{en}"
+        );
     }
 
     #[test]
