@@ -98,7 +98,8 @@ const EN = {
   viewers: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.',
   updated: `Updated ${updated('en', 'Asia/Tokyo')}`,
   due: `Due ${due('en')}`,
-  help: 'Read the documentation or ask us.'
+  help: 'Read the documentation or ask us.',
+  copyright: '© \u20682026\u2069'
 }
 
 /** The same elements in Japanese. */
@@ -123,7 +124,8 @@ const JA = {
   viewers: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。',
   updated: `更新: ${updated('ja', 'Asia/Tokyo')}`,
   due: `期日: ${due('ja', true)}`,
-  help: 'ドキュメントを読むか、お問い合わせください。'
+  help: 'ドキュメントを読むか、お問い合わせください。',
+  copyright: '© \u20682026\u2069'
 }
 
 /** The same elements in Russian. */
@@ -148,7 +150,8 @@ const RU = {
   viewers: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.',
   updated: `Обновлено ${updated('ru', 'Asia/Tokyo')}`,
   due: `Срок: ${due('ru')}`,
-  help: 'Спросите нас или прочитайте документацию.'
+  help: 'Спросите нас или прочитайте документацию.',
+  copyright: '© \u20682026\u2069'
 }
 
 function shown(): Record<string, string | null | undefined> {
@@ -433,11 +436,16 @@ describe('the seats take the form their count needs', () => {
   test.each<{ locale: string; button: string; count: number; text: string }>([
     { locale: 'en', button: 'English', count: 1, text: 'Seats used: \u20681\u2069' },
     { locale: 'en', button: 'English', count: -1, text: 'Seats used: \u20680\u2069' },
+    // The source leaves the count unannotated, so en and ja do not group
+    // it; the ru translation formats it with `:number`, so ru does.
+    { locale: 'en', button: 'English', count: 1234, text: 'Seats used: \u20681234\u2069' },
     { locale: 'ja', button: '日本語', count: 1, text: '使用中の席: \u20681\u2069' },
+    { locale: 'ja', button: '日本語', count: 1234, text: '使用中の席: \u20681234\u2069' },
     { locale: 'ru', button: 'Русский', count: 1, text: 'Занято \u20681\u2069 место' },
     { locale: 'ru', button: 'Русский', count: 3, text: 'Занято \u20683\u2069 места' },
     { locale: 'ru', button: 'Русский', count: 5, text: 'Занято \u20685\u2069 мест' },
-    { locale: 'ru', button: 'Русский', count: 21, text: 'Занято \u206821\u2069 место' }
+    { locale: 'ru', button: 'Русский', count: 21, text: 'Занято \u206821\u2069 место' },
+    { locale: 'ru', button: 'Русский', count: 1234, text: `Занято \u2068${RU_1234}\u2069 места` }
   ])('$count in $locale', async ({ locale, button, count, text }) => {
     await rendered()
     await switchTo(button, locale)
@@ -605,5 +613,19 @@ describe('the help sentence places its link and emphasis where each locale puts 
     const anchor = page.getByRole('link', { name: link }).element()
     expect(anchor.getAttribute('href')).toBe('/docs')
     expect(anchor.parentElement).toBe(document.getElementById('help'))
+  })
+})
+
+describe('a year given for an unannotated placeholder is not grouped', () => {
+  // The inbox's count, which its message annotates with `:number`, is
+  // still grouped (see the inbox's plural forms above).
+  test.each<{ locale: string; button: string }>([
+    { locale: 'en', button: 'English' },
+    { locale: 'ja', button: '日本語' },
+    { locale: 'ru', button: 'Русский' }
+  ])('in $locale', async ({ locale, button }) => {
+    await rendered()
+    await switchTo(button, locale)
+    expect(document.querySelector('footer')?.textContent).toBe('© \u20682026\u2069 Intlify')
   })
 })

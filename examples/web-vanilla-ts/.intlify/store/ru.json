@@ -76,6 +76,12 @@
       "mf2Source": "Занято"
     },
     {
+      "intentId": "bc772a16afe1d28acc1c93714ccc1005",
+      "intentRevision": "sha256:516e2ad5487bc7e630c1d604a8d3a4164e0ac2db6c62b8e7b00b983917ac15e6",
+      "definitionLocale": "ru",
+      "mf2Source": "© {$year}"
+    },
+    {
       "intentId": "c205190e7c03036914b5d1cdcf3be20d",
       "intentRevision": "sha256:bda101cc566bf20c105854b36c0f422ace0d918c3b5b01185495d53a03bfbde8",
       "definitionLocale": "ru",
