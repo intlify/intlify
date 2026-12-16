@@ -291,6 +291,12 @@ struct Binding {
     runtime: Option<usize>,
     /// What the options that fix a value's meaning made of it on its way.
     meaning: Meaning,
+    /// What the declarations on its way did to the value itself, in order:
+    /// each truncation by `:integer`, written `:integer`, and each amount
+    /// `:offset` added or subtracted, written as [`Meaning`] writes it. A
+    /// markup option carries the value as it is, where a placeholder shows
+    /// it, so it compares these, and a placeholder only the offsets.
+    steps: Vec<String>,
     /// The literal the value was read from, through declarations that
     /// annotate it or only rename it, if any.
     constant: Option<String>,
@@ -555,6 +561,21 @@ impl<'m> Reader<'m> {
             || read.binding.meaning.clone(),
             |applied| applied.meaning.clone(),
         );
+        // What the declaration does to the value it reads: `:integer`
+        // truncates it, and the offsets its function adds come after those
+        // of that value, as `meaning_of` adds them.
+        let mut steps = read.binding.steps.clone();
+        if let Some(applied) = &read.applied {
+            if matches!(&applied.format, Format::Number(format) if format.function == Function::Integer)
+            {
+                steps.push(":integer".to_owned());
+            }
+            steps.extend(
+                applied.meaning.offsets[read.binding.meaning.offsets.len()..]
+                    .iter()
+                    .cloned(),
+            );
+        }
         let (format, isolation, literal, select) = match read.applied {
             Some(applied) => (
                 Some(applied.format),
@@ -578,6 +599,7 @@ impl<'m> Reader<'m> {
             select,
             runtime: carried,
             meaning,
+            steps,
             constant: read.binding.constant,
         };
         self.declared.insert(name, binding);
@@ -605,6 +627,7 @@ impl<'m> Reader<'m> {
                     select: SelectFrom::Default,
                     runtime: None,
                     meaning: Meaning::default(),
+                    steps: Vec::new(),
                     constant: Some(literal.value.clone()),
                 },
                 literal.value.as_str(),
@@ -638,6 +661,7 @@ impl<'m> Reader<'m> {
                 select: SelectFrom::Default,
                 runtime: None,
                 meaning: Meaning::default(),
+                steps: Vec::new(),
                 constant: None,
             })
             .ok_or_else(|| Unsupported::UnknownVariable(name.to_owned()))
@@ -888,21 +912,23 @@ impl<'m> Reader<'m> {
     /// What the option value `value` stands for where a translation is
     /// compared with its source, and whether it is a literal: a literal by
     /// its value, and a variable by what its declarations read, a parameter
-    /// by its name or a literal by its value, with the offsets they applied
-    /// to it. A declaration's own name says nothing: another message may
-    /// give it another value.
+    /// by its name or a literal by its value, with what they did to it on
+    /// the way in parentheses with it, so that an offset whose amount is
+    /// itself shifted never reads as two offsets. A declaration's own name
+    /// says nothing: another message may give it another value.
     fn option_value(&self, value: &Value) -> (String, bool) {
-        let (mut read, literal, offsets) = self.option_read(value);
-        for offset in offsets {
-            read.push(' ');
-            read.push_str(offset);
+        let (read, literal, steps) = self.option_read(value);
+        if steps.is_empty() {
+            (read, literal)
+        } else {
+            (format!("({read} {})", steps.join(" ")), literal)
         }
-        (read, literal)
     }
 
     /// What the option value `value` reads, as [`Self::option_value`] finds
-    /// it, apart from the offsets on the way: the literal's value or the
-    /// parameter's name, whether it is a literal, and those offsets.
+    /// it, apart from what the declarations on the way did to it: the
+    /// literal's value or the parameter's name, whether it is a literal,
+    /// and those steps.
     fn option_read(&self, value: &Value) -> (String, bool, &[String]) {
         let name = match value {
             Value::Literal(literal) => return (literal.value.clone(), true, &[]),
@@ -925,7 +951,7 @@ impl<'m> Reader<'m> {
             },
             Operand::Declared(_) => unreachable!("every declaration read was followed"),
         };
-        (read, literal, &bound.meaning.offsets)
+        (read, literal, &bound.steps)
     }
 
     /// The date and time function `function`, named `name`, applied to
@@ -1187,20 +1213,21 @@ impl<'m> Reader<'m> {
             };
             // A literal is compared by its value, and a variable by what it
             // reads, never by a declaration's own name, which another message
-            // may give another value. The offsets on the way are written in
-            // parentheses with the value they shift, as no option list is.
+            // may give another value. What the declarations on the way did to
+            // the value, each truncation and each offset, is written in
+            // parentheses with it, as no option list is.
             written.push(match (&value, &option.value) {
                 (MarkupValue::Variable(_), Value::Variable(_)) => {
-                    let (read, literal, offsets) = self.option_read(&option.value);
+                    let (read, literal, steps) = self.option_read(&option.value);
                     let read = if literal {
                         format!("|{}|", quoted_literal(&read))
                     } else {
                         read
                     };
-                    if offsets.is_empty() {
+                    if steps.is_empty() {
                         format!(" {}={read}", option.name)
                     } else {
-                        format!(" {}=({read} {})", option.name, offsets.join(" "))
+                        format!(" {}=({read} {})", option.name, steps.join(" "))
                     }
                 }
                 (MarkupValue::Literal(literal), _) => {
@@ -3080,6 +3107,30 @@ mod tests {
                 option: "add or subtract".to_owned(),
             })
         );
+        // So are their truncations, and an offset whose amount is itself
+        // shifted is kept apart from two offsets in a row: `$x - ($y + 1)`
+        // is not `($x - $y) + 1`.
+        let shifted = ".local $d = {$y :offset add=1}\n.local $a = {$x :offset subtract=$d}\n\
+                       .local $c = {$x :offset subtract=$y}\n.local $b = {$c :offset add=1}\n";
+        for (source, candidate) in [
+            (
+                ".local $a = {$x :integer}\n{{{$n :offset add=$a}}}".to_owned(),
+                ".local $a = {$x :number}\n{{{$n :offset add=$a}}}".to_owned(),
+            ),
+            (
+                format!("{shifted}{{{{{{$n :offset add=$a}} {{$a}} {{$b}}}}}}"),
+                format!("{shifted}{{{{{{$n :offset add=$b}} {{$a}} {{$b}}}}}}"),
+            ),
+        ] {
+            assert_eq!(
+                compared(&source, &candidate),
+                Err(Unsupported::MeaningOption {
+                    name: "n".to_owned(),
+                    option: "add or subtract".to_owned(),
+                }),
+                "{candidate}"
+            );
+        }
     }
 
     #[test]
@@ -3731,6 +3782,49 @@ mod tests {
             Err(Unsupported::MarkupMismatch(
                 "{#link href=|https://example.com|} {/link}".to_owned()
             ))
+        );
+    }
+
+    #[test]
+    fn a_markup_option_keeps_what_its_declarations_do_to_its_value() {
+        // A markup option carries the value itself, where a placeholder only
+        // shows it: `:integer` truncating it in the place of `:number`
+        // changes the option, as another name for it does not.
+        assert_eq!(
+            compared(
+                ".local $v = {$p :number}\n{{{#x v=$v/}}}",
+                ".local $v = {$p :integer}\n{{{#x v=$v/}}}"
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#x v=($p :integer)/}".to_owned()
+            ))
+        );
+        assert_eq!(
+            compared(
+                ".input {$p :integer}\n{{{#x v=$p/}}}",
+                ".local $w = {$p :integer}\n{{{#x v=$w/}}}"
+            ),
+            Ok(vec![])
+        );
+        // An offset whose amount is itself shifted is kept apart from two
+        // offsets in a row: `$p - ($k + 1)` is not `($p - $k) + 1`.
+        let shifted = ".local $d = {$k :offset add=1}\n.local $a = {$p :offset subtract=$d}\n\
+                       .local $c = {$p :offset subtract=$k}\n.local $b = {$c :offset add=1}\n";
+        assert_eq!(
+            compared(
+                &format!("{shifted}{{{{{{#x v=$a/}} {{$a}} {{$b}}}}}}"),
+                &format!("{shifted}{{{{{{#x v=$b/}} {{$a}} {{$b}}}}}}")
+            ),
+            Err(Unsupported::MarkupMismatch(
+                "{#x v=($p subtract=$k add=1)/}".to_owned()
+            ))
+        );
+        assert_eq!(
+            compared(
+                &format!("{shifted}{{{{{{#x v=$a/}} {{$a}} {{$b}}}}}}"),
+                &format!("{shifted}.local $e = {{$a}}\n{{{{{{#x v=$e/}} {{$a}} {{$b}}}}}}")
+            ),
+            Ok(vec![])
         );
     }
 
