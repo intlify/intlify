@@ -38,6 +38,9 @@ dist-ssr
 # playwright-cli
 **/.playwright-cli
 
+# Vitest browser mode: screenshots and attachments of failed tests
+.vitest/
+
 # Rust build artefacts (workspace and crate-local target dirs)
 target
 **/target
