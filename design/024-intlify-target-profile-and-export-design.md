@@ -35,7 +35,7 @@ This is the initial application-only export slice for 016 Phase 5, not the compl
 - Public package names, CLI commands, bundler plugins, application installation conventions, or stable application-facing Runtime APIs.
 - General JavaScript module transformation, TypeScript-specific syntax, JSX/Vue, SSR or hydration-coupled output, mobile/native output, or source-first library distribution. A Target Profile may still declare the [hydration roles](#hydration-roles-and-static-compatibility) that 015 checks.
 - A public parts representation or markup projections beyond DOM assembly, functions beyond 023's default functions profile such as unit formatting, Runtime-backed output for the default functions profile, or pinned locale services.
-- Lazy delivery, multiple Delivery Units per target, module graphs, partial locale installation, automatic negotiation, or runtime message-locale fallback.
+- Lazy delivery beyond loading an `aot` target's payload for a locale when that locale is first used, multiple Delivery Units per target, module graphs beyond the source units that relative imports connect under the [bounded module construction](#bounded-module-construction), partial locale installation, automatic negotiation, or runtime message-locale fallback.
 - A portable binary execution IR, mandatory WASM engine, full Locale Capsule, cross-process handle serialization, or changes to existing ESM `0.1`.
 - Release assembly/publication/activation, remote authenticity, revocation lookup, or deployment rollback implemented inside the exporter.
 - Minification, tree-shaking optimization, localization-only releases, persistent caches, parallel generation, or numerical performance budgets as minimum prerequisites.
@@ -73,7 +73,7 @@ The minimum Web text profile has exactly two execution modes: `runtime-backed` a
 | Runtime compatibility | Exact supported loader/binding/preparation adapter revision for Runtime-backed output; AOT code/helper profile for AOT output |
 | Locale | Supplied supported requested locales and direct-only selection; retain the definition locale separately |
 | Direction/services | Explicit message direction; unknown-direction values with 023 isolation; explicit absence of locale services and data under the minimum profile, or the engine's platform-managed ECMA-402 number formatting, plural rules, and date and time formatting with its time zone data under the default functions profile |
-| Delivery | One supplied logical `["main"]` unit per target, no delivery edges, and eager preparation of all supported locales |
+| Delivery | One supplied logical `["main"]` unit per target and no delivery edges; a Runtime-backed target prepares every supported locale before it is ready, and an `aot` target loads and prepares a supported locale's payload when the first Localizer for that locale is constructed, reusing it for later ones |
 | Hydration roles | A declared, possibly empty set that 015's hydration validation reads; the minimum export accepts only the empty set |
 | Output | External JavaScript ESM modules, data-only JSON where used, target metadata, and required retained source maps |
 | Limits | Finite source, message, reference, map, file, byte, preparation, argument, output, and retained-state capacities |
@@ -113,7 +113,7 @@ The minimum export produces hydration-free output only. It refuses a Target Prof
 | Lowering plan | Complete snapshot-bound host edits, evaluation obligations, intrinsic-use accounting, and mapping inputs |
 | Locale payload | One target/mode's representation of all selected definitions for a requested locale and the sole Delivery Unit |
 | Output set | Complete immutable target payload inventory, dependency relations, generated bindings, and required evidence |
-| Ready binding | Immutable locale-bound formatting entry and handles after all eager dependencies and compatibility checks succeed |
+| Ready binding | Immutable locale-bound formatting entry and handles after the dependencies its construction needs are loaded and all compatibility checks succeed |
 
 Message slots are not persistent Intent IDs. Equal text, slot numbers, filenames, or even equal bytes do not establish equal selected-artifact provenance or permission to combine Releases.
 
@@ -200,11 +200,17 @@ Reparse the generated application under the pinned output grammar without execut
 
 ### Bounded module construction
 
-The first module profile admits 028's explicitly identified exported `render` function, intrinsic-only named imports, immutable local `mf2` declarations, and `const` declarations of 016's assembling-use mappings whose property values are function expressions, arrow functions, or identifiers, so that evaluating them has no observable effect. Ordinary control flow and side effects inside the admitted function remain application code. It does not infer roots from a function's spelling.
+The module profile admits the application's source units and the static imports between them that [016's first module-reference profile](./016-intlify-source-authoring-and-intent-identity-design.md#module-reference-handoff) resolves. A top-level declaration needs a Localizer when it contains a site that formats or declares a message, that is a message use, an `mf2` tag, or a checked DOM literal, or when it reads a declaration that needs a Localizer, of its own unit or imported from another; an exclusion alone needs none. The build decides this across units, following the imports until nothing changes. It does not infer roots from a function's spelling.
 
-Generated output exposes a private application factory receiving one already admitted ready binding. It retains the original render signature inside that factory and returns that render entry to the test/application host. The host constructs separate instances for `en` and `ja`; no author-written locale argument, mutable module singleton, or DOM observer is introduced.
+Every top-level import, declaration, statement, and export that needs no Localizer stays as written and is evaluated once, when the module is evaluated, so module state, caches, and side effects behave as written. Lowering still replaces the exclusion markers and removes the intrinsic imports of a unit in which nothing needs a Localizer, but moves none of its code. Only the declarations that need a Localizer move into a private application factory, which receives one already admitted ready binding and returns the module's exports among them. A declaration may move only in a form whose evaluation runs no application code, so that moving it into instance construction preserves the module's behavior:
 
-This wrapper is allowed only when the host checker proves that moving the admitted declarations into instance construction preserves the bounded module's behavior. General imports/re-exports and live bindings, observable module-level initialization, top-level await, `import.meta` or top-level context dependence, source-text introspection, direct eval/dynamic scope, and other context-sensitive forms not covered by that proof are unsupported. The compiler must not duplicate observable module side effects to obtain another locale instance.
+- a function declaration;
+- a class declaration whose `extends` clause, if any, is a name imported or declared before it, and which has no static block, computed key, or decorator and initializes its static fields only with values that a moved `const` may hold; or
+- a `const` declaration whose value is a function expression, an arrow function that does not read `arguments`, an `mf2` tag, a literal, a name imported or declared before it, an `intent()` call without a parameter object, or an object literal with static property names or an array literal whose values are among these, without spread elements.
+
+An `intent()` call in such a `const` formats once for each instance, when the instance is constructed. An `intent()` call with a parameter object or an assembling use there is unsupported, since its argument expressions or element-creating functions would run once for each instance. A top-level statement that reads a name needing a Localizer, a `let` or `var` declaration that needs one, any other `const` or class declaration that needs one, and a read of a name needing a Localizer as a member of a namespace import are unsupported, as are top-level await, `import.meta` or top-level context dependence, source-text introspection, direct eval/dynamic scope, and other context-sensitive forms not covered by this proof. The compiler must not duplicate observable module side effects to obtain another locale instance.
+
+The factory is called as a plain function, not as a method, so `this` in it is `undefined`, as at a module's top level. The host constructs at most one instance for each pair of a Localizer and a module and returns that instance for every later request with the same pair; Localizers for `en` and `ja`, or two Localizers for one locale, have separate instances. An instance exposes every export of its module: those that need a Localizer from the factory, and the others as the module exports them. A name that needs a Localizer and is imported from another unit is read from that unit's instance for the same Localizer when the read is evaluated, so units whose imports form a cycle still work; an imported `mf2` declaration is instead bound to its handle inside the importing factory. The application receives a module's instance only through the Localizer that owns it, and no author-written locale argument, mutable module singleton, or DOM observer is introduced.
 
 Generated helper bindings use deterministic fresh lexical names checked against the whole affected scope, including free references that a new binding could capture. A fixed prefix is not sufficient hygiene. Synthetic setup does not evaluate parameter expressions, query DOM receivers, or change the original function's `this`, `arguments`, branch structure, or exception flow.
 
@@ -214,13 +220,15 @@ Generated helper bindings use deterministic fresh lexical names checked against 
 | --- | --- |
 | Ordinary static DOM literal | Replace only the checked message expression, an assignment's right-hand side or `setAttribute`'s value argument, with the bound formatting call for its existing declaration/use; in a conditional value, replace each literal branch in place and keep the condition |
 | Inline `intent(source, parameters?)` | Replace the intrinsic call with the generated entry and its checked message/use references; retain the original parameter-object expression |
-| `intent(localDeclaration, parameters?)` | Keep a read of that local binding, or the conditional expression choosing among such bindings, as the handle operand and preserve its lexical scope and initialization behavior |
+| `intent(declaration, parameters?)` | Keep a read of that declaration's binding, local or imported, or the conditional expression choosing among such bindings, as the handle operand and preserve its lexical scope and initialization behavior |
 | Assembling use (016) | As for `intent()` and its message forms, replace the intrinsic call with the generated assembling entry and its checked message/use references; keep the mapping, written at the call or named by its `const`, and the parameter object as written, each evaluated once in original argument order |
-| Immutable `mf2` declaration | Replace the tag expression with its bound handle at the original declaration position; keep the declaration where its reads require it |
+| Immutable `mf2` declaration | Replace the tag expression with its bound handle at the declaration's position in the factory; keep the declaration where its reads require it |
 | `noIntent(value, reason)` | Replace the marker with the parenthesized original value expression; retain exclusion/reason evidence separately |
+| Imported `mf2` declaration | Remove its name from the import and bind that name, inside the importing factory, to the declaration's bound handle |
+| Imported name that needs a Localizer | Replace each read with a read of that export from the exporting unit's instance for the same Localizer, made when the read is evaluated; a call through it keeps an `undefined` receiver. Keep every other import as written |
 | Intrinsic import | Remove only the accounted-for intrinsic-only import under the admitted side-effect-free fixture mapping |
 
-Retaining the reusable binding avoids erasing a temporal-dead-zone read or moving initialization merely because the message identity is known statically. Descriptor escape, unsupported aliasing, or a descriptor used as a normal value is rejected, not turned into a runtime MF2 string. A completely unused side-effect-free descriptor declaration may be removed only with complete use accounting; this does not retire its Intent or mutate its source inventory.
+Retaining the reusable binding avoids erasing a temporal-dead-zone read or moving initialization merely because the message identity is known statically. Descriptor escape, unsupported aliasing, or a descriptor used as a normal value, any read of a declaration that [016](./016-intlify-source-authoring-and-intent-identity-design.md#reusable-mf2-declarations) does not admit, is rejected, not turned into a runtime MF2 string. A completely unused side-effect-free descriptor declaration may be removed only with complete use accounting; this does not retire its Intent or mutate its source inventory.
 
 The host assignment itself remains intact: receiver evaluation, property access, null behavior, setters, and assignment completion remain JavaScript operations at their original positions. No eager formatting is hoisted before a branch or receiver operation. Explicit `intent()` does not strengthen automatic DOM proof or change the property's behavior.
 
@@ -240,7 +248,7 @@ Under the default functions profile, accept as a Number only a finite primitive 
 
 Under the default functions profile, accept as a Date-time only the following, each recognized and read with trusted intrinsics captured when the binding loads, so judging a value never runs a getter, `valueOf`, `toString`, `Symbol.toPrimitive`, or other application code. A `Date` is an instant whose time value is read once, when the binding admits it, so a later change to the object does not affect the call; a `Date` whose time value is NaN is a bad operand. A primitive string is a Date-time when it has the form of MF2's date/time literal and names a date that exists: an instant carrying its offset when it has one, and a floating date-time, or date, when it does not. Where the engine provides Temporal, its own `Temporal.Instant` is an instant, `Temporal.ZonedDateTime` an instant carrying its time zone, and `Temporal.PlainDateTime`, `Temporal.PlainDate`, and `Temporal.PlainTime` floating values, each read once; a Temporal value's own calendar does not choose the calendar it is shown in. An object from a Temporal polyfill or another library is not one of these, even when it is installed as the global `Temporal`; an application passes such a value as a string. A `number` is not a Date-time, whatever it counts; an application converts it to a `Date`. The binding checks that a Date-time name's value is one of these before formatting; whether it has the parts an expression shows, such as a date for `:date`, is checked at the expression. Without Temporal in the engine, `Date` values and strings are the only Date-time values, and they format exactly as where Temporal exists.
 
-An assembling use's mapping object, written at the call or held by a `const` of the same unit as 016 admits, enters under the same object-form rules as the parameter object. It is read only under the markup names the build fixed from the source message, each an own data property, and never under a name that a selected definition writes, which 021 limits to the source's markup; message content therefore never chooses a property to read, and markup named `__proto__` or `constructor` reaches no inherited member. A value read there that is not a function fails the call under both entries.
+An assembling use's mapping object, written at the call or held by a `const` of the same unit or of an imported one, as 016 admits, enters under the same object-form rules as the parameter object. It is read only under the markup names the build fixed from the source message, each an own data property, and never under a name that a selected definition writes, which 021 limits to the source's markup; message content therefore never chooses a property to read, and markup named `__proto__` or `constructor` reaches no inherited member. A value read there that is not a function fails the call under both entries.
 
 This is a generated-call binding, not a public API accepting arbitrary Proxy objects, runtime source strings, or user-built handles. Core entry-list fixtures can test duplicate/extra names without constructing a JavaScript object that has already lost duplicates. Host exceptions raised while constructing arguments propagate unchanged; the localization adapter does not wrap or replay them.
 
@@ -274,6 +282,60 @@ export function createApplication(binding) {
 
 The full generated module also carries its exact binding-table requirement, omitted from this abbreviated body. The factory is reached only through the admitted host construction path. Its immutable binding supplies a receiver-independent formatting closure and checked handles, with no application-defined getters. Calling an exported-looking function with an arbitrary object is not the supported admission path or evidence of a secure sandbox.
 
+When units import each other, only what needs a Localizer moves. Here `messages.js` exports the greeting declaration, at message slot 2, and `text.js`, which needs no Localizer, exports a `trim` helper. `greet.js` formats the greeting, at use slot 4, with that helper and a constant, and `page.js` writes the result; `intent` is imported from 029's authoring entry, omitted below:
+
+```js
+// greet.js, as written
+import { greeting } from './messages.js'
+import { trim } from './text.js'
+
+const LIMIT = 40
+
+export function greet(name) {
+  return intent(greeting, { name: trim(name, LIMIT) })
+}
+
+// page.js, as written
+import { greet } from './greet.js'
+
+export function render(name) {
+  document.querySelector('#first').textContent = greet(name)
+}
+```
+
+Lowering leaves `text.js` as written and keeps the helper import and the constant at the top level of `greet.js`:
+
+```js
+// greet.js, lowered
+import { trim } from './text.js'
+
+const LIMIT = 40
+
+export function createApplication(binding) {
+  const format = binding.format
+  const greeting = binding.handles[2]
+
+  function greet(name) {
+    return format(greeting, 4, { name: trim(name, LIMIT) })
+  }
+
+  return { greet }
+}
+
+// page.js, lowered
+import * as greetUnit from './greet.js'
+
+export function createApplication(binding) {
+  function render(name) {
+    document.querySelector('#first').textContent = (0, binding.instanceOf(greetUnit).greet)(name)
+  }
+
+  return { render }
+}
+```
+
+`page.js` reads `greet` from the instance of `greet.js` for its own Localizer when `render` runs, so the Localizer that renders the page also formats the greeting. `messages.js` keeps its declaration in its own factory, and `greet.js` binds the handle itself rather than reading it from there.
+
 ## Target Output Set and Locale Payloads
 
 The minimum physical layout uses one locale payload per supported requested locale in the sole logical Delivery Unit, plus the shared target roles below. Logical role and reference identity determine membership; filenames are only safe deployment-relative addresses.
@@ -284,13 +346,13 @@ The minimum physical layout uses one locale payload per supported requested loca
 | Binding metadata | Complete immutable slot/use/selection table and exact profile requirements | Same logical associations, with its own target/profile identity |
 | Locale payload | Data-only JSON containing selected MF2 records for that locale/unit | ESM containing generated message functions and matching immutable entry metadata |
 | Formatting dependency | Actual 027 Runtime/preparation adapter and all shipped dependencies | Generated AOT functions plus bounded argument/context/result helpers; no Runtime MF2 evaluator |
-| Loading/construction | Closed eager dependency map and ready-binding construction adapter | Closed eager module map and ready-binding construction adapter |
+| Loading/construction | Closed eager dependency map and ready-binding construction adapter | Closed module map for each locale, loaded when that locale's first Localizer is constructed, and ready-binding construction adapter |
 | Target descriptor | Complete output inventory, byte-integrity references, dependency relations, and derivation/admission associations | Equivalent complete inventory for this physical mode |
 | Source maps/evidence | Required generated-to-source maps and retained semantic/host derivation evidence | Required application and generated-message mappings/evidence |
 
-The inventory distinguishes execution-required files from verification-only maps/evidence. Complete export validation requires both, but eager browser readiness follows only the execution dependency relation. Shipped bindings carry necessary safe identity/use associations, not full source snapshots, parameter-expression text, governance history, or credentials. Detailed derivation stays in authorized retained inputs; execution consumes the checked immutable projection required by 025.
+The inventory distinguishes execution-required files from verification-only maps/evidence. Complete export validation requires both, but browser readiness follows only the execution dependency relation of the locales being made ready. Shipped bindings carry necessary safe identity/use associations, not full source snapshots, parameter-expression text, governance history, or credentials. Detailed derivation stays in authorized retained inputs; execution consumes the checked immutable projection required by 025.
 
-For 028 this means two locale payloads per target, not twelve message files. Both locales are loaded/admitted before this initial target becomes ready; neither changing locale nor formatting initiates a lazy load. Required Runtime, WASM, helper, or platform-adapter files are counted if the selected implementation uses them. Calling several physical files one Delivery Unit does not remove their requests or initialization cost.
+For 028 this means two locale payloads per target, not twelve message files. A Runtime-backed target loads and admits both before it becomes ready. An `aot` target loads and admits a locale's payload when the first Localizer for that locale is constructed and reuses it for later Localizers; a load that fails is not kept, so a later construction loads again. Formatting never initiates a load, and changing locale loads only when the application constructs a Localizer for a locale not yet loaded. Files that several locale payloads share load with the first of them. Required Runtime, WASM, helper, or platform-adapter files are counted if the selected implementation uses them. Calling several physical files one Delivery Unit does not remove their requests or initialization cost.
 
 The runtime lookup relation is exactly requested locale × Target ID × logical unit → ordered admitted artifact references. There is no parent-locale or default-locale search. The AOT binding establishes the equivalent closed function/entry relation during construction. Missing locales or entries do not become empty arrays or source-language success.
 
@@ -372,7 +434,7 @@ Supply 025 with the exact project/group/target/profile, pinned Bundle Plan and s
 
 The host first establishes the deployment-selected Release and exact output set under 025. It verifies the generated code/data bytes and their trusted origin before executable modules can run, not by importing an untrusted ESM file and inspecting its exports afterward. The trusted local profile must prevent replacement between verification and use; a mutable URL or matching filename is not that guarantee.
 
-Eager construction then resolves the closed dependencies, verifies profiles and binding/locale tables, prepares Runtime state or admits AOT functions, and creates immutable ready contexts. Omitted dependencies, unsupported modes/ABIs, failed preparation, unknown requested locales, or a Localizer time zone the engine does not accept produce setup/admission failures. No partly ready binding is exposed to application code.
+Construction then resolves the closed dependencies, every supported locale's for a Runtime-backed target and the constructed Localizer's locale's for an `aot` target, loading those that no earlier construction loaded; it verifies profiles and binding/locale tables, prepares Runtime state or admits AOT functions, and creates immutable ready contexts. Omitted dependencies, unsupported modes/ABIs, failed preparation, unknown requested locales, or a Localizer time zone the engine does not accept produce setup/admission failures. No partly ready binding is exposed to application code.
 
 The first browser path uses an explicitly trusted local generation/staging/serving adapter with actual protected byte associations; it does not claim remote signing or sandboxing. 018/025/029 must adopt that adapter's code-origin and execution-admission rules before the real Web claim. Existing registry authority is not authority to execute or publish generated artifacts.
 
@@ -421,13 +483,13 @@ Use actual shared MF2 analysis, emitted bytes, generated modules, and the real R
 | Hydration roles | Each role alone, both, and none; equal and different `mf2Specification` under the static rule; physical dimensions that differ without making a pair incompatible |
 | Binding and identity | Three message slots and four use slots for 028; shared greeting handles with separate occurrences; deterministic reordered-input output; wrong-table/use/context rejection |
 | Host evaluation | Original receiver/property/argument order, once-only values, unexecuted branches, thrown host expressions/setters, null receivers, local declaration initialization and temporal dead zones |
-| Authoring/lowering | Imported aliases and shadowing, fresh-name hygiene, descriptor escape, unsupported module effects, exclusion value identity, no remaining unhandled intrinsic |
+| Authoring/lowering | Imported aliases and shadowing, fresh-name hygiene, descriptor escape, unsupported module effects, exclusion value identity, no remaining unhandled intrinsic; units importing each other, cycles included, with code that needs no Localizer evaluated once, one instance for each Localizer and module, and each form a moved declaration may take and each one refused |
 | Parameters | Exact required names, empty maps/Text, non-string and lone-surrogate failures, finite-number admission and its type failures, prototype-setting property rejection, no getters/coercion, repeated/reordered translated occurrences; Date-time admission of valid and invalid `Date` values read once, literal-form, malformed, and nonexistent-date strings, the engine's Temporal types with and without Temporal, polyfill and look-alike objects, and numbers |
 | Literal safety | Quotes, backslashes, line separators, CRLF, combining/supplementary characters, NUL, MF2-looking and script-like parameter text; exact Unicode and inert DOM output |
 | DOM assembly | Text and value nodes with their isolation characters; elements from the mapping receiving the content between open and close markup; standalone markup; a message without markup; markup and option names such as `__proto__` and `constructor`; a mapping read only under source names; a non-function entry, a non-element, and a repeated element under both entries; exceptions from a mapping function; and no HTML parsing of text or values |
 | Maps | Correct original positions and selected-message associations; UTF-8/UTF-16 conversion, escape mappings, missing/stale maps, and unmapped synthetic regions |
 | Output integrity | Missing files/edges, conflicting addresses, wrong payload/profile/ABI, rehashed untrusted code, altered MF2/AOT association, and no self-reference cycle |
-| Readiness and Release | All eager dependencies checked before construction, unsupported locale, no partly ready binding, mixed-Release rejection, immutable interleaved contexts; a Localizer time zone the engine refuses, and interleaved contexts in different time zones |
+| Readiness and Release | Every dependency a construction needs checked before it; under `aot` mode, no load for a locale no Localizer was constructed for, one load reused by later Localizers, and a failed load retried by the next construction; unsupported locale, no partly ready binding, mixed-Release rejection, immutable interleaved contexts; a Localizer time zone the engine refuses, and interleaved contexts in different time zones |
 | Failure and reuse | Exact/first-over limits and overflow, cancellation/failure followed by fresh/reused work, retained old results, no partial file/text success |
 | Execution pair | Actual Runtime and AOT with the same selected artifacts/arguments/context; exact 023 text, bidi controls, failure observations, and logical work |
 | Workflow/performance | Zero build/render Provider or governance calls, no runtime source discovery, no hot MF2 parsing, and complete scoped 026 evidence |
@@ -477,6 +539,9 @@ These are adoption dependencies, not a claim that their implementations or the b
 | 024-019 | Generate for each message only the output forms its uses ask for, a text function without markup and a parts function that returns 023's parts as data, and lower an assembling use in place with its mapping and parameter objects evaluated once in their original order | Generated message functions are referenced together, so a bundler cannot drop an unused one, and an application that never assembles DOM nodes ships no parts code; host evaluation order stays as written |
 | 024-020 | Read an assembling use's mapping only under the markup names the build fixed from the source message, as own data properties, and assemble its nodes in the binding after formatting under 027's rules | Message content never decides a property read, so a translation cannot reach `__proto__` or `constructor` through a markup name, and formatting still never calls application code |
 | 024-021 | Admit at a bounded module's top level a `const` holding 016's mapping whose property values are function expressions, arrow functions, or identifiers, and keep it as written inside the application factory | Evaluating such an object has no observable effect, so moving it into instance construction preserves the module's behavior, as for `mf2` declarations; a value with a call could run code when the module initializes and stays unsupported |
+| 024-022 | Move into the application factory only the top-level declarations that need a Localizer, by a site of their own or by reading such a declaration of any unit, and only in forms whose evaluation runs no application code, including an `intent()` without a parameter object, which formats once for each instance; keep every other import, declaration, statement, and export as written and evaluated once; refuse a top-level statement that reads such a name and a declaration that would have to move but cannot | Helpers, constants, imports, and module state behave as the module was written, so constructing an instance for each Localizer never repeats a side effect, while code that formats text gets the Localizer of its instance; widens 024-021 |
+| 024-023 | Construct at most one instance for each Localizer and module, calling the factory as a plain function, and expose every export of the module from it; read an imported name that needs a Localizer from the same Localizer's instance of its unit when the read is evaluated, and bind an imported `mf2` declaration to its handle inside the importing factory | Units import each other as ES modules do, cycles included, and only the code that constructs a Localizer hands it over, so a framework integration can supply one at its own entry without a global current locale |
+| 024-024 | Under `aot` mode, load and prepare a locale's payload when the first Localizer for that locale is constructed, reuse it for later Localizers, and keep no failed load | An application downloads only the locales it shows, while formatting stays synchronous after readiness as 000 requires; the Runtime-backed adapter still prepares every supported locale first |
 
 ## Deferred Follow-Up Notes
 
@@ -493,7 +558,7 @@ These are adoption dependencies, not a claim that their implementations or the b
 - A compiled Locale Capsule, binary/prepared representations, additional physical engines, or an explicit current-ESM bridge with its own compatibility specification.
 - General module/TypeScript/framework lowering, source-first library composition, conditional descriptor selection, bundlers, hot reload, and public APIs.
 - Rich values, functions beyond the default functions profile, a public parts representation and markup projections beyond DOM assembly, pinned locale-service data, Runtime-backed default-functions output, fallback-materialized definitions, SSR/hydration output and its hosts, and other platform targets.
-- Lazy and multi-unit delivery, independently reusable locale packages, localization-only releases, production remote trust, and deployment packaging.
+- Multi-unit delivery and lazy loading within a locale, independently reusable locale packages, localization-only releases, production remote trust, and deployment packaging.
 - Measured minification, specialized escaping/copying, persistent incremental caches, bounded parallel emitters, and additional performance budgets under 026.
 
 ## Relationship to Existing Foundations
