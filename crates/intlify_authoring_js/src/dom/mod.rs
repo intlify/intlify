@@ -32,6 +32,9 @@
 
 mod flow;
 mod survey;
+mod traced;
+
+pub use traced::Traced;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,11 +42,12 @@ use intlify_authoring::{OccurrenceRole, ReasonFamily};
 use oxc_allocator::Vec as ArenaVec;
 use oxc_ast::ast::{ArrowFunctionExpression, Function, Program, Statement};
 use oxc_ast_visit::{walk, Visit};
-use oxc_semantic::{ScopeFlags, Scoping};
+use oxc_semantic::{ScopeFlags, Scoping, SymbolId};
 use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
 use self::survey::{key, Branch, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Value};
+use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::{settle, CookFailure, Cooked};
 use crate::detail;
@@ -68,12 +72,21 @@ pub(crate) struct Found {
     pub(crate) proof_steps: u64,
 }
 
+/// What a unit's names are known to be.
+pub(crate) struct Known<'k> {
+    /// Its bindings of the authoring intrinsics.
+    pub(crate) intrinsics: &'k IntrinsicSymbols,
+    /// Its imported names that another unit says are traced to explicit
+    /// authoring, by local name.
+    pub(crate) imported: &'k BTreeMap<String, Traced>,
+}
+
 /// Recognize the proven sinks of one accepted unit.
 pub(crate) fn recognize<C>(
     parsed: &Parsed<'_>,
     text: &str,
     script: bool,
-    intrinsics: &IntrinsicSymbols,
+    known: &Known<'_>,
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
@@ -81,8 +94,30 @@ pub(crate) fn recognize<C>(
 where
     C: Fn() -> bool + ?Sized,
 {
+    let Known {
+        intrinsics,
+        imported,
+    } = *known;
     let scoping = parsed.semantic.scoping();
-    let survey = survey::survey(parsed.program, text, script, scoping, intrinsics, limits);
+    let root = scoping.root_scope_id();
+    let imported: BTreeMap<SymbolId, Traced> = imported
+        .iter()
+        .filter_map(|(name, held)| {
+            scoping
+                .get_binding(root, name.as_str().into())
+                .map(|symbol| (symbol, held.clone()))
+        })
+        .collect();
+    let traces = Traces::of(parsed.program, scoping, intrinsics, &imported);
+    let survey = survey::survey(
+        parsed.program,
+        text,
+        script,
+        scoping,
+        intrinsics,
+        &traces,
+        limits,
+    );
     if cancelled() {
         return Err(ProducerFailure::Cancelled);
     }
@@ -109,6 +144,14 @@ where
     for candidate in &survey.candidates {
         let evidence = evidence(&survey, candidate, &crowded, &verdicts);
         classify(candidate, evidence, reporter, &mut found)?;
+    }
+    // A table a sink may read could be given any text by such a write.
+    for written in traces.table_writes(parsed.program, scoping) {
+        reporter.at(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::table_written(),
+            written,
+        )?;
     }
     Ok(found)
 }
@@ -431,6 +474,16 @@ mod tests {
     /// Run automatic recognition over `text`, returning what it found and
     /// every record.
     fn recognized(text: &str, limits: &JsAuthoringLimits) -> (Found, Box<[Diagnostic]>) {
+        recognized_with(text, limits, &BTreeMap::new())
+    }
+
+    /// Run automatic recognition over `text`, whose imported names hold what
+    /// `imported` says.
+    fn recognized_with(
+        text: &str,
+        limits: &JsAuthoringLimits,
+        imported: &BTreeMap<String, Traced>,
+    ) -> (Found, Box<[Diagnostic]>) {
         let allocator = Allocator::default();
         let parsed = parse(&allocator, text, Grammar::JsModule);
         let mut reporter = reporter(text);
@@ -439,7 +492,10 @@ mod tests {
             &parsed,
             text,
             false,
-            &intrinsics,
+            &Known {
+                intrinsics: &intrinsics,
+                imported,
+            },
             limits,
             &mut reporter,
             &|| false,
@@ -449,7 +505,15 @@ mod tests {
     }
 
     fn found(text: &str, limits: &JsAuthoringLimits) -> (Found, Records) {
-        let (found, diagnostics) = recognized(text, limits);
+        found_with(text, limits, &BTreeMap::new())
+    }
+
+    fn found_with(
+        text: &str,
+        limits: &JsAuthoringLimits,
+        imported: &BTreeMap<String, Traced>,
+    ) -> (Found, Records) {
+        let (found, diagnostics) = recognized_with(text, limits, imported);
         let records = diagnostics
             .iter()
             .map(|record| {
@@ -562,6 +626,143 @@ mod tests {
         assert_eq!(records, []);
         let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
         assert_eq!(texts, ["Idle"]);
+    }
+
+    #[test]
+    fn values_traced_to_explicit_authoring_are_taken_at_a_proven_sink() {
+        let text = "import { intent, noIntent } from 'fixture-authoring'\n\
+                    const status = document.querySelector('#status')\n\
+                    status.textContent = save\n\
+                    status.textContent = labels.cancel\n\
+                    status.title = labels.form.title\n\
+                    status.textContent = unread(3)\n\
+                    status.textContent = shout('Ada')\n\
+                    status.textContent = either(true)\n\
+                    status.textContent = flag ? save : labels.cancel\n\
+                    status.textContent = flag ? 'Idle' : renamed\n\
+                    const save = intent('Save')\n\
+                    const renamed = save\n\
+                    const labels = { cancel: intent('Cancel'), form: { title: noIntent('Form', 'Debug') } }\n\
+                    function unread(count) { return intent('{$count} unread', { count }) }\n\
+                    const shout = (who) => intent('Hi {$who}', { who })\n\
+                    function either(flag) { if (flag) { return unread(1) } return save }\n";
+        let (found, records) = found(text, &generous());
+        assert_eq!(records, []);
+        let texts: Vec<&str> = found.declarations.iter().map(|d| d.text.as_str()).collect();
+        assert_eq!(texts, ["Idle"]);
+    }
+
+    #[test]
+    fn a_value_reached_another_way_is_not_traced() {
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const save = intent('Save')\n\
+                    let later = intent('Later')\n\
+                    const list = [intent('A')]\n\
+                    const partial = { cancel: intent('Cancel'), count: 3 }\n\
+                    const methods = { label() { return intent('x') } }\n\
+                    async function fetched() { return intent('x') }\n\
+                    function* produced() { yield intent('x') }\n\
+                    function passed(text) { return text }\n\
+                    function quiet() { intent('x') }\n\
+                    const status = document.querySelector('#status')\n\
+                    status.textContent = later\n\
+                    status.textContent = list[0]\n\
+                    status.textContent = partial.cancel\n\
+                    status.textContent = methods.label()\n\
+                    status.textContent = fetched()\n\
+                    status.textContent = produced()\n\
+                    status.textContent = passed(save)\n\
+                    status.textContent = quiet()\n\
+                    status.textContent += save\n";
+        let (_, records) = found(text, &generous());
+        let details: Vec<&str> = records.iter().map(|(detail, _)| *detail).collect();
+        assert_eq!(
+            details,
+            [
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-value-dynamic",
+                "sink-compound-assignment",
+            ]
+        );
+    }
+
+    #[test]
+    fn code_that_writes_a_property_of_a_table_is_reported() {
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const labels = { save: intent('Save'), form: { title: intent('Title') } }\n\
+                    const alias = labels\n\
+                    labels.save = 'x'\n\
+                    delete labels.form.title\n\
+                    alias.save += '!'\n\
+                    ;[labels.form.title] = ['y']\n\
+                    labels['save']++\n\
+                    const other = { a: 1 }\n\
+                    other.a = 2\n";
+        let (_, records) = found(text, &generous());
+        // `member` where it starts `context`, which occurs once.
+        let inside = |context: &str, member: &str| {
+            let (start, _) = at(text, context);
+            let start = start + context.find(member).expect("the member is in the context") as u64;
+            (start, start + member.len() as u64)
+        };
+        assert_eq!(
+            records,
+            [
+                ("table-written", inside("labels.save = 'x'", "labels.save")),
+                (
+                    "table-written",
+                    inside("delete labels.form.title", "labels.form.title")
+                ),
+                ("table-written", at(text, "alias.save")),
+                (
+                    "table-written",
+                    inside("[labels.form.title] =", "labels.form.title")
+                ),
+                ("table-written", at(text, "labels['save']")),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_imported_name_is_traced_as_the_build_says() {
+        let text = "import { label, labels, title, other } from './shared'\n\
+                    const status = document.querySelector('#status')\n\
+                    status.textContent = label()\n\
+                    status.textContent = labels.save\n\
+                    status.textContent = title\n\
+                    status.textContent = other\n\
+                    labels.save = 'x'\n";
+        let imported = BTreeMap::from([
+            ("label".to_owned(), Traced::Function),
+            (
+                "labels".to_owned(),
+                Traced::Table(BTreeMap::from([("save".to_owned(), Traced::Value)])),
+            ),
+            ("title".to_owned(), Traced::Value),
+        ]);
+        let (_, records) = found_with(text, &generous(), &imported);
+        // The first `needle` after `after`, as a range.
+        let after = |after: &str, needle: &str| {
+            let start = text.find(after).expect("the context is in the text") + after.len();
+            let start = start + text[start..].find(needle).expect("the needle follows");
+            (start as u64, (start + needle.len()) as u64)
+        };
+        assert_eq!(
+            records,
+            [
+                (
+                    "sink-value-dynamic",
+                    after("textContent = title\n", "other")
+                ),
+                ("table-written", after("= other\n", "labels.save")),
+            ]
+        );
     }
 
     #[test]
@@ -906,6 +1107,7 @@ mod tests {
             false,
             scoping,
             &intrinsics,
+            &Traces::default(),
             &generous(),
         );
         let (roots, crowded) = roots(&survey, &generous());

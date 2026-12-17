@@ -65,6 +65,14 @@ pub fn elements_written() -> Detail {
     Detail::literal("elements-written")
 }
 
+/// Code in the unit writes a property of a `const` object literal every
+/// property of which is a value traced to explicit authoring, which a sink
+/// takes as localized, by assignment, `delete`, or an update.
+#[must_use]
+pub fn table_written() -> Detail {
+    Detail::literal("table-written")
+}
+
 /// The mapping of an `intentNodes()` call spreads another object.
 #[must_use]
 pub fn element_spread() -> Detail {
@@ -386,6 +394,7 @@ mod tests {
             (intent_nodes_arguments(), "intent-nodes-arguments"),
             (elements_opaque(), "elements-opaque"),
             (elements_written(), "elements-written"),
+            (table_written(), "table-written"),
             (element_spread(), "element-spread"),
             (element_accessor(), "element-accessor"),
             (element_key(), "element-key"),

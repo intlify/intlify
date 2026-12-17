@@ -16,6 +16,7 @@ use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
     Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
+use std::collections::BTreeMap;
 
 use crate::binding::IntrinsicSymbols;
 use crate::detail;
@@ -299,7 +300,10 @@ where
             &parsed,
             text,
             unit.grammar().is_script(),
-            &intrinsics,
+            &dom::Known {
+                intrinsics: &intrinsics,
+                imported: &BTreeMap::new(),
+            },
             limits,
             &mut reporter,
             cancelled,

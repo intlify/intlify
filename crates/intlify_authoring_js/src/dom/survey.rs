@@ -33,6 +33,8 @@ use crate::limits::JsAuthoringLimits;
 use crate::profile::{sink_attribute, sink_property};
 use crate::syntax::{static_literal, static_string, transparent};
 
+use super::traced::Traces;
+
 /// A function-like scope, or the program, by its span.
 pub(super) type Key = (u32, u32);
 
@@ -183,6 +185,7 @@ pub(super) fn survey(
     script: bool,
     scoping: &Scoping,
     intrinsics: &IntrinsicSymbols,
+    traces: &Traces,
     limits: &JsAuthoringLimits,
 ) -> Survey {
     let mut surveyor = Surveyor {
@@ -190,6 +193,7 @@ pub(super) fn survey(
         script,
         scoping,
         intrinsics,
+        traces,
         limits,
         stack: Vec::new(),
         declarations: Vec::new(),
@@ -219,6 +223,9 @@ struct Surveyor<'s> {
     script: bool,
     scoping: &'s Scoping,
     intrinsics: &'s IntrinsicSymbols,
+    /// What the unit's bindings hold, for the values traced to explicit
+    /// authoring.
+    traces: &'s Traces,
     limits: &'s JsAuthoringLimits,
     /// The function-like scopes around the node being read, innermost last.
     stack: Vec<Key>,
@@ -393,7 +400,7 @@ impl Surveyor<'_> {
             });
             return Ok(());
         }
-        if self.is_explicit(expression) {
+        if self.is_explicit(expression) || self.is_traced(expression) {
             return Ok(());
         }
         match transparent(expression) {
@@ -528,8 +535,16 @@ impl Surveyor<'_> {
         self.write(call.span, &member.object, value, false, sink.usage);
     }
 
+    /// Whether `expression` gives a value traced to explicit authoring,
+    /// which was localized, or excluded, where it was authored.
+    fn is_traced(&self, expression: &Expression<'_>) -> bool {
+        self.traces
+            .traced(expression, self.scoping, self.intrinsics)
+    }
+
     /// Record one write of `value` to a sink of `object`, unless the value is
-    /// explicit authoring, which its own recognizer reads.
+    /// explicit authoring, which its own recognizer reads, or written whole
+    /// from a value traced to it.
     fn write(
         &mut self,
         at: Span,
@@ -538,7 +553,7 @@ impl Surveyor<'_> {
         compound: bool,
         usage: &'static str,
     ) {
-        if self.is_explicit(value) {
+        if self.is_explicit(value) || (!compound && self.is_traced(value)) {
             return;
         }
         let Some(receiver) = self.receiver(object) else {
@@ -698,6 +713,7 @@ mod tests {
             grammar.is_script(),
             scoping,
             &intrinsics,
+            &Traces::default(),
             limits,
         );
         let symbol = |name: &str| {
