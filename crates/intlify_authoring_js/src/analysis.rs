@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use crate::binding::IntrinsicSymbols;
 use crate::detail;
-use crate::dom;
+use crate::dom::{self, Traced};
 use crate::explicit;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::metadata;
@@ -162,12 +162,40 @@ pub fn analyze_unit_with_cancellation<C>(
 where
     C: Fn() -> bool + ?Sized,
 {
+    analyze_linked_unit(
+        context,
+        profile,
+        unit,
+        &BTreeMap::new(),
+        limits,
+        workspace,
+        cancelled,
+    )
+}
+
+/// Analyze one admitted unit whose imported names hold what `imported`
+/// says: by local name, the names another unit exports that a value at a
+/// sink is traced through to explicit authoring.
+pub fn analyze_linked_unit<C>(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    imported: &BTreeMap<String, Traced>,
+    limits: &JsAuthoringLimits,
+    workspace: &mut JsAnalysisWorkspace,
+    cancelled: &C,
+) -> Result<UnitAnalysis, ProducerFailure>
+where
+    C: Fn() -> bool + ?Sized,
+{
     let Classified {
         recognized,
         mut reporter,
         work,
         outside_profile,
-    } = match classify(context, profile, unit, limits, workspace, cancelled)? {
+    } = match classify_linked(
+        context, profile, unit, imported, limits, workspace, cancelled,
+    )? {
         Classification::Failed(analysis) => return Ok(analysis),
         Classification::Read(classified) => classified,
     };
@@ -229,10 +257,35 @@ pub(crate) struct Classified {
 /// `intlify_authoring`: parsing, the semantic checks, the explicit forms, the
 /// proven DOM sinks, and the annotations that describe them. No message is
 /// analyzed and no use site is compared yet.
+#[cfg(any(test, feature = "benchmark"))]
 pub(crate) fn classify<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
+    limits: &JsAuthoringLimits,
+    workspace: &mut JsAnalysisWorkspace,
+    cancelled: &C,
+) -> Result<Classification, ProducerFailure>
+where
+    C: Fn() -> bool + ?Sized,
+{
+    classify_linked(
+        context,
+        profile,
+        unit,
+        &BTreeMap::new(),
+        limits,
+        workspace,
+        cancelled,
+    )
+}
+
+/// [`classify`] a unit whose imported names hold what `imported` says.
+pub(crate) fn classify_linked<C>(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    imported: &BTreeMap<String, Traced>,
     limits: &JsAuthoringLimits,
     workspace: &mut JsAnalysisWorkspace,
     cancelled: &C,
@@ -302,7 +355,7 @@ where
             unit.grammar().is_script(),
             &dom::Known {
                 intrinsics: &intrinsics,
-                imported: &BTreeMap::new(),
+                imported,
             },
             limits,
             &mut reporter,

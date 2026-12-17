@@ -47,7 +47,7 @@ use oxc_span::Span;
 
 use self::flow::{Root, Verdict};
 use self::survey::{key, Branch, Candidate, Key, Receiver, Survey, Tracking, Unestablished, Value};
-use self::traced::Traces;
+pub(crate) use self::traced::Traces;
 use crate::binding::IntrinsicSymbols;
 use crate::cooked::{settle, CookFailure, Cooked};
 use crate::detail;

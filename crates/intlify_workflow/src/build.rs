@@ -1105,6 +1105,35 @@ mod tests {
                          export const LIMIT = 99\n";
 
     #[test]
+    fn a_helper_that_formats_in_another_unit_may_write_a_proven_sink() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/labels.ts"),
+            "import { intent } from 'intlify'\nexport function title(): string {\n  return intent('Title')\n}\nexport const labels = { save: intent('Save') }\n",
+        )
+        .unwrap();
+        let page = "import { title, labels } from './labels'\n\
+                    export function show(): void {\n  \
+                    const heading = document.querySelector('#heading')!\n  \
+                    heading.textContent = title()\n  \
+                    heading.title = labels.save\n}\n";
+        fs::write(dir.path().join("src/page.ts"), page).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let lowered = build.transform("src/page.ts", page).unwrap().unwrap();
+        assert!(
+            lowered.contains("heading.textContent = (0, binding.instanceOf(unit).title)()"),
+            "{lowered}"
+        );
+        assert!(lowered.contains("heading.title = (0, binding.instanceOf(unit).labels).save"));
+        // A value the build cannot trace still stops it.
+        let other = page.replace("title()", "String(title)");
+        fs::write(dir.path().join("src/page.ts"), &other).unwrap();
+        let failure = update(&config).unwrap_err().to_string();
+        assert!(failure.contains("sink-value-dynamic"), "{failure}");
+    }
+
+    #[test]
     fn a_need_for_a_localizer_follows_the_imports_between_units() {
         let units = linked(&[
             (
