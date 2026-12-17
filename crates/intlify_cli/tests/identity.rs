@@ -119,13 +119,69 @@ fn the_example_keeps_a_current_registry() {
     // the six texts its state may show, in search.ts its four attribute
     // texts, in members.ts the role's message and the seats, in billing.ts
     // the viewers' message, the price, and the discount, in activity.ts
-    // the update and the due date, in help.ts the sentence with a link, and
-    // in footer.ts the copyright notice; noIntent text is excluded, and an
-    // empty branch is no message.
+    // the update and the due date, in help.ts the sentence with a link and
+    // the reply, and in footer.ts the copyright notice; noIntent text is
+    // excluded, and an empty branch is no message.
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active").len(),
-        26
+        27
     );
+}
+
+/// The help sentences share one mapping at the top level of their unit. A
+/// name it no longer has stops the update and the build at each use, and a
+/// write of one of its properties stops them at the write.
+#[test]
+fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
+    let dir = example_project();
+    let path = dir.path().join("src/help.ts");
+    let source = fs::read_to_string(&path).unwrap();
+    let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+    let blocked = |text: &str| {
+        fs::write(&path, text).unwrap();
+        let update = identity(dir.path(), "update");
+        assert_eq!(update.exit_code, 1, "{}", update.stderr);
+        let build = prepare(&config, &BTreeMap::new()).unwrap_err().to_string();
+        (update.stderr, build)
+    };
+
+    let strong = ",\n  strong: () => document.createElement('strong')\n";
+    assert_eq!(source.matches(strong).count(), 1);
+    let (update, build) = blocked(&source.replacen(strong, "\n", 1));
+    for text in [&update, &build] {
+        assert!(
+            text.contains("the sources have 2 blocking diagnostic(s):"),
+            "{text}"
+        );
+        for site in [
+            "intentNodes(help, elements)",
+            "intentNodes(reply, elements)",
+        ] {
+            assert!(
+                text.contains(&format!("{site}\n    markup-element-missing")),
+                "{text}"
+            );
+        }
+    }
+
+    let render = "export function render(): void {\n";
+    assert_eq!(source.matches(render).count(), 1);
+    let written = source.replacen(
+        render,
+        &format!("elements.link = () => document.createElement('b')\n\n{render}"),
+        1,
+    );
+    let (update, build) = blocked(&written);
+    for text in [&update, &build] {
+        assert!(
+            text.contains("the sources have 1 blocking diagnostic(s):"),
+            "{text}"
+        );
+        assert!(
+            text.contains("  elements.link\n    elements-written"),
+            "{text}"
+        );
+    }
 }
 
 /// A value computed at run time in an attribute is shown as written. The

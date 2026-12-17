@@ -49,10 +49,20 @@ pub fn intent_nodes_arguments() -> Detail {
     Detail::literal("intent-nodes-arguments")
 }
 
-/// The mapping of an `intentNodes()` call is not an object literal.
+/// The mapping of an `intentNodes()` call is neither an object literal nor
+/// a binding a `const` declaration of the unit initializes with one,
+/// directly or through `const` declarations that only rename it.
 #[must_use]
 pub fn elements_opaque() -> Detail {
     Detail::literal("elements-opaque")
+}
+
+/// Code in the unit writes a property of the object an `intentNodes()` call
+/// takes as its mapping from a `const` declaration, by assignment, `delete`,
+/// or an update.
+#[must_use]
+pub fn elements_written() -> Detail {
+    Detail::literal("elements-written")
 }
 
 /// The mapping of an `intentNodes()` call spreads another object.
@@ -375,6 +385,7 @@ mod tests {
             (intent_arguments(), "intent-arguments"),
             (intent_nodes_arguments(), "intent-nodes-arguments"),
             (elements_opaque(), "elements-opaque"),
+            (elements_written(), "elements-written"),
             (element_spread(), "element-spread"),
             (element_accessor(), "element-accessor"),
             (element_key(), "element-key"),

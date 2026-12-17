@@ -99,6 +99,7 @@ const EN = {
   updated: `Updated ${updated('en', 'Asia/Tokyo')}`,
   due: `Due ${due('en')}`,
   help: 'Read the documentation or ask us.',
+  reply: 'We reply within one day.',
   copyright: '© \u20682026\u2069'
 }
 
@@ -125,6 +126,7 @@ const JA = {
   updated: `更新: ${updated('ja', 'Asia/Tokyo')}`,
   due: `期日: ${due('ja', true)}`,
   help: 'ドキュメントを読むか、お問い合わせください。',
+  reply: '1日以内にお返事します。',
   copyright: '© \u20682026\u2069'
 }
 
@@ -151,6 +153,7 @@ const RU = {
   updated: `Обновлено ${updated('ru', 'Asia/Tokyo')}`,
   due: `Срок: ${due('ru')}`,
   help: 'Спросите нас или прочитайте документацию.',
+  reply: 'Мы ответим в течение одного дня.',
   copyright: '© \u20682026\u2069'
 }
 
@@ -571,13 +574,14 @@ describe('the update follows the time zone, and the due date does not', () => {
 })
 
 /**
- * The nodes of the help sentence: each Text node's text, and each element
- * as its tag name and its text.
+ * The nodes of an assembled sentence: each Text node's text, and each
+ * element as its tag name and its text.
  *
+ * @param id - The id of the element that holds the sentence.
  * @returns The nodes, in order.
  */
-function help(): unknown[] {
-  const box = document.getElementById('help')!
+function nodesOf(id: string): unknown[] {
+  const box = document.getElementById(id)!
   return [...box.childNodes].map(node =>
     node.nodeType === Node.TEXT_NODE
       ? node.textContent
@@ -608,11 +612,33 @@ describe('the help sentence places its link and emphasis where each locale puts 
   ])('in $locale', async ({ locale, button, nodes, link }) => {
     await rendered()
     await switchTo(button, locale)
-    await expect.poll(help).toEqual(nodes)
+    await expect.poll(() => nodesOf('help')).toEqual(nodes)
     // The page's own element, with its own attributes, holds the text.
     const anchor = page.getByRole('link', { name: link }).element()
     expect(anchor.getAttribute('href')).toBe('/docs')
     expect(anchor.parentElement).toBe(document.getElementById('help'))
+  })
+})
+
+describe('the reply sentence shares the help sentence’s mapping', () => {
+  // Both sentences take their elements from one `const` at the top level
+  // of the unit; the emphasis moves with each locale's word order.
+  test.each<{ locale: string; button: string; nodes: unknown[] }>([
+    {
+      locale: 'en',
+      button: 'English',
+      nodes: ['We reply within ', { strong: 'one day' }, '.']
+    },
+    { locale: 'ja', button: '日本語', nodes: [{ strong: '1日以内' }, 'にお返事します。'] },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      nodes: ['Мы ответим ', { strong: 'в течение одного дня' }, '.']
+    }
+  ])('in $locale', async ({ locale, button, nodes }) => {
+    await rendered()
+    await switchTo(button, locale)
+    await expect.poll(() => nodesOf('reply')).toEqual(nodes)
   })
 })
 

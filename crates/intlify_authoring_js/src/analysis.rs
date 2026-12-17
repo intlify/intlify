@@ -774,6 +774,94 @@ mod tests {
         assert_eq!(details(&analysis), Vec::<&str>::new());
     }
 
+    /// The range of each record of `analysis`, in `text` after the imports.
+    fn record_ranges(analysis: &UnitAnalysis) -> Vec<(u64, u64)> {
+        analysis
+            .diagnostics()
+            .iter()
+            .map(|record| {
+                let range = record.location().range().expect("a range");
+                (range.start(), range.end())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_mapping_a_const_of_the_unit_holds_is_read_wherever_it_is_declared() {
+        for text in [
+            "const elements = { link }\nintentNodes('{#link}docs{/link}', elements)\n",
+            "function render() { intentNodes('{#link}docs{/link}', elements) }\nconst elements = { link }\n",
+            "function render() {\n  const elements = { link }\n  intentNodes('{#link}docs{/link}', elements)\n}\n",
+            "const shared = { link }\nconst elements = shared\nintentNodes('{#link}docs{/link}', elements)\n",
+        ] {
+            let analysis = assembled(text);
+            assert_eq!(details(&analysis), Vec::<&str>::new(), "{text}");
+            let references = analysis.inspection_facts().references();
+            assert_eq!(references.len(), 1, "{text}");
+            assert_eq!(references[0].output(), ReferenceOutput::Parts, "{text}");
+        }
+    }
+
+    #[test]
+    fn uses_share_a_const_mapping_which_is_read_once() {
+        let analysis = assembled(
+            "const a = mf2`{#link}docs{/link}`\nconst b = mf2`{#strong}soon{/strong}`\nconst elements = { link, strong }\nintentNodes(a, elements)\nintentNodes(b, elements)\n",
+        );
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+        assert_eq!(analysis.inspection_facts().references().len(), 2);
+        // An object that cannot be read is reported once, whichever uses
+        // name it, and serves none of them.
+        let analysis = assembled(
+            "const elements = { ...more }\nintentNodes('{#a}x{/a}', elements)\nintentNodes('{#a}y{/a}', elements)\n",
+        );
+        assert_eq!(details(&analysis), ["element-spread"]);
+        assert!(analysis.inspection_facts().references().is_empty());
+        assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+    }
+
+    #[test]
+    fn a_write_of_a_property_of_a_const_mapping_stops_every_use_of_it() {
+        let text = "const elements = { link }\nelements.link = other\nintentNodes('{#link}docs{/link}', elements)\nintentNodes('{#link}help{/link}', elements)\n";
+        let analysis = assembled(text);
+        assert_eq!(details(&analysis), ["elements-written"]);
+        assert_eq!(
+            record_ranges(&analysis),
+            [at(&[NODES_PRELUDE, text].concat(), "elements.link")]
+        );
+        assert!(analysis.inspection_facts().references().is_empty());
+        assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+        // A const object no use takes as its mapping may be written.
+        let analysis = assembled(
+            "const other = { link }\nother.link = more\nintentNodes('{#link}docs{/link}', { link })\n",
+        );
+        assert_eq!(details(&analysis), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_const_mapping_names_every_markup_as_one_at_the_call_does() {
+        let analysis = assembled("const elements = { link }\nintentNodes('{#b}x{/b}', elements)\n");
+        assert_eq!(details(&analysis), ["markup-element-missing"]);
+        assert!(analysis.inspection_facts().references().is_empty());
+    }
+
+    #[test]
+    fn a_mapping_no_const_object_holds_cannot_be_read() {
+        for text in [
+            "let elements = { link }\nintentNodes('{#link}docs{/link}', elements)\n",
+            "import { elements } from './elements'\nintentNodes('{#link}docs{/link}', elements)\n",
+            "const elements = make()\nintentNodes('{#link}docs{/link}', elements)\n",
+        ] {
+            let analysis = assembled(text);
+            assert_eq!(details(&analysis), ["elements-opaque"], "{text}");
+            assert_eq!(
+                record_ranges(&analysis),
+                [at(&[NODES_PRELUDE, text].concat(), "elements)")]
+                    .map(|(start, end)| (start, end - 1)),
+                "{text}"
+            );
+        }
+    }
+
     #[test]
     fn a_wrong_number_of_arguments_is_reported_where_it_is_written() {
         // An extra argument is reported where it is written, and missing

@@ -19,7 +19,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:14c2b90d4477ba029f712c11901f0753447f7403db7476dbf6f9b008a06c856b"
+      "integrityDigest": "sha256:85bac85a2b7f3bee08037b5d382623245f4b2ea2c08204e80b9f0bfce1e50f7f"
     },
     "update": {
       "kind": "intent-registry-update",
@@ -28,7 +28,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:95d518a1175848a7c1089a94284505df694ca78c996a2ab100d51eedd3df38e8"
+      "integrityDigest": "sha256:95681473ae086390d439692a5dca848088e32f38ef71d480ec722b6b8c4f1df8"
     },
     "entries": [
       {
@@ -202,13 +202,13 @@
               "identity": "web-vanilla-ts"
             },
             "unit": "src.help.ts",
-            "revision": "4551cd30b86f5767",
+            "revision": "0aa3229444d8dcaf",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "834",
-            "utf8Digest": "sha256:4551cd30b86f576783a5a148d79c025138e388bf35f49a74e98caa94112a88c1"
+            "byteLength": "1277",
+            "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
           },
           "range": {
             "start": "156",
@@ -339,6 +339,37 @@
             "end": "1029"
           },
           "role": "ui-literal"
+        }
+      },
+      {
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "8fab8bb580b1936f462c6f0bff17b8df"
+        },
+        "state": "active",
+        "declaration": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.help.ts",
+            "revision": "0aa3229444d8dcaf",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "1277",
+            "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
+          },
+          "range": {
+            "start": "242",
+            "end": "289"
+          },
+          "role": "mf2-declaration"
         }
       },
       {
@@ -839,5 +870,5 @@
       }
     ]
   },
-  "integrityDigest": "sha256:85bac85a2b7f3bee08037b5d382623245f4b2ea2c08204e80b9f0bfce1e50f7f"
+  "integrityDigest": "sha256:ce7c5d03f3fab828fde63d97d8ba27e3f5107ee219fb7d22c064faec9c9718c0"
 }

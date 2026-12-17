@@ -42,6 +42,7 @@ mod dom;
 mod explicit;
 mod grammar;
 mod limits;
+mod mapping;
 mod metadata;
 mod parameters;
 mod parse;
