@@ -10,10 +10,15 @@
  * It loads the generated module of that locale only, the first time a
  * Localizer binds it; a later Localizer for the same locale reuses the
  * module, so changing back to a locale loads nothing. A load that fails is
- * not kept, so a later call loads again. Formatting never loads anything. A
- * Localizer instantiates a module that the Intlify build integration
- * lowered, giving it a binding whose `format` checks each call's values
- * before it formats.
+ * not kept, so a later call loads again. Formatting never loads anything.
+ *
+ * A Localizer instantiates a module that the Intlify build integration
+ * lowered: it keeps one instance for each module, calls the module's
+ * factory as a plain function with a binding whose `format` checks each
+ * call's values before it formats, and gives the instance every export of
+ * the module, those the factory returns and the module's own. A lowered
+ * module reads a name it imports from another unit from that unit's
+ * instance for the same Localizer, through the binding.
  *
  * A value a message cannot take, such as `undefined` for a name the call
  * gives, fails the expressions that read it. A Localizer either throws the
@@ -33,7 +38,7 @@ import type { LocaleModule } from 'virtual:intlify/locales'
 export { IntlifyError, MessageError, slotValues } from './binding.ts'
 export type { MessageErrorType, ParameterKind } from './binding.ts'
 
-const { freeze, hasOwn, keys } = Object
+const { defineProperties, defineProperty, freeze, getOwnPropertyDescriptors, hasOwn, keys } = Object
 const { apply } = Reflect
 const DateTimeFormat = Intl.DateTimeFormat
 // Applied with `Reflect.apply`, never through the format.
@@ -80,17 +85,24 @@ export interface Localizer {
   /** The time zone instants are shown in, unless a message names one. */
   readonly timeZone: string
   /**
-   * Instantiate an application module that the Intlify build integration
-   * lowered.
+   * The instance of an application module for this Localizer: made the
+   * first time, and the same one after that.
    *
    * @param application - The module's namespace, as `import * as app from './app'` gives it.
-   * @returns The module's exports, bound to this Localizer's locale.
+   * @returns Every export of the module, those that need a Localizer bound to this Localizer's locale.
    */
   instantiate<T extends object>(application: T): T
 }
 
-type LoweredModule<T> = {
-  readonly createApplication: (binding: Binding) => T
+/** The name a lowered module exports its factory by. */
+const FACTORY = 'createApplication'
+
+/**
+ * What a lowered module's factory receives: the formatting binding, and the
+ * instance of another unit's module for the same Localizer.
+ */
+type ApplicationBinding = Binding & {
+  readonly instanceOf: (namespace: object) => object
 }
 
 // The load of each locale's module, once a Localizer asked for it. A load
@@ -114,20 +126,59 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
   }
   const module = await load(options.locale)
   const timeZone = timeZoneOf(options.timeZone)
-  const binding = bindingFor(module, { errors, onError }, timeZone)
+  // Each module's instance for this Localizer.
+  const instances = new WeakMap<object, object>()
+  const instanceOf = (namespace: object): object => {
+    let instance = instances.get(namespace)
+    if (instance === undefined) {
+      instance = {}
+      // Kept before the factory runs, so that a module whose imports lead
+      // back here finds this instance rather than making another.
+      instances.set(namespace, instance)
+      fill(instance, namespace, binding)
+    }
+    return instance
+  }
+  const binding: ApplicationBinding = freeze({
+    ...bindingFor(module, { errors, onError }, timeZone),
+    instanceOf
+  })
   return freeze({
     locale: module.locale,
     timeZone,
     instantiate<T extends object>(application: T): T {
-      const lowered = application as unknown as Partial<LoweredModule<T>>
-      if (typeof lowered.createApplication !== 'function') {
+      if (typeof application !== 'object' || application === null) {
         throw new IntlifyError(
-          'the module was not lowered by the Intlify build integration; add intlify() from intlify/vite to the Vite plugins'
+          "instantiate takes a module's namespace, as `import * as app from './app'` gives it"
         )
       }
-      return lowered.createApplication(binding)
+      return instanceOf(application) as T
     }
   })
+}
+
+/**
+ * Give `instance` every export of the module `namespace`: the module's own,
+ * read as the module holds them now, and those its factory returns for
+ * `binding`. The factory is called as a plain function, so `this` in it is
+ * `undefined`, as at a module's top level.
+ *
+ * @param instance - The instance to fill.
+ * @param namespace - The module's namespace.
+ * @param binding - What the factory receives.
+ */
+function fill(instance: object, namespace: object, binding: ApplicationBinding): void {
+  const exports = namespace as Readonly<Record<string, unknown>>
+  for (const key of keys(namespace)) {
+    if (key !== FACTORY) {
+      defineProperty(instance, key, { enumerable: true, get: () => exports[key] })
+    }
+  }
+  const factory = exports[FACTORY]
+  if (typeof factory === 'function') {
+    defineProperties(instance, getOwnPropertyDescriptors(apply(factory, undefined, [binding])))
+  }
+  freeze(instance)
 }
 
 /**

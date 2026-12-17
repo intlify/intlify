@@ -283,11 +283,14 @@ fn parse<'a>(
     Ok(parsed.program)
 }
 
-/// Whether `arrow` reads `this` or `arguments` where it takes them from the
-/// code around it: anywhere but inside a function in it that is not an
-/// arrow, which has its own. A class's fields and static blocks count as
-/// reading them, which can only refuse more.
-fn reads_context(arrow: &ArrowFunctionExpression<'_>) -> bool {
+/// Whether `arrow` reads `arguments` where it takes it from the code around
+/// it: anywhere but inside a function in it that is not an arrow, which has
+/// its own. Inside the factory it would read the factory's arguments, where
+/// the module's top level has none. `this` reads the same once moved, since
+/// the factory is called as a plain function and `this` is `undefined` at a
+/// module's top level too. A class's fields and static blocks count as
+/// reading it, which can only refuse more.
+fn reads_arguments(arrow: &ArrowFunctionExpression<'_>) -> bool {
     let mut context = Context::default();
     context.visit_arrow_function_expression(arrow);
     context.reads
@@ -304,7 +307,6 @@ impl<'a> Visit<'a> for Context {
     fn enter_node(&mut self, kind: AstKind<'a>) {
         match kind {
             AstKind::Function(_) => self.depth += 1,
-            AstKind::ThisExpression(_) => self.reads |= self.depth == 0,
             AstKind::IdentifierReference(identifier) if identifier.name == "arguments" => {
                 self.reads |= self.depth == 0;
             }
@@ -1734,11 +1736,11 @@ mod tests {
     }
 
     #[test]
-    fn a_top_level_arrow_that_formats_and_reads_the_modules_this_or_arguments_is_refused() {
+    fn a_top_level_arrow_that_formats_and_reads_the_modules_arguments_is_refused() {
         for source in [
-            "const label = () => this.prefix + intent('Hi')\n",
             "const label = () => arguments[0] + intent('Hi')\n",
-            "const labels = { hi: () => [function () {}, this, intent('Hi')] }\n",
+            "const labels = { hi: () => [function () {}, arguments, intent('Hi')] }\n",
+            "const label = () => class { static x = arguments; y = intent('Hi') }\n",
         ] {
             let failure = lower_linked(source, &[]).unwrap_err();
             assert!(
@@ -1748,10 +1750,12 @@ mod tests {
                 "{source}: {failure}"
             );
         }
-        // A function that is not an arrow has its own `this` and
+        // `this` reads `undefined` at the top level and in the factory
+        // alike, and a function that is not an arrow has its own
         // `arguments`, wherever it is.
         for source in [
-            "const label = function () { return this.prefix + intent('Hi') }\n",
+            "const label = () => this?.prefix + intent('Hi')\n",
+            "const label = function () { return arguments[0] + intent('Hi') }\n",
             "const label = () => function () { return arguments[0] + intent('Hi') }\n",
         ] {
             assert!(lower_linked(source, &[]).is_ok(), "{source}");

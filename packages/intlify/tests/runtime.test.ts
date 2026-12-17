@@ -103,9 +103,17 @@ describe('createLocalizer', () => {
     await expect(createLocalizer({ locale: 'fr' })).rejects.toThrow(IntlifyError)
   })
 
-  test('refuses a module the build integration did not lower', async () => {
+  test('gives a module without a factory its own exports', async () => {
     const en = await createLocalizer({ locale: 'en' })
-    expect(() => en.instantiate({ render() {} })).toThrow('was not lowered')
+    const helpers = { LIMIT: 99, clamp: (n: number) => Math.min(n, 99) }
+    const instance = en.instantiate(helpers)
+    expect(instance.LIMIT).toBe(99)
+    expect(instance.clamp(120)).toBe(99)
+  })
+
+  test('refuses what is not a module namespace', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    expect(() => en.instantiate(undefined as never)).toThrow(IntlifyError)
   })
 
   test("refuses another localizer's handles", async () => {
@@ -134,20 +142,30 @@ const zoned = {
     format: (handle: object, use: number, parameters?: unknown) => string
     handles: readonly object[]
   }) {
-    return binding.format(binding.handles[2], 2)
+    return { zone: binding.format(binding.handles[2], 2) }
   }
+}
+
+/**
+ * The time zone `zoned` formats for a Localizer.
+ *
+ * @param localizer - The Localizer.
+ * @returns The time zone.
+ */
+function zoneOf(localizer: { instantiate<T extends object>(application: T): T }): string {
+  return (localizer.instantiate(zoned as never) as { zone: string }).zone
 }
 
 describe('createLocalizer, its time zone', () => {
   test('binds the time zone it is given, as Intl writes it', async () => {
     const en = await createLocalizer({ locale: 'en', timeZone: 'asia/tokyo' })
     expect(en.timeZone).toBe('Asia/Tokyo')
-    expect(en.instantiate(zoned as never)).toBe('Asia/Tokyo')
+    expect(zoneOf(en)).toBe('Asia/Tokyo')
   })
 
   test('binds an offset', async () => {
     const en = await createLocalizer({ locale: 'en', timeZone: '+09:00' })
-    expect(en.instantiate(zoned as never)).toBe('+09:00')
+    expect(zoneOf(en)).toBe('+09:00')
   })
 
   test("binds the executing environment's time zone without one", async () => {
@@ -158,10 +176,7 @@ describe('createLocalizer, its time zone', () => {
   test('keeps two localizers of one locale in their own time zones', async () => {
     const tokyo = await createLocalizer({ locale: 'en', timeZone: 'Asia/Tokyo' })
     const paris = await createLocalizer({ locale: 'en', timeZone: 'Europe/Paris' })
-    expect([tokyo.instantiate(zoned as never), paris.instantiate(zoned as never)]).toEqual([
-      'Asia/Tokyo',
-      'Europe/Paris'
-    ])
+    expect([zoneOf(tokyo), zoneOf(paris)]).toEqual(['Asia/Tokyo', 'Europe/Paris'])
   })
 
   test('refuses a time zone Intl does not accept, and one that is not a string', async () => {
@@ -256,9 +271,9 @@ describe('createLocalizer, when a value fails', () => {
         createApplication: (binding: {
           format: (handle: object, use: number, parameters?: unknown) => string
           handles: readonly object[]
-        }) => binding.format(binding.handles[0], 16, { name: undefined })
-      } as never)
-      expect(app).toBe('Hi ⁨{$name}⁩')
+        }) => ({ text: binding.format(binding.handles[0], 16, { name: undefined }) })
+      } as never) as { text: string }
+      expect(app.text).toBe('Hi ⁨{$name}⁩')
       expect(onError).toHaveBeenCalledOnce()
       // An application's choice still wins.
       const strict = await built.createLocalizer({ locale: 'en', errors: 'throw' })
@@ -283,5 +298,101 @@ describe('createLocalizer, when a value fails', () => {
     await expect(createLocalizer({ locale: 'en', onError: 'log' as never })).rejects.toThrow(
       new IntlifyError('onError is not a function')
     )
+  })
+})
+
+describe('createLocalizer, instances', () => {
+  test('keeps one instance for each module and Localizer', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const ja = await createLocalizer({ locale: 'ja' })
+    let made = 0
+    const module = {
+      createApplication(binding: {
+        format: (handle: object, use: number) => string
+        handles: readonly object[]
+      }) {
+        made += 1
+        return { save: () => binding.format(binding.handles[0], 0) }
+      }
+    }
+    const first = en.instantiate(module as never) as { save(): string }
+    expect(en.instantiate(module as never)).toBe(first)
+    const other = ja.instantiate(module as never) as { save(): string }
+    expect(other).not.toBe(first)
+    expect([first.save(), other.save()]).toEqual(['Save', '保存'])
+    expect(made).toBe(2)
+  })
+
+  test('calls the factory as a plain function', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const receivers: unknown[] = []
+    en.instantiate({
+      createApplication(this: unknown) {
+        receivers.push(this)
+        return {}
+      }
+    } as never)
+    expect(receivers).toEqual([undefined])
+  })
+
+  test("gives an instance the module's own exports beside those its factory returns", async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const module = {
+      LIMIT: 99,
+      createApplication(binding: {
+        format: (handle: object, use: number) => string
+        handles: readonly object[]
+      }) {
+        return {
+          save: () => binding.format(binding.handles[0], 0),
+          get later() {
+            return 'read when asked'
+          }
+        }
+      }
+    }
+    const instance = en.instantiate(module as never) as Record<string, unknown>
+    expect(Object.keys(instance).toSorted()).toEqual(['LIMIT', 'later', 'save'])
+    expect(instance.LIMIT).toBe(99)
+    expect(instance.later).toBe('read when asked')
+    expect(Object.isFrozen(instance)).toBe(true)
+  })
+
+  test("reads another module's instance for the same Localizer through the binding", async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const ja = await createLocalizer({ locale: 'ja' })
+    type Binding = {
+      format: (handle: object, use: number) => string
+      handles: readonly object[]
+      instanceOf: (namespace: object) => Record<string, () => string>
+    }
+    const inbox = {
+      createApplication(binding: Binding) {
+        return { save: () => binding.format(binding.handles[0], 0) }
+      }
+    }
+    const app = {
+      createApplication(binding: Binding) {
+        return { render: () => binding.instanceOf(inbox).save() }
+      }
+    }
+    const enApp = en.instantiate(app as never) as { render(): string }
+    const jaApp = ja.instantiate(app as never) as { render(): string }
+    expect([enApp.render(), jaApp.render()]).toEqual(['Save', '保存'])
+    expect(en.instantiate(inbox as never)).not.toBe(ja.instantiate(inbox as never))
+  })
+
+  test('finds the instance being made when modules lead back to each other', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    type Binding = { instanceOf: (namespace: object) => object }
+    const a: Record<string, unknown> = {}
+    const b = {
+      createApplication(binding: Binding) {
+        return { a: binding.instanceOf(a) }
+      }
+    }
+    a.createApplication = (binding: Binding) => ({ b: binding.instanceOf(b) })
+    const instance = en.instantiate(a as never) as { b: { a: unknown } }
+    expect(instance.b.a).toBe(instance)
   })
 })

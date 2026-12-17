@@ -10,7 +10,7 @@
 //! class whose `extends` names a binding declared before it and that has no
 //! static block, computed key, or decorator, and only such values as static
 //! fields; or a `const` whose value is a function expression, an arrow
-//! function that reads neither `this` nor `arguments`, an `mf2` tag, a
+//! function that does not read `arguments`, an `mf2` tag, a
 //! literal, a name imported or declared before it, an `intent()` without a
 //! parameter object, or an object or array literal of these. Everything else
 //! stays where it is written and is evaluated once, with the module; a
@@ -40,7 +40,7 @@ use oxc_span::{GetSpan, Span};
 
 use super::edit::{Edit, Part};
 use super::map::{Export, ImportBinding, Links, StatementKind, UnitMap, DEFAULT};
-use super::{failure, reads_context, unwrapped, Calls, LoweringFailure, Names, Site};
+use super::{failure, reads_arguments, unwrapped, Calls, LoweringFailure, Names, Site};
 
 /// The name the lowered module exports its factory by.
 pub(super) const FACTORY: &str = "createApplication";
@@ -419,7 +419,7 @@ impl Splitter<'_, '_, '_> {
         let refused = || {
             failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that read neither `this` nor `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, and objects and arrays of these: move anything else into a function",
+                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, and objects and arrays of these: move anything else into a function",
             )
         };
         match unwrapped(value) {
@@ -431,7 +431,7 @@ impl Splitter<'_, '_, '_> {
             | Expression::NullLiteral(_)
             | Expression::RegExpLiteral(_) => Ok(()),
             Expression::TemplateLiteral(template) if template.expressions.is_empty() => Ok(()),
-            Expression::ArrowFunctionExpression(arrow) if !reads_context(arrow) => Ok(()),
+            Expression::ArrowFunctionExpression(arrow) if !reads_arguments(arrow) => Ok(()),
             Expression::TaggedTemplateExpression(tag)
                 if self.is_site(tag.span, |site| matches!(site, Site::Mf2Declaration { .. })) =>
             {
