@@ -8,11 +8,14 @@
 //! `const` declarations of the mappings its assembling uses name, directly or
 //! through declarations anywhere in the module that rename them, type
 //! declarations and one exported `render` function. A mapping at the top level
-//! holds only function expressions, arrow functions and identifiers that
-//! top-level declarations before it bind, or renames such a mapping declared
-//! before it, so evaluating it has no effect: it reads no global, which could
-//! be an accessor or be missing. Each recognized site
-//! is replaced in place: a UI literal and an inline `intent()` call become a
+//! holds only function expressions, arrow functions that read neither `this`
+//! nor `arguments`, and identifiers that top-level declarations before it
+//! bind, or renames such a mapping declared before it, so evaluating it has
+//! no effect and moving it changes nothing: it reads no global, which could be
+//! an accessor or be missing, and none of its arrows takes `this` or
+//! `arguments` from the module, which the factory would replace with its own.
+//! Each recognized site is replaced in place: a UI literal and an inline
+//! `intent()` call become a
 //! call of the binding's `format` with the message's handle and the use's
 //! number, `intent(local, ...)` keeps the read of its local declaration, an
 //! `mf2` tag becomes the handle, and `noIntent(value, reason)` becomes the
@@ -30,10 +33,11 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, CallExpression, Declaration, Expression, ImportDeclaration,
-    ImportDeclarationSpecifier, ObjectPropertyKind, Program, PropertyKind, Statement,
-    VariableDeclarationKind, VariableDeclarator,
+    ArrowFunctionExpression, BindingPattern, CallExpression, Declaration, Expression,
+    ImportDeclaration, ImportDeclarationSpecifier, ObjectPropertyKind, Program, PropertyKind,
+    Statement, VariableDeclarationKind, VariableDeclarator,
 };
+use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
@@ -364,8 +368,11 @@ impl Constants {
                             && !property.method
                             && !property.computed
                             && match unwrapped(&property.value) {
-                                Expression::FunctionExpression(_)
-                                | Expression::ArrowFunctionExpression(_) => true,
+                                Expression::FunctionExpression(_) => true,
+                                // An arrow takes `this` and `arguments` from
+                                // where it is written: from the module, and
+                                // from the factory once moved into it.
+                                Expression::ArrowFunctionExpression(arrow) => !reads_context(arrow),
                                 // A name the module does not bind is a
                                 // global, whose read could run a getter or
                                 // throw, and one bound later is not yet
@@ -387,8 +394,44 @@ impl Constants {
         } else {
             Err(failure(
                 start,
-                "a mapping at the top level may hold only function expressions, arrow functions and identifiers of top-level declarations before it, or rename a mapping declared before it",
+                "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it",
             ))
+        }
+    }
+}
+
+/// Whether `arrow` reads `this` or `arguments` where it takes them from the
+/// code around it: anywhere but inside a function in it that is not an
+/// arrow, which has its own. A class's fields and static blocks count as
+/// reading them, which can only refuse more.
+fn reads_context(arrow: &ArrowFunctionExpression<'_>) -> bool {
+    let mut context = Context::default();
+    context.visit_arrow_function_expression(arrow);
+    context.reads
+}
+
+#[derive(Default)]
+struct Context {
+    /// How many functions that are not arrows enclose the node visited.
+    depth: usize,
+    reads: bool,
+}
+
+impl<'a> Visit<'a> for Context {
+    fn enter_node(&mut self, kind: AstKind<'a>) {
+        match kind {
+            AstKind::Function(_) => self.depth += 1,
+            AstKind::ThisExpression(_) => self.reads |= self.depth == 0,
+            AstKind::IdentifierReference(identifier) if identifier.name == "arguments" => {
+                self.reads |= self.depth == 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn leave_node(&mut self, kind: AstKind<'a>) {
+        if matches!(kind, AstKind::Function(_)) {
+            self.depth -= 1;
         }
     }
 }
@@ -1382,7 +1425,7 @@ mod tests {
 
     #[test]
     fn a_mapping_at_the_top_level_that_evaluation_could_observe_is_refused() {
-        let reason = "a mapping at the top level may hold only function expressions, arrow functions and identifiers of top-level declarations before it, or rename a mapping declared before it";
+        let reason = "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it";
         for mapping in [
             "const elements = { link: make() }\n",
             "const elements = { link: document.createElement }\n",
@@ -1465,6 +1508,45 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.contains("const elements = { link: () => document.createElement('a') }\n"));
+    }
+
+    #[test]
+    fn a_top_level_arrow_that_reads_the_modules_this_or_arguments_is_refused() {
+        let reason = "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it";
+        for mapping in [
+            "const elements = { link: () => this.a }\n",
+            "const elements = { link: (x = this) => x }\n",
+            "const elements = { link: () => arguments[0] }\n",
+            "const elements = { link: () => () => this }\n",
+            // Read after a function that has its own, or before one that
+            // reads its own.
+            "const elements = { link: () => [function () {}, this] }\n",
+            "const elements = { link: () => [this, function () { return this }] }\n",
+            "const elements = { link: () => [arguments, function () { return arguments }] }\n",
+            // A computed key is evaluated where the class is written.
+            "const elements = { link: () => class { [this.key]() {} } }\n",
+        ] {
+            let source = shared(mapping);
+            let failure = lower_module(
+                &source,
+                SourceType::ts(),
+                &["intlify", "intlify/dom"],
+                &shared_sites(&source),
+            )
+            .unwrap_err();
+            assert_eq!(failure.reason, reason, "{mapping}");
+            assert_eq!(failure.at, range(&source, "elements = ").start, "{mapping}");
+        }
+        // A function that is not an arrow has its own `this` and
+        // `arguments`, wherever it is.
+        for mapping in [
+            "const elements = { link: function () { return this } }\n",
+            "const elements = { link: () => function () { return arguments } }\n",
+            "const elements = { link: () => ({ make() { return this } }) }\n",
+            "const elements = { link: () => class { make() { return this } } }\n",
+        ] {
+            assert!(lower_shared(mapping).is_ok(), "{mapping}");
+        }
     }
 
     /// A module whose top level holds the object `shared`, and whose `render`
