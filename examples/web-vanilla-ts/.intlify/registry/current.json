@@ -79,13 +79,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.inbox.ts",
-      "revision": "b17526d75073c5f3",
+      "revision": "0d66ecb41a3d79ee",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "961",
-      "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+      "byteLength": "1552",
+      "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
     },
     {
       "owner": {
@@ -93,13 +93,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.main.ts",
-      "revision": "eb4e7ea35bedf4ad",
+      "revision": "752647cc1d0e4d86",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "4167",
-      "utf8Digest": "sha256:eb4e7ea35bedf4ade6f3f7344634688a07c13613c0c30cd02ad3518df464be5c"
+      "byteLength": "4204",
+      "utf8Digest": "sha256:752647cc1d0e4d86d233f1bf1401ba76b18dd21e125353aaefbc80c8e5493d59"
     },
     {
       "owner": {
@@ -114,6 +114,20 @@
       },
       "byteLength": "971",
       "utf8Digest": "sha256:0da46609947c454db1dd5a01aa1e93e9d1a75249e6cd0a40a7f4790586d3eec7"
+    },
+    {
+      "owner": {
+        "kind": "application",
+        "identity": "web-vanilla-ts"
+      },
+      "unit": "src.page.ts",
+      "revision": "25394dd06f853bae",
+      "grammar": {
+        "identity": "intlify-grammar-ts-module",
+        "revision": "0"
+      },
+      "byteLength": "1879",
+      "utf8Digest": "sha256:25394dd06f853baecc1dc568a35242f30f44d846629aac161e529cf477dcec57"
     },
     {
       "owner": {
@@ -135,13 +149,13 @@
         "identity": "web-vanilla-ts"
       },
       "unit": "src.status.ts",
-      "revision": "9d3cf1d7547daf3a",
+      "revision": "76c8689c74f76efa",
       "grammar": {
         "identity": "intlify-grammar-ts-module",
         "revision": "0"
       },
-      "byteLength": "1229",
-      "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+      "byteLength": "1358",
+      "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
     }
   ]
 }

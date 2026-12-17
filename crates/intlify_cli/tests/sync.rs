@@ -253,12 +253,14 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
     let dir = example_project();
     let path = dir.path().join("src/inbox.ts");
     let text = fs::read_to_string(&path).unwrap();
+    let count = "  inbox.textContent = countLabel(count)\n";
+    assert!(text.contains(count));
     fs::write(
         &path,
         text.replacen(
-            "  inbox.textContent = intent(inboxCount, { count })\n",
-            concat!(
-                "  inbox.textContent = intent(inboxCount, { count })\n",
+            count,
+            &format!(
+                "{count}{}{}",
                 "  inbox.title = intent('{$count :number} unread', { count })\n",
                 "  usage.title = intent('Used by {$name}', { name: 'Ada' })\n",
             ),
@@ -408,7 +410,7 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
     assert!(
         update
             .stderr
-            .contains("src/status.ts:33:32  detail\n    sink-value-dynamic"),
+            .contains("src/status.ts:36:32  detail\n    sink-value-dynamic"),
         "{}",
         update.stderr
     );
