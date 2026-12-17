@@ -986,7 +986,7 @@ impl Build {
         {
             return Ok(None);
         }
-        lower_module(code, source_type, &modules, &unit.sites)
+        lower_module(code, source_type, &modules, &unit.sites, &unit.links)
             .map(Some)
             .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
     }

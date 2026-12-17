@@ -22,9 +22,10 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Statement,
+    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Program,
+    Statement,
 };
-use oxc_semantic::SemanticBuilder;
+use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType};
 
 use super::{parse, unwrapped, LoweringFailure, Site};
@@ -158,6 +159,12 @@ impl UnitMap {
     ) -> Result<Self, LoweringFailure> {
         let allocator = Allocator::default();
         let program = parse(&allocator, source, source_type)?;
+        let semantic = semantic(&program);
+        Ok(Self::read(&program, &semantic, sites))
+    }
+
+    /// Read the top level of `program`, whose recognized sites are `sites`.
+    pub(super) fn read(program: &Program<'_>, semantic: &Semantic<'_>, sites: &[Site]) -> Self {
         let mut map = Self::default();
         // Whether each statement exports every name it declares.
         let mut exported = Vec::with_capacity(program.body.len());
@@ -174,11 +181,6 @@ impl UnitMap {
                 site: false,
             });
         }
-        // The node store finds the place of each reference.
-        let semantic = SemanticBuilder::new()
-            .with_build_nodes(true)
-            .build(&program)
-            .semantic;
         let scoping = semantic.scoping();
         let nodes = semantic.nodes();
         for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
@@ -221,7 +223,7 @@ impl UnitMap {
                 map.statements[index].site = true;
             }
         }
-        Ok(map)
+        map
     }
 
     /// Which statements need a Localizer, given the names of the unit's
@@ -281,7 +283,7 @@ impl UnitMap {
     }
 
     /// The index of the statement whose range holds `at`.
-    fn containing(&self, at: usize) -> Option<usize> {
+    pub(super) fn containing(&self, at: usize) -> Option<usize> {
         let index = self
             .statements
             .partition_point(|statement| statement.range.start <= at)
@@ -416,6 +418,15 @@ impl UnitMap {
             },
         }
     }
+}
+
+/// The semantic analysis of `program`, with the node store that finds the
+/// place of each reference.
+pub(super) fn semantic<'a>(program: &'a Program<'a>) -> Semantic<'a> {
+    SemanticBuilder::new()
+        .with_build_nodes(true)
+        .build(program)
+        .semantic
 }
 
 /// What lowering a unit needs to know of the units it imports from.

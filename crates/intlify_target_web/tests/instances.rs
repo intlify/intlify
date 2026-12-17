@@ -1,0 +1,253 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! Lowered units that import each other, run in Node from two Localizers:
+//! what needs no Localizer is evaluated once, with its module, each
+//! Localizer has instances of its own, a name read from another unit comes
+//! from that unit's instance for the same Localizer, units whose imports
+//! form a cycle work, and a top-level table of messages is formatted once
+//! for each instance.
+//!
+//! The harness stands in for the runtime: a Localizer keeps one instance for
+//! each module, calls the factory as a plain function, and gives the
+//! instance every export of the module.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::process::Command;
+
+use intlify_target_web::{lower_module, Links, Site};
+use oxc_span::SourceType;
+use serde_json::{json, Value};
+
+/// The sites of `source`: each `mf2` tag and each `intent()` call that the
+/// needles spell, with handles and uses in the order given.
+fn sites(source: &str, tags: &[&str], intents: &[&str], uses: &[&str]) -> Vec<Site> {
+    let at = |needle: &str| {
+        let start = source
+            .find(needle)
+            .unwrap_or_else(|| panic!("{needle} is in the source"));
+        start..start + needle.len()
+    };
+    let mut found = Vec::new();
+    for (handle, tag) in tags.iter().enumerate() {
+        found.push(Site::Mf2Declaration {
+            range: at(tag),
+            handle,
+        });
+    }
+    for (index, call) in intents.iter().enumerate() {
+        found.push(Site::InlineIntent {
+            call: at(call),
+            handle: 10 + index,
+            use_index: index,
+            assembles: false,
+        });
+    }
+    for (index, call) in uses.iter().enumerate() {
+        found.push(Site::DeclarationUse {
+            call: at(call),
+            use_index: 20 + index,
+            assembles: false,
+        });
+    }
+    found
+}
+
+fn links(entries: &[(&str, &[&str])]) -> Links {
+    Links {
+        needing: entries
+            .iter()
+            .map(|(specifier, names)| {
+                (
+                    (*specifier).to_owned(),
+                    names
+                        .iter()
+                        .map(|name| (*name).to_owned())
+                        .collect::<BTreeSet<_>>(),
+                )
+            })
+            .collect::<BTreeMap<_, _>>(),
+    }
+}
+
+fn lowered(source: &str, sites: &[Site], links: &Links) -> String {
+    lower_module(source, SourceType::mjs(), &["intlify"], sites, links)
+        .unwrap_or_else(|failure| panic!("{failure}\n{source}"))
+}
+
+/// Run `script` beside `modules`, each written as `name.mjs`, and read what
+/// it prints as JSON.
+fn run(modules: &[(&str, String)], script: &str) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, module) in modules {
+        fs::write(dir.path().join(format!("{name}.mjs")), module).unwrap();
+    }
+    fs::write(dir.path().join("run.mjs"), script).unwrap();
+    let output = Command::new("node")
+        .arg("run.mjs")
+        .current_dir(dir.path())
+        .output()
+        .expect("node runs the lowered modules");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// What stands in for the runtime: a Localizer named `name` that formats a
+/// call as its name, the message's handle, the use, and the parameters.
+const HARNESS: &str = r"
+function localizer(name) {
+  const instances = new Map()
+  const handles = Array.from({ length: 32 }, (_, n) => Object.freeze({ n }))
+  const binding = {
+    format: (handle, use, parameters) =>
+      `${name}:${handle.n}:${use}${parameters === undefined ? '' : ':' + JSON.stringify(parameters)}`,
+    handles,
+    instanceOf: namespace => instantiate(namespace),
+  }
+  function instantiate(namespace) {
+    let instance = instances.get(namespace)
+    if (instance === undefined) {
+      instance = {}
+      instances.set(namespace, instance)
+      for (const key of Object.keys(namespace)) {
+        if (key !== 'createApplication') {
+          Object.defineProperty(instance, key, { get: () => namespace[key], enumerable: true })
+        }
+      }
+      if (typeof namespace.createApplication === 'function') {
+        const factory = namespace.createApplication
+        Object.defineProperties(instance, Object.getOwnPropertyDescriptors(factory(binding)))
+      }
+    }
+    return instance
+  }
+  return { instantiate }
+}
+";
+
+#[test]
+fn two_localizers_share_the_module_code_and_keep_their_own_instances() {
+    let inbox = "import { intent, mf2 } from 'intlify'\n\
+                 globalThis.evaluated = (globalThis.evaluated ?? 0) + 1\n\
+                 const LIMIT = 99\n\
+                 function clamp(n) { return Math.min(n, LIMIT) }\n\
+                 const unread = mf2`{$n} unread`\n\
+                 export function unreadLabel(n) { return intent(unread, { n: clamp(n) }) }\n\
+                 export { LIMIT }\n";
+    let inbox_sites = sites(
+        inbox,
+        &["mf2`{$n} unread`"],
+        &[],
+        &["intent(unread, { n: clamp(n) })"],
+    );
+    let app = "import { intent } from 'intlify'\n\
+               import { unreadLabel, LIMIT } from './inbox.mjs'\n\
+               export class App { render(n) { return [unreadLabel(n), LIMIT] } }\n\
+               export const labels = { save: intent('Save') }\n";
+    let app_sites = sites(app, &[], &["intent('Save')"], &[]);
+    let modules = [
+        ("inbox", lowered(inbox, &inbox_sites, &Links::default())),
+        (
+            "app",
+            lowered(
+                app,
+                &app_sites,
+                &links(&[("./inbox.mjs", &["unreadLabel"])]),
+            ),
+        ),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as app from './app.mjs'
+import * as inbox from './inbox.mjs'
+const en = localizer('en')
+const ja = localizer('ja')
+const enApp = en.instantiate(app)
+const jaApp = ja.instantiate(app)
+console.log(JSON.stringify({{
+  en: new enApp.App().render(120),
+  ja: new jaApp.App().render(3),
+  labels: [enApp.labels.save, jaApp.labels.save],
+  same: en.instantiate(app) === enApp,
+  apart: enApp.App === jaApp.App,
+  shared: en.instantiate(inbox).LIMIT,
+  evaluated: globalThis.evaluated,
+}}))
+"
+    );
+    assert_eq!(
+        run(&modules, &script),
+        json!({
+            "en": ["en:0:20:{\"n\":99}", 99],
+            "ja": ["ja:0:20:{\"n\":3}", 99],
+            "labels": ["en:10:0", "ja:10:0"],
+            "same": true,
+            "apart": false,
+            "shared": 99,
+            "evaluated": 1,
+        })
+    );
+}
+
+#[test]
+fn units_whose_imports_form_a_cycle_read_each_other_when_they_run() {
+    let a = "import { intent } from 'intlify'\n\
+             import { b } from './b.mjs'\n\
+             export function a(n) { return n === 0 ? intent('A') : b(n - 1) }\n";
+    let b = "import { a } from './a.mjs'\n\
+             export function b(n) { return a(n) }\n";
+    let modules = [
+        (
+            "a",
+            lowered(
+                a,
+                &sites(a, &[], &["intent('A')"], &[]),
+                &links(&[("./b.mjs", &["b"])]),
+            ),
+        ),
+        ("b", lowered(b, &[], &links(&[("./a.mjs", &["a"])]))),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as a from './a.mjs'
+const en = localizer('en')
+console.log(JSON.stringify(en.instantiate(a).a(3)))
+"
+    );
+    assert_eq!(run(&modules, &script), json!("en:10:0"));
+}
+
+#[test]
+fn a_re_export_passes_the_instance_on() {
+    let inbox =
+        "import { intent } from 'intlify'\nexport function label() { return intent('Hi') }\n";
+    let index = "export { label as shown } from './inbox.mjs'\nexport * from './inbox.mjs'\n";
+    let modules = [
+        (
+            "inbox",
+            lowered(
+                inbox,
+                &sites(inbox, &[], &["intent('Hi')"], &[]),
+                &Links::default(),
+            ),
+        ),
+        (
+            "index",
+            lowered(index, &[], &links(&[("./inbox.mjs", &["label"])])),
+        ),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as index from './index.mjs'
+const ja = localizer('ja')
+const instance = ja.instantiate(index)
+console.log(JSON.stringify([instance.shown(), instance.label()]))
+"
+    );
+    assert_eq!(run(&modules, &script), json!(["ja:10:0", "ja:10:0"]));
+}
