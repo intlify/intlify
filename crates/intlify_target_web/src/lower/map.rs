@@ -1,0 +1,746 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! What one unit's top level holds, so that the build can tell which of its
+//! declarations need a Localizer.
+//!
+//! Each top-level statement is read once: what it declares, which top-level
+//! bindings it reads as values, and whether it holds a site that formats or
+//! declares a message. An exclusion formats nothing, so its site is not
+//! counted, and a name read only in a type is not read. Imports and exports
+//! are listed with their specifiers and names, so that the build can follow
+//! them across units.
+//!
+//! A statement needs a Localizer when it holds such a site or reads a name
+//! that needs one: a name that a statement needing one declares, or an
+//! imported name whose module gives it one. Within the unit this is repeated
+//! until nothing changes. An export list and a re-export read nothing in
+//! this sense: they only pass names on.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Statement,
+};
+use oxc_semantic::SemanticBuilder;
+use oxc_span::{GetSpan, SourceType};
+
+use super::{parse, unwrapped, LoweringFailure, Site};
+
+/// The name a default export that declares no name of its own is known by
+/// within the unit. It is no identifier, so no binding of the source spells
+/// it.
+pub const DEFAULT: &str = "*default*";
+
+/// One import declaration that binds values or runs its module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Import {
+    /// The module specifier, as written.
+    pub specifier: String,
+    /// The values it binds, in the order written.
+    pub bindings: Vec<ImportBinding>,
+}
+
+/// One value an import binds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportBinding {
+    /// `import { imported as local } from`.
+    Named {
+        /// The name the module exports it by.
+        imported: String,
+        /// The name the unit binds.
+        local: String,
+    },
+    /// `import local from`.
+    Default {
+        /// The name the unit binds.
+        local: String,
+    },
+    /// `import * as local from`.
+    Namespace {
+        /// The name the unit binds.
+        local: String,
+    },
+}
+
+/// One value the unit exports, or the values it exports from another module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Export {
+    /// A top-level binding of the unit, or [`DEFAULT`].
+    Local {
+        /// The name it is exported by.
+        exported: String,
+        /// The binding.
+        local: String,
+    },
+    /// `export { imported as exported } from`.
+    Named {
+        /// The name it is exported by.
+        exported: String,
+        /// The module specifier, as written.
+        specifier: String,
+        /// The name the other module exports it by.
+        imported: String,
+    },
+    /// `export * from`: every name the other module exports but its default.
+    All {
+        /// The module specifier, as written.
+        specifier: String,
+    },
+    /// `export * as exported from`: the other module's namespace.
+    Namespace {
+        /// The name it is exported by.
+        exported: String,
+        /// The module specifier, as written.
+        specifier: String,
+    },
+}
+
+/// What a top-level statement is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatementKind {
+    /// An import that binds values or runs its module.
+    Import,
+    /// A declaration, exported or not, or a default export of anything but
+    /// a name.
+    Declaration,
+    /// An export list without a source, or a default export of a name: it
+    /// passes names on.
+    Export,
+    /// An export from another module.
+    ReExport,
+    /// A type, an ambient declaration, or an empty statement, which never
+    /// runs.
+    Inert,
+    /// Anything else, which runs when the module is evaluated.
+    Other,
+}
+
+/// One top-level statement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TopStatement {
+    /// Its range in the source.
+    pub range: Range<usize>,
+    /// What it is.
+    pub kind: StatementKind,
+    /// The top-level names it declares, with [`DEFAULT`] for a default
+    /// export that declares no name.
+    pub declares: BTreeSet<String>,
+    /// The top-level names, imports included, it reads as values.
+    pub reads: BTreeSet<String>,
+    /// Whether it holds a site that formats or declares a message.
+    pub site: bool,
+}
+
+/// What a unit's top level holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UnitMap {
+    /// Its imports of values, in order.
+    pub imports: Vec<Import>,
+    /// Its exports of values, in order.
+    pub exports: Vec<Export>,
+    /// Its top-level statements, in order.
+    pub statements: Vec<TopStatement>,
+}
+
+impl UnitMap {
+    /// Read the top level of `source`, whose recognized sites are `sites`.
+    ///
+    /// # Errors
+    ///
+    /// When `source` does not parse.
+    pub fn of(
+        source: &str,
+        source_type: SourceType,
+        sites: &[Site],
+    ) -> Result<Self, LoweringFailure> {
+        let allocator = Allocator::default();
+        let program = parse(&allocator, source, source_type)?;
+        let mut map = Self::default();
+        // Whether each statement exports every name it declares.
+        let mut exported = Vec::with_capacity(program.body.len());
+        for statement in &program.body {
+            let span = statement.span();
+            let mut declares = BTreeSet::new();
+            let (kind, exports_all) = map.classify(statement, &mut declares);
+            exported.push(exports_all);
+            map.statements.push(TopStatement {
+                range: span.start as usize..span.end as usize,
+                kind,
+                declares,
+                reads: BTreeSet::new(),
+                site: false,
+            });
+        }
+        // The node store finds the place of each reference.
+        let semantic = SemanticBuilder::new()
+            .with_build_nodes(true)
+            .build(&program)
+            .semantic;
+        let scoping = semantic.scoping();
+        let nodes = semantic.nodes();
+        for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
+            let name = scoping.symbol_name(symbol);
+            if let Some(index) = map.containing(scoping.symbol_span(symbol).start as usize) {
+                let statement = &mut map.statements[index];
+                if statement.kind == StatementKind::Declaration {
+                    statement.declares.insert(name.to_owned());
+                }
+            }
+            for reference in scoping.get_resolved_references(symbol) {
+                if !reference.is_value() {
+                    continue;
+                }
+                let at = nodes.kind(reference.node_id()).span().start as usize;
+                if let Some(index) = map.containing(at) {
+                    map.statements[index].reads.insert(name.to_owned());
+                }
+            }
+        }
+        // An exported declaration exports every name it declares, in the
+        // order the names sort, after the exports written as lists.
+        for (statement, exports_all) in map.statements.iter().zip(exported) {
+            if exports_all {
+                for name in &statement.declares {
+                    map.exports.push(Export::Local {
+                        exported: name.clone(),
+                        local: name.clone(),
+                    });
+                }
+            }
+        }
+        for site in sites {
+            let start = match site {
+                Site::Exclusion { .. } => continue,
+                Site::UiLiteral { range, .. } | Site::Mf2Declaration { range, .. } => range.start,
+                Site::InlineIntent { call, .. } | Site::DeclarationUse { call, .. } => call.start,
+            };
+            if let Some(index) = map.containing(start) {
+                map.statements[index].site = true;
+            }
+        }
+        Ok(map)
+    }
+
+    /// Which statements need a Localizer, given the names of the unit's
+    /// imports whose modules give them one.
+    #[must_use]
+    pub fn needing(&self, imported: &BTreeSet<String>) -> Vec<bool> {
+        self.decide(imported).0
+    }
+
+    /// The names that need a Localizer: those `imported` names, and those
+    /// the statements that need one declare.
+    #[must_use]
+    pub fn needing_names(&self, imported: &BTreeSet<String>) -> BTreeSet<String> {
+        self.decide(imported).1
+    }
+
+    /// The names the unit exports from its own bindings, or from its
+    /// imports, that need a Localizer.
+    #[must_use]
+    pub fn exported_needing(&self, imported: &BTreeSet<String>) -> BTreeSet<String> {
+        let names = self.needing_names(imported);
+        self.exports
+            .iter()
+            .filter_map(|export| match export {
+                Export::Local { exported, local } if names.contains(local) => {
+                    Some(exported.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn decide(&self, imported: &BTreeSet<String>) -> (Vec<bool>, BTreeSet<String>) {
+        let mut names = imported.clone();
+        let mut needs = vec![false; self.statements.len()];
+        loop {
+            let mut changed = false;
+            for (index, statement) in self.statements.iter().enumerate() {
+                if needs[index]
+                    || !matches!(
+                        statement.kind,
+                        StatementKind::Declaration | StatementKind::Other
+                    )
+                {
+                    continue;
+                }
+                if statement.site || statement.reads.iter().any(|name| names.contains(name)) {
+                    needs[index] = true;
+                    changed = true;
+                    names.extend(statement.declares.iter().cloned());
+                }
+            }
+            if !changed {
+                return (needs, names);
+            }
+        }
+    }
+
+    /// The index of the statement whose range holds `at`.
+    fn containing(&self, at: usize) -> Option<usize> {
+        let index = self
+            .statements
+            .partition_point(|statement| statement.range.start <= at)
+            .checked_sub(1)?;
+        (at < self.statements[index].range.end).then_some(index)
+    }
+
+    /// What `statement` is, with the imports and exports it adds and the
+    /// names it declares that semantic analysis does not bind, and whether
+    /// it exports every name it declares.
+    fn classify(
+        &mut self,
+        statement: &Statement<'_>,
+        declares: &mut BTreeSet<String>,
+    ) -> (StatementKind, bool) {
+        match statement {
+            Statement::ImportDeclaration(import) => {
+                if import.import_kind.is_type() {
+                    return (StatementKind::Inert, false);
+                }
+                let bindings = import
+                    .specifiers
+                    .iter()
+                    .flatten()
+                    .filter_map(|specifier| match specifier {
+                        ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                            named.import_kind.is_value().then(|| ImportBinding::Named {
+                                imported: named.imported.name().to_string(),
+                                local: named.local.name.to_string(),
+                            })
+                        }
+                        ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                            Some(ImportBinding::Default {
+                                local: default.local.name.to_string(),
+                            })
+                        }
+                        ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                            Some(ImportBinding::Namespace {
+                                local: namespace.local.name.to_string(),
+                            })
+                        }
+                    })
+                    .collect();
+                self.imports.push(Import {
+                    specifier: import.source.value.to_string(),
+                    bindings,
+                });
+                (StatementKind::Import, false)
+            }
+            Statement::ExportNamedDeclaration(export) => {
+                if export.export_kind.is_type() {
+                    return (StatementKind::Inert, false);
+                }
+                if let Some(declaration) = &export.declaration {
+                    return (declaration_kind(declaration), true);
+                }
+                let specifiers = export
+                    .specifiers
+                    .iter()
+                    .filter(|specifier| specifier.export_kind.is_value());
+                if let Some(source) = &export.source {
+                    for specifier in specifiers {
+                        self.exports.push(Export::Named {
+                            exported: specifier.exported.name().to_string(),
+                            specifier: source.value.to_string(),
+                            imported: specifier.local.name().to_string(),
+                        });
+                    }
+                    (StatementKind::ReExport, false)
+                } else {
+                    for specifier in specifiers {
+                        self.exports.push(Export::Local {
+                            exported: specifier.exported.name().to_string(),
+                            local: specifier.local.name().to_string(),
+                        });
+                    }
+                    (StatementKind::Export, false)
+                }
+            }
+            Statement::ExportAllDeclaration(export) => {
+                if export.export_kind.is_type() {
+                    return (StatementKind::Inert, false);
+                }
+                let specifier = export.source.value.to_string();
+                self.exports.push(match &export.exported {
+                    Some(exported) => Export::Namespace {
+                        exported: exported.name().to_string(),
+                        specifier,
+                    },
+                    None => Export::All { specifier },
+                });
+                (StatementKind::ReExport, false)
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                let named = match &export.declaration {
+                    ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
+                        function.id.as_ref().map(|id| id.name.to_string())
+                    }
+                    ExportDefaultDeclarationKind::ClassDeclaration(class) => {
+                        class.id.as_ref().map(|id| id.name.to_string())
+                    }
+                    ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => {
+                        return (StatementKind::Inert, false);
+                    }
+                    expression => match expression.as_expression().map(unwrapped) {
+                        Some(Expression::Identifier(identifier)) => {
+                            self.exports.push(Export::Local {
+                                exported: "default".to_owned(),
+                                local: identifier.name.to_string(),
+                            });
+                            return (StatementKind::Export, false);
+                        }
+                        _ => None,
+                    },
+                };
+                let local = named.unwrap_or_else(|| {
+                    declares.insert(DEFAULT.to_owned());
+                    DEFAULT.to_owned()
+                });
+                self.exports.push(Export::Local {
+                    exported: "default".to_owned(),
+                    local,
+                });
+                (StatementKind::Declaration, false)
+            }
+            Statement::EmptyStatement(_)
+            | Statement::TSTypeAliasDeclaration(_)
+            | Statement::TSInterfaceDeclaration(_) => (StatementKind::Inert, false),
+            statement => match statement.as_declaration() {
+                Some(declaration) => (declaration_kind(declaration), false),
+                None => (StatementKind::Other, false),
+            },
+        }
+    }
+}
+
+/// What a declaration is: inert when it is only a type or ambient.
+fn declaration_kind(declaration: &Declaration<'_>) -> StatementKind {
+    if declaration.declare()
+        || matches!(
+            declaration,
+            Declaration::TSTypeAliasDeclaration(_) | Declaration::TSInterfaceDeclaration(_)
+        )
+    {
+        StatementKind::Inert
+    } else {
+        StatementKind::Declaration
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(source: &str, sites: &[Site]) -> UnitMap {
+        UnitMap::of(source, SourceType::ts(), sites).expect("the source parses")
+    }
+
+    fn names(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    fn range(source: &str, needle: &str) -> Range<usize> {
+        let start = source.find(needle).expect("the needle is in the source");
+        start..start + needle.len()
+    }
+
+    #[test]
+    fn each_statement_declares_and_reads_top_level_names() {
+        let source = "import { clamp } from './clamp'\n\
+                      const LIMIT = 99\n\
+                      function label(n: number) { const local = n; return clamp(local, LIMIT) }\n\
+                      export class App { show() { return label(1) } }\n";
+        let map = map(source, &[]);
+        let kinds: Vec<StatementKind> = map.statements.iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                StatementKind::Import,
+                StatementKind::Declaration,
+                StatementKind::Declaration,
+                StatementKind::Declaration
+            ]
+        );
+        assert_eq!(map.statements[1].declares, names(&["LIMIT"]));
+        assert_eq!(map.statements[2].declares, names(&["label"]));
+        // A local of the function is no top-level name.
+        assert_eq!(map.statements[2].reads, names(&["LIMIT", "clamp"]));
+        assert_eq!(map.statements[3].reads, names(&["label"]));
+        assert_eq!(
+            map.exports,
+            [Export::Local {
+                exported: "App".to_owned(),
+                local: "App".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_read_only_in_a_type_is_not_read() {
+        let source = "const shape = { a: 1 }\n\
+                      type Shape = typeof shape\n\
+                      function size(value: Shape): number { return 1 }\n";
+        let map = map(source, &[]);
+        assert!(map.statements[2].reads.is_empty());
+        assert_eq!(map.statements[1].kind, StatementKind::Inert);
+    }
+
+    #[test]
+    fn a_site_counts_where_it_lies_unless_it_is_an_exclusion() {
+        let source = "const greeting = mf2`Hello`\n\
+                      const brand = noIntent('Intlify', 'Product name')\n\
+                      export function render() { return intent('Save') }\n";
+        let sites = [
+            Site::Mf2Declaration {
+                range: range(source, "mf2`Hello`"),
+                handle: 0,
+            },
+            Site::Exclusion {
+                call: range(source, "noIntent('Intlify', 'Product name')"),
+            },
+            Site::InlineIntent {
+                call: range(source, "intent('Save')"),
+                handle: 1,
+                use_index: 0,
+                assembles: false,
+            },
+        ];
+        let map = map(source, &sites);
+        let marked: Vec<bool> = map.statements.iter().map(|s| s.site).collect();
+        assert_eq!(marked, [true, false, true]);
+    }
+
+    #[test]
+    fn imports_and_exports_are_listed_with_their_names() {
+        let source = "import one, { two as second, type Three } from './a'\n\
+                      import * as all from './b'\n\
+                      import type { Four } from './c'\n\
+                      import './d'\n\
+                      const local = 1\n\
+                      export { local as renamed, second }\n\
+                      export { five as six } from './e'\n\
+                      export * from './f'\n\
+                      export * as seven from './g'\n\
+                      export type { Four }\n";
+        let map = map(source, &[]);
+        assert_eq!(
+            map.imports,
+            [
+                Import {
+                    specifier: "./a".to_owned(),
+                    bindings: vec![
+                        ImportBinding::Default {
+                            local: "one".to_owned()
+                        },
+                        ImportBinding::Named {
+                            imported: "two".to_owned(),
+                            local: "second".to_owned()
+                        },
+                    ],
+                },
+                Import {
+                    specifier: "./b".to_owned(),
+                    bindings: vec![ImportBinding::Namespace {
+                        local: "all".to_owned()
+                    }],
+                },
+                Import {
+                    specifier: "./d".to_owned(),
+                    bindings: vec![],
+                },
+            ]
+        );
+        assert_eq!(
+            map.exports,
+            [
+                Export::Local {
+                    exported: "renamed".to_owned(),
+                    local: "local".to_owned()
+                },
+                Export::Local {
+                    exported: "second".to_owned(),
+                    local: "second".to_owned()
+                },
+                Export::Named {
+                    exported: "six".to_owned(),
+                    specifier: "./e".to_owned(),
+                    imported: "five".to_owned()
+                },
+                Export::All {
+                    specifier: "./f".to_owned()
+                },
+                Export::Namespace {
+                    exported: "seven".to_owned(),
+                    specifier: "./g".to_owned()
+                },
+            ]
+        );
+        let kinds: Vec<StatementKind> = map.statements.iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                StatementKind::Import,
+                StatementKind::Import,
+                StatementKind::Inert,
+                StatementKind::Import,
+                StatementKind::Declaration,
+                StatementKind::Export,
+                StatementKind::ReExport,
+                StatementKind::ReExport,
+                StatementKind::ReExport,
+                StatementKind::Inert
+            ]
+        );
+        // An export list passes names on; it is no declaration that reads them.
+        assert_eq!(map.statements[5].kind, StatementKind::Export);
+    }
+
+    #[test]
+    fn a_default_export_is_known_by_its_name_or_by_default() {
+        let named = map("export default function show() {}\n", &[]);
+        assert_eq!(named.statements[0].declares, names(&["show"]));
+        assert_eq!(
+            named.exports,
+            [Export::Local {
+                exported: "default".to_owned(),
+                local: "show".to_owned()
+            }]
+        );
+        let anonymous = map("export default class {}\n", &[]);
+        assert_eq!(anonymous.statements[0].declares, names(&[DEFAULT]));
+        assert_eq!(
+            anonymous.exports,
+            [Export::Local {
+                exported: "default".to_owned(),
+                local: DEFAULT.to_owned()
+            }]
+        );
+        let expression = map("export default { a: 1 }\n", &[]);
+        assert_eq!(expression.statements[0].kind, StatementKind::Declaration);
+        assert_eq!(expression.statements[0].declares, names(&[DEFAULT]));
+        let identifier = map("const a = 1\nexport default a\n", &[]);
+        assert_eq!(identifier.statements[1].kind, StatementKind::Export);
+        assert_eq!(
+            identifier.exports,
+            [Export::Local {
+                exported: "default".to_owned(),
+                local: "a".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn exported_declarations_export_every_name_they_declare() {
+        let map = map(
+            "export const { a, b } = { a: 1, b: 2 }\nexport function c() {}\n",
+            &[],
+        );
+        assert_eq!(
+            map.exports,
+            [
+                Export::Local {
+                    exported: "a".to_owned(),
+                    local: "a".to_owned()
+                },
+                Export::Local {
+                    exported: "b".to_owned(),
+                    local: "b".to_owned()
+                },
+                Export::Local {
+                    exported: "c".to_owned(),
+                    local: "c".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn ambient_and_type_declarations_never_run() {
+        let map = map(
+            "declare const config: string\ninterface A {}\nexport type B = A\n;\n",
+            &[],
+        );
+        assert!(map
+            .statements
+            .iter()
+            .all(|statement| statement.kind == StatementKind::Inert));
+    }
+
+    #[test]
+    fn whatever_else_runs_is_another_statement() {
+        let map = map(
+            "console.log(1)\nif (globalThis.a) {}\nfor (;;) { break }\n",
+            &[],
+        );
+        assert!(map
+            .statements
+            .iter()
+            .all(|statement| statement.kind == StatementKind::Other));
+    }
+
+    #[test]
+    fn a_need_for_a_localizer_spreads_through_reads_until_nothing_changes() {
+        let source = "import { unread } from './inbox'\n\
+                      import { clamp } from './clamp'\n\
+                      const LIMIT = 99\n\
+                      const greeting = mf2`Hello`\n\
+                      function hello() { return intent(greeting) }\n\
+                      function shout() { return hello() + '!' }\n\
+                      function count(n: number) { return unread(clamp(n, LIMIT)) }\n\
+                      export const both = [shout, count]\n\
+                      export { LIMIT }\n\
+                      console.log(LIMIT)\n";
+        let sites = [Site::Mf2Declaration {
+            range: range(source, "mf2`Hello`"),
+            handle: 0,
+        }];
+        let map = map(source, &sites);
+        let needs = map.needing(&names(&["unread"]));
+        assert_eq!(
+            needs,
+            [false, false, false, true, true, true, true, true, false, false]
+        );
+        assert_eq!(
+            map.needing_names(&names(&["unread"])),
+            names(&["both", "count", "greeting", "hello", "shout", "unread"])
+        );
+        assert_eq!(map.exported_needing(&names(&["unread"])), names(&["both"]));
+        // Without the imported name, `count` needs nothing.
+        assert_eq!(
+            map.needing(&BTreeSet::new()),
+            [false, false, false, true, true, true, false, true, false, false]
+        );
+    }
+
+    #[test]
+    fn a_statement_that_runs_needs_one_when_it_reads_a_name_that_does() {
+        let source = "import { label } from './label'\n\
+                      document.title = label()\n\
+                      const at = intent('Save')\n";
+        let sites = [Site::InlineIntent {
+            call: range(source, "intent('Save')"),
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        }];
+        let map = map(source, &sites);
+        assert_eq!(map.needing(&names(&["label"])), [false, true, true]);
+    }
+
+    #[test]
+    fn an_imported_name_passed_on_needs_what_its_module_says() {
+        let map = map(
+            "import { label, LIMIT } from './label'\nexport { label, LIMIT }\nexport default label\n",
+            &[],
+        );
+        assert_eq!(
+            map.exported_needing(&names(&["label"])),
+            names(&["default", "label"])
+        );
+    }
+}

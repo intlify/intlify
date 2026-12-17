@@ -45,6 +45,7 @@ use oxc_span::{GetSpan, SourceType, Span};
 use self::edit::{apply, check_nesting, Edit, Part};
 
 mod edit;
+pub mod map;
 
 /// One recognized site of the module, by byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
