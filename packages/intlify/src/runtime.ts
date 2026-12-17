@@ -7,12 +7,13 @@
  * The runtime an application's startup code uses.
  *
  * {@link createLocalizer} prepares a formatting context bound to one locale.
- * The first call loads the generated module of every locale the build
- * requested, so changing locale later never loads anything: an application
- * creates another Localizer and renders again. A load that fails is not
- * kept, so a later call loads again. A Localizer instantiates a
- * module that the Intlify build integration lowered, giving it a binding
- * whose `format` checks each call's values before it formats.
+ * It loads the generated module of that locale only, the first time a
+ * Localizer binds it; a later Localizer for the same locale reuses the
+ * module, so changing back to a locale loads nothing. A load that fails is
+ * not kept, so a later call loads again. Formatting never loads anything. A
+ * Localizer instantiates a module that the Intlify build integration
+ * lowered, giving it a binding whose `format` checks each call's values
+ * before it formats.
  *
  * A value a message cannot take, such as `undefined` for a name the call
  * gives, fails the expressions that read it. A Localizer either throws the
@@ -32,7 +33,7 @@ import type { LocaleModule } from 'virtual:intlify/locales'
 export { IntlifyError, MessageError, slotValues } from './binding.ts'
 export type { MessageErrorType, ParameterKind } from './binding.ts'
 
-const { freeze } = Object
+const { freeze, hasOwn, keys } = Object
 const { apply } = Reflect
 const DateTimeFormat = Intl.DateTimeFormat
 // Applied with `Reflect.apply`, never through the format.
@@ -92,13 +93,15 @@ type LoweredModule<T> = {
   readonly createApplication: (binding: Binding) => T
 }
 
-let loaded: Promise<ReadonlyMap<string, LocaleModule>> | undefined
+// The load of each locale's module, once a Localizer asked for it. A load
+// that fails is removed, so a later Localizer loads again.
+const loads = new Map<string, Promise<LocaleModule>>()
 
 /**
  * Create a Localizer bound to `options.locale`.
  *
  * @param options - The locale to bind.
- * @returns The Localizer, once every requested locale's module is loaded.
+ * @returns The Localizer, once its locale's module is loaded.
  */
 export async function createLocalizer(options: LocalizerOptions): Promise<Localizer> {
   const errors = options.errors ?? built
@@ -109,13 +112,7 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
   if (typeof onError !== 'function') {
     throw new IntlifyError('onError is not a function')
   }
-  const modules = await loadAll()
-  const module = modules.get(options.locale)
-  if (module === undefined) {
-    throw new IntlifyError(
-      `the locale ${JSON.stringify(options.locale)} was not built; built: ${[...modules.keys()].join(', ')}`
-    )
-  }
+  const module = await load(options.locale)
   const timeZone = timeZoneOf(options.timeZone)
   const binding = bindingFor(module, { errors, onError }, timeZone)
   return freeze({
@@ -173,15 +170,29 @@ function reportOnce(error: MessageError): void {
   console.error(error)
 }
 
-function loadAll(): Promise<ReadonlyMap<string, LocaleModule>> {
-  loaded ??= Promise.all(
-    Object.entries(catalog).map(async ([locale, load]) => [locale, await load()] as const)
-  ).then(
-    entries => new Map(entries),
-    (error: unknown) => {
-      loaded = undefined
+/**
+ * Load the generated module of `locale`, or reuse the load an earlier call
+ * started.
+ *
+ * @param locale - The locale a Localizer is to bind.
+ * @returns The module, once it is loaded.
+ * @throws {IntlifyError} When the build did not request `locale`.
+ */
+function load(locale: unknown): Promise<LocaleModule> {
+  // Only the catalog's own names are locales: `constructor` and the like
+  // are not.
+  if (typeof locale !== 'string' || !hasOwn(catalog, locale)) {
+    throw new IntlifyError(
+      `the locale ${JSON.stringify(locale)} was not built; built: ${keys(catalog).join(', ')}`
+    )
+  }
+  let module = loads.get(locale)
+  if (module === undefined) {
+    module = catalog[locale]().then(undefined, (error: unknown) => {
+      loads.delete(locale)
       throw error
-    }
-  )
-  return loaded
+    })
+    loads.set(locale, module)
+  }
+  return module
 }
