@@ -160,6 +160,29 @@ Creating what needs a Localizer may run nothing else of the application, so at t
 
 Files import each other by relative paths, such as `./inbox` or `../inbox.ts`; an alias or a path mapping, such as `@/inbox`, that names a source file stops the build, which follows only relative paths. A name that needs a Localizer, imported from another file by name, as its default, or through `export ... from`, is that file's for the same Localizer. Such a name is imported by name rather than read from a namespace, and a namespace of such a file is read by a member's name, not a computed one. Everything else is imported as written, packages included.
 
+## Messages shared between files
+
+An `mf2` declaration may be exported and imported by a relative path, so several files use one message, which is translated once:
+
+```ts
+// messages.ts
+import { mf2 } from 'intlify'
+
+export const greeting = mf2`Hello {$name}!`
+
+// header.ts
+import { intent } from 'intlify'
+import { greeting } from './messages'
+
+export function render(name: string): void {
+  title.textContent = intent(greeting, { name })
+}
+```
+
+A use of an imported declaration is a use of that declaration: it gives the parameters the declaration takes, and the build stops at the use where they differ. The declaration may be imported by name, renamed, or as the default, and passed on with `export { … } from` or `export *`; a conditional may choose among declarations of the file and imported ones.
+
+A declaration is read only as the message of `intent()` or `intentNodes()` and in an export of it. Any other read of its value stops the build where it is read, since a declaration gives no text of its own: handing it to a function, giving it as a parameter, writing it to an element, or renaming it with a `const`. A read in a type position, such as `typeof greeting`, reads no value.
+
 ## When a value fails
 
 A value a message cannot take fails the expressions that read it: `undefined` or `null` for a name the call gives, or a value of another kind, such as a string where the message formats a number. What a call does then is chosen when the Localizer is created:
@@ -197,7 +220,7 @@ hint.textContent = pending ? intent('Please wait') : ''
 note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'
 ```
 
-Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()`, a value that comes from one of these, or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the same module, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. An empty string clears the text and is not a message.
+Assigned to an element the build can follow from `document.querySelector()` or `document.createElement()`, each branch may be a string, `intent()`, `noIntent()`, a value that comes from one of these, or another such conditional. A branch holding any other value, such as `error.message`, stops the build there until it is excluded with `noIntent()`. `intent()` may choose among `mf2` messages declared in the module or imported from another file, which have to take the same parameters. The build never evaluates the condition: it stays in the application and chooses at run time. An empty string clears the text and is not a message.
 
 A value comes from `intent()` or `noIntent()` when the build can follow it there: a `const` that one initializes, a property of a `const` object literal each property of which comes from one, objects nested in it included, and a call, by its name, of a function each `return` of which gives such a value, declared with `function` or held by a `const`, and neither `async` nor a generator. The value may be declared in another file and imported. The build does not follow a parameter, a `let` or `var`, a method, a computed key, an array, or a function that calls itself, directly or through another. Code that writes a property of such an object through its `const`, in its file or in one that imports it, by assignment, `delete`, or `++` and `--`, stops the build, since the values the build checked might no longer be the object's; a write through anything else, such as a `let` that holds the object, is not followed:
 
@@ -251,13 +274,17 @@ box.replaceChildren(
 
 It returns a `DocumentFragment`. The text and each value become Text nodes, which parse nothing, so neither a translation nor a value can add an element or an attribute: the application creates every element. An open markup, such as `{#link}`, or a standalone one, such as `{#icon/}`, calls its function once with the markup's options, such as `href` of `{#link href=$url}`, each text or a number a parameter gives; the text up to its close markup, `{/link}`, is appended after any children the function gave the element. A function has to return an element, and not one the call has already placed; anything else fails the call, whatever `errors` says, as does a mapping without a function for a markup name. The message takes the forms `intent()` takes, and the parameters come after the mapping.
 
-The mapping is an object written at the call, or one a `const` of the same file holds, which several uses may share; a `const` that only renames another holds the same object. It has to name every markup of the message, or of each message a conditional may choose, and the message's open and close markup have to nest as elements do; otherwise the build stops. Code in that file that writes one of the object's properties through such a `const`, by assignment, `delete`, or `++` and `--`, stops the build as well, since the names the build checked might no longer be the object's. The build does not follow a write through anything else, such as a `let` that holds the object; the call then fails only when a markup's function is missing. The `const` may stand at the top of the file: a mapping whose functions only create elements needs no Localizer and is created once, and one that needs a Localizer takes the forms a top-level `const` that needs one takes, as [Files and Localizers](#files-and-localizers) describes. A mapping imported from another file is refused:
+The mapping is an object written at the call, or one a `const` holds, of the same file or of another that exports it, which several uses may share; a `const` that only renames another, or an import, holds the same object. It has to name every markup of the message, or of each message a conditional may choose, and the message's open and close markup have to nest as elements do; otherwise the build stops. Code in any file that writes one of the object's properties through such a `const` or an import of it, by assignment, `delete`, or `++` and `--`, stops the build as well, since the names the build checked might no longer be the object's; an object no use takes as its mapping may be written. The build does not follow a write through anything else, such as a `let` that holds the object; the call then fails only when a markup's function is missing. The `const` may stand at the top of the file: a mapping whose functions only create elements needs no Localizer and is created once, and one that needs a Localizer takes the forms a top-level `const` that needs one takes, as [Files and Localizers](#files-and-localizers) describes. Files that assemble the same markup can share one mapping that a file of its own exports, imported by a relative path; an object that cannot be read as a mapping is reported in the file that declares it:
 
 ```ts
-const elements = {
+// elements.ts
+export const elements = {
   link: () => document.createElement('a'),
   strong: () => document.createElement('strong')
 }
+
+// help.ts
+import { elements } from './elements'
 
 export function render(): void {
   help.replaceChildren(intentNodes(helpMessage, elements))
@@ -265,7 +292,7 @@ export function render(): void {
 }
 ```
 
-Its functions, though, may come from another file. A translation keeps the markup of its source, which it may move: `intlify import` refuses one that drops, adds, or renames markup or changes its options, and, where a use assembles the message, one whose markup does not nest. A build generates the code that assembles only for the messages a use assembles. Shown as text, by `intent()` or at an attribute, a message has no markup, so a message with markup that no use assembles is warned of at its declaration.
+A translation keeps the markup of its source, which it may move: `intlify import` refuses one that drops, adds, or renames markup or changes its options, and, where a use assembles the message, one whose markup does not nest. A build generates the code that assembles only for the messages a use assembles. Shown as text, by `intent()` or at an attribute, a message has no markup, so a message with markup that no use assembles is warned of at its declaration.
 
 ## Warnings
 
