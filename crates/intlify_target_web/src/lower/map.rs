@@ -17,7 +17,7 @@
 //! until nothing changes. An export list and a re-export read nothing in
 //! this sense: they only pass names on.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use oxc_allocator::Allocator;
@@ -418,6 +418,89 @@ impl UnitMap {
     }
 }
 
+/// What lowering a unit needs to know of the units it imports from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Links {
+    /// For each specifier of the unit's imports and re-exports that names a
+    /// unit, the names that unit exports that need a Localizer.
+    pub needing: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Links {
+    /// The local names of `map`'s imports whose modules give them a
+    /// Localizer. A namespace is never one: it passes the module on.
+    #[must_use]
+    pub fn imported_locals(&self, map: &UnitMap) -> BTreeSet<String> {
+        map.imports
+            .iter()
+            .flat_map(|import| {
+                let needing = self.needing.get(&import.specifier);
+                import.bindings.iter().filter_map(move |binding| {
+                    let (name, local) = match binding {
+                        ImportBinding::Named { imported, local } => (imported.as_str(), local),
+                        ImportBinding::Default { local } => ("default", local),
+                        ImportBinding::Namespace { .. } => return None,
+                    };
+                    needing
+                        .is_some_and(|names| names.contains(name))
+                        .then(|| local.clone())
+                })
+            })
+            .collect()
+    }
+
+    /// The names `map` exports that need a Localizer: of its own bindings
+    /// and imports, and those it exports from another unit, every name but
+    /// the default for `export *`.
+    #[must_use]
+    pub fn exported(&self, map: &UnitMap) -> BTreeSet<String> {
+        let mut names = map.exported_needing(&self.imported_locals(map));
+        for export in &map.exports {
+            match export {
+                Export::Named {
+                    exported,
+                    specifier,
+                    imported,
+                } if self
+                    .needing
+                    .get(specifier)
+                    .is_some_and(|needing| needing.contains(imported)) =>
+                {
+                    names.insert(exported.clone());
+                }
+                Export::All { specifier } => names.extend(
+                    self.needing
+                        .get(specifier)
+                        .into_iter()
+                        .flatten()
+                        .filter(|name| *name != "default")
+                        .cloned(),
+                ),
+                _ => {}
+            }
+        }
+        names
+    }
+
+    /// Whether `map` imports or exports anything from a unit with names that
+    /// need a Localizer, which lowering then has to rewrite or check.
+    #[must_use]
+    pub fn touches(&self, map: &UnitMap) -> bool {
+        let needing = |specifier: &String| {
+            self.needing
+                .get(specifier)
+                .is_some_and(|names| !names.is_empty())
+        };
+        map.imports.iter().any(|import| needing(&import.specifier))
+            || map.exports.iter().any(|export| match export {
+                Export::Named { specifier, .. }
+                | Export::All { specifier }
+                | Export::Namespace { specifier, .. } => needing(specifier),
+                Export::Local { .. } => false,
+            })
+    }
+}
+
 /// What a declaration is: inert when it is only a type or ambient.
 fn declaration_kind(declaration: &Declaration<'_>) -> StatementKind {
     if declaration.declare()
@@ -730,6 +813,53 @@ mod tests {
         }];
         let map = map(source, &sites);
         assert_eq!(map.needing(&names(&["label"])), [false, true, true]);
+    }
+
+    fn links(entries: &[(&str, &[&str])]) -> Links {
+        Links {
+            needing: entries
+                .iter()
+                .map(|(specifier, needing)| ((*specifier).to_owned(), names(needing)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn only_named_and_default_imports_of_needing_names_need_a_localizer() {
+        let map = map(
+            "import show, { label, LIMIT } from './label'
+import * as all from './label'
+import { other } from './other'
+",
+            &[],
+        );
+        let links = links(&[("./label", &["default", "label"]), ("./other", &[])]);
+        assert_eq!(links.imported_locals(&map), names(&["label", "show"]));
+        assert!(links.touches(&map));
+        assert!(!Links::default().touches(&map));
+    }
+
+    #[test]
+    fn re_exports_pass_on_the_names_that_need_a_localizer() {
+        let map = map(
+            "export { label as shown, LIMIT } from './label'
+export * from './all'
+export * as space from './space'
+",
+            &[],
+        );
+        let links = links(&[
+            ("./label", &["label"]),
+            ("./all", &["default", "count"]),
+            ("./space", &["inner"]),
+        ]);
+        assert_eq!(links.exported(&map), names(&["count", "shown"]));
+        assert!(links.touches(&map));
+        // A namespace re-export of a unit with such names is touched too.
+        let space = super::UnitMap::of("export * as space from './space'\n", SourceType::ts(), &[])
+            .unwrap();
+        assert!(links.touches(&space));
+        assert!(links.exported(&space).is_empty());
     }
 
     #[test]

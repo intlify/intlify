@@ -25,5 +25,5 @@ pub mod intl;
 pub mod lower;
 
 pub use aot::{emit_locale_module, emit_services_module, LocaleMessage, RefusedLocale};
-pub use lower::map::{Export, Import, ImportBinding, StatementKind, TopStatement, UnitMap};
+pub use lower::map::{Export, Import, ImportBinding, Links, StatementKind, TopStatement, UnitMap};
 pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};

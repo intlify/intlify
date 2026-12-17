@@ -13,7 +13,7 @@
 //! generated. A declaration the registry does not establish stops the build
 //! with what an identity update has to settle.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
@@ -33,14 +33,15 @@ use intlify_planning::{
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    emit_locale_module, emit_services_module, imports_values_from, lower_module, LocaleMessage,
-    LoweringFailure, Site,
+    emit_locale_module, emit_services_module, imports_values_from, lower_module, Export, Links,
+    LocaleMessage, LoweringFailure, Site, UnitMap,
 };
 
 use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
 use crate::config::ProjectConfig;
 use crate::describe;
 use crate::identity::{IdentityFailure, Warning};
+use crate::imports::resolve_unit;
 use crate::limits::identity_limits;
 use crate::place::{Place, Places};
 use crate::project::{
@@ -79,6 +80,11 @@ struct UnitBuild {
     kind: UnitKind,
     bytes: Vec<u8>,
     sites: Vec<Site>,
+    /// What lowering needs to know of the units it imports from.
+    links: Links,
+    /// Whether the unit has a site, or imports or exports from a unit with
+    /// names that need a Localizer, so that lowering rewrites it.
+    lowered: bool,
 }
 
 /// Why a build cannot be prepared.
@@ -512,7 +518,8 @@ pub fn prepare_for(
         &places,
         &config.default_source_locale,
     )?);
-    let units = sites_by_unit(&units, inventory, &handles)?;
+    let mut units = sites_by_unit(&units, inventory, &handles)?;
+    link_units(&mut units)?;
     Ok(Build {
         mode,
         units,
@@ -522,6 +529,79 @@ pub fn prepare_for(
         places,
         warnings,
     })
+}
+
+/// Decide across units which exports need a Localizer, and give each unit
+/// what lowering needs to know of the units it imports from.
+///
+/// Each unit's top level is mapped and its relative specifiers resolved to
+/// units. A unit's exports that need a Localizer are those of its own
+/// statements that need one, given the names it imports that need one, and
+/// those it exports from another unit; this is repeated over every unit
+/// until nothing changes, so a need follows the imports whatever their
+/// order, cycles included.
+fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailure> {
+    let paths: BTreeSet<String> = units.keys().cloned().collect();
+    let mut mapped: BTreeMap<String, (UnitMap, BTreeMap<String, String>)> = BTreeMap::new();
+    for (path, unit) in units.iter() {
+        let source = std::str::from_utf8(&unit.bytes)
+            .map_err(|_| BuildFailure::Compile(format!("{path} is not UTF-8")))?;
+        let map = UnitMap::of(source, unit.kind.grammar().source_type(), &unit.sites)
+            .map_err(|failure| BuildFailure::Lowering(path.clone(), failure))?;
+        let specifiers = map.imports.iter().map(|import| &import.specifier).chain(
+            map.exports.iter().filter_map(|export| match export {
+                Export::Named { specifier, .. }
+                | Export::All { specifier }
+                | Export::Namespace { specifier, .. } => Some(specifier),
+                Export::Local { .. } => None,
+            }),
+        );
+        let resolved = specifiers
+            .filter_map(|specifier| {
+                resolve_unit(path, specifier, &paths).map(|unit| (specifier.clone(), unit))
+            })
+            .collect();
+        mapped.insert(path.clone(), (map, resolved));
+    }
+    let mut needing: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    loop {
+        let mut changed = false;
+        for (path, (map, resolved)) in &mapped {
+            let exported = links_of(resolved, &needing).exported(map);
+            if needing.get(path) != Some(&exported) {
+                needing.insert(path.clone(), exported);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for (path, unit) in units.iter_mut() {
+        let (map, resolved) = &mapped[path];
+        unit.links = links_of(resolved, &needing);
+        unit.lowered = !unit.sites.is_empty() || unit.links.touches(map);
+    }
+    Ok(())
+}
+
+/// The links of a unit whose specifiers name the units `resolved` gives, as
+/// far as `needing` says which names of each unit need a Localizer.
+fn links_of(
+    resolved: &BTreeMap<String, String>,
+    needing: &BTreeMap<String, BTreeSet<String>>,
+) -> Links {
+    Links {
+        needing: resolved
+            .iter()
+            .map(|(specifier, unit)| {
+                (
+                    specifier.clone(),
+                    needing.get(unit).cloned().unwrap_or_default(),
+                )
+            })
+            .collect(),
+    }
 }
 
 /// The forms the uses of each declaration ask for: text where some use
@@ -758,6 +838,8 @@ fn sites_by_unit(
                     kind: unit.kind,
                     bytes: unit.bytes.clone(),
                     sites: Vec::new(),
+                    links: Links::default(),
+                    lowered: false,
                 },
             )
         })
@@ -897,7 +979,7 @@ impl Build {
         }
         let source_type = unit.kind.grammar().source_type();
         let modules = [INTRINSICS_MODULE, DOM_INTRINSICS_MODULE];
-        if unit.sites.is_empty()
+        if !unit.lowered
             && !modules
                 .iter()
                 .any(|module| imports_values_from(code, source_type, module))
@@ -967,6 +1049,166 @@ mod tests {
 
     const MAIN: &str =
         "import { createLocalizer } from 'intlify/runtime'\nexport const ready = createLocalizer\n";
+
+    /// A TypeScript unit of `source`, whose sites are found by the text
+    /// each spells: an `mf2` tag, or an `intent()` call naming a
+    /// declaration.
+    fn script(source: &str, tags: &[&str], uses: &[&str]) -> UnitBuild {
+        let at = |needle: &str| {
+            let start = source.find(needle).expect("the needle is in the source");
+            start..start + needle.len()
+        };
+        let mut sites: Vec<Site> = tags
+            .iter()
+            .enumerate()
+            .map(|(handle, tag)| Site::Mf2Declaration {
+                range: at(tag),
+                handle,
+            })
+            .collect();
+        sites.extend(
+            uses.iter()
+                .enumerate()
+                .map(|(use_index, call)| Site::DeclarationUse {
+                    call: at(call),
+                    use_index,
+                    assembles: false,
+                }),
+        );
+        UnitBuild {
+            kind: UnitKind::Script(intlify_authoring_js::Grammar::TsModule),
+            bytes: source.as_bytes().to_vec(),
+            sites,
+            links: Links::default(),
+            lowered: false,
+        }
+    }
+
+    fn linked(units: &[(&str, UnitBuild)]) -> BTreeMap<String, UnitBuild> {
+        let mut units: BTreeMap<String, UnitBuild> = units
+            .iter()
+            .map(|(path, unit)| ((*path).to_owned(), unit.clone()))
+            .collect();
+        link_units(&mut units).unwrap();
+        units
+    }
+
+    fn needing(units: &BTreeMap<String, UnitBuild>, path: &str, specifier: &str) -> Vec<String> {
+        units[path].links.needing[specifier]
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    const INBOX: &str = "const unread = mf2`{$n} unread`\n\
+                         export function unreadLabel(n: number) { return intent(unread, { n }) }\n\
+                         export const LIMIT = 99\n";
+
+    #[test]
+    fn a_need_for_a_localizer_follows_the_imports_between_units() {
+        let units = linked(&[
+            (
+                "src/inbox.ts",
+                script(INBOX, &["mf2`{$n} unread`"], &["intent(unread, { n })"]),
+            ),
+            (
+                "src/app.ts",
+                script(
+                    "import { unreadLabel, LIMIT } from './inbox'\n\
+                     export class App { render() { return unreadLabel(LIMIT) } }\n\
+                     export const size = LIMIT\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/main.ts",
+                script("import * as app from './app'\nconsole.log(app)\n", &[], &[]),
+            ),
+            (
+                "src/clamp.ts",
+                script("export function clamp(n: number) { return n }\n", &[], &[]),
+            ),
+        ]);
+        assert_eq!(needing(&units, "src/app.ts", "./inbox"), ["unreadLabel"]);
+        assert_eq!(needing(&units, "src/main.ts", "./app"), ["App"]);
+        // Each unit that has a site, or imports from one with such names, is
+        // rewritten; one that does neither is left as it is.
+        assert!(units["src/inbox.ts"].lowered);
+        assert!(units["src/app.ts"].lowered);
+        assert!(units["src/main.ts"].lowered);
+        assert!(!units["src/clamp.ts"].lowered);
+    }
+
+    #[test]
+    fn a_need_settles_across_imports_that_form_a_cycle() {
+        let units = linked(&[
+            (
+                "src/a.ts",
+                script(
+                    "import { f } from './b'\n\
+                     const message = mf2`Hi`\n\
+                     export function g() { return intent(message) }\n\
+                     export function h() { return f() }\n",
+                    &["mf2`Hi`"],
+                    &["intent(message)"],
+                ),
+            ),
+            (
+                "src/b.ts",
+                script(
+                    "import { g } from './a'\nexport function f() { return g() }\nexport function k() { return 1 }\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(needing(&units, "src/b.ts", "./a"), ["g", "h"]);
+        assert_eq!(needing(&units, "src/a.ts", "./b"), ["f"]);
+    }
+
+    #[test]
+    fn re_exports_pass_a_need_on() {
+        let units = linked(&[
+            ("src/inbox.ts", script(INBOX, &["mf2`{$n} unread`"], &["intent(unread, { n })"])),
+            (
+                "src/index.ts",
+                script(
+                    "export { unreadLabel as label, LIMIT } from './inbox'\nexport * from './inbox'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/app.ts",
+                script(
+                    "import { label, unreadLabel, LIMIT } from './index'\nexport function show() { return [label, unreadLabel, LIMIT] }\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(
+            needing(&units, "src/app.ts", "./index"),
+            ["label", "unreadLabel"]
+        );
+        assert!(units["src/index.ts"].lowered);
+        assert!(units["src/app.ts"].lowered);
+    }
+
+    #[test]
+    fn a_specifier_that_names_no_unit_gives_no_need() {
+        let units = linked(&[(
+            "src/app.ts",
+            script(
+                "import { debounce } from 'lodash'\nimport { tool } from './missing'\nexport function run() { return debounce(tool) }\n",
+                &[],
+                &[],
+            ),
+        )]);
+        assert!(units["src/app.ts"].links.needing.is_empty());
+        assert!(!units["src/app.ts"].lowered);
+    }
 
     #[test]
     fn a_unit_without_a_declaration_changed_beyond_one_edit_stops_no_build() {
