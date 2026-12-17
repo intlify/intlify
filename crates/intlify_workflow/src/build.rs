@@ -1160,6 +1160,47 @@ mod tests {
     }
 
     #[test]
+    fn a_unit_may_use_a_declaration_another_unit_exports() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/messages.ts"),
+            "import { mf2 } from 'intlify'\nexport const welcome = mf2`Welcome, {$name}!`\n",
+        )
+        .unwrap();
+        let page = "import { intent } from 'intlify'\n\
+                    import { welcome } from './messages'\n\
+                    export function show(name: string): void {\n  \
+                    const heading = document.querySelector('#heading')!\n  \
+                    heading.textContent = intent(welcome, { name })\n  \
+                    heading.title = intent(welcome, { name: 'Ada' })\n}\n";
+        fs::write(dir.path().join("src/page.ts"), page).unwrap();
+        update(&config).unwrap();
+        // The two uses name the one declaration.
+        let messages = source_messages(&config).unwrap();
+        let welcome: Vec<_> = messages
+            .iter()
+            .filter(|message| message.mf2_source == "Welcome, {$name}!")
+            .collect();
+        assert_eq!(welcome.len(), 1);
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let lowered = build.transform("src/page.ts", page).unwrap().unwrap();
+        assert!(
+            lowered
+                .contains("heading.textContent = format((0, binding.instanceOf(unit).welcome), "),
+            "{lowered}"
+        );
+        // A parameter the declaration does not take stops the update at the
+        // use.
+        let other = page.replace(
+            "intent(welcome, { name })",
+            "intent(welcome, { nom: name })",
+        );
+        fs::write(dir.path().join("src/page.ts"), &other).unwrap();
+        let failure = update(&config).unwrap_err().to_string();
+        assert!(failure.contains("src/page.ts:5:"), "{failure}");
+    }
+
+    #[test]
     fn a_table_imported_from_another_unit_may_not_be_written() {
         let (dir, config) = project(APP);
         fs::write(

@@ -105,15 +105,17 @@ pub fn intent_arguments() -> Detail {
 }
 
 /// `intent()` chooses with a condition or a logical expression among
-/// something other than local `mf2` declarations. The condition is not
-/// evaluated, and no alternative is chosen.
+/// something other than `mf2` declarations, of the unit or imported from
+/// another. The condition is not evaluated, and no alternative is chosen.
 #[must_use]
 pub fn conditional_selection() -> Detail {
     Detail::literal("conditional-selection")
 }
 
-/// `intent()` names an imported binding, which only a module reference could
-/// resolve.
+/// `intent()` names an imported binding that names no `mf2` declaration the
+/// caller resolved: one imported from a module that is not one of the
+/// units, or that the caller did not resolve, or a name that unit does not
+/// export as a declaration.
 #[must_use]
 pub fn module_reference() -> Detail {
     Detail::literal("module-reference")

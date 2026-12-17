@@ -32,13 +32,22 @@ pub(crate) struct Declared {
     pub(crate) annotation: Annotation,
 }
 
+/// A declaration a use names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// A declaration of the use's own unit, by index.
+    Local(usize),
+    /// A declaration another unit exports, by its occurrence there.
+    Imported(Occurrence),
+}
+
 /// One use site found in the unit.
 #[derive(Debug)]
 pub(crate) struct Used {
     pub(crate) occurrence: Occurrence,
-    /// Indexes of the declarations it may use: one, or each alternative a
-    /// condition chooses among.
-    pub(crate) declarations: Vec<usize>,
+    /// The declarations it may use: one, or each alternative a condition
+    /// chooses among.
+    pub(crate) declarations: Vec<Target>,
     /// Whether the declaration is shared, so this use site's parameters are
     /// compared on their own rather than as the declaration's.
     pub(crate) shared: bool,

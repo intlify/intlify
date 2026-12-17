@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use super::owner::LABELS;
 use crate::analysis::{classify, Classification, UnitAnalysis, UnitWork};
 use crate::producer::annotation::Annotation;
+use crate::producer::candidate::Target;
 use crate::{
     assemble_inventory, AdmittedUnit, AssembledInventory, CheckedInventory, JsAnalysisWorkspace,
     JsAuthoringLimits, JsAuthoringProfile, JsLimitKind, ProducerFailure, UnitMember,
@@ -368,7 +369,14 @@ pub(super) fn observe_classify(output: &ClassifyOutput, input: ClassifyInput<'_>
             for used in &recognized.uses {
                 semantic.uint(used.declarations.len() as u64);
                 for declaration in &used.declarations {
-                    semantic.uint(*declaration as u64);
+                    match declaration {
+                        Target::Local(index) => semantic.uint(*index as u64),
+                        // A unit read on its own imports no declaration.
+                        Target::Imported(occurrence) => {
+                            semantic.text(occurrence.source().unit().as_str());
+                            range(&mut positions, occurrence.range());
+                        }
+                    }
                 }
                 semantic.flag(used.shared);
                 range(&mut positions, used.occurrence.range());

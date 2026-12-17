@@ -25,9 +25,9 @@ use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::linked::Linked;
 use crate::metadata;
 use crate::parse::{self, Reading};
-use crate::producer::candidate::{overlapping, Recognized};
+use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
-use crate::producer::hand_over::hand_over;
+use crate::producer::hand_over::{hand_over, HandedOver, Outputs, Settling};
 use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
@@ -40,9 +40,14 @@ use crate::workspace::JsAnalysisWorkspace;
 /// moves on to another unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitAnalysis {
-    record: UnitRecord,
+    pub(crate) record: UnitRecord,
     work: UnitWork,
     outside_profile: u64,
+    /// The uses of a declaration another unit exports, which the scope
+    /// settles once every unit is read.
+    pub(crate) deferred: Vec<Settling>,
+    /// How the uses the unit settled itself showed each declaration.
+    pub(crate) outputs: Outputs,
 }
 
 impl UnitAnalysis {
@@ -196,7 +201,12 @@ where
         Classification::Failed(analysis) => return Ok(analysis),
         Classification::Read(classified) => classified,
     };
-    let (facts, blocked_by_shared) = hand_over(
+    let HandedOver {
+        facts,
+        blocked,
+        deferred,
+        outputs,
+    } = hand_over(
         context,
         recognized,
         limits,
@@ -204,7 +214,7 @@ where
         &mut reporter,
         cancelled,
     )?;
-    let outcome = if blocked_by_shared || reporter.blocks() {
+    let outcome = if blocked || reporter.blocks() {
         UnitOutcome::Blocked
     } else {
         UnitOutcome::Checked
@@ -220,6 +230,8 @@ where
         },
         work,
         outside_profile,
+        deferred,
+        outputs,
     })
 }
 
@@ -343,7 +355,15 @@ where
     let (mut recognized, intrinsics) = if bindings.is_empty() {
         (Recognized::default(), IntrinsicSymbols::default())
     } else {
-        explicit::recognize(&parsed, text, bindings, limits, &mut reporter, cancelled)?
+        explicit::recognize(
+            &parsed,
+            text,
+            bindings,
+            &linked.declarations,
+            limits,
+            &mut reporter,
+            cancelled,
+        )?
     };
     let mut outside_profile = 0;
     if profile.admits_document() {
@@ -408,7 +428,9 @@ fn merge(
         .uses
         .extend(found.uses.into_iter().map(|mut used| {
             for declaration in &mut used.declarations {
-                *declaration += offset;
+                if let Target::Local(index) = declaration {
+                    *index += offset;
+                }
             }
             used
         }));
@@ -443,6 +465,8 @@ fn failed(
         },
         work,
         outside_profile: 0,
+        deferred: Vec::new(),
+        outputs: Outputs::new(),
     }))
 }
 

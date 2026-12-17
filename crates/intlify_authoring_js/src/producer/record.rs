@@ -72,6 +72,17 @@ impl UnitFacts {
     pub fn exclusions(&self) -> &[Exclusion] {
         &self.exclusions
     }
+
+    /// Add `references`, keeping every reference in canonical order.
+    pub(crate) fn add_references(&mut self, references: Vec<ReferenceFacts>) {
+        if references.is_empty() {
+            return;
+        }
+        let mut all = std::mem::take(&mut self.references).into_vec();
+        all.extend(references);
+        all.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
+        self.references = all.into_boxed_slice();
+    }
 }
 
 #[cfg(test)]

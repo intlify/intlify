@@ -54,7 +54,7 @@ use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
-use crate::producer::candidate::{Declared, Source, Used};
+use crate::producer::candidate::{Declared, Source, Target, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::profile::TEXT_CONTENT_USAGE;
@@ -284,7 +284,7 @@ fn display(
     let used = reporter.occurrence(used, OccurrenceRole::Reference)?;
     found.uses.push(Used {
         occurrence: used,
-        declarations: vec![found.declarations.len() - 1],
+        declarations: vec![Target::Local(found.declarations.len() - 1)],
         shared: false,
         parameters: Vec::new(),
         elements: None,
@@ -552,7 +552,7 @@ mod tests {
         let [used] = &found.uses[..] else {
             panic!("one use");
         };
-        assert_eq!(used.declarations, [0]);
+        assert_eq!(used.declarations, [Target::Local(0)]);
         assert!(!used.shared && used.parameters.is_empty());
         let range = used.occurrence.range();
         assert_eq!(
@@ -602,7 +602,7 @@ mod tests {
                 .iter()
                 .map(|used| used.declarations.clone())
                 .collect::<Vec<_>>(),
-            [vec![0], vec![1]]
+            [vec![Target::Local(0)], vec![Target::Local(1)]]
         );
     }
 

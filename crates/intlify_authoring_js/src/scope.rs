@@ -4,13 +4,19 @@
 //! One scope's inventory: assembled from the analyses a caller ran, or read
 //! in one call by a caller with nothing to do between the steps.
 
-use intlify_authoring::{AuthoringContext, Completeness};
+use intlify_authoring::{
+    AuthoringContext, Completeness, DeclarationFacts, Occurrence, UnitOutcome,
+};
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
 use crate::limits::JsAuthoringLimits;
 use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
+use crate::producer::hand_over::{
+    established_facts, settle_uses, unassembled, unassembled_warning, Outputs, Shown,
+};
+use crate::producer::report::Reporter;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
 use crate::workspace::JsAnalysisWorkspace;
@@ -90,7 +96,8 @@ pub struct ScopeUnits<'s> {
 /// units that `resolve` resolves: given an importing unit's identity and a
 /// specifier, the identity of the unit the caller resolves it to. A value at
 /// a sink is then traced through the names a unit imports from another, as
-/// that unit exports them.
+/// that unit exports them, and a use may name an `mf2` declaration another
+/// unit exports, which stays that unit's one declaration.
 pub fn analyze_linked_scope(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
@@ -124,6 +131,8 @@ pub fn analyze_linked_scope(
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut analyses = analyses;
+    settle_across(&mut analyses, limits)?;
     assemble_inventory(
         context,
         profile,
@@ -135,6 +144,91 @@ pub fn analyze_linked_scope(
     )
 }
 
+/// Settle the uses each unit left to the scope, now that every unit's
+/// declarations are known: compare each with the declarations it names,
+/// report at the use, in its own unit, and add the references that hold.
+///
+/// Each declaration such a use shows is then warned of as its own unit's
+/// uses alone would not have it: a use of another unit may assemble its
+/// markup, or show it only as text.
+fn settle_across(
+    analyses: &mut [UnitAnalysis],
+    limits: &JsAuthoringLimits,
+) -> Result<(), ProducerFailure> {
+    if analyses.iter().all(|analysis| analysis.deferred.is_empty()) {
+        return Ok(());
+    }
+    let mut established: Vec<DeclarationFacts> = analyses
+        .iter()
+        .flat_map(|analysis| analysis.record.facts.declarations().iter().cloned())
+        .collect();
+    established.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
+    let facts_of = |occurrence: &Occurrence| established_facts(&established, occurrence);
+    let budget = limits.authoring.diagnostics;
+    let mut across = Outputs::new();
+    for analysis in analyses.iter_mut() {
+        let deferred = std::mem::take(&mut analysis.deferred);
+        if deferred.is_empty() {
+            continue;
+        }
+        let record = &mut analysis.record;
+        let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
+        let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
+        let (references, outputs) = settle_uses(deferred, facts_of, &mut reporter, &|| false)?;
+        if reporter.blocks() && record.outcome == UnitOutcome::Checked {
+            record.outcome = UnitOutcome::Blocked;
+        }
+        record.diagnostics = reporter.into_diagnostics();
+        record.facts.add_references(references);
+        for (declaration, shown) in outputs {
+            let all = across.entry(declaration).or_default();
+            all.text |= shown.text;
+            all.parts |= shown.parts;
+        }
+    }
+    for analysis in analyses.iter_mut() {
+        let record = &mut analysis.record;
+        let changed: Vec<(Occurrence, bool)> = record
+            .facts
+            .declarations()
+            .iter()
+            .filter_map(|facts| {
+                let shown = across.get(facts.occurrence())?;
+                let own = analysis
+                    .outputs
+                    .get(facts.occurrence())
+                    .copied()
+                    .unwrap_or_default();
+                let all = Shown {
+                    text: own.text || shown.text,
+                    parts: own.parts || shown.parts,
+                };
+                let warned = unassembled(all, facts);
+                (warned != unassembled(own, facts)).then(|| (facts.occurrence().clone(), warned))
+            })
+            .collect();
+        if changed.is_empty() {
+            continue;
+        }
+        let mut diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
+        let mut added = Vec::new();
+        for (occurrence, warned) in changed {
+            let warning = unassembled_warning(&occurrence);
+            if warned {
+                added.push(warning);
+            } else {
+                diagnostics.retain(|diagnostic| *diagnostic != warning);
+            }
+        }
+        let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
+        for warning in added {
+            reporter.push(warning)?;
+        }
+        record.diagnostics = reporter.into_diagnostics();
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use crate::analysis::analyze_unit;
@@ -144,7 +238,8 @@ mod tests {
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
     use crate::limits::JsLimitKind;
-    use crate::test_support::{context, profile, snapshot, PRELUDE};
+    use crate::test_support::{context, nodes_profile, profile, snapshot, NODES_PRELUDE, PRELUDE};
+    use intlify_authoring::{Location, Outcome, ReferenceOutput};
 
     const SCOPE: &str = "storefront-web";
 
@@ -296,5 +391,216 @@ mod tests {
                 AuthoringLimitKind::Declarations
             )))
         );
+    }
+
+    /// Read `units`, which import each other by `./name`, as one complete
+    /// scope under `profile`.
+    fn linked_with(profile: &JsAuthoringProfile, units: &[(&str, &str)]) -> AssembledInventory {
+        let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
+        let membership = members(&names);
+        let supplied = supplied(units);
+        analyze_linked_scope(
+            &context(),
+            profile,
+            &ScopeUnits {
+                scope: SCOPE,
+                completeness: Completeness::Complete,
+                membership: &membership,
+                units: &supplied,
+            },
+            &generous(),
+            &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+        )
+        .expect("the scope is read")
+    }
+
+    fn linked(units: &[(&str, &str)]) -> AssembledInventory {
+        linked_with(&profile(), units)
+    }
+
+    /// The unit and the text at an occurrence of `units`.
+    fn seen<'t>(units: &[(&str, &'t str)], occurrence: &Occurrence) -> (String, &'t str) {
+        let unit = occurrence.source().unit().as_str();
+        let text = units
+            .iter()
+            .find(|(name, _)| *name == unit)
+            .map(|(_, text)| *text)
+            .expect("a unit of the scope");
+        let range = occurrence.range();
+        (
+            unit.to_owned(),
+            &text[range.start() as usize..range.end() as usize],
+        )
+    }
+
+    /// Each diagnostic's unit and detail.
+    fn reported(assembled: &AssembledInventory) -> Vec<(String, String)> {
+        assembled
+            .diagnostics()
+            .iter()
+            .map(|diagnostic| {
+                let unit = match diagnostic.location() {
+                    Location::Occurrence(occurrence) => occurrence.source().unit(),
+                    Location::Region(region) => region.source().unit(),
+                    Location::Unit(source) => source.unit(),
+                };
+                (
+                    unit.as_str().to_owned(),
+                    diagnostic
+                        .detail()
+                        .map(|detail| detail.as_str().to_owned())
+                        .unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    const MESSAGES: &str = "import { intent, mf2, noIntent } from 'fixture-authoring'\n\
+                            export const greeting = mf2`Hello {$name}!`\n";
+
+    #[test]
+    fn a_use_names_the_declaration_another_unit_exports() {
+        let app =
+            text("import { greeting as hello } from './messages'\nintent(hello, { name: 'Ada' })");
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        let assembled = linked(&units);
+        assert_eq!(
+            assembled.outcome(),
+            Outcome::Checked,
+            "{:?}",
+            reported(&assembled)
+        );
+        let inventory = assembled.inspection_inventory().body();
+        assert_eq!(inventory.declarations().len(), 1);
+        let [reference] = inventory.references() else {
+            panic!("one reference");
+        };
+        assert_eq!(
+            seen(&units, reference.occurrence()),
+            ("app".to_owned(), "intent(hello, { name: 'Ada' })")
+        );
+        let targets: Vec<_> = reference
+            .declarations()
+            .iter()
+            .map(|target| seen(&units, target))
+            .collect();
+        assert_eq!(targets, [("messages".to_owned(), "mf2`Hello {$name}!`")]);
+        assert_eq!(reference.output(), ReferenceOutput::Text);
+    }
+
+    #[test]
+    fn a_use_of_an_imported_declaration_is_compared_with_it_in_its_own_unit() {
+        let app = text("import { greeting } from './messages'\nintent(greeting, { nom: 'Ada' })");
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        let assembled = linked(&units);
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        let inventory = assembled.inspection_inventory().body();
+        assert!(inventory.references().is_empty());
+        let outcomes: Vec<_> = inventory
+            .units()
+            .iter()
+            .map(|unit| (unit.source().unit().as_str(), unit.outcome()))
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("app", UnitOutcome::Blocked),
+                ("messages", UnitOutcome::Checked)
+            ]
+        );
+        let units: Vec<String> = reported(&assembled)
+            .into_iter()
+            .map(|(unit, _)| unit)
+            .collect();
+        assert!(
+            !units.is_empty() && units.iter().all(|unit| unit == "app"),
+            "{units:?}"
+        );
+    }
+
+    #[test]
+    fn a_conditional_may_choose_between_an_own_and_an_imported_declaration() {
+        let app = text(
+            "import { greeting } from './messages'\nconst bye = mf2`Bye {$name}!`\nintent(ok ? greeting : bye, { name: 'Ada' })",
+        );
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        let assembled = linked(&units);
+        assert_eq!(
+            assembled.outcome(),
+            Outcome::Checked,
+            "{:?}",
+            reported(&assembled)
+        );
+        let inventory = assembled.inspection_inventory().body();
+        let [reference] = inventory.references() else {
+            panic!("one reference");
+        };
+        let mut targets: Vec<_> = reference
+            .declarations()
+            .iter()
+            .map(|target| seen(&units, target))
+            .collect();
+        targets.sort();
+        assert_eq!(
+            targets,
+            [
+                ("app".to_owned(), "mf2`Bye {$name}!`"),
+                ("messages".to_owned(), "mf2`Hello {$name}!`")
+            ]
+        );
+    }
+
+    #[test]
+    fn an_import_that_names_no_declaration_is_a_module_reference() {
+        for (app, detail) in [
+            // Not resolved by the caller.
+            ("import { greeting } from 'messages'\nintent(greeting)", "module-reference"),
+            // Resolved, but not a declaration there.
+            ("import { other } from './messages'\nintent(other)", "module-reference"),
+            // A declaration, through a renaming.
+            (
+                "import { greeting } from './messages'\nconst hi = greeting\nintent(hi, { name: 'Ada' })",
+                "declaration-alias",
+            ),
+        ] {
+            let app = text(app);
+            let units = [("messages", MESSAGES), ("app", app.as_str())];
+            let assembled = linked(&units);
+            assert_eq!(
+                reported(&assembled),
+                [("app".to_owned(), detail.to_owned())],
+                "{app}"
+            );
+        }
+    }
+
+    const HELP: &str = "import { intent, mf2 } from 'fixture-authoring'\n\
+                        export const help = mf2`Read {#link}the docs{/link}.`\n";
+
+    #[test]
+    fn markup_a_use_of_another_unit_assembles_is_not_warned_of() {
+        let help = format!("{HELP}intent(help)\n");
+        let page = format!(
+            "{NODES_PRELUDE}import {{ help }} from './help'\nintentNodes(help, {{ link: () => a() }})\n"
+        );
+        let units = [("help", help.as_str()), ("page", page.as_str())];
+        // Alone, the unit's text use warns.
+        assert_eq!(
+            reported(&linked_with(&nodes_profile(), &units[..1])),
+            [("help".to_owned(), "markup-not-assembled".to_owned())]
+        );
+        assert_eq!(reported(&linked_with(&nodes_profile(), &units)), []);
+    }
+
+    #[test]
+    fn markup_only_another_unit_shows_as_text_is_warned_of_at_its_declaration() {
+        let page = text("import { help } from './help'\nintent(help)");
+        let units = [("help", HELP), ("page", page.as_str())];
+        let assembled = linked_with(&nodes_profile(), &units);
+        assert_eq!(
+            reported(&assembled),
+            [("help".to_owned(), "markup-not-assembled".to_owned())]
+        );
+        assert_eq!(assembled.outcome(), Outcome::Checked);
     }
 }

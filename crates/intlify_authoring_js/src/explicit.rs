@@ -24,7 +24,8 @@
 //! | an `mf2` tagged template | an `mf2-declaration` used here |
 //! | a `const` binding initialized with an `mf2` tag | a use of that shared declaration |
 //! | an alias of such a binding | unsupported (`declaration-alias`) |
-//! | an imported binding | unsupported (`module-reference`) |
+//! | a binding imported from a unit that exports a declaration by that name | a use of that declaration |
+//! | another imported binding | unsupported (`module-reference`) |
 //! | a conditional each alternative of which is such a binding, or such a conditional | a use of every alternative |
 //! | another conditional, or a logical expression | unsupported (`conditional-selection`) |
 //! | `noIntent(...)` | unsupported (`explicit-forms-nested`) |
@@ -32,8 +33,9 @@
 //! | anything else | dynamic (`message-dynamic`) |
 //!
 //! A use names a shared declaration only through the `const` binding whose
-//! initializer is the tag itself. Nothing is inferred about which message a
-//! value might hold at run time.
+//! initializer is the tag itself, or through an import of that binding from
+//! the unit that declares it, which the caller resolves and hands over.
+//! Nothing is inferred about which message a value might hold at run time.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,7 +57,7 @@ use crate::mapping::Survey;
 use crate::parameters;
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
-use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Used};
+use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Target, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
@@ -67,11 +69,13 @@ use crate::syntax::{static_literal, static_string, transparent};
 /// count toward the interval.
 pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
-/// Recognize the explicit authoring forms of one accepted unit.
+/// Recognize the explicit authoring forms of one accepted unit, whose
+/// imported names that `imported` holds name declarations of other units.
 pub(crate) fn recognize<C>(
     parsed: &Parsed<'_>,
     text: &str,
     bindings: &Bindings,
+    imported: &BTreeMap<String, Occurrence>,
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
@@ -86,6 +90,7 @@ where
         scoping: parsed.semantic.scoping(),
         intrinsics: &intrinsics,
         bindings,
+        imported,
         limits,
         reporter,
         cancelled,
@@ -134,10 +139,12 @@ struct Pending {
 }
 
 /// What an identifier handed to `intent()` turned out to name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Named {
     /// A declaration, by index.
     Declaration(usize),
+    /// A declaration another unit exports, by its occurrence there.
+    Imported(Occurrence),
     /// A declaration that could not be established; it reported why.
     Failed,
     /// An intrinsic, which its own reference already reported.
@@ -153,6 +160,9 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     scoping: &'r Scoping,
     intrinsics: &'r IntrinsicSymbols,
     bindings: &'r Bindings,
+    /// The declarations other units export, by the local name of the import
+    /// that names each.
+    imported: &'r BTreeMap<String, Occurrence>,
     limits: &'r JsAuthoringLimits,
     reporter: &'r mut Reporter,
     cancelled: &'r C,
@@ -259,7 +269,7 @@ where
     fn use_declaration(
         &mut self,
         occurrence: Occurrence,
-        declarations: Vec<usize>,
+        declarations: Vec<Target>,
         shared: bool,
         parameters: Vec<ParameterBinding>,
         elements: Option<Vec<String>>,
@@ -389,7 +399,7 @@ where
                     match supplied {
                         Some(parameters) => self.use_declaration(
                             occurrence,
-                            vec![index],
+                            vec![Target::Local(index)],
                             false,
                             parameters,
                             elements,
@@ -541,9 +551,13 @@ where
             supplied.clone(),
         )?;
         match supplied {
-            Some(parameters) => {
-                self.use_declaration(occurrence, vec![index], false, parameters, elements)
-            }
+            Some(parameters) => self.use_declaration(
+                occurrence,
+                vec![Target::Local(index)],
+                false,
+                parameters,
+                elements,
+            ),
             None => Ok(()),
         }
     }
@@ -627,13 +641,13 @@ where
             let mut settled = true;
             for (span, reference) in pending.names {
                 let symbol = self.scoping.get_reference(reference).symbol_id();
-                match self.named(symbol) {
-                    Named::Declaration(index) => {
-                        if !declarations.contains(&index) {
-                            declarations.push(index);
-                        }
+                let target = match self.named(symbol) {
+                    Named::Declaration(index) => Target::Local(index),
+                    Named::Imported(occurrence) => Target::Imported(occurrence),
+                    Named::Failed | Named::Intrinsic => {
+                        settled = false;
+                        continue;
                     }
-                    Named::Failed | Named::Intrinsic => settled = false,
                     Named::Alias => {
                         settled = false;
                         self.report(
@@ -641,6 +655,7 @@ where
                             detail::declaration_alias(),
                             span,
                         )?;
+                        continue;
                     }
                     Named::Module => {
                         settled = false;
@@ -649,6 +664,7 @@ where
                             detail::module_reference(),
                             span,
                         )?;
+                        continue;
                     }
                     Named::Dynamic => {
                         settled = false;
@@ -657,7 +673,11 @@ where
                             detail::message_dynamic(),
                             span,
                         )?;
+                        continue;
                     }
+                };
+                if !declarations.contains(&target) {
+                    declarations.push(target);
                 }
             }
             if let (true, Some(parameters)) = (settled, pending.parameters) {
@@ -705,7 +725,11 @@ where
             .symbol_flags(symbol)
             .contains(SymbolFlags::Import)
         {
-            Named::Module
+            match self.imported.get(self.scoping.symbol_name(symbol)) {
+                Some(_) if aliased => Named::Alias,
+                Some(occurrence) => Named::Imported(occurrence.clone()),
+                None => Named::Module,
+            }
         } else {
             Named::Dynamic
         }
@@ -927,8 +951,15 @@ mod tests {
         let arena = Allocator::default();
         let parsed = parse(&arena, text, grammar);
         let mut reporter = reporter(text);
-        let (recognized, _) =
-            recognize(&parsed, text, &bindings(), limits, &mut reporter, cancelled)?;
+        let (recognized, _) = recognize(
+            &parsed,
+            text,
+            &bindings(),
+            &BTreeMap::new(),
+            limits,
+            &mut reporter,
+            cancelled,
+        )?;
         let records = reporter
             .into_diagnostics()
             .iter()
@@ -968,7 +999,13 @@ mod tests {
                     assert_eq!(used.occurrence.role(), OccurrenceRole::Reference);
                     (
                         range(&used.occurrence),
-                        used.declarations.clone(),
+                        used.declarations
+                            .iter()
+                            .map(|target| match target {
+                                Target::Local(index) => *index,
+                                Target::Imported(_) => panic!("a unit alone imports nothing"),
+                            })
+                            .collect(),
                         used.shared,
                         names(&used.parameters),
                     )
