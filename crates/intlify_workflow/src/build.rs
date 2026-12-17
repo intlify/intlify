@@ -1369,6 +1369,119 @@ mod tests {
         }
     }
 
+    /// A unit of `source` whose `mf2` tags are declarations at the handles
+    /// they are listed with.
+    fn declaring(source: &str, tags: &[(&str, usize)]) -> UnitBuild {
+        let mut unit = script(source, &[], &[]);
+        unit.sites = tags
+            .iter()
+            .map(|(tag, handle)| {
+                let start = source.find(tag).expect("the tag is in the source");
+                Site::Mf2Declaration {
+                    range: start..start + tag.len(),
+                    handle: *handle,
+                }
+            })
+            .collect();
+        unit
+    }
+
+    /// The handle each import of the unit at `path` binds, by local name.
+    fn bound(units: &BTreeMap<String, UnitBuild>, path: &str) -> Vec<(String, usize)> {
+        units[path]
+            .links
+            .declarations
+            .iter()
+            .map(|(local, handle)| (local.clone(), *handle))
+            .collect()
+    }
+
+    const DECLARED: &str = "export const greeting = mf2`Hello {$name}!`\n\
+                            export const farewell = mf2`Bye`\n\
+                            const thanks = mf2`Thanks`\n\
+                            export default thanks\n";
+
+    fn declared() -> UnitBuild {
+        declaring(
+            DECLARED,
+            &[
+                ("mf2`Hello {$name}!`", 3),
+                ("mf2`Bye`", 4),
+                ("mf2`Thanks`", 5),
+            ],
+        )
+    }
+
+    #[test]
+    fn an_import_binds_the_handle_of_the_declaration_it_names() {
+        let units = linked(&[
+            ("src/messages.ts", declared()),
+            (
+                "src/page.ts",
+                script(
+                    "import thanks, { greeting as hi } from './messages'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(
+            bound(&units, "src/page.ts"),
+            [("hi".to_owned(), 3), ("thanks".to_owned(), 5)]
+        );
+    }
+
+    #[test]
+    fn a_declaration_passed_on_by_another_unit_keeps_its_handle() {
+        let units = linked(&[
+            ("src/messages.ts", declared()),
+            (
+                "src/index.ts",
+                script(
+                    "import { greeting } from './messages'\nexport { greeting as hello }\nexport * from './messages'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/page.ts",
+                script(
+                    "import { hello, farewell } from './index'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(
+            bound(&units, "src/page.ts"),
+            [("farewell".to_owned(), 4), ("hello".to_owned(), 3)]
+        );
+    }
+
+    #[test]
+    fn export_all_passes_on_neither_the_default_nor_a_declaration_the_unit_makes_itself() {
+        let units = linked(&[
+            ("src/messages.ts", declared()),
+            (
+                "src/index.ts",
+                // The unit's own export comes first, as an export list does.
+                declaring(
+                    "const farewell = mf2`Later`\nexport { farewell }\nexport * from './messages'\n",
+                    &[("mf2`Later`", 6)],
+                ),
+            ),
+            (
+                "src/page.ts",
+                script(
+                    "import { farewell, default as other } from './index'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("farewell".to_owned(), 6)]);
+    }
+
     #[test]
     fn a_need_for_a_localizer_follows_the_imports_between_units() {
         let units = linked(&[
