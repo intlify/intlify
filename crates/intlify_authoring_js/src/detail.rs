@@ -50,16 +50,18 @@ pub fn intent_nodes_arguments() -> Detail {
 }
 
 /// The mapping of an `intentNodes()` call is neither an object literal nor
-/// a binding a `const` declaration of the unit initializes with one,
-/// directly or through `const` declarations that only rename it.
+/// a binding a `const` declaration of the unit initializes with one, nor an
+/// import of one another unit exports, directly or through `const`
+/// declarations that only rename it.
 #[must_use]
 pub fn elements_opaque() -> Detail {
     Detail::literal("elements-opaque")
 }
 
-/// Code in the unit writes a property of the object an `intentNodes()` call
-/// takes as its mapping from a `const` declaration, by assignment, `delete`,
-/// or an update.
+/// Code in the unit writes a property of an object an `intentNodes()` call
+/// of any unit takes as its mapping from a `const` declaration, through a
+/// binding that holds it or an import of it, by assignment, `delete`, or an
+/// update.
 #[must_use]
 pub fn elements_written() -> Detail {
     Detail::literal("elements-written")

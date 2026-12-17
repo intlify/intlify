@@ -359,7 +359,7 @@ where
             &parsed,
             text,
             bindings,
-            &linked.declarations,
+            linked,
             limits,
             &mut reporter,
             cancelled,

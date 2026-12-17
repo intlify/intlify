@@ -53,6 +53,7 @@ use crate::binding::{self, Bindings, Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, cook_template, settle, Cooked};
 use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::linked::Linked;
 use crate::mapping::Survey;
 use crate::parameters;
 use crate::parse::Parsed;
@@ -70,12 +71,12 @@ use crate::syntax::{static_literal, static_string, transparent};
 pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
 /// Recognize the explicit authoring forms of one accepted unit, whose
-/// imported names that `imported` holds name declarations of other units.
+/// imports from other units hold what `linked` says.
 pub(crate) fn recognize<C>(
     parsed: &Parsed<'_>,
     text: &str,
     bindings: &Bindings,
-    imported: &BTreeMap<String, Occurrence>,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
@@ -90,7 +91,7 @@ where
         scoping: parsed.semantic.scoping(),
         intrinsics: &intrinsics,
         bindings,
-        imported,
+        linked,
         limits,
         reporter,
         cancelled,
@@ -103,6 +104,7 @@ where
         pending: Vec::new(),
         survey: None,
         mappings: BTreeMap::new(),
+        imported_mappings: BTreeMap::new(),
         found: Recognized::default(),
     };
     recognizer.visit_program(parsed.program);
@@ -110,6 +112,7 @@ where
         return Err(failure);
     }
     recognizer.resolve()?;
+    recognizer.report_shared()?;
     recognizer.check_overlap()?;
     Ok((recognizer.found, intrinsics))
 }
@@ -160,9 +163,8 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     scoping: &'r Scoping,
     intrinsics: &'r IntrinsicSymbols,
     bindings: &'r Bindings,
-    /// The declarations other units export, by the local name of the import
-    /// that names each.
-    imported: &'r BTreeMap<String, Occurrence>,
+    /// What the unit's imports from other units hold.
+    linked: &'r Linked,
     limits: &'r JsAuthoringLimits,
     reporter: &'r mut Reporter,
     cancelled: &'r C,
@@ -183,6 +185,9 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     /// The names of each `const` object a use took as its mapping, by the
     /// object's span, or `None` when it cannot serve as one.
     mappings: BTreeMap<(u32, u32), Option<Vec<String>>>,
+    /// The names of each object of another unit a use took as its mapping,
+    /// by the import that names it, or `None` when it cannot serve as one.
+    imported_mappings: BTreeMap<SymbolId, Option<Vec<String>>>,
     found: Recognized,
 }
 
@@ -463,11 +468,13 @@ where
 
     /// Read the mapping of one `intentNodes()` call: an object literal
     /// written at the call, or one a `const` declaration of the unit holds,
+    /// or one another unit exports that an import of the unit names,
     /// directly or through `const` declarations that only rename it.
     ///
-    /// A `const` object is read once, whichever uses name it, and a write of
-    /// one of its properties anywhere in the unit is reported at the member
-    /// written; the object then serves no use.
+    /// An object is read once, whichever uses name it, and a write of one of
+    /// its properties anywhere in the unit is reported at the member
+    /// written; the object then serves no use. Another unit's object is read
+    /// as that unit reads it, and reported there when it cannot be read.
     fn mapping(&mut self, argument: &Argument<'_>) -> Result<Option<Vec<String>>, ProducerFailure> {
         let symbol = match argument.as_expression().map(transparent) {
             Some(Expression::Identifier(identifier)) => identifier
@@ -477,43 +484,35 @@ where
             _ => None,
         };
         if let Some(symbol) = symbol {
-            if self.survey.is_none() {
-                self.survey = Some(Survey::of(
-                    self.program,
-                    self.scoping,
-                    self.text,
-                    self.limits,
-                    self.reporter.source(),
-                    self.cancelled,
-                )?);
-            }
-            let held = match self
-                .survey
-                .as_ref()
-                .and_then(|survey| survey.mapping(symbol))
-            {
-                Some(mapping) => {
-                    let object = key(mapping.span);
-                    if let Some(names) = self.mappings.get(&object) {
-                        return Ok(names.clone());
-                    }
-                    Some((object, mapping.reading.clone(), mapping.writes.to_vec()))
+            self.ensure_survey()?;
+            let survey = self.survey.as_ref().expect("the survey is made");
+            if let Some(mapping) = survey.mapping(symbol) {
+                let object = key(mapping.span);
+                if let Some(names) = self.mappings.get(&object) {
+                    return Ok(names.clone());
                 }
-                None => None,
-            };
-            if let Some((object, reading, writes)) = held {
+                let (reading, writes) = (mapping.reading.clone(), mapping.writes.to_vec());
                 for record in reading.records {
                     self.reporter.push(record)?;
                 }
-                for member in &writes {
-                    self.report(
-                        ReasonFamily::AuthoringFormUnsupported,
-                        detail::elements_written(),
-                        *member,
-                    )?;
-                }
+                self.report_writes(&writes)?;
                 let names = reading.names.filter(|_| writes.is_empty());
                 self.mappings.insert(object, names.clone());
+                return Ok(names);
+            }
+            if let Some(import) = survey.import(symbol) {
+                if let Some(names) = self.imported_mappings.get(&import) {
+                    return Ok(names.clone());
+                }
+                let writes = survey.writes(import).to_vec();
+                // An object that cannot be read as a mapping is reported
+                // where it is written, by the unit that declares it.
+                let names = self.linked.mappings[self.scoping.symbol_name(import)]
+                    .names
+                    .clone()
+                    .filter(|_| writes.is_empty());
+                self.report_writes(&writes)?;
+                self.imported_mappings.insert(import, names.clone());
                 return Ok(names);
             }
         }
@@ -530,6 +529,89 @@ where
                 .map(|binding| binding.name().to_owned())
                 .collect()
         }))
+    }
+
+    /// Make the walk of the unit that finds its `const` objects and the
+    /// members it writes, the first time it is needed.
+    fn ensure_survey(&mut self) -> Result<(), ProducerFailure> {
+        if self.survey.is_none() {
+            let root = self.scoping.root_scope_id();
+            let imports = self
+                .scoping
+                .iter_bindings_in(root)
+                .filter(|symbol| {
+                    self.scoping
+                        .symbol_flags(*symbol)
+                        .contains(SymbolFlags::Import)
+                        && self
+                            .linked
+                            .mappings
+                            .contains_key(self.scoping.symbol_name(*symbol))
+                })
+                .collect();
+            self.survey = Some(Survey::of(
+                self.program,
+                self.scoping,
+                self.text,
+                self.limits,
+                self.reporter.source(),
+                &imports,
+                self.cancelled,
+            )?);
+        }
+        Ok(())
+    }
+
+    /// Report each member of `writes`, written in an object a use takes as
+    /// its mapping.
+    fn report_writes(&mut self, writes: &[Span]) -> Result<(), ProducerFailure> {
+        for member in writes {
+            self.report(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::elements_written(),
+                *member,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Report what no use of the unit reported about an object a use of
+    /// another unit takes as its mapping: for each such object of the unit,
+    /// what reading it gave and the members the unit writes, and for each
+    /// such object it imports, the members it writes through the import.
+    fn report_shared(&mut self) -> Result<(), ProducerFailure> {
+        let imported_used = self.linked.mappings.values().any(|mapping| mapping.used);
+        if self.linked.used_objects.is_empty() && !imported_used {
+            return Ok(());
+        }
+        self.ensure_survey()?;
+        let survey = self.survey.as_ref().expect("the survey is made");
+        let mut own = Vec::new();
+        for mapping in survey.objects() {
+            let object = key(mapping.span);
+            if self.linked.used_objects.contains(&object) && !self.mappings.contains_key(&object) {
+                own.push((object, mapping.reading.clone(), mapping.writes.to_vec()));
+            }
+        }
+        let mut imported = Vec::new();
+        for import in survey.imports() {
+            let used = self.linked.mappings[self.scoping.symbol_name(*import)].used;
+            if used && !self.imported_mappings.contains_key(import) {
+                imported.push((*import, survey.writes(*import).to_vec()));
+            }
+        }
+        for (object, reading, writes) in own {
+            for record in reading.records {
+                self.reporter.push(record)?;
+            }
+            self.report_writes(&writes)?;
+            self.mappings.insert(object, None);
+        }
+        for (import, writes) in imported {
+            self.report_writes(&writes)?;
+            self.imported_mappings.insert(import, None);
+        }
+        Ok(())
     }
 
     /// Declare a literal `intent()` source and its use at the call.
@@ -725,7 +807,11 @@ where
             .symbol_flags(symbol)
             .contains(SymbolFlags::Import)
         {
-            match self.imported.get(self.scoping.symbol_name(symbol)) {
+            match self
+                .linked
+                .declarations
+                .get(self.scoping.symbol_name(symbol))
+            {
                 Some(_) if aliased => Named::Alias,
                 Some(occurrence) => Named::Imported(occurrence.clone()),
                 None => Named::Module,
@@ -955,7 +1041,7 @@ mod tests {
             &parsed,
             text,
             &bindings(),
-            &BTreeMap::new(),
+            &Linked::default(),
             limits,
             &mut reporter,
             cancelled,

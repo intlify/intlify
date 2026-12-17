@@ -1201,6 +1201,45 @@ mod tests {
     }
 
     #[test]
+    fn an_assembling_use_may_take_a_mapping_another_unit_exports() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/elements.ts"),
+            "export const elements = {\n  link: () => document.createElement('a'),\n}\n",
+        )
+        .unwrap();
+        let help = "import { mf2 } from 'intlify'\n\
+                    import { intentNodes } from 'intlify/dom'\n\
+                    import { elements } from './elements'\n\
+                    const guide = mf2`Read the {#link}guide{/link}.`\n\
+                    export function show(): void {\n  \
+                    document.body.append(intentNodes(guide, elements))\n}\n";
+        fs::write(dir.path().join("src/help.ts"), help).unwrap();
+        update(&config).unwrap();
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        let lowered = build.transform("src/help.ts", help).unwrap().unwrap();
+        // The object needs no Localizer, so the import stays as written.
+        assert!(
+            lowered.starts_with("import { elements } from './elements'\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("document.body.append(nodes(guide, "),
+            "{lowered}"
+        );
+        // A write in a unit that only imports the object stops the update
+        // there.
+        fs::write(
+            dir.path().join("src/other.ts"),
+            "import { elements } from './elements'\nexport function reset(): void {\n  delete elements.link\n}\n",
+        )
+        .unwrap();
+        let failure = update(&config).unwrap_err().to_string();
+        assert!(failure.contains("src/other.ts:3:"), "{failure}");
+        assert!(failure.contains("elements-written"), "{failure}");
+    }
+
+    #[test]
     fn a_table_imported_from_another_unit_may_not_be_written() {
         let (dir, config) = project(APP);
         fs::write(

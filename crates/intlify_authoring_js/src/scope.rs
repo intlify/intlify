@@ -603,4 +603,97 @@ mod tests {
         );
         assert_eq!(assembled.outcome(), Outcome::Checked);
     }
+
+    const ELEMENTS: &str = "export const elements = { link: () => a(), strong: () => b() }\n";
+
+    fn assembling(extra: &str) -> String {
+        format!(
+            "{NODES_PRELUDE}import {{ elements }} from './elements'\n\
+             const help = mf2`Read {{#link}}the docs{{/link}} or {{#strong}}ask{{/strong}}.`\n\
+             intentNodes(help, elements)\n{extra}"
+        )
+    }
+
+    #[test]
+    fn an_assembling_use_may_take_an_object_another_unit_exports() {
+        let help = assembling("");
+        let units = [("elements", ELEMENTS), ("help", help.as_str())];
+        let assembled = linked_with(&nodes_profile(), &units);
+        assert_eq!(
+            assembled.outcome(),
+            Outcome::Checked,
+            "{:?}",
+            reported(&assembled)
+        );
+        let inventory = assembled.inspection_inventory().body();
+        let [reference] = inventory.references() else {
+            panic!("one reference");
+        };
+        assert_eq!(reference.output(), ReferenceOutput::Parts);
+        // An object without a name the message's markup needs fails the use.
+        let units = [
+            ("elements", "export const elements = { link: () => a() }\n"),
+            ("help", help.as_str()),
+        ];
+        let assembled = linked_with(&nodes_profile(), &units);
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        let units: Vec<String> = reported(&assembled)
+            .into_iter()
+            .map(|(unit, _)| unit)
+            .collect();
+        assert!(
+            !units.is_empty() && units.iter().all(|unit| unit == "help"),
+            "{units:?}"
+        );
+    }
+
+    #[test]
+    fn a_write_of_an_object_some_unit_assembles_with_stops_in_any_unit() {
+        let written = |units: &[(&str, &str)]| reported(&linked_with(&nodes_profile(), units));
+        let help = assembling("");
+        // The unit that declares it.
+        let elements = format!("{ELEMENTS}elements.link = () => c()\n");
+        assert_eq!(
+            written(&[("elements", &elements), ("help", &help)]),
+            [("elements".to_owned(), "elements-written".to_owned())]
+        );
+        // The unit that assembles with it.
+        let writing = assembling("elements.strong = x\n");
+        assert_eq!(
+            written(&[("elements", ELEMENTS), ("help", &writing)]),
+            [("help".to_owned(), "elements-written".to_owned())]
+        );
+        // A unit that only imports it.
+        let other = "import { elements } from './elements'\ndelete elements.link\n";
+        assert_eq!(
+            written(&[("elements", ELEMENTS), ("help", &help), ("other", other)]),
+            [("other".to_owned(), "elements-written".to_owned())]
+        );
+        // An object no use takes as its mapping may be written.
+        assert_eq!(written(&[("elements", &elements), ("other", other)]), []);
+    }
+
+    #[test]
+    fn an_imported_object_that_cannot_be_read_is_reported_where_it_is_written() {
+        let help = assembling("");
+        let units = [
+            ("elements", "export const elements = { ...more }\n"),
+            ("help", help.as_str()),
+        ];
+        let assembled = linked_with(&nodes_profile(), &units);
+        assert_eq!(assembled.outcome(), Outcome::Blocked);
+        let units: Vec<String> = reported(&assembled)
+            .into_iter()
+            .map(|(unit, _)| unit)
+            .collect();
+        assert!(
+            !units.is_empty() && units.iter().all(|unit| unit == "elements"),
+            "{units:?}"
+        );
+        assert!(assembled
+            .inspection_inventory()
+            .body()
+            .references()
+            .is_empty());
+    }
 }

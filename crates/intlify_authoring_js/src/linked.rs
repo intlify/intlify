@@ -20,9 +20,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use intlify_authoring::{Occurrence, OccurrenceRole};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, Declaration, ExportDefaultDeclarationKind, Expression,
-    ImportDeclarationSpecifier, Program, Statement, VariableDeclaration, VariableDeclarationKind,
+    Argument, BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind,
+    Expression, ImportDeclarationSpecifier, Program, Statement, VariableDeclaration,
+    VariableDeclarationKind,
 };
+use oxc_ast_visit::{walk, Visit};
+use oxc_semantic::{Scoping, SymbolFlags, SymbolId};
 
 use crate::binding::{self, Intrinsic, IntrinsicSymbols};
 use crate::dom::{Traced, Traces};
@@ -51,6 +54,9 @@ pub(crate) struct Linked {
     /// The `const` object literals an assembling use may take as its
     /// mapping.
     pub(crate) mappings: BTreeMap<String, SharedMapping>,
+    /// Where the `const` object literals of the unit itself are written that
+    /// an assembling use of another unit takes as its mapping.
+    pub(crate) used_objects: BTreeSet<(u32, u32)>,
 }
 
 /// A `const` object literal of one unit, which a unit that imports it may
@@ -64,6 +70,9 @@ pub(crate) struct SharedMapping {
     /// The names reading the object as a mapping gave, or `None` when it
     /// cannot be read as one.
     pub(crate) names: Option<Vec<String>>,
+    /// Whether an assembling use of any unit takes the object as its
+    /// mapping.
+    pub(crate) used: bool,
 }
 
 /// One name a unit's imports bind: the local name, the specifier, and the
@@ -104,11 +113,22 @@ impl Module<'_> {
 }
 
 /// What the top level of one unit declares that another may import, apart
-/// from what is traced, by binding name.
+/// from what is traced, by binding name, and the objects its assembling uses
+/// name as their mappings.
 #[derive(Debug, Default)]
 struct Shared {
     declarations: BTreeMap<String, Occurrence>,
     mappings: BTreeMap<String, SharedMapping>,
+    uses: Vec<MappingUse>,
+}
+
+/// The object an assembling use names as its mapping.
+#[derive(Debug)]
+enum MappingUse {
+    /// One a `const` binding of the unit holds, by where it is written.
+    Own((u32, u32)),
+    /// One an import of the unit names, by the import's local name.
+    Import(String),
 }
 
 /// What the names each unit imports from other units hold, by the unit's
@@ -141,17 +161,52 @@ pub(crate) fn linked(
     let mappings = settle(&modules, resolve, |module, _| {
         Ok(shared[module.identity()].mappings.clone())
     })?;
-    Ok(modules
+    let mut linked: BTreeMap<String, Linked> = modules
         .iter()
-        .filter_map(|module| {
+        .map(|module| {
             let linked = Linked {
                 traces: imports_of(module, &traces, resolve),
                 declarations: imports_of(module, &declarations, resolve),
                 mappings: imports_of(module, &mappings, resolve),
+                used_objects: BTreeSet::new(),
             };
-            (linked != Linked::default()).then(|| (module.identity().to_owned(), linked))
+            (module.identity().to_owned(), linked)
         })
-        .collect())
+        .collect();
+    // An object an assembling use of any unit takes as its mapping may not
+    // be written by any unit, so each unit learns which of its own objects
+    // another unit uses, and which of the objects it imports some unit uses.
+    let mut anywhere = BTreeSet::new();
+    let mut elsewhere = BTreeSet::new();
+    for module in &modules {
+        let identity = module.identity();
+        for named in &shared[identity].uses {
+            match named {
+                MappingUse::Own(object) => {
+                    anywhere.insert((identity.to_owned(), *object));
+                }
+                MappingUse::Import(name) => {
+                    if let Some(mapping) = linked[identity].mappings.get(name) {
+                        let object = (mapping.unit.clone(), mapping.object);
+                        anywhere.insert(object.clone());
+                        elsewhere.insert(object);
+                    }
+                }
+            }
+        }
+    }
+    for (identity, linked) in &mut linked {
+        for mapping in linked.mappings.values_mut() {
+            mapping.used = anywhere.contains(&(mapping.unit.clone(), mapping.object));
+        }
+        linked.used_objects = elsewhere
+            .iter()
+            .filter(|(unit, _)| unit == identity)
+            .map(|(_, object)| *object)
+            .collect();
+    }
+    linked.retain(|_, linked| *linked != Linked::default());
+    Ok(linked)
 }
 
 /// What each unit exports, by the unit's identity and then by exported
@@ -355,15 +410,21 @@ fn local_shared(
                     }
                 }
             }
+            let root = scoping.root_scope_id();
+            let imports: BTreeSet<SymbolId> = scoping
+                .iter_bindings_in(root)
+                .filter(|symbol| scoping.symbol_flags(*symbol).contains(SymbolFlags::Import))
+                .collect();
             let survey = Survey::of(
                 parsed.program,
                 scoping,
                 text,
                 limits,
                 reporter.source(),
+                &imports,
                 &|| false,
             )?;
-            for symbol in scoping.iter_bindings_in(scoping.root_scope_id()) {
+            for symbol in scoping.iter_bindings_in(root) {
                 if let Some(mapping) = survey.mapping(symbol) {
                     shared.mappings.insert(
                         scoping.symbol_name(symbol).to_owned(),
@@ -371,13 +432,71 @@ fn local_shared(
                             unit: unit.snapshot().unit().as_str().to_owned(),
                             object: (mapping.span.start, mapping.span.end),
                             names: mapping.reading.names.clone(),
+                            used: false,
                         },
                     );
+                }
+            }
+            let mut named = MappingNames {
+                scoping,
+                intrinsics,
+                found: Vec::new(),
+            };
+            named.visit_program(parsed.program);
+            for symbol in named.found {
+                if let Some(mapping) = survey.mapping(symbol) {
+                    shared
+                        .uses
+                        .push(MappingUse::Own((mapping.span.start, mapping.span.end)));
+                } else if let Some(import) = survey.import(symbol) {
+                    shared
+                        .uses
+                        .push(MappingUse::Import(scoping.symbol_name(import).to_owned()));
                 }
             }
             Ok(shared)
         },
     )
+}
+
+/// The bindings the assembling uses of a unit name as their mappings, as
+/// written: each `intentNodes()` call whose mapping is an identifier.
+struct MappingNames<'s> {
+    scoping: &'s Scoping,
+    intrinsics: &'s IntrinsicSymbols,
+    found: Vec<SymbolId>,
+}
+
+impl MappingNames<'_> {
+    fn symbol(&self, expression: &Expression<'_>) -> Option<SymbolId> {
+        let Expression::Identifier(identifier) = expression else {
+            return None;
+        };
+        self.scoping
+            .get_reference(identifier.reference_id.get()?)
+            .symbol_id()
+    }
+}
+
+impl<'a> Visit<'a> for MappingNames<'_> {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        let assembles = !call.optional
+            && self
+                .symbol(&call.callee)
+                .and_then(|symbol| self.intrinsics.get(symbol))
+                == Some(Intrinsic::IntentNodes);
+        if assembles {
+            if let Some(symbol) = call
+                .arguments
+                .get(1)
+                .and_then(Argument::as_expression)
+                .and_then(|mapping| self.symbol(transparent(mapping)))
+            {
+                self.found.push(symbol);
+            }
+        }
+        walk::walk_call_expression(self, call);
+    }
 }
 
 /// The `const` declarations at the top level of `program`, exported or not.
@@ -537,7 +656,7 @@ mod tests {
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{admit, profile};
+    use crate::test_support::{admit, nodes_profile, profile};
 
     const SHARED: &str = "import { intent } from 'fixture-authoring'\n\
                           export function label() { return intent('Hi') }\n\
@@ -552,13 +671,20 @@ mod tests {
         specifier.strip_prefix("./").map(str::to_owned)
     }
 
-    fn linked_units(units: &[(&str, &str)]) -> BTreeMap<String, Linked> {
+    fn linked_under(
+        profile: &JsAuthoringProfile,
+        units: &[(&str, &str)],
+    ) -> BTreeMap<String, Linked> {
         let supplied: Vec<(&str, Grammar, &[u8])> = units
             .iter()
             .map(|(unit, text)| (*unit, Grammar::JsModule, text.as_bytes()))
             .collect();
         let admitted = admit(&supplied);
-        linked(&profile(), &admitted, &generous(), &by_name).unwrap()
+        linked(profile, &admitted, &generous(), &by_name).unwrap()
+    }
+
+    fn linked_units(units: &[(&str, &str)]) -> BTreeMap<String, Linked> {
+        linked_under(&profile(), units)
     }
 
     fn traced(units: &[(&str, &str)]) -> BTreeMap<String, BTreeMap<String, Traced>> {
@@ -847,6 +973,36 @@ mod tests {
         // the name `export *` passes on unshadowed is traced.
         let names: Vec<&String> = found["app"].keys().collect();
         assert_eq!(names, ["loud"]);
+    }
+
+    #[test]
+    fn each_unit_learns_which_shared_objects_an_assembling_use_takes() {
+        const ELEMENTS: &str = "export const elements = { link: () => a() }\n\
+                                export const unused = { em: () => b() }\n";
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", ELEMENTS),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                 import { elements, unused } from './elements'\n\
+                 const shared = elements\n\
+                 intentNodes(help, shared)\n",
+                ),
+                ("other", "import { elements } from './elements'\n"),
+            ],
+        );
+        let (start, end) = span(ELEMENTS, "{ link: () => a() }");
+        assert_eq!(
+            found["elements"].used_objects,
+            BTreeSet::from([(start as u32, end as u32)])
+        );
+        assert!(found["help"].mappings["elements"].used);
+        assert!(!found["help"].mappings["unused"].used);
+        // A unit that only imports the object learns that another uses it.
+        assert!(found["other"].mappings["elements"].used);
+        assert!(found["help"].used_objects.is_empty());
     }
 
     #[test]
