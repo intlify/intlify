@@ -116,6 +116,11 @@ describe('createLocalizer', () => {
     expect(() => en.instantiate(undefined as never)).toThrow(IntlifyError)
   })
 
+  test('refuses null, which is no module namespace either', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    expect(() => en.instantiate(null as never)).toThrow(IntlifyError)
+  })
+
   test("refuses another localizer's handles", async () => {
     let foreign: object | undefined
     const en = await createLocalizer({ locale: 'en' })
@@ -356,6 +361,42 @@ describe('createLocalizer, instances', () => {
     expect(instance.LIMIT).toBe(99)
     expect(instance.later).toBe('read when asked')
     expect(Object.isFrozen(instance)).toBe(true)
+  })
+
+  test("reads the module's own exports when they are read", async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const module: Record<string, unknown> = { count: 1 }
+    const instance = en.instantiate(module as never) as { count: number }
+    module.count = 2
+    expect(instance.count).toBe(2)
+  })
+
+  test('keeps a getter the factory returns, which reads when it is read', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    let current = 'first'
+    const instance = en.instantiate({
+      createApplication() {
+        return {
+          get later() {
+            return current
+          }
+        }
+      }
+    } as never) as { later: string }
+    current = 'second'
+    expect(instance.later).toBe('second')
+  })
+
+  test('gives the factory a binding it cannot change', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    let given: object | undefined
+    en.instantiate({
+      createApplication(binding: object) {
+        given = binding
+        return {}
+      }
+    } as never)
+    expect(Object.isFrozen(given)).toBe(true)
   })
 
   test("reads another module's instance for the same Localizer through the binding", async () => {
