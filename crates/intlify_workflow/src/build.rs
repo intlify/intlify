@@ -637,6 +637,18 @@ fn exported_declarations(
 ) -> BTreeMap<String, usize> {
     let imported = imported_declarations(map, resolved, declared);
     let of = |specifier: &str| resolved.get(specifier).and_then(|unit| declared.get(unit));
+    // A name the unit exports itself, a declaration or not, is the one an
+    // import of it reads, not one `export *` passes on.
+    let own: BTreeSet<&str> = map
+        .exports
+        .iter()
+        .filter_map(|export| match export {
+            Export::Local { exported, .. }
+            | Export::Named { exported, .. }
+            | Export::Namespace { exported, .. } => Some(exported.as_str()),
+            Export::All { .. } => None,
+        })
+        .collect();
     let mut found = BTreeMap::new();
     for export in &map.exports {
         match export {
@@ -656,7 +668,7 @@ fn exported_declarations(
             }
             Export::All { specifier } => {
                 for (name, handle) in of(specifier).into_iter().flatten() {
-                    if name != "default" {
+                    if name != "default" && !own.contains(name.as_str()) {
                         found.entry(name.clone()).or_insert(*handle);
                     }
                 }
@@ -1480,6 +1492,31 @@ mod tests {
             ),
         ]);
         assert_eq!(bound(&units, "src/page.ts"), [("farewell".to_owned(), 6)]);
+    }
+
+    #[test]
+    fn a_name_a_unit_exports_itself_shadows_export_all_whatever_it_holds() {
+        let units = linked(&[
+            ("src/messages.ts", declared()),
+            (
+                "src/index.ts",
+                script(
+                    "export const greeting = 'plain'\nexport * as farewell from './messages'\nexport * from './messages'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/page.ts",
+                script(
+                    "import { greeting, farewell } from './index'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        // Neither the plain greeting nor the namespace is a declaration.
+        assert!(bound(&units, "src/page.ts").is_empty());
     }
 
     #[test]
