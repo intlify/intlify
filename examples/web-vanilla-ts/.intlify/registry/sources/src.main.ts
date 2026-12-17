@@ -8,6 +8,7 @@ import { createLocalizer } from 'intlify/runtime'
 import * as activity from './activity'
 import * as app from './app'
 import * as billing from './billing'
+import * as footer from './footer'
 import * as help from './help'
 import * as inbox from './inbox'
 import * as members from './members'
@@ -30,24 +31,24 @@ const DETAIL = 'PUT /drafts/3 (2 of 3)'
 
 /**
  * How many messages the page shows: the count input's number, or none while
- * it holds no number.
+ * it holds no number or a negative one.
  *
  * @returns The count.
  */
 function messages(): number {
   const value = count.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /**
  * How many seats the workspace uses: the seats input's number, or none while
- * it holds no number.
+ * it holds no number or a negative one.
  *
  * @returns The count.
  */
 function seats(): number {
   const value = used.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /** The plan's price in each currency the page offers. */
@@ -55,13 +56,13 @@ const PRICES: Readonly<Record<string, number>> = { USD: 1234.5, EUR: 1150, JPY: 
 
 /**
  * How many people view the invoice: the viewers input's number, or none
- * while it holds no number.
+ * while it holds no number or a negative one.
  *
  * @returns The count.
  */
 function viewers(): number {
   const value = viewing.valueAsNumber
-  return Number.isFinite(value) ? value : 0
+  return Number.isFinite(value) && value >= 0 ? value : 0
 }
 
 /** When the document was last updated: an instant, 2026-12-14 03:04 UTC. */
@@ -89,6 +90,7 @@ async function show(locale: string): Promise<void> {
     .render({ value: PRICES[currency.value] ?? 0, currency: currency.value }, 0.15, viewers())
   localizer.instantiate(activity).render(UPDATED, DUE)
   localizer.instantiate(help).render()
+  localizer.instantiate(footer).render(UPDATED.getUTCFullYear())
   document.documentElement.lang = localizer.locale
   current = locale
 }

@@ -967,7 +967,7 @@ impl Writer<'_> {
                 self.services.helpers.insert(Helper::Shown);
                 let formatter = self
                     .services
-                    .number_format(self.locale, &NumberFormat::plain());
+                    .number_format(self.locale, &NumberFormat::unannotated());
                 format!("shown({formatter}, {value}, {slot}, {fallback}, context)")
             }
             Formatting::Number(format) => {
@@ -3353,7 +3353,8 @@ mod tests {
             &[Kind::TextOrNumber],
         );
         let module = emit("en", std::slice::from_ref(&message));
-        assert!(module.contains("const number0 = numberFormat(\"en\")\n"));
+        // A number given for it is not grouped.
+        assert!(module.contains("const number0 = numberFormat(\"en\", {\"useGrouping\": false})\n"));
         assert!(module.contains(
             "return \"\\u2068\" + shown(number0, input(slots, 0, context), 0, \"{$n}\", context) + \"\\u2069\""
         ));

@@ -526,8 +526,9 @@ pub enum Isolation {
 pub enum Formatting {
     /// As text, inserted as it is.
     Text,
-    /// By the value's type: text as it is, and a number as `:number` with no
-    /// options. A parameter the source leaves unannotated formats so.
+    /// By the value's type: text as it is, and a number as
+    /// [`NumberFormat::unannotated`] writes it. A parameter the source leaves
+    /// unannotated formats so.
     ByType,
     /// As a number in this format.
     Number(NumberFormat),
@@ -727,13 +728,28 @@ pub struct NumberFormat {
 }
 
 impl NumberFormat {
-    /// `:number` with no options, how a number placeholder without an
-    /// annotation is formatted.
+    /// `:number` with no options, how a placeholder without an annotation
+    /// formats a parameter the source fixes as a number.
     #[must_use]
     pub fn plain() -> Self {
         Self {
             function: Function::Number,
             options: NumberOptions::default(),
+        }
+    }
+
+    /// `:number` with `useGrouping=never`, how a placeholder formats a
+    /// number given for a parameter the source leaves unannotated: without
+    /// grouping, so a year or an identifier reads as written, in the
+    /// locale's digits and with its decimal separator.
+    #[must_use]
+    pub fn unannotated() -> Self {
+        Self {
+            function: Function::Number,
+            options: NumberOptions {
+                use_grouping: Some(Grouping::Never),
+                ..NumberOptions::default()
+            },
         }
     }
 
@@ -1161,6 +1177,20 @@ mod tests {
             ],
             ["auto", "always", "exceptZero", "negative", "never"]
         );
+    }
+
+    #[test]
+    fn an_unannotated_number_differs_from_plain_number_only_in_grouping() {
+        let unannotated = NumberFormat::unannotated();
+        assert_eq!(unannotated.function, Function::Number);
+        assert_eq!(
+            unannotated.options,
+            NumberOptions {
+                use_grouping: Some(Grouping::Never),
+                ..NumberOptions::default()
+            }
+        );
+        assert_ne!(unannotated, NumberFormat::plain());
     }
 
     #[test]

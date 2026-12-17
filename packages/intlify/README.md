@@ -20,15 +20,16 @@ one {{{$count} message}}
 inbox.textContent = intent(inboxCount, { count })
 ```
 
-The source message decides what each parameter takes. A placeholder the message formats with `:number` or `:integer` takes a finite `number`, one it formats with `:string` takes a string, and one it leaves unannotated takes either and writes it by its type: a string as it is, and a number as `:number` would. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message that may format a number in a locale it would refuse, which includes one with a placeholder left unannotated.
+The source message decides what each parameter takes. A placeholder the message formats with `:number` or `:integer` takes a finite `number`, one it formats with `:string` takes a string, and one it leaves unannotated takes either and writes it by its type: a string as it is, and a number in the locale's digits, without grouping. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message that may format a number in a locale it would refuse, which includes one with a placeholder left unannotated.
 
-A number is written with the locale's grouping, so a year or an identifier passed as a number reads like `2,026`. Pass it as a string, or format it with `useGrouping=never`:
+Since a number given for an unannotated placeholder is not grouped, a year or an identifier keeps its digits together in every locale, such as `2026` rather than `2,026`; only the locale's digits and decimal separator apply. Annotate a count that should be grouped with `:number` or `:integer`:
 
 ```ts
 const copyright = mf2`© {$year}`
-footer.textContent = intent(copyright, { year: String(year) })
+footer.textContent = intent(copyright, { year: 2026 })
 
-const order = mf2`Order {$id :integer useGrouping=never}`
+const downloads = mf2`{$count :number} downloads`
+total.textContent = intent(downloads, { count: 12345 })
 ```
 
 A literal works as an operand too: `{42 :number}` formats the number 42, and `{|a b|}` the text `a b`. A number literal a numeric function cannot read, such as `{|horse| :number}`, stops the build. Attributes, such as `{$name @translate=no}`, never change the text.
