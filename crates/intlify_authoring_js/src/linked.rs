@@ -13,7 +13,7 @@
 //! until nothing changes. A unit that cannot be read passes nothing on; its
 //! own analysis reports why.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -55,6 +55,8 @@ enum Exported {
     },
     /// `export * from 'specifier'`.
     All { specifier: String },
+    /// `export * as exported from`, which passes on no traced name.
+    Namespace { exported: String },
 }
 
 /// What a unit says of its imports and exports.
@@ -83,6 +85,18 @@ pub(crate) fn imported_traces(
             let identity = module.unit.snapshot().unit().as_str();
             let imported = imports_of(module, &exported, resolve);
             let own = local_traces(profile, module.unit, &imported, limits)?;
+            // A name the unit exports itself, whatever it holds, is the one
+            // an import of it reads, not one `export *` passes on.
+            let named: BTreeSet<&str> = module
+                .exported
+                .iter()
+                .filter_map(|export| match export {
+                    Exported::Local { exported, .. }
+                    | Exported::Named { exported, .. }
+                    | Exported::Namespace { exported } => Some(exported.as_str()),
+                    Exported::All { .. } => None,
+                })
+                .collect();
             let mut next = BTreeMap::new();
             for export in &module.exported {
                 match export {
@@ -110,12 +124,13 @@ pub(crate) fn imported_traces(
                             resolve(identity, specifier).and_then(|target| exported.get(&target))
                         {
                             for (name, held) in names {
-                                if name != "default" {
+                                if name != "default" && !named.contains(name.as_str()) {
                                     next.entry(name.clone()).or_insert_with(|| held.clone());
                                 }
                             }
                         }
                     }
+                    Exported::Namespace { .. } => {}
                 }
             }
             if exported.get(identity) != Some(&next) {
@@ -278,11 +293,14 @@ fn read_module(program: &Program<'_>) -> (Vec<Imported>, Vec<Exported>) {
                     });
                 }
             }
-            Statement::ExportAllDeclaration(export)
-                if export.export_kind.is_value() && export.exported.is_none() =>
-            {
-                exported.push(Exported::All {
-                    specifier: export.source.value.to_string(),
+            Statement::ExportAllDeclaration(export) if export.export_kind.is_value() => {
+                exported.push(match &export.exported {
+                    Some(name) => Exported::Namespace {
+                        exported: name.name().to_string(),
+                    },
+                    None => Exported::All {
+                        specifier: export.source.value.to_string(),
+                    },
                 });
             }
             Statement::ExportDefaultDeclaration(export) => {
@@ -520,6 +538,24 @@ mod tests {
             ("app", "import shown from './shared'\n"),
         ]);
         assert_eq!(found["app"]["shown"], Traced::Function);
+    }
+
+    #[test]
+    fn a_name_a_unit_exports_itself_shadows_export_all_whatever_it_holds() {
+        let found = traced(&[
+            ("shared", SHARED),
+            (
+                "index",
+                "export const label = 'plain'\n\
+                 export * as labels from './shared'\n\
+                 export * from './shared'\n",
+            ),
+            ("app", "import { label, labels, loud } from './index'\n"),
+        ]);
+        // The plain label and the namespace are the index's own, so only
+        // the name `export *` passes on unshadowed is traced.
+        let names: Vec<&String> = found["app"].keys().collect();
+        assert_eq!(names, ["loud"]);
     }
 
     #[test]
