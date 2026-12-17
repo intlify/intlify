@@ -8,9 +8,10 @@
 //! `const` declarations of the mappings its assembling uses name, directly or
 //! through declarations anywhere in the module that rename them, type
 //! declarations and one exported `render` function. A mapping at the top level
-//! holds only function expressions, arrow functions and identifiers none of
-//! which a later top-level declaration binds, or renames such a mapping
-//! declared before it, so evaluating it has no effect. Each recognized site
+//! holds only function expressions, arrow functions and identifiers that
+//! top-level declarations before it bind, or renames such a mapping declared
+//! before it, so evaluating it has no effect: it reads no global, which could
+//! be an accessor or be missing. Each recognized site
 //! is replaced in place: a UI literal and an inline `intent()` call become a
 //! call of the binding's `format` with the message's handle and the use's
 //! number, `intent(local, ...)` keeps the read of its local declaration, an
@@ -339,12 +340,6 @@ impl Constants {
         self.declared.get(name).is_some_and(|at| *at < start)
     }
 
-    /// Whether `name` is bound by a top-level declaration at or after
-    /// `start`, which a read at `start` would find uninitialized.
-    fn bound_later(&self, name: &str, start: u32) -> bool {
-        self.declared.get(name).is_some_and(|at| *at >= start)
-    }
-
     /// Admit one top-level `const` declarator other than an `mf2`
     /// declaration: a mapping whose evaluation has no effect.
     fn admit(&self, declarator: &VariableDeclarator<'_>) -> Result<(), LoweringFailure> {
@@ -371,8 +366,12 @@ impl Constants {
                             && match unwrapped(&property.value) {
                                 Expression::FunctionExpression(_)
                                 | Expression::ArrowFunctionExpression(_) => true,
+                                // A name the module does not bind is a
+                                // global, whose read could run a getter or
+                                // throw, and one bound later is not yet
+                                // initialized.
                                 Expression::Identifier(identifier) => {
-                                    !self.bound_later(&identifier.name, start)
+                                    self.bound_before(&identifier.name, start)
                                 }
                                 _ => false,
                             }
@@ -388,7 +387,7 @@ impl Constants {
         } else {
             Err(failure(
                 start,
-                "a mapping at the top level may hold only function expressions, arrow functions and identifiers no later top-level declaration binds, or rename a mapping declared before it",
+                "a mapping at the top level may hold only function expressions, arrow functions and identifiers of top-level declarations before it, or rename a mapping declared before it",
             ))
         }
     }
@@ -1367,10 +1366,9 @@ mod tests {
         for mapping in [
             "const shared = { link: () => a(), strong: () => b() }\nconst elements = shared\n",
             "const shared = { link: () => a() }\nconst elements = (shared as Elements)\n",
-            // An identifier no later top-level declaration binds: a function
-            // declaration, which is hoisted, a global, or an earlier `const`.
-            "const elements = { link: render, strong: makeStrong, b: help }\n",
-            "const elements = { render }\n",
+            // Identifiers of top-level declarations before it.
+            "const elements = { b: help }\n",
+            "const elements = { help, reply }\n",
             // A renaming of a renaming, in either order of their names.
             "const a0 = { link: () => a() }\nconst b1 = a0\nconst elements = b1\n",
             // A renaming seen through TypeScript's assertions.
@@ -1384,7 +1382,7 @@ mod tests {
 
     #[test]
     fn a_mapping_at_the_top_level_that_evaluation_could_observe_is_refused() {
-        let reason = "a mapping at the top level may hold only function expressions, arrow functions and identifiers no later top-level declaration binds, or rename a mapping declared before it";
+        let reason = "a mapping at the top level may hold only function expressions, arrow functions and identifiers of top-level declarations before it, or rename a mapping declared before it";
         for mapping in [
             "const elements = { link: make() }\n",
             "const elements = { link: document.createElement }\n",
@@ -1393,6 +1391,11 @@ mod tests {
             "const elements = { link() { return a() } }\n",
             "const elements = { get link() { return a } }\n",
             "const elements = { [name]: () => a() }\n",
+            // A global, whose read could run a getter or throw, and a
+            // function declaration, which is no declaration before it.
+            "const elements = { link: makeLink }\n",
+            "const elements = { link: () => a(), strong: makeStrong }\n",
+            "const elements = { render }\n",
             // `later` is uninitialized when the mapping is evaluated.
             "const elements = { link: later }\nconst later = { link: () => a() }\n",
             "const elements = { elements }\n",
