@@ -292,7 +292,7 @@ struct Binding {
     /// What the options that fix a value's meaning made of it on its way.
     meaning: Meaning,
     /// What the declarations on its way did to the value itself, in order:
-    /// each truncation by `:integer`, written `:integer`, and each amount
+    /// each rounding by `:integer`, written `:integer`, and each amount
     /// `:offset` added or subtracted, written as [`Meaning`] writes it. A
     /// markup option carries the value as it is, where a placeholder shows
     /// it, so it compares these, and a placeholder only the offsets.
@@ -562,7 +562,7 @@ impl<'m> Reader<'m> {
             |applied| applied.meaning.clone(),
         );
         // What the declaration does to the value it reads: `:integer`
-        // truncates it, and the offsets its function adds come after those
+        // rounds it, and the offsets its function adds come after those
         // of that value, as `meaning_of` adds them.
         let mut steps = read.binding.steps.clone();
         if let Some(applied) = &read.applied {
@@ -1214,7 +1214,7 @@ impl<'m> Reader<'m> {
             // A literal is compared by its value, and a variable by what it
             // reads, never by a declaration's own name, which another message
             // may give another value. What the declarations on the way did to
-            // the value, each truncation and each offset, is written in
+            // the value, each rounding and each offset, is written in
             // parentheses with it, as no option list is.
             written.push(match (&value, &option.value) {
                 (MarkupValue::Variable(_), Value::Variable(_)) => {
@@ -1774,13 +1774,13 @@ mod tests {
         let prepared =
             source(".input {$count :integer}\n.local $n = {$count}\n.local $m = {$n}\n{{{$m}}}")
                 .unwrap();
-        let truncated = integer(NumberOptions::default());
+        let rounded = integer(NumberOptions::default());
         assert_eq!(
             prepared.declarations,
             vec![
                 Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(Format::Number(truncated.clone())),
+                    function: Some(Format::Number(rounded.clone())),
                     runtime: RuntimeOptions::default(),
                 },
                 Declaration {
@@ -1800,7 +1800,7 @@ mod tests {
             Body::Pattern(vec![placeholder(
                 Operand::Declared(2),
                 "m",
-                Formatting::Number(truncated),
+                Formatting::Number(rounded),
                 false
             )])
         );
@@ -2039,7 +2039,7 @@ mod tests {
                 ..NumberOptions::default()
             }))
         );
-        // A value truncated by `:integer` keeps its value under `:number`.
+        // A value rounded by `:integer` keeps its value under `:number`.
         let prepared =
             source(".local $x = {1.25 :integer}\n.local $y = {$x :number}\n{{{$y}}}").unwrap();
         assert_eq!(prepared.declarations[1].operand, Operand::Declared(0));
@@ -3107,7 +3107,7 @@ mod tests {
                 option: "add or subtract".to_owned(),
             })
         );
-        // So are their truncations, and an offset whose amount is itself
+        // So are their roundings, and an offset whose amount is itself
         // shifted is kept apart from two offsets in a row: `$x - ($y + 1)`
         // is not `($x - $y) + 1`.
         let shifted = ".local $d = {$y :offset add=1}\n.local $a = {$x :offset subtract=$d}\n\
@@ -3272,7 +3272,7 @@ mod tests {
             select: Select::Ordinal,
             ..NumberOptions::default()
         });
-        let truncated = integer(NumberOptions::default());
+        let rounded = integer(NumberOptions::default());
         assert_eq!(
             prepared.declarations,
             vec![
@@ -3283,7 +3283,7 @@ mod tests {
                 },
                 Declaration {
                     operand: Operand::Parameter(1),
-                    function: Some(Format::Number(truncated.clone())),
+                    function: Some(Format::Number(rounded.clone())),
                     runtime: RuntimeOptions::default(),
                 },
             ]
@@ -3298,7 +3298,7 @@ mod tests {
                 },
                 Selector {
                     declaration: 1,
-                    format: Format::Number(truncated.clone()),
+                    format: Format::Number(rounded.clone()),
                     runtime: None,
                 },
             ]
@@ -3327,7 +3327,7 @@ mod tests {
                 placeholder(
                     Operand::Declared(1),
                     "n",
-                    Formatting::Number(truncated),
+                    Formatting::Number(rounded),
                     false
                 ),
             ]
@@ -3788,7 +3788,7 @@ mod tests {
     #[test]
     fn a_markup_option_keeps_what_its_declarations_do_to_its_value() {
         // A markup option carries the value itself, where a placeholder only
-        // shows it: `:integer` truncating it in the place of `:number`
+        // shows it: `:integer` rounding it in the place of `:number`
         // changes the option, as another name for it does not.
         assert_eq!(
             compared(

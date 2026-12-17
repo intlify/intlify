@@ -193,7 +193,7 @@ fn isolated(value: &str) -> String {
 #[test]
 fn built_ins_replaced_after_the_module_loads_change_nothing() {
     let source = ".input {$count :integer}\n.match $count\n1 {{exactly one}}\none {{one}}\n* {{other {$count}}}";
-    let slots = [json!([1.5]), json!([21]), json!([-0.5])];
+    let slots = [json!([1.4]), json!([21]), json!([-0.4])];
     let expected = [
         "exactly one".to_owned(),
         format!("other {}", isolated("21")),
@@ -205,7 +205,7 @@ fn built_ins_replaced_after_the_module_loads_change_nothing() {
     let replaced = "Array.prototype.push = function () { return 0 }\n\
                     Number.isInteger = () => false\n\
                     globalThis.BigInt = () => 0n\n\
-                    Math.trunc = () => 7\n\
+                    Math.round = () => 7\n\
                     Reflect.apply = () => 'one'\n\
                     Intl.PluralRules.prototype.select = () => 'one'\n\
                     Object.defineProperty(Intl.NumberFormat.prototype, 'format', {\n\
@@ -470,26 +470,56 @@ fn a_digit_option_keeps_integer_keys_from_matching() {
 }
 
 #[test]
-fn integer_truncates_toward_zero_for_formatting_and_selection() {
+fn integer_rounds_to_the_nearest_integer_for_formatting_and_selection() {
     let source = "{$n :integer} / {$n :number maximumFractionDigits=1}";
     assert_eq!(
         formats(
             source,
             None,
             "en",
-            &[json!([3.76]), json!([-0.4]), json!([-3.7]), json!([1234.5])]
+            &[
+                json!([3.76]),
+                json!([-0.4]),
+                json!([-3.7]),
+                json!([1234.5]),
+                json!([1.4])
+            ]
         ),
         [
-            format!("{} / {}", isolated("3"), isolated("3.8")),
+            format!("{} / {}", isolated("4"), isolated("3.8")),
             format!("{} / {}", isolated("0"), isolated("-0.4")),
-            format!("{} / {}", isolated("-3"), isolated("-3.7")),
-            format!("{} / {}", isolated("1,234"), isolated("1,234.5")),
+            format!("{} / {}", isolated("-4"), isolated("-3.7")),
+            format!("{} / {}", isolated("1,235"), isolated("1,234.5")),
+            format!("{} / {}", isolated("1"), isolated("1.4")),
         ]
+    );
+    // A value halfway between two integers goes away from zero, whatever
+    // its sign.
+    assert_eq!(
+        formats(
+            "{$n :integer}",
+            None,
+            "en",
+            &[
+                json!([0.5]),
+                json!([1.5]),
+                json!([2.5]),
+                json!([-0.5]),
+                json!([-1.5]),
+                json!([-2.5])
+            ]
+        ),
+        ["1", "2", "3", "-1", "-2", "-3"].map(isolated)
     );
     let selector = ".input {$n :integer}\n.match $n\n1 {{exactly one}}\n* {{other}}";
     assert_eq!(
-        formats(selector, None, "en", &[json!([1.5]), json!([2.9])]),
-        ["exactly one", "other"]
+        formats(
+            selector,
+            None,
+            "en",
+            &[json!([0.6]), json!([1.4]), json!([1.5]), json!([0.4])]
+        ),
+        ["exactly one", "exactly one", "other", "other"]
     );
 }
 
@@ -879,7 +909,7 @@ fn a_function_a_translation_adds_checks_the_value_where_it_applies() {
             ""
         ),
         json!([
-            [format!("{} restants", isolated("5")), []],
+            [format!("{} restants", isolated("6")), []],
             [
                 format!("{} restants", isolated("{$n}")),
                 [["bad-operand", 0]]
@@ -1026,7 +1056,7 @@ fn annotations_of_one_value_compose_their_options() {
         ),
         json!([[format!("{} or {}", isolated("+3.00"), isolated("+3.0")), []]])
     );
-    // `:integer` truncates where it applies, and `:number` keeps that value.
+    // `:integer` rounds where it applies, and `:number` keeps that value.
     assert_eq!(
         outcomes(
             ".local $x = {1.25 :integer}\n.local $y = {$x :number}\n{{{$y}}}",
@@ -1152,7 +1182,7 @@ fn options_are_read_once_where_the_value_is_resolved_and_only_when_it_is() {
             &["[2, 1.5, 'always']"],
             ""
         ),
-        json!([[format!("{} {}", isolated("1.50"), isolated("+1")), []]])
+        json!([[format!("{} {}", isolated("1.50"), isolated("+2")), []]])
     );
 }
 
@@ -1188,8 +1218,8 @@ fn an_option_takes_a_declarations_value_once_and_only_when_the_operand_has_one()
             ""
         ),
         json!([
-            // `:integer` makes 2.7 a 2.
-            [format!("{} and {}", isolated("+1.00"), isolated("2")), []],
+            // `:integer` makes 2.7 a 3.
+            [format!("{} and {}", isolated("+1.000"), isolated("3")), []],
             // The option reads `$d` first, and the placeholder finds it
             // failed without failing again.
             [
