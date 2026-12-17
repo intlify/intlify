@@ -466,6 +466,18 @@ impl Links {
     #[must_use]
     pub fn exported(&self, map: &UnitMap) -> BTreeSet<String> {
         let mut names = map.exported_needing(&self.imported_locals(map));
+        // A name the unit exports itself, needing a Localizer or not, is
+        // the one an import of it reads, not one `export *` passes on.
+        let own: BTreeSet<&str> = map
+            .exports
+            .iter()
+            .filter_map(|export| match export {
+                Export::Local { exported, .. }
+                | Export::Named { exported, .. }
+                | Export::Namespace { exported, .. } => Some(exported.as_str()),
+                Export::All { .. } => None,
+            })
+            .collect();
         for export in &map.exports {
             match export {
                 Export::Named {
@@ -484,7 +496,7 @@ impl Links {
                         .get(specifier)
                         .into_iter()
                         .flatten()
-                        .filter(|name| *name != "default")
+                        .filter(|name| *name != "default" && !own.contains(name.as_str()))
                         .cloned(),
                 ),
                 _ => {}
@@ -931,6 +943,18 @@ export * as space from './space'
             .unwrap();
         assert!(links.touches(&space));
         assert!(links.exported(&space).is_empty());
+    }
+
+    #[test]
+    fn a_name_a_unit_exports_itself_shadows_export_all_whatever_it_needs() {
+        let map = map(
+            "export const label = 'plain'\nexport { LIMIT as count } from './other'\nexport * as shown from './space'\nexport * from './all'\n",
+            &[],
+        );
+        let links = links(&[("./all", &["label", "count", "shown", "kept"])]);
+        // The unit's own names need no Localizer, whatever `./all` gives
+        // them, so only the name it passes on unshadowed does.
+        assert_eq!(links.exported(&map), names(&["kept"]));
     }
 
     #[test]
