@@ -16,13 +16,13 @@ use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
     Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
-use std::collections::BTreeMap;
 
 use crate::binding::IntrinsicSymbols;
 use crate::detail;
-use crate::dom::{self, Traced};
+use crate::dom;
 use crate::explicit;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::linked::Linked;
 use crate::metadata;
 use crate::parse::{self, Reading};
 use crate::producer::candidate::{overlapping, Recognized};
@@ -166,21 +166,20 @@ where
         context,
         profile,
         unit,
-        &BTreeMap::new(),
+        &Linked::default(),
         limits,
         workspace,
         cancelled,
     )
 }
 
-/// Analyze one admitted unit whose imported names hold what `imported`
-/// says: by local name, the names another unit exports that a value at a
-/// sink is traced through to explicit authoring.
-pub fn analyze_linked_unit<C>(
+/// Analyze one admitted unit whose imports from other units hold what
+/// `linked` says.
+pub(crate) fn analyze_linked_unit<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     workspace: &mut JsAnalysisWorkspace,
     cancelled: &C,
@@ -193,9 +192,7 @@ where
         mut reporter,
         work,
         outside_profile,
-    } = match classify_linked(
-        context, profile, unit, imported, limits, workspace, cancelled,
-    )? {
+    } = match classify_linked(context, profile, unit, linked, limits, workspace, cancelled)? {
         Classification::Failed(analysis) => return Ok(analysis),
         Classification::Read(classified) => classified,
     };
@@ -273,19 +270,20 @@ where
         context,
         profile,
         unit,
-        &BTreeMap::new(),
+        &Linked::default(),
         limits,
         workspace,
         cancelled,
     )
 }
 
-/// [`classify`] a unit whose imported names hold what `imported` says.
+/// [`classify`] a unit whose imports from other units hold what `linked`
+/// says.
 pub(crate) fn classify_linked<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     workspace: &mut JsAnalysisWorkspace,
     cancelled: &C,
@@ -355,7 +353,7 @@ where
             unit.grammar().is_script(),
             &dom::Known {
                 intrinsics: &intrinsics,
-                imported,
+                imported: &linked.traces,
             },
             limits,
             &mut reporter,

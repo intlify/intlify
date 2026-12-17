@@ -4,13 +4,11 @@
 //! One scope's inventory: assembled from the analyses a caller ran, or read
 //! in one call by a caller with nothing to do between the steps.
 
-use std::collections::BTreeMap;
-
 use intlify_authoring::{AuthoringContext, Completeness};
 
 use crate::analysis::{analyze_linked_unit, UnitAnalysis};
 use crate::limits::JsAuthoringLimits;
-use crate::linked::{imported_traces, Resolve};
+use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
@@ -108,20 +106,18 @@ pub fn analyze_linked_scope(
         units.units,
         limits,
     )?;
-    let imported = imported_traces(profile, &admitted, limits, resolve)?;
-    let none = BTreeMap::new();
+    let linked = linked(profile, &admitted, limits, resolve)?;
+    let none = Linked::default();
     let mut workspace = JsAnalysisWorkspace::new();
     let analyses = admitted
         .iter()
         .map(|unit| {
-            let imported = imported
-                .get(unit.snapshot().unit().as_str())
-                .unwrap_or(&none);
+            let linked = linked.get(unit.snapshot().unit().as_str()).unwrap_or(&none);
             analyze_linked_unit(
                 context,
                 profile,
                 unit,
-                imported,
+                linked,
                 limits,
                 &mut workspace,
                 &|| false,
