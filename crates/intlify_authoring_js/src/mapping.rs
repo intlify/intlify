@@ -12,7 +12,10 @@
 //! members the unit writes, so a declaration or a write after the call is
 //! found as one before it is. Each `const` object literal is read as a
 //! mapping during that walk, with records of its own: they reach the unit's
-//! records only when a use names the object, and only once.
+//! records only when a use names the object, and only once. After the walk,
+//! which object each binding holds, and which members are written through
+//! the bindings that hold each object, are found once for the unit, so a
+//! use costs a lookup however many renamings lead to its object.
 //!
 //! A member is written by assignment, also in a destructuring pattern or the
 //! head of a `for`-`in` or `for`-`of` loop, by `delete`, or by an update.
@@ -50,16 +53,12 @@ pub(crate) struct Reading {
     pub(crate) records: Box<[Diagnostic]>,
 }
 
-/// What a `const` declaration initializes its binding with, when it is an
-/// object literal or another binding.
+/// An object literal a `const` declaration initializes its binding with:
+/// where it is written, and what reading it gave.
 #[derive(Debug)]
-enum Initializer {
-    Object {
-        span: Span,
-        reading: Reading,
-    },
-    /// Another binding, which this one only renames.
-    Renaming(SymbolId),
+struct Object {
+    span: Span,
+    reading: Reading,
 }
 
 /// The object a mapping's binding holds: where it is written, what reading
@@ -69,17 +68,22 @@ enum Initializer {
 pub(crate) struct Mapping<'s> {
     pub(crate) span: Span,
     pub(crate) reading: &'s Reading,
-    pub(crate) writes: Vec<Span>,
+    pub(crate) writes: &'s [Span],
 }
 
 /// What one walk of a unit found about its `const` bindings and the members
 /// it writes.
 #[derive(Debug, Default)]
 pub(crate) struct Survey {
-    initializers: BTreeMap<SymbolId, Initializer>,
-    /// Each member written whose object is a binding, in source order: the
-    /// binding, and the member.
-    writes: Vec<(SymbolId, Span)>,
+    /// Each binding a `const` declaration initializes with an object
+    /// literal, with that object.
+    objects: BTreeMap<SymbolId, Object>,
+    /// Each binding that holds an object, directly or through renamings, with
+    /// the binding of the object it holds.
+    holders: BTreeMap<SymbolId, SymbolId>,
+    /// The members written through the bindings that hold each object, by
+    /// the object's binding, in source order.
+    written: BTreeMap<SymbolId, Vec<Span>>,
 }
 
 impl Survey {
@@ -103,12 +107,51 @@ impl Survey {
             cancelled,
             visited: 0,
             failure: None,
-            survey: Self::default(),
+            objects: BTreeMap::new(),
+            renamings: Vec::new(),
+            writes: Vec::new(),
         };
         walk.visit_program(program);
         match walk.failure {
             Some(failure) => Err(failure),
-            None => Ok(walk.survey),
+            None => Ok(Self::resolved(walk.objects, &walk.renamings, &walk.writes)),
+        }
+    }
+
+    /// Find which object each binding holds, and the members written through
+    /// the bindings that hold each, from what the walk recorded.
+    ///
+    /// Each binding renames one other at most, so the bindings that reach an
+    /// object through renamings form a tree under it, which one pass from the
+    /// object visits once each. A binding whose renamings end in a cycle, or
+    /// at a binding that holds no object, is under none.
+    fn resolved(
+        objects: BTreeMap<SymbolId, Object>,
+        renamings: &[(SymbolId, SymbolId)],
+        writes: &[(SymbolId, Span)],
+    ) -> Self {
+        let mut renamers: BTreeMap<SymbolId, Vec<SymbolId>> = BTreeMap::new();
+        for (binding, target) in renamings {
+            renamers.entry(*target).or_default().push(*binding);
+        }
+        let mut holders = BTreeMap::new();
+        for object in objects.keys() {
+            let mut pending = vec![*object];
+            while let Some(binding) = pending.pop() {
+                holders.insert(binding, *object);
+                pending.extend(renamers.get(&binding).into_iter().flatten());
+            }
+        }
+        let mut written: BTreeMap<SymbolId, Vec<Span>> = BTreeMap::new();
+        for (binding, member) in writes {
+            if let Some(object) = holders.get(binding) {
+                written.entry(*object).or_default().push(*member);
+            }
+        }
+        Self {
+            objects,
+            holders,
+            written,
         }
     }
 
@@ -116,53 +159,17 @@ impl Survey {
     /// rename another binding, with each member of it written through any
     /// binding that holds it.
     pub(crate) fn mapping(&self, symbol: SymbolId) -> Option<Mapping<'_>> {
-        let mut current = symbol;
-        // Each step follows one renaming, and a chain of them cannot be
-        // longer than the number of bindings, even written as a cycle.
-        let mut steps = 0;
-        let (root, span, reading) = loop {
-            match self.initializers.get(&current)? {
-                Initializer::Object { span, reading } => break (current, *span, reading),
-                Initializer::Renaming(target) => {
-                    steps += 1;
-                    if steps > self.initializers.len() {
-                        return None;
-                    }
-                    current = *target;
-                }
-            }
-        };
-        let holders = self.holders(root);
-        let writes = self
-            .writes
-            .iter()
-            .filter(|(binding, _)| holders.contains(binding))
-            .map(|(_, member)| *member)
-            .collect();
+        let object = self.holders.get(&symbol)?;
+        let Object { span, reading } = self.objects.get(object)?;
         Some(Mapping {
-            span,
+            span: *span,
             reading,
-            writes,
+            writes: self
+                .written
+                .get(object)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
         })
-    }
-
-    /// `root` and every binding a `const` declaration renames it to,
-    /// directly or through another renaming.
-    fn holders(&self, root: SymbolId) -> Vec<SymbolId> {
-        let mut holders = vec![root];
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for (binding, initializer) in &self.initializers {
-                if let Initializer::Renaming(target) = initializer {
-                    if holders.contains(target) && !holders.contains(binding) {
-                        holders.push(*binding);
-                        grew = true;
-                    }
-                }
-            }
-        }
-        holders
     }
 }
 
@@ -175,7 +182,13 @@ struct Walk<'w, C: ?Sized> {
     visited: u32,
     /// The first operational failure. Once set, nothing more is recorded.
     failure: Option<ProducerFailure>,
-    survey: Survey,
+    objects: BTreeMap<SymbolId, Object>,
+    /// Each `const` binding that only renames another: the binding, and the
+    /// one it renames.
+    renamings: Vec<(SymbolId, SymbolId)>,
+    /// Each member written whose object is a binding, in source order: the
+    /// binding, and the member.
+    writes: Vec<(SymbolId, Span)>,
 }
 
 impl<C> Walk<'_, C>
@@ -195,7 +208,7 @@ where
         let Some(symbol) = binding.symbol_id.get() else {
             return Ok(());
         };
-        let initializer = match transparent(init) {
+        match transparent(init) {
             Expression::ObjectExpression(object) => {
                 let mut reporter = Reporter::new(self.source.clone(), u64::MAX);
                 let bindings = parameters::read_object(
@@ -205,32 +218,34 @@ where
                     &mut reporter,
                     &parameters::ELEMENTS,
                 )?;
-                Initializer::Object {
-                    span: object.span,
-                    reading: Reading {
-                        names: bindings.map(|bindings| {
-                            bindings
-                                .iter()
-                                .map(|binding| binding.name().to_owned())
-                                .collect()
-                        }),
-                        records: reporter.into_diagnostics(),
+                let reading = Reading {
+                    names: bindings.map(|bindings| {
+                        bindings
+                            .iter()
+                            .map(|binding| binding.name().to_owned())
+                            .collect()
+                    }),
+                    records: reporter.into_diagnostics(),
+                };
+                self.objects.insert(
+                    symbol,
+                    Object {
+                        span: object.span,
+                        reading,
                     },
-                }
+                );
             }
             Expression::Identifier(identifier) => {
-                let Some(target) = identifier
+                if let Some(target) = identifier
                     .reference_id
                     .get()
                     .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
-                else {
-                    return Ok(());
-                };
-                Initializer::Renaming(target)
+                {
+                    self.renamings.push((symbol, target));
+                }
             }
-            _ => return Ok(()),
-        };
-        self.survey.initializers.insert(symbol, initializer);
+            _ => {}
+        }
         Ok(())
     }
 
@@ -245,7 +260,7 @@ where
             .get()
             .and_then(|reference| self.scoping.get_reference(reference).symbol_id())
         {
-            self.survey.writes.push((symbol, span));
+            self.writes.push((symbol, span));
         }
     }
 
@@ -463,7 +478,7 @@ mod tests {
                 .iter()
                 .map(|record| record.detail().expect("a detail").as_str().to_owned())
                 .collect(),
-            mapping.writes.into_iter().map(range).collect(),
+            mapping.writes.iter().copied().map(range).collect(),
         ))
     }
 
@@ -547,8 +562,11 @@ mod tests {
             "const elements = all.elements\nuse(elements)\n",
             "const elements = flag ? a : b\nuse(elements)\n",
             "let shared = { a }\nconst elements = shared\nuse(elements)\n",
-            // A cycle of renamings holds nothing.
+            // A cycle of renamings holds nothing, nor does a binding that
+            // renames one in it.
             "const a = b\nconst b = a\nuse(a)\n",
+            "const c = a\nconst a = b\nconst b = a\nuse(c)\n",
+            "const a = a\nuse(a)\n",
         ] {
             assert_eq!(followed_js(text), None, "{text}");
         }
@@ -633,6 +651,40 @@ mod tests {
         let text = "const elements = { a }\nlet other = elements\nother.a = b\nuse(elements)\n";
         let (_, _, _, writes) = followed_js(text).expect("the object is held");
         assert_eq!(writes, Vec::<Range>::new());
+    }
+
+    #[test]
+    fn a_long_chain_of_renamings_is_followed_in_whichever_order_it_is_written() {
+        // Each renaming is written before the one it renames, the object
+        // last, and a write goes through a binding in the middle.
+        let mut text = String::from("use(r0)\n");
+        for index in 0..500 {
+            writeln!(text, "const r{index} = r{}", index + 1).unwrap();
+        }
+        text.push_str("r250.a = b\nconst r500 = { a }\n");
+        assert_eq!(
+            followed_js(&text),
+            Some((
+                at(&text, "{ a }"),
+                Some(names(&["a"])),
+                Vec::new(),
+                vec![at(&text, "r250.a")]
+            ))
+        );
+    }
+
+    #[test]
+    fn a_write_through_a_binding_that_holds_another_object_is_that_objects() {
+        let writes =
+            "const elements = { a }\nconst other = { b }\nconst alias = other\nalias.b = c\nother.b = d\n";
+        let text = format!("{writes}use(elements)\n");
+        let (span, _, _, written) = followed_js(&text).expect("the object is held");
+        assert_eq!(span, at(&text, "{ a }"));
+        assert_eq!(written, Vec::<Range>::new());
+        let text = format!("{writes}use(alias)\n");
+        let (span, _, _, written) = followed_js(&text).expect("the object is held");
+        assert_eq!(span, at(&text, "{ b }"));
+        assert_eq!(written, [at(&text, "alias.b"), at(&text, "other.b")]);
     }
 
     #[test]

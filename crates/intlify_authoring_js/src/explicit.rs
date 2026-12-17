@@ -477,15 +477,21 @@ where
                     self.cancelled,
                 )?);
             }
-            let held = self
+            let held = match self
                 .survey
                 .as_ref()
                 .and_then(|survey| survey.mapping(symbol))
-                .map(|mapping| (key(mapping.span), mapping.reading.clone(), mapping.writes));
-            if let Some((object, reading, writes)) = held {
-                if let Some(names) = self.mappings.get(&object) {
-                    return Ok(names.clone());
+            {
+                Some(mapping) => {
+                    let object = key(mapping.span);
+                    if let Some(names) = self.mappings.get(&object) {
+                        return Ok(names.clone());
+                    }
+                    Some((object, mapping.reading.clone(), mapping.writes.to_vec()))
                 }
+                None => None,
+            };
+            if let Some((object, reading, writes)) = held {
                 for record in reading.records {
                     self.reporter.push(record)?;
                 }
