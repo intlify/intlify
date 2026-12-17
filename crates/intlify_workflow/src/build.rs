@@ -33,8 +33,8 @@ use intlify_planning::{
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    emit_locale_module, emit_services_module, imports_values_from, lower_module, Export, Links,
-    LocaleMessage, LoweringFailure, Site, UnitMap,
+    emit_locale_module, emit_services_module, imports_values_from, lower_module, Export,
+    ImportBinding, Links, LocaleMessage, LoweringFailure, Site, UnitMap,
 };
 
 use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
@@ -603,12 +603,94 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
             break;
         }
     }
+    let mut declared: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+    loop {
+        let mut changed = false;
+        for (path, (map, resolved)) in &mapped {
+            let exported = exported_declarations(map, resolved, &declared);
+            if declared.get(path) != Some(&exported) {
+                declared.insert(path.clone(), exported);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
     for (path, unit) in units.iter_mut() {
         let (map, resolved) = &mapped[path];
         unit.links = links_of(resolved, &needing);
+        unit.links.declarations = imported_declarations(map, resolved, &declared);
         unit.lowered = !unit.sites.is_empty() || unit.links.touches(map);
     }
     Ok(())
+}
+
+/// The handle of each `mf2` declaration `map` exports, by exported name: of
+/// its own bindings and imports, and those it passes on from another unit,
+/// as `declared` says that unit exports them, every name but the default
+/// for `export *`.
+fn exported_declarations(
+    map: &UnitMap,
+    resolved: &BTreeMap<String, String>,
+    declared: &BTreeMap<String, BTreeMap<String, usize>>,
+) -> BTreeMap<String, usize> {
+    let imported = imported_declarations(map, resolved, declared);
+    let of = |specifier: &str| resolved.get(specifier).and_then(|unit| declared.get(unit));
+    let mut found = BTreeMap::new();
+    for export in &map.exports {
+        match export {
+            Export::Local { exported, local } => {
+                if let Some(handle) = map.declarations.get(local).or_else(|| imported.get(local)) {
+                    found.insert(exported.clone(), *handle);
+                }
+            }
+            Export::Named {
+                exported,
+                specifier,
+                imported: name,
+            } => {
+                if let Some(handle) = of(specifier).and_then(|names| names.get(name)) {
+                    found.insert(exported.clone(), *handle);
+                }
+            }
+            Export::All { specifier } => {
+                for (name, handle) in of(specifier).into_iter().flatten() {
+                    if name != "default" {
+                        found.entry(name.clone()).or_insert(*handle);
+                    }
+                }
+            }
+            Export::Namespace { .. } => {}
+        }
+    }
+    found
+}
+
+/// The handle of each `mf2` declaration of another unit that an import of
+/// `map` names, by the import's local name, as `declared` says that unit
+/// exports it.
+fn imported_declarations(
+    map: &UnitMap,
+    resolved: &BTreeMap<String, String>,
+    declared: &BTreeMap<String, BTreeMap<String, usize>>,
+) -> BTreeMap<String, usize> {
+    map.imports
+        .iter()
+        .flat_map(|import| {
+            let names = resolved
+                .get(&import.specifier)
+                .and_then(|unit| declared.get(unit));
+            import.bindings.iter().filter_map(move |binding| {
+                let (name, local) = match binding {
+                    ImportBinding::Named { imported, local } => (imported.as_str(), local),
+                    ImportBinding::Default { local } => ("default", local),
+                    ImportBinding::Namespace { .. } => return None,
+                };
+                names?.get(name).map(|handle| (local.clone(), *handle))
+            })
+        })
+        .collect()
 }
 
 /// The links of a unit whose specifiers name the units `resolved` gives, as
@@ -627,6 +709,7 @@ fn links_of(
                 )
             })
             .collect(),
+        declarations: BTreeMap::new(),
     }
 }
 
@@ -1182,12 +1265,35 @@ mod tests {
             .filter(|message| message.mf2_source == "Welcome, {$name}!")
             .collect();
         assert_eq!(welcome.len(), 1);
+        // A unit that passes the declaration on names the same one.
+        fs::write(
+            dir.path().join("src/index.ts"),
+            "export { welcome as hi } from './messages'\n",
+        )
+        .unwrap();
+        let passing = "import { intent } from 'intlify'\n\
+                       import { hi } from './index'\n\
+                       export function greet(name: string): string {\n  \
+                       return intent(hi, { name })\n}\n";
+        fs::write(dir.path().join("src/passing.ts"), passing).unwrap();
+        update(&config).unwrap();
         let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
         let lowered = build.transform("src/page.ts", page).unwrap().unwrap();
+        // The importing factory binds the declaration to its handle.
+        assert!(lowered.starts_with("import './messages'\n"), "{lowered}");
+        let bound = lowered
+            .lines()
+            .find(|line| line.starts_with("  const welcome = handles["))
+            .unwrap_or_else(|| panic!("{lowered}"))
+            .to_owned();
         assert!(
-            lowered
-                .contains("heading.textContent = format((0, binding.instanceOf(unit).welcome), "),
+            lowered.contains("heading.textContent = format(welcome, "),
             "{lowered}"
+        );
+        let passed = build.transform("src/passing.ts", passing).unwrap().unwrap();
+        assert!(
+            passed.contains(&bound.replace("const welcome", "const hi")),
+            "{passed}"
         );
         // A parameter the declaration does not take stops the update at the
         // use.

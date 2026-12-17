@@ -22,8 +22,8 @@ use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Program,
-    Statement,
+    BindingPattern, Declaration, ExportDefaultDeclarationKind, Expression,
+    ImportDeclarationSpecifier, Program, Statement, VariableDeclarationKind,
 };
 use oxc_semantic::{Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType};
@@ -144,6 +144,9 @@ pub struct UnitMap {
     pub exports: Vec<Export>,
     /// Its top-level statements, in order.
     pub statements: Vec<TopStatement>,
+    /// The handle of each `mf2` declaration a top-level `const` binding
+    /// holds, by the binding's name.
+    pub declarations: BTreeMap<String, usize>,
 }
 
 impl UnitMap {
@@ -165,7 +168,10 @@ impl UnitMap {
 
     /// Read the top level of `program`, whose recognized sites are `sites`.
     pub(super) fn read(program: &Program<'_>, semantic: &Semantic<'_>, sites: &[Site]) -> Self {
-        let mut map = Self::default();
+        let mut map = Self {
+            declarations: declarations(program, sites),
+            ..Self::default()
+        };
         // Whether each statement exports every name it declares.
         let mut exported = Vec::with_capacity(program.body.len());
         for statement in &program.body {
@@ -429,12 +435,57 @@ pub(super) fn semantic<'a>(program: &'a Program<'a>) -> Semantic<'a> {
         .semantic
 }
 
+/// The handle of each `mf2` declaration a top-level `const` binding of
+/// `program` holds, directly or exported, by the binding's name: the binding
+/// is initialized with the tag, seen through parentheses and TypeScript's
+/// assertions, that the declaration site at the tag's range names.
+fn declarations(program: &Program<'_>, sites: &[Site]) -> BTreeMap<String, usize> {
+    let handles: BTreeMap<(usize, usize), usize> = sites
+        .iter()
+        .filter_map(|site| match site {
+            Site::Mf2Declaration { range, handle } => Some(((range.start, range.end), *handle)),
+            _ => None,
+        })
+        .collect();
+    let mut found = BTreeMap::new();
+    for statement in &program.body {
+        let declaration = match statement {
+            Statement::VariableDeclaration(declaration) => declaration,
+            Statement::ExportNamedDeclaration(export) => match &export.declaration {
+                Some(Declaration::VariableDeclaration(declaration)) => declaration,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if declaration.kind != VariableDeclarationKind::Const {
+            continue;
+        }
+        for declarator in &declaration.declarations {
+            let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+                (&declarator.id, &declarator.init)
+            else {
+                continue;
+            };
+            let Expression::TaggedTemplateExpression(tag) = unwrapped(init) else {
+                continue;
+            };
+            if let Some(handle) = handles.get(&(tag.span.start as usize, tag.span.end as usize)) {
+                found.insert(binding.name.to_string(), *handle);
+            }
+        }
+    }
+    found
+}
+
 /// What lowering a unit needs to know of the units it imports from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Links {
     /// For each specifier of the unit's imports and re-exports that names a
     /// unit, the names that unit exports that need a Localizer.
     pub needing: BTreeMap<String, BTreeSet<String>>,
+    /// The handle of each `mf2` declaration of another unit that an import
+    /// of the unit names, by the import's local name.
+    pub declarations: BTreeMap<String, usize>,
 }
 
 impl Links {
@@ -904,6 +955,7 @@ mod tests {
                 .iter()
                 .map(|(specifier, needing)| ((*specifier).to_owned(), names(needing)))
                 .collect(),
+            declarations: BTreeMap::new(),
         }
     }
 
