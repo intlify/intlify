@@ -72,9 +72,10 @@ const UPDATED = new Date(Date.UTC(2026, 11, 14, 3, 4))
 const DUE = '2026-12-24'
 
 /**
- * Render the page in `locale` and the time zone the page chooses. Every
- * locale was prepared by the first call, so switching the locale or the
- * time zone only creates another Localizer and renders again.
+ * Render the page in `locale` and the time zone the page chooses. The first
+ * Localizer for a locale loads that locale's module; switching back to a
+ * locale, or to another time zone, only creates another Localizer and
+ * renders again.
  *
  * @param locale - One of the requested locales.
  */
