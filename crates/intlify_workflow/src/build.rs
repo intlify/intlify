@@ -1160,6 +1160,30 @@ mod tests {
     }
 
     #[test]
+    fn a_table_imported_from_another_unit_may_not_be_written() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join("src/labels.ts"),
+            "import { intent } from 'intlify'\nexport const labels = { save: intent('Save') }\n",
+        )
+        .unwrap();
+        let page = "import { labels } from './labels'\n\
+                    export function show(): void {\n  \
+                    const heading = document.querySelector('#heading')!\n  \
+                    heading.title = labels.save\n}\n";
+        fs::write(dir.path().join("src/page.ts"), page).unwrap();
+        update(&config).unwrap();
+        // The build checked the values the table holds, which a write of one
+        // of its properties would replace.
+        for write in ["labels.save = 'Saved'", "delete labels.save"] {
+            let written = page.replace("}\n", &format!("  {write}\n}}\n"));
+            fs::write(dir.path().join("src/page.ts"), &written).unwrap();
+            let failure = update(&config).unwrap_err().to_string();
+            assert!(failure.contains("table-written"), "{write}: {failure}");
+        }
+    }
+
+    #[test]
     fn a_need_for_a_localizer_follows_the_imports_between_units() {
         let units = linked(&[
             (
