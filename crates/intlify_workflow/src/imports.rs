@@ -130,6 +130,19 @@ mod tests {
             resolve_unit("src/app.ts", "./a", &modules).as_deref(),
             Some("src/a.mjs")
         );
+        // Each extension before the next: `.mjs`, `.js`, `.mts`, `.ts`.
+        for (first, second) in [("mjs", "js"), ("js", "mts"), ("mts", "ts")] {
+            let pair = units(&[
+                "src/app.ts",
+                &format!("src/b.{second}"),
+                &format!("src/b.{first}"),
+            ]);
+            assert_eq!(
+                resolve_unit("src/app.ts", "./b", &pair),
+                Some(format!("src/b.{first}")),
+                "{first} before {second}"
+            );
+        }
     }
 
     #[test]
@@ -142,6 +155,11 @@ mod tests {
         assert_eq!(
             resolve_unit("src/app.ts", "./main.mjs", &all).as_deref(),
             Some("src/main.mts")
+        );
+        // So does a `.mts` unit.
+        assert_eq!(
+            resolve_unit("src/main.mts", "./inbox.js", &all).as_deref(),
+            Some("src/inbox.ts")
         );
         // A JavaScript unit does not.
         assert_eq!(resolve_unit("src/page.js", "./inbox.js", &all), None);
@@ -196,6 +214,10 @@ mod tests {
         let all = units(&["src/app.ts", "src/inbox.ts"]);
         assert_eq!(resolve_unit("src/app.ts", "./inbox.ts?raw", &all), None);
         assert_eq!(resolve_unit("src/app.ts", "./inbox#part", &all), None);
+        // Even where a unit's file name holds the character.
+        let named = units(&["src/app.ts", "src/a?b.ts", "src/c#d.ts"]);
+        assert_eq!(resolve_unit("src/app.ts", "./a?b.ts", &named), None);
+        assert_eq!(resolve_unit("src/app.ts", "./c#d.ts", &named), None);
     }
 
     #[test]
@@ -215,6 +237,19 @@ mod tests {
             Some("app.ts")
         );
         assert_eq!(resolve_unit("src/app.ts", "../../app.ts", &all), None);
+    }
+
+    #[test]
+    fn a_unit_at_the_root_imports_beside_it() {
+        let all = units(&["app.ts", "inbox.ts", "lib/clamp.ts"]);
+        assert_eq!(
+            resolve_unit("app.ts", "./inbox", &all).as_deref(),
+            Some("inbox.ts")
+        );
+        assert_eq!(
+            resolve_unit("app.ts", "./lib/clamp.ts", &all).as_deref(),
+            Some("lib/clamp.ts")
+        );
     }
 
     #[test]

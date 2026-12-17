@@ -1778,6 +1778,14 @@ mod tests {
             ),
             "{failure}"
         );
+        // On a last line without a line break, the place runs to the end.
+        let last = "import { intent } from 'intlify'\nlet title = intent('Title')";
+        fs::write(dir.path().join("src/last.ts"), last).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let failure = build.transform("src/last.ts", last).unwrap_err();
+        let place = failure.place().expect("a lowering failure is placed");
+        assert_eq!(place.text, "let title = intent('Title')");
     }
 
     #[test]
