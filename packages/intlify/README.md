@@ -104,6 +104,20 @@ The options that shape the text, such as `fields`, `length`, `precision`, and `t
 
 Dates and times need the browser's `Intl.DateTimeFormat` to accept IANA time zone names and offsets such as `+09:00`, and to name a time zone by its offset (`timeZoneName: 'longOffset'`), which placing a floating value uses.
 
+## Loading a locale
+
+`createLocalizer` loads the generated module of the locale it binds, the first time a Localizer binds that locale, and a later Localizer for the same locale reuses it. An application therefore downloads only the locales it shows, and switching back to a locale loads nothing:
+
+```ts
+import { createLocalizer } from 'intlify/runtime'
+
+const en = await createLocalizer({ locale: 'en' }) // loads en
+const ja = await createLocalizer({ locale: 'ja' }) // loads ja
+const back = await createLocalizer({ locale: 'en' }) // loads nothing
+```
+
+Switching to a locale for the first time waits for its module; formatting never loads anything. A load that fails is not kept, so creating the Localizer again loads again, and a locale the build did not request is refused before anything loads.
+
 ## When a value fails
 
 A value a message cannot take fails the expressions that read it: `undefined` or `null` for a name the call gives, or a value of another kind, such as a string where the message formats a number. What a call does then is chosen when the Localizer is created:
