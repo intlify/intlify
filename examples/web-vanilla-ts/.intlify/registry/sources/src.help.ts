@@ -6,24 +6,11 @@
 import { mf2 } from 'intlify'
 import { intentNodes } from 'intlify/dom'
 
+import { elements } from './elements'
+
 const help = mf2`Read the {#link}documentation{/link} or {#strong}ask us{/strong}.`
 
 const reply = mf2`We reply within {#strong}one day{/strong}.`
-
-/**
- * The elements the help sentences' markup becomes: a link to the
- * documentation, and an emphasis. Both sentences share this mapping; the
- * build checks that it names every markup of each, and stops if the page
- * writes one of its properties.
- */
-const elements = {
-  link: () => {
-    const anchor = document.createElement('a')
-    anchor.href = '/docs'
-    return anchor
-  },
-  strong: () => document.createElement('strong')
-}
 
 /**
  * Show where to find help: a sentence with a link to the documentation and

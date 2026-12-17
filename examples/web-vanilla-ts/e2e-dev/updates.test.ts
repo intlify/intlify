@@ -20,6 +20,24 @@ const backup = mkdtempSync(join(tmpdir(), 'intlify-dev-'))
 const source = readFileSync(app, 'utf8')
 const edited = source.replace("'Save'", "'Save now'")
 
+/**
+ * The line, from 1, on which `needle` starts in `text`.
+ *
+ * @param text - The text to search.
+ * @param needle - The text to find.
+ * @returns The line.
+ */
+function lineOf(text: string, needle: string): number {
+  const at = text.indexOf(needle)
+  if (at === -1) {
+    throw new Error(`${JSON.stringify(needle)} is not in the text`)
+  }
+  return text.slice(0, at).split('\n').length
+}
+
+/** The line of the save button's text in `src/app.ts`. */
+const saved = lineOf(source, "  save.textContent = 'Save'")
+
 type Registry = { body: { entries: { intentId: { value: string }; state: string }[] } }
 
 /** What a module that failed to build carries for the dev server to show it. */
@@ -212,7 +230,7 @@ describe('after an edit to a source unit', () => {
 
   test('the dev server names the message shown as source by place and text', () => {
     expect(warnings.join('\n')).toContain(
-      "2 message(s) show their source text until translated (run `intlify sync`):\n  src/app.ts:23:22  'Save now'  in ja\n  src/app.ts:23:22  'Save now'  in ru"
+      `2 message(s) show their source text until translated (run \`intlify sync\`):\n  src/app.ts:${saved}:22  'Save now'  in ja\n  src/app.ts:${saved}:22  'Save now'  in ru`
     )
   })
 })
@@ -281,13 +299,17 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('the dev server names the ID the edit replaced and the command that keeps it', () => {
     expect(warnings.join('\n')).toMatch(
-      /the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:23:29 --from [0-9a-f]{32}\n/
+      new RegExp(
+        String.raw`the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src/app\.ts:${saved}:29 --from [0-9a-f]{32}\n`
+      )
     )
   })
 
   test('the dev server also names the command that gives the declaration a new ID instead', () => {
     expect(warnings.join('\n')).toMatch(
-      /To give each declaration a new ID instead, run:\n {2}intlify identity confirm .*--allocate src\/app\.ts:23:29\n/
+      new RegExp(
+        String.raw`To give each declaration a new ID instead, run:\n {2}intlify identity confirm .*--allocate src/app\.ts:${saved}:29\n`
+      )
     )
   })
 
@@ -307,7 +329,7 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('the entry of the page fails to build on the declaration the registry does not cover', () => {
     expect(entry.id).toBe(app)
-    expect(entry.loc).toEqual({ file: app, line: 23, column: 28 })
+    expect(entry.loc).toEqual({ file: app, line: saved, column: 28 })
   })
 
   test('the failure shows the declaration in a code frame', () => {
@@ -320,13 +342,14 @@ describe('after an edit that needs an explicit decision', () => {
 
   test('a locale module fails to build on the declaration too', () => {
     expect(locale.id).toBe(app)
-    expect(locale.loc).toEqual({ file: app, line: 23, column: 28 })
+    expect(locale.loc).toEqual({ file: app, line: saved, column: 28 })
   })
 })
 
 describe('after a message moves in one save', () => {
   let earlier = 0
   let before: string[] = []
+  let moved = 0
 
   beforeAll(async () => {
     earlier = reloads
@@ -335,13 +358,17 @@ describe('after a message moves in one save', () => {
     // a declaration and adds one that means the same.
     const line = "  save.textContent = 'Save now'\n"
     const brand = "  brand.textContent = noIntent('Intlify', 'Product name')\n"
-    writeFileSync(app, edited.replace(line, '').replace(brand, brand + line))
+    const text = edited.replace(line, '').replace(brand, brand + line)
+    moved = lineOf(text, line)
+    writeFileSync(app, text)
     await until(() => reloads > earlier, 'the page was not told to reload', 40_000)
   })
 
   test('the dev server names the ID the update removed, where it was, and the command that keeps it', () => {
     expect(warnings.join('\n')).toMatch(
-      /the update removed [0-9a-f]{32} from src\/app\.ts:23:22: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src\/app\.ts:27:22 --from [0-9a-f]{32}\n/
+      new RegExp(
+        String.raw`the update removed [0-9a-f]{32} from src/app\.ts:${saved}:22: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src/app\.ts:${moved}:22 --from [0-9a-f]{32}\n`
+      )
     )
   })
 

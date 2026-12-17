@@ -17,7 +17,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:ce7c5d03f3fab828fde63d97d8ba27e3f5107ee219fb7d22c064faec9c9718c0"
+      "integrityDigest": "sha256:78995d5fe054e789e6587ffc63c64e2314ec22d33fc9de740becff6b130c9b95"
     },
     "inventory": {
       "kind": "authoring-inventory",
@@ -26,7 +26,7 @@
         "identity": "intlify-design-016",
         "revision": "0"
       },
-      "integrityDigest": "sha256:d97dc000aefc37a765f724d35987af259cd00b1975739230c64456b55860b621"
+      "integrityDigest": "sha256:4961da99bfb66e10160cacf209a13bfa2ed2b831c58f651ed8b87cb817d7015c"
     },
     "decisions": [
       {
@@ -36,7 +36,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "0cc31bb0f4ae56a415a98d8852ae790c"
+          "value": "54ed5b0e312db4d6e5bb671188e7a42b"
         },
         "from": {
           "source": {
@@ -44,460 +44,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
           },
           "range": {
-            "start": "964",
-            "end": "980"
-          },
-          "role": "ui-literal"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-          },
-          "range": {
-            "start": "1093",
-            "end": "1109"
-          },
-          "role": "ui-literal"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "190",
-                    "end": "190"
-                  },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
-                },
-                {
-                  "range": {
-                    "start": "1053",
-                    "end": "1087"
-                  },
-                  "text": "pending ? said.saving : said.saved"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "3600f88a3201470fc8c0fdc35a163ce5"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-          },
-          "range": {
-            "start": "135",
-            "end": "150"
-          },
-          "role": "mf2-declaration"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-          },
-          "range": {
-            "start": "135",
-            "end": "150"
-          },
-          "role": "mf2-declaration"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "190",
-                    "end": "190"
-                  },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
-                },
-                {
-                  "range": {
-                    "start": "1053",
-                    "end": "1087"
-                  },
-                  "text": "pending ? said.saving : said.saved"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "3f7b5f6aca3b7830382a1ffcaaa3b92e"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.inbox.ts",
-            "revision": "b17526d75073c5f3",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "961",
-            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
-          },
-          "range": {
-            "start": "198",
-            "end": "307"
-          },
-          "role": "mf2-declaration"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.inbox.ts",
-            "revision": "0d66ecb41a3d79ee",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1552",
-            "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
-          },
-          "range": {
-            "start": "198",
-            "end": "307"
-          },
-          "role": "mf2-declaration"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.inbox.ts",
-                "revision": "b17526d75073c5f3",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "961",
-                "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.inbox.ts",
-                "revision": "0d66ecb41a3d79ee",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1552",
-                "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "309",
-                    "end": "309"
-                  },
-                  "text": "/** The most messages the count says; a larger count says this many. */\nconst SHOWN = 9999\n\n"
-                },
-                {
-                  "range": {
-                    "start": "313",
-                    "end": "313"
-                  },
-                  "text": " * `count`, but no more than the count says.\n *\n * @param count - How many messages the inbox holds.\n * @returns The count to show.\n */\nfunction shown(count: number): number {\n  return Math.min(count, SHOWN)\n}\n\n/**\n * How many messages the inbox holds, as the sentence the inbox shows.\n *\n * @param count - How many messages the inbox holds.\n * @returns The sentence, in the Localizer's locale.\n */\nexport function countLabel(count: number): string {\n  return intent(inboxCount, { count: shown(count) })\n}\n\n/**\n"
-                },
-                {
-                  "range": {
-                    "start": "803",
-                    "end": "831"
-                  },
-                  "text": "countLabel(count"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "6007be519b57ef32107f7babb4a71f70"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.inbox.ts",
-            "revision": "b17526d75073c5f3",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "961",
-            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
-          },
-          "range": {
-            "start": "764",
-            "end": "779"
-          },
-          "role": "ui-literal"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.inbox.ts",
-            "revision": "0d66ecb41a3d79ee",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1552",
-            "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
-          },
-          "range": {
-            "start": "1367",
-            "end": "1382"
-          },
-          "role": "ui-literal"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.inbox.ts",
-                "revision": "b17526d75073c5f3",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "961",
-                "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.inbox.ts",
-                "revision": "0d66ecb41a3d79ee",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1552",
-                "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "309",
-                    "end": "309"
-                  },
-                  "text": "/** The most messages the count says; a larger count says this many. */\nconst SHOWN = 9999\n\n"
-                },
-                {
-                  "range": {
-                    "start": "313",
-                    "end": "313"
-                  },
-                  "text": " * `count`, but no more than the count says.\n *\n * @param count - How many messages the inbox holds.\n * @returns The count to show.\n */\nfunction shown(count: number): number {\n  return Math.min(count, SHOWN)\n}\n\n/**\n * How many messages the inbox holds, as the sentence the inbox shows.\n *\n * @param count - How many messages the inbox holds.\n * @returns The sentence, in the Localizer's locale.\n */\nexport function countLabel(count: number): string {\n  return intent(inboxCount, { count: shown(count) })\n}\n\n/**\n"
-                },
-                {
-                  "range": {
-                    "start": "803",
-                    "end": "831"
-                  },
-                  "text": "countLabel(count"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "61318ae2323ad8c901a9c7b7c9838ff5"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-          },
-          "range": {
-            "start": "1126",
-            "end": "1139"
+            "start": "701",
+            "end": "710"
           },
           "role": "intent-literal"
         },
@@ -507,18 +65,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
+            "unit": "src.app.ts",
+            "revision": "467718dff0e073e2",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+            "byteLength": "688",
+            "utf8Digest": "sha256:467718dff0e073e2894b6e51a8f514214ae3158a8cd3f43bcfef811cc5ed3734"
           },
           "range": {
-            "start": "1255",
-            "end": "1268"
+            "start": "568",
+            "end": "577"
           },
           "role": "intent-literal"
         },
@@ -535,43 +93,57 @@
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
+                "unit": "src.app.ts",
+                "revision": "557fc72206107055",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+                "byteLength": "871",
+                "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
               },
               "after": {
                 "owner": {
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
+                "unit": "src.app.ts",
+                "revision": "467718dff0e073e2",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+                "byteLength": "688",
+                "utf8Digest": "sha256:467718dff0e073e2894b6e51a8f514214ae3158a8cd3f43bcfef811cc5ed3734"
               },
               "replacements": [
                 {
                   "range": {
-                    "start": "190",
-                    "end": "190"
+                    "start": "87",
+                    "end": "92"
                   },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
+                  "text": ""
                 },
                 {
                   "range": {
-                    "start": "1053",
-                    "end": "1087"
+                    "start": "119",
+                    "end": "232"
                   },
-                  "text": "pending ? said.saving : said.saved"
+                  "text": "import { greeting } from './messages'"
+                },
+                {
+                  "range": {
+                    "start": "539",
+                    "end": "591"
+                  },
+                  "text": ""
+                },
+                {
+                  "range": {
+                    "start": "761",
+                    "end": "811"
+                  },
+                  "text": ""
                 }
               ]
             }
@@ -585,7 +157,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "8ae51745661a4101615e62c77a8c6159"
+          "value": "5c05fee4bec7b0d7b6801bb68e9f4e35"
         },
         "from": {
           "source": {
@@ -593,232 +165,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
+            "unit": "src.help.ts",
+            "revision": "0aa3229444d8dcaf",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+            "byteLength": "1277",
+            "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
           },
           "range": {
-            "start": "1022",
-            "end": "1029"
-          },
-          "role": "ui-literal"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-          },
-          "range": {
-            "start": "1151",
-            "end": "1158"
-          },
-          "role": "ui-literal"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "190",
-                    "end": "190"
-                  },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
-                },
-                {
-                  "range": {
-                    "start": "1053",
-                    "end": "1087"
-                  },
-                  "text": "pending ? said.saving : said.saved"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "a8464019acef5440da937d1c06a1c1d9"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-          },
-          "range": {
-            "start": "1013",
-            "end": "1019"
-          },
-          "role": "ui-literal"
-        },
-        "to": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-          },
-          "range": {
-            "start": "1142",
-            "end": "1148"
-          },
-          "role": "ui-literal"
-        },
-        "basis": {
-          "kind": "verified-edit",
-          "profile": {
-            "identity": "intlify-continuity-edit-replay",
-            "revision": "0"
-          },
-          "changes": [
-            {
-              "before": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-              },
-              "after": {
-                "owner": {
-                  "kind": "application",
-                  "identity": "web-vanilla-ts"
-                },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
-                "grammar": {
-                  "identity": "intlify-grammar-ts-module",
-                  "revision": "0"
-                },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
-              },
-              "replacements": [
-                {
-                  "range": {
-                    "start": "190",
-                    "end": "190"
-                  },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
-                },
-                {
-                  "range": {
-                    "start": "1053",
-                    "end": "1087"
-                  },
-                  "text": "pending ? said.saving : said.saved"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      {
-        "kind": "continue",
-        "intentId": {
-          "owner": {
-            "kind": "application",
-            "identity": "web-vanilla-ts"
-          },
-          "value": "d6a7b08951c69d454023fd3aa2957cbc"
-        },
-        "from": {
-          "source": {
-            "owner": {
-              "kind": "application",
-              "identity": "web-vanilla-ts"
-            },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
-            "grammar": {
-              "identity": "intlify-grammar-ts-module",
-              "revision": "0"
-            },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
-          },
-          "range": {
-            "start": "166",
-            "end": "188"
+            "start": "156",
+            "end": "226"
           },
           "role": "mf2-declaration"
         },
@@ -828,18 +186,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
+            "unit": "src.help.ts",
+            "revision": "95a2f97fc88bf0a4",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+            "byteLength": "878",
+            "utf8Digest": "sha256:95a2f97fc88bf0a44fbdc79ec1e8816bec0b0ef05b6e804347ba74fb18037490"
           },
           "range": {
-            "start": "166",
-            "end": "188"
+            "start": "195",
+            "end": "265"
           },
           "role": "mf2-declaration"
         },
@@ -856,43 +214,43 @@
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
+                "unit": "src.help.ts",
+                "revision": "0aa3229444d8dcaf",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+                "byteLength": "1277",
+                "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
               },
               "after": {
                 "owner": {
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
+                "unit": "src.help.ts",
+                "revision": "95a2f97fc88bf0a4",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+                "byteLength": "878",
+                "utf8Digest": "sha256:95a2f97fc88bf0a44fbdc79ec1e8816bec0b0ef05b6e804347ba74fb18037490"
               },
               "replacements": [
                 {
                   "range": {
-                    "start": "190",
-                    "end": "190"
+                    "start": "143",
+                    "end": "143"
                   },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
+                  "text": "import { elements } from './elements'\n\n"
                 },
                 {
                   "range": {
-                    "start": "1053",
-                    "end": "1087"
+                    "start": "290",
+                    "end": "728"
                   },
-                  "text": "pending ? said.saving : said.saved"
+                  "text": ""
                 }
               ]
             }
@@ -906,7 +264,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "e42ecef1d4db773034e74470d03aa6de"
+          "value": "8fab8bb580b1936f462c6f0bff17b8df"
         },
         "from": {
           "source": {
@@ -914,20 +272,20 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.inbox.ts",
-            "revision": "b17526d75073c5f3",
+            "unit": "src.help.ts",
+            "revision": "0aa3229444d8dcaf",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "961",
-            "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+            "byteLength": "1277",
+            "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
           },
           "range": {
-            "start": "867",
-            "end": "940"
+            "start": "242",
+            "end": "289"
           },
-          "role": "intent-literal"
+          "role": "mf2-declaration"
         },
         "to": {
           "source": {
@@ -935,20 +293,20 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.inbox.ts",
-            "revision": "0d66ecb41a3d79ee",
+            "unit": "src.help.ts",
+            "revision": "95a2f97fc88bf0a4",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1552",
-            "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
+            "byteLength": "878",
+            "utf8Digest": "sha256:95a2f97fc88bf0a44fbdc79ec1e8816bec0b0ef05b6e804347ba74fb18037490"
           },
           "range": {
-            "start": "1458",
-            "end": "1531"
+            "start": "281",
+            "end": "328"
           },
-          "role": "intent-literal"
+          "role": "mf2-declaration"
         },
         "basis": {
           "kind": "verified-edit",
@@ -963,50 +321,43 @@
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.inbox.ts",
-                "revision": "b17526d75073c5f3",
+                "unit": "src.help.ts",
+                "revision": "0aa3229444d8dcaf",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "961",
-                "utf8Digest": "sha256:b17526d75073c5f35d1b918c83e1cea18fa7d2baab7840b60f95b11115a8460a"
+                "byteLength": "1277",
+                "utf8Digest": "sha256:0aa3229444d8dcafa058e6ddb5cd005c1e951167b99873ef665af75e290fd32f"
               },
               "after": {
                 "owner": {
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.inbox.ts",
-                "revision": "0d66ecb41a3d79ee",
+                "unit": "src.help.ts",
+                "revision": "95a2f97fc88bf0a4",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1552",
-                "utf8Digest": "sha256:0d66ecb41a3d79ee6098727246635b263522fb8a952b6f98a21ec0fb258663be"
+                "byteLength": "878",
+                "utf8Digest": "sha256:95a2f97fc88bf0a44fbdc79ec1e8816bec0b0ef05b6e804347ba74fb18037490"
               },
               "replacements": [
                 {
                   "range": {
-                    "start": "309",
-                    "end": "309"
+                    "start": "143",
+                    "end": "143"
                   },
-                  "text": "/** The most messages the count says; a larger count says this many. */\nconst SHOWN = 9999\n\n"
+                  "text": "import { elements } from './elements'\n\n"
                 },
                 {
                   "range": {
-                    "start": "313",
-                    "end": "313"
+                    "start": "290",
+                    "end": "728"
                   },
-                  "text": " * `count`, but no more than the count says.\n *\n * @param count - How many messages the inbox holds.\n * @returns The count to show.\n */\nfunction shown(count: number): number {\n  return Math.min(count, SHOWN)\n}\n\n/**\n * How many messages the inbox holds, as the sentence the inbox shows.\n *\n * @param count - How many messages the inbox holds.\n * @returns The sentence, in the Localizer's locale.\n */\nexport function countLabel(count: number): string {\n  return intent(inboxCount, { count: shown(count) })\n}\n\n/**\n"
-                },
-                {
-                  "range": {
-                    "start": "803",
-                    "end": "831"
-                  },
-                  "text": "countLabel(count"
+                  "text": ""
                 }
               ]
             }
@@ -1020,7 +371,7 @@
             "kind": "application",
             "identity": "web-vanilla-ts"
           },
-          "value": "e62f57707bc7b33dc7c8990d6d605ee7"
+          "value": "c68971d20c5c86d5fa5c25b4aeb568af"
         },
         "from": {
           "source": {
@@ -1028,18 +379,74 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "9d3cf1d7547daf3a",
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1229",
-            "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
           },
           "range": {
-            "start": "1220",
-            "end": "1226"
+            "start": "213",
+            "end": "232"
+          },
+          "role": "mf2-declaration"
+        },
+        "to": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.messages.ts",
+            "revision": "08e14ab3f895c196",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "222",
+            "utf8Digest": "sha256:08e14ab3f895c196107bf594eeee997a91873f86f6a09873ec0eeff2207605d8"
+          },
+          "range": {
+            "start": "202",
+            "end": "221"
+          },
+          "role": "mf2-declaration"
+        },
+        "basis": {
+          "kind": "explicit",
+          "reason": "Continued by hand: mf2`Hello {$name}!` → mf2`Hello {$name}!`"
+        }
+      },
+      {
+        "kind": "continue",
+        "intentId": {
+          "owner": {
+            "kind": "application",
+            "identity": "web-vanilla-ts"
+          },
+          "value": "d70993cd5b0745964bfb12a692bb9c38"
+        },
+        "from": {
+          "source": {
+            "owner": {
+              "kind": "application",
+              "identity": "web-vanilla-ts"
+            },
+            "unit": "src.app.ts",
+            "revision": "557fc72206107055",
+            "grammar": {
+              "identity": "intlify-grammar-ts-module",
+              "revision": "0"
+            },
+            "byteLength": "871",
+            "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
+          },
+          "range": {
+            "start": "663",
+            "end": "669"
           },
           "role": "ui-literal"
         },
@@ -1049,18 +456,18 @@
               "kind": "application",
               "identity": "web-vanilla-ts"
             },
-            "unit": "src.status.ts",
-            "revision": "76c8689c74f76efa",
+            "unit": "src.app.ts",
+            "revision": "467718dff0e073e2",
             "grammar": {
               "identity": "intlify-grammar-ts-module",
               "revision": "0"
             },
-            "byteLength": "1358",
-            "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+            "byteLength": "688",
+            "utf8Digest": "sha256:467718dff0e073e2894b6e51a8f514214ae3158a8cd3f43bcfef811cc5ed3734"
           },
           "range": {
-            "start": "1349",
-            "end": "1355"
+            "start": "530",
+            "end": "536"
           },
           "role": "ui-literal"
         },
@@ -1077,43 +484,57 @@
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "9d3cf1d7547daf3a",
+                "unit": "src.app.ts",
+                "revision": "557fc72206107055",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1229",
-                "utf8Digest": "sha256:9d3cf1d7547daf3a644505385dbec61609b41ca11d5d5c5ef9b92d9648e026d0"
+                "byteLength": "871",
+                "utf8Digest": "sha256:557fc722061070555eda1f548daa8b2632bc17606b06da9f2ddfcfcc8666f0c7"
               },
               "after": {
                 "owner": {
                   "kind": "application",
                   "identity": "web-vanilla-ts"
                 },
-                "unit": "src.status.ts",
-                "revision": "76c8689c74f76efa",
+                "unit": "src.app.ts",
+                "revision": "467718dff0e073e2",
                 "grammar": {
                   "identity": "intlify-grammar-ts-module",
                   "revision": "0"
                 },
-                "byteLength": "1358",
-                "utf8Digest": "sha256:76c8689c74f76efa76dd5804cd44dbf59d2e28ea17ed1c8543b19846a89d0f84"
+                "byteLength": "688",
+                "utf8Digest": "sha256:467718dff0e073e2894b6e51a8f514214ae3158a8cd3f43bcfef811cc5ed3734"
               },
               "replacements": [
                 {
                   "range": {
-                    "start": "190",
-                    "end": "190"
+                    "start": "87",
+                    "end": "92"
                   },
-                  "text": "/** What the status says, formatted once for each Localizer. */\nconst said = { saving: intent(syncing), saved: intent(synced) }\n\n"
+                  "text": ""
                 },
                 {
                   "range": {
-                    "start": "1053",
-                    "end": "1087"
+                    "start": "119",
+                    "end": "232"
                   },
-                  "text": "pending ? said.saving : said.saved"
+                  "text": "import { greeting } from './messages'"
+                },
+                {
+                  "range": {
+                    "start": "539",
+                    "end": "591"
+                  },
+                  "text": ""
+                },
+                {
+                  "range": {
+                    "start": "761",
+                    "end": "811"
+                  },
+                  "text": ""
                 }
               ]
             }
@@ -1123,5 +544,5 @@
     ],
     "lineageLinks": []
   },
-  "integrityDigest": "sha256:bc004be9e98c6d32b08cc65f0e68daa104796f20725c6bfce5aa3dc2565bf74f"
+  "integrityDigest": "sha256:1be5a57996b9f58cf535be21c045cc3133816e20fd68796e543c6d8a7763442b"
 }
