@@ -680,6 +680,161 @@ mod tests {
     }
 
     #[test]
+    fn a_write_of_an_object_its_own_unit_assembles_with_stops_in_a_unit_that_imports_it() {
+        let elements = format!(
+            "{NODES_PRELUDE}export const elements = {{ link: () => a() }}\n\
+             const help = mf2`Read {{#link}}the docs{{/link}}.`\n\
+             intentNodes(help, elements)\n"
+        );
+        let other = "import { elements } from './elements'\ndelete elements.link\n";
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("elements", &elements), ("other", other)]
+            )),
+            [("other".to_owned(), "elements-written".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_write_of_an_object_its_own_unit_assembles_with_is_reported_once() {
+        let elements = format!(
+            "{NODES_PRELUDE}export const elements = {{ link: () => a(), strong: () => b() }}\n\
+             const local = mf2`Read {{#link}}the docs{{/link}}.`\n\
+             intentNodes(local, elements)\n\
+             elements.link = () => c()\n"
+        );
+        let help = assembling("");
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("elements", &elements), ("help", &help)]
+            )),
+            [("elements".to_owned(), "elements-written".to_owned())]
+        );
+    }
+
+    #[test]
+    fn only_an_object_some_use_takes_as_its_mapping_stops_a_write() {
+        let elements = "export const elements = { link: () => a(), strong: () => b() }\n\
+                        export const spare = { em: () => c() }\n\
+                        spare.em = () => d()\n";
+        let help = assembling("");
+        let other = "import { elements, spare } from './elements'\ndelete spare.em\n";
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("elements", elements), ("help", &help), ("other", other)]
+            )),
+            []
+        );
+    }
+
+    #[test]
+    fn a_use_whose_imported_mapping_its_unit_writes_makes_no_reference() {
+        let help = assembling("elements.strong = x\n");
+        let assembled = linked_with(&nodes_profile(), &[("elements", ELEMENTS), ("help", &help)]);
+        assert!(assembled
+            .inspection_inventory()
+            .body()
+            .references()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_const_that_shadows_an_imported_declaration_is_no_declaration() {
+        let app = text(
+            "import { greeting } from './messages'\n\
+             function shown() { const greeting = 1; return show(greeting) }\n\
+             intent(greeting, { name: 'Ada' })",
+        );
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        assert_eq!(reported(&linked(&units)), []);
+    }
+
+    #[test]
+    fn markup_its_own_unit_assembles_is_not_warned_of_when_another_shows_it_as_text() {
+        let help = format!("{NODES_PRELUDE}export const help = mf2`Read {{#link}}the docs{{/link}}.`\nintentNodes(help, {{ link: () => a() }})\n");
+        let page = text("import { help } from './help'\nintent(help)");
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("help", &help), ("page", &page)]
+            )),
+            []
+        );
+    }
+
+    #[test]
+    fn markup_shown_as_text_by_its_own_unit_and_another_is_warned_of_once() {
+        let help = format!("{HELP}intent(help)\n");
+        let page = text("import { help } from './help'\nintent(help)");
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("help", &help), ("page", &page)]
+            )),
+            [("help".to_owned(), "markup-not-assembled".to_owned())]
+        );
+    }
+
+    #[test]
+    fn markup_one_unit_assembles_is_not_warned_of_for_a_later_unit_that_shows_it_as_text() {
+        let assembles = format!(
+            "{NODES_PRELUDE}import {{ help }} from './help'\nintentNodes(help, {{ link: () => a() }})\n"
+        );
+        let shows = text("import { help } from './help'\nintent(help)");
+        // The units are read in the order of their names.
+        assert_eq!(
+            reported(&linked_with(
+                &nodes_profile(),
+                &[("a-page", &assembles), ("help", HELP), ("z-page", &shows)]
+            )),
+            []
+        );
+    }
+
+    #[test]
+    fn a_use_settled_across_units_counts_against_its_units_diagnostics() {
+        // The use's three mismatches pass the budget of two. The scope also
+        // has one declaration more than its bound, which assembling it would
+        // report first, had the use not stopped where it is settled.
+        let app = text(
+            "import { greeting } from './messages'\n\
+             export const farewell = mf2`Bye`\n\
+             intent(greeting, { nom: 'Ada', other: 1 })",
+        );
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
+        let membership = members(&names);
+        let supplied = supplied(&units);
+        let mut limits = generous();
+        limits.authoring.diagnostics = 2;
+        limits.authoring.declarations = 1;
+        let result = analyze_linked_scope(
+            &context(),
+            &profile(),
+            &ScopeUnits {
+                scope: SCOPE,
+                completeness: Completeness::Complete,
+                membership: &membership,
+                units: &supplied,
+            },
+            &limits,
+            &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(ProducerFailure::Authoring(AuthoringFailure::Limit(
+                    AuthoringLimitKind::Diagnostics
+                )))
+            ),
+            "{result:?}"
+        );
+    }
+
+    #[test]
     fn an_imported_object_that_cannot_be_read_is_reported_where_it_is_written() {
         let help = assembling("");
         let units = [

@@ -976,6 +976,58 @@ mod tests {
     }
 
     #[test]
+    fn only_a_const_bound_to_an_mf2_tag_is_passed_on_as_a_declaration() {
+        let found = linked_units(&[
+            (
+                "messages",
+                "import { intent, mf2 } from 'fixture-authoring'\n\
+                 export const odd = intent`Hi`\n\
+                 export let changing = mf2`Hi`\n\
+                 export var old = mf2`Old`\n",
+            ),
+            ("app", "import { odd, changing, old } from './messages'\n"),
+        ]);
+        assert!(!found.contains_key("app"), "{found:?}");
+    }
+
+    #[test]
+    fn only_a_direct_intent_nodes_call_takes_an_object_as_its_mapping() {
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", "export const elements = { link: () => a() }\n"),
+                (
+                    "help",
+                    "import { intent } from 'fixture-authoring'\n\
+                     import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { elements } from './elements'\n\
+                     intentNodes?.(help, elements)\n\
+                     intent(help, elements)\n",
+                ),
+            ],
+        );
+        assert!(!found["help"].mappings["elements"].used);
+        assert!(!found.contains_key("elements"), "{found:?}");
+    }
+
+    #[test]
+    fn a_mapping_is_named_through_parentheses() {
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", "export const elements = { link: () => a() }\n"),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { elements } from './elements'\n\
+                     intentNodes(help, (elements))\n",
+                ),
+            ],
+        );
+        assert!(found["help"].mappings["elements"].used);
+    }
+
+    #[test]
     fn each_unit_learns_which_shared_objects_an_assembling_use_takes() {
         const ELEMENTS: &str = "export const elements = { link: () => a() }\n\
                                 export const unused = { em: () => b() }\n";

@@ -1583,6 +1583,13 @@ mod tests {
     }
 
     #[test]
+    fn a_default_export_of_a_declaration_reads_it_through_parentheses() {
+        let text = format!("{PRELUDE}const greeting = mf2`Hi`\nexport default (greeting)\n");
+        let seen = seen_as(Grammar::JsModule, &text);
+        assert_eq!(seen.records, []);
+    }
+
+    #[test]
     fn a_type_position_names_an_intrinsic_without_using_it() {
         let text = format!(
             "{PRELUDE}const kind = typeof intent\ntype Kind = typeof mf2\nintent<string>('Pay now')\n"

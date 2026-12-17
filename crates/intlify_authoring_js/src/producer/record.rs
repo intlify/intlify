@@ -87,7 +87,7 @@ impl UnitFacts {
 
 #[cfg(test)]
 mod tests {
-    use intlify_authoring::AuthoringContext;
+    use intlify_authoring::{AuthoringContext, ByteRange, Occurrence, OccurrenceRole};
 
     use super::*;
     use crate::grammar::Grammar;
@@ -127,5 +127,31 @@ mod tests {
     fn a_record_is_its_own_analysis() {
         let record = record();
         assert_eq!(record.record(), &record);
+    }
+
+    #[test]
+    fn added_references_join_the_others_in_canonical_order() {
+        let source = snapshot(
+            UNIT,
+            Grammar::JsModule,
+            b"intent(a)\nintent(b)\nintent(c)\n",
+        );
+        let reference = |start: u64| {
+            let range = ByteRange::new(start, start + 9).expect("a range");
+            let occurrence = Occurrence::new(source.clone(), range, OccurrenceRole::Reference)
+                .expect("an occurrence in the unit");
+            ReferenceFacts::new(occurrence, Vec::new(), Vec::new())
+        };
+        let mut facts = UnitFacts {
+            references: vec![reference(10)].into_boxed_slice(),
+            ..UnitFacts::default()
+        };
+        facts.add_references(vec![reference(0), reference(20)]);
+        let starts: Vec<u64> = facts
+            .references()
+            .iter()
+            .map(|reference| reference.occurrence().range().start())
+            .collect();
+        assert_eq!(starts, [0, 10, 20]);
     }
 }
