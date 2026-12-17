@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
 
 use intlify_authoring::{
-    markup_names, markup_nests, AuthoringArtifact, AuthoringInventory, DeclarationFacts, Detail,
-    Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
+    markup_names, markup_nests, AuthoringArtifact, AuthoringInventory, ByteRange, DeclarationFacts,
+    Detail, Diagnostic, Occurrence, OccurrenceRole, ReferenceOutput,
 };
 use intlify_authoring_identity::{
     compile, Compilation, CompileEvidence, CompileFailure, CompiledScope, IdentityWorkspace,
@@ -43,7 +43,7 @@ use crate::describe;
 use crate::identity::{IdentityFailure, Warning};
 use crate::imports::resolve_unit;
 use crate::limits::identity_limits;
-use crate::place::{Place, Places};
+use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
 };
@@ -113,9 +113,32 @@ pub enum BuildFailure {
     /// different kinds, so a value one of them takes may fail in another.
     MixedKinds(Box<MixedKinds>),
     /// A module could not be lowered.
-    Lowering(String, LoweringFailure),
+    Lowering(Box<Refused>),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
+}
+
+/// A module lowering refused, and where in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// Why lowering refused it.
+    pub failure: LoweringFailure,
+    /// Where, from the place the failure names to the end of its line.
+    pub place: Place,
+}
+
+/// The failure of lowering the unit at `path`, whose code is `code`, placed
+/// where `failure` names.
+fn refused(path: &str, code: &str, failure: LoweringFailure) -> BuildFailure {
+    let start = failure.at.min(code.len());
+    let end = code[start..]
+        .find('\n')
+        .map_or(code.len(), |line| start + line);
+    let range = ByteRange::new(start as u64, end as u64).expect("an ordered range");
+    BuildFailure::Lowering(Box::new(Refused {
+        place: place_in(path, code.as_bytes(), range),
+        failure,
+    }))
 }
 
 /// A message that formats numbers or selects plural forms for a locale the
@@ -190,6 +213,7 @@ impl BuildFailure {
             Self::Locale(message) => message.place.as_ref().filter(in_unit),
             Self::Unsupported(message) => message.place.as_ref().filter(in_unit),
             Self::MixedKinds(mixed) => Some(&mixed.place).filter(in_unit),
+            Self::Lowering(refused) => Some(&refused.place).filter(in_unit),
             _ => None,
         }
     }
@@ -266,7 +290,9 @@ impl fmt::Display for BuildFailure {
                 mixed.kinds[0].noun(),
                 mixed.kinds[1].noun()
             ),
-            Self::Lowering(path, failure) => write!(f, "{path}: {failure}"),
+            Self::Lowering(refused) => {
+                write!(f, "{}: {}", refused.place.location(), refused.failure.reason)
+            }
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
         }
     }
@@ -547,7 +573,7 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
         let source = std::str::from_utf8(&unit.bytes)
             .map_err(|_| BuildFailure::Compile(format!("{path} is not UTF-8")))?;
         let map = UnitMap::of(source, unit.kind.grammar().source_type(), &unit.sites)
-            .map_err(|failure| BuildFailure::Lowering(path.clone(), failure))?;
+            .map_err(|failure| refused(path, source, failure))?;
         let specifiers = map.imports.iter().map(|import| &import.specifier).chain(
             map.exports.iter().filter_map(|export| match export {
                 Export::Named { specifier, .. }
@@ -988,7 +1014,7 @@ impl Build {
         }
         lower_module(code, source_type, &modules, &unit.sites, &unit.links)
             .map(Some)
-            .map_err(|failure| BuildFailure::Lowering(path.to_owned(), failure))
+            .map_err(|failure| refused(path, code, failure))
     }
 
     /// The generated module of `locale`.
@@ -1709,17 +1735,32 @@ mod tests {
     }
 
     #[test]
+    fn a_module_lowering_refuses_is_placed_where_the_reason_points() {
+        let (dir, config) = project(APP);
+        let page = "import { intent } from 'intlify'\nconst limit = 3\nlet label = intent('Hi')\nexport function show() { return label }\n";
+        fs::write(dir.path().join("src/page.ts"), page).unwrap();
+        update(&config).unwrap();
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let failure = build.transform("src/page.ts", page).unwrap_err();
+        let place = failure.place().expect("a lowering failure is placed");
+        assert_eq!(
+            (place.path.as_str(), place.line, place.column),
+            ("src/page.ts", 3, 1)
+        );
+        assert_eq!(place.text, "let label = intent('Hi')");
+        assert!(
+            failure.to_string().starts_with(
+                "src/page.ts:3:1: a `let` or `var` declaration that needs a Localizer"
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
     fn a_failure_without_a_declaration_has_no_place() {
-        // Lowering and staleness are about the unit being lowered.
+        // Staleness is about the unit being lowered.
         let failures = [
             BuildFailure::Stale("src/app.ts".to_owned()),
-            BuildFailure::Lowering(
-                "src/app.ts".to_owned(),
-                LoweringFailure {
-                    at: 0,
-                    reason: "an unexpected call".to_owned(),
-                },
-            ),
             BuildFailure::Compile("an Intent without its declaration".to_owned()),
         ];
         for failure in failures {

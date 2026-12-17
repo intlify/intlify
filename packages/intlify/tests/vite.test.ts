@@ -187,6 +187,65 @@ describe('resolveId', () => {
     const { hook } = plugin()
     expect(hook('resolveId')('./app.ts')).toBeUndefined()
   })
+
+  /**
+   * What the plugin's `resolveId` does with `id` imported by `importer`,
+   * when Vite resolves it to `resolved`.
+   *
+   * @param id - The specifier.
+   * @param importer - The importing module's file.
+   * @param resolved - What Vite resolves the specifier to.
+   * @returns What the hook returned, and the context it was called with.
+   */
+  function resolving(id: string, importer: string | undefined, resolved: string | null) {
+    const { hook } = plugin()
+    const context = {
+      resolve: vi.fn<() => Promise<{ id: string; external: boolean } | null>>(async () =>
+        resolved === null ? null : { id: resolved, external: false }
+      ),
+      error: (message: string) => {
+        throw new Error(message)
+      }
+    }
+    return { result: hook('resolveId').call(context, id, importer, {}), context }
+  }
+
+  test("a unit's import that an alias resolves to a unit stops the build", async () => {
+    const { result } = resolving(
+      '@/inbox',
+      resolve(root, 'src/pages/app.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    await expect(result).rejects.toThrow(
+      '"@/inbox" names the source unit src/inbox.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "../inbox.ts"'
+    )
+  })
+
+  test("a unit's import of a package is left to Vite", async () => {
+    const { result } = resolving(
+      'lodash',
+      resolve(root, 'src/app.ts'),
+      resolve(root, 'node_modules/lodash/index.js')
+    )
+    await expect(result).resolves.toBeUndefined()
+  })
+
+  test('a relative import, and an import of a module that is no unit, are not resolved again', () => {
+    const relative = resolving(
+      './inbox',
+      resolve(root, 'src/app.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    expect(relative.result).toBeUndefined()
+    expect(relative.context.resolve).not.toHaveBeenCalled()
+    const outside = resolving(
+      '@/inbox',
+      resolve(root, 'scripts/x.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    expect(outside.result).toBeUndefined()
+    expect(outside.context.resolve).not.toHaveBeenCalled()
+  })
 })
 
 describe('load', () => {

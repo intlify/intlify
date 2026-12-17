@@ -39,7 +39,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 
 import { nativeBinding } from './native.ts'
 import {
@@ -120,11 +120,32 @@ export default function intlify(
     configureServer(server) {
       devServer = server as unknown as DevServer
     },
-    resolveId(id) {
+    resolveId(id, importer, resolveOptions) {
       if (id === CATALOG || id === SERVICES || id.startsWith(LOCALE)) {
         return RESOLVED + id
       }
-      return undefined
+      // A unit's import that is not relative may still name a unit, through
+      // an alias or a path mapping, which the analysis does not follow.
+      if (
+        importer === undefined ||
+        id.startsWith('.') ||
+        id.startsWith('\0') ||
+        unitPath(config, importer) === undefined
+      ) {
+        return undefined
+      }
+      return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(resolved => {
+        const target =
+          resolved === null || resolved.external === true
+            ? undefined
+            : unitPath(config, resolved.id)
+        if (target !== undefined && resolved !== null) {
+          this.error(
+            `${JSON.stringify(id)} names the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
+          )
+        }
+        return undefined
+      })
     },
     load(id) {
       if (id === RESOLVED + CATALOG) {
@@ -195,6 +216,18 @@ export default function intlify(
       return []
     }
   }
+}
+
+/**
+ * The relative specifier by which the module at `importer` imports `target`.
+ *
+ * @param importer - The importing module's file.
+ * @param target - The imported module's file.
+ * @returns The specifier, starting with `./` or `../`.
+ */
+function relativeSpecifier(importer: string, target: string): string {
+  const path = relative(dirname(importer), target).split(sep).join('/')
+  return path.startsWith('.') ? path : `./${path}`
 }
 
 /**
