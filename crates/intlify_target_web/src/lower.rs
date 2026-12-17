@@ -1472,6 +1472,40 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_declaration_is_bound_by_its_local_name_however_it_is_imported() {
+        for import in [
+            "import greeting from './messages'",
+            "import { welcome as greeting } from './messages'",
+        ] {
+            let lowered = lower_declared(
+                &format!("{import}\nexport function show() {{ return intent(greeting) }}\n"),
+                &["default", "welcome"],
+            );
+            assert!(
+                lowered.starts_with("import './messages'\nexport function createApplication"),
+                "{lowered}"
+            );
+            assert!(
+                lowered.contains("  const greeting = handles[7]\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bound_declaration_reads_the_handles_by_their_fresh_name() {
+        let lowered = lower_declared(
+            "import { greeting } from './messages'\nexport function show(handles: unknown) { return [handles, intent(greeting)] }\n",
+            &[],
+        );
+        assert!(
+            lowered
+                .contains("  const handles1 = binding.handles\n  const greeting = handles1[7]\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
     fn exports_that_need_a_localizer_are_returned_by_the_factory() {
         let source = concat!(
             "import { label } from './inbox'\n",

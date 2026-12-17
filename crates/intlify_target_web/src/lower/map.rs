@@ -1041,4 +1041,39 @@ export * as space from './space'
             names(&["default", "label"])
         );
     }
+
+    #[test]
+    fn a_top_level_const_names_the_handle_of_the_declaration_it_holds() {
+        let source = "const a = mf2`A`\n\
+                      export const b = (mf2`B`)\n\
+                      export const c = mf2`C` as const\n\
+                      let d = mf2`D`\n\
+                      export let e = mf2`E`\n\
+                      const f = 1\n\
+                      function g() { const h = mf2`H` }\n";
+        let sites: Vec<Site> = [
+            ("mf2`A`", 0),
+            ("mf2`B`", 1),
+            ("mf2`C`", 2),
+            ("mf2`D`", 3),
+            ("mf2`E`", 4),
+            ("mf2`H`", 5),
+        ]
+        .into_iter()
+        .map(|(tag, handle)| Site::Mf2Declaration {
+            range: range(source, tag),
+            handle,
+        })
+        .collect();
+        // Seen through parentheses and assertions; a `let` holds no shared
+        // declaration, and a `const` inside a function is no top level.
+        assert_eq!(
+            map(source, &sites).declarations,
+            BTreeMap::from([
+                ("a".to_owned(), 0),
+                ("b".to_owned(), 1),
+                ("c".to_owned(), 2)
+            ])
+        );
+    }
 }
