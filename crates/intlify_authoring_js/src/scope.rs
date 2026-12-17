@@ -552,25 +552,31 @@ mod tests {
 
     #[test]
     fn an_import_that_names_no_declaration_is_a_module_reference() {
-        for (app, detail) in [
+        for (app, details) in [
             // Not resolved by the caller.
-            ("import { greeting } from 'messages'\nintent(greeting)", "module-reference"),
+            (
+                "import { greeting } from 'messages'\nintent(greeting)",
+                &["module-reference"][..],
+            ),
             // Resolved, but not a declaration there.
-            ("import { other } from './messages'\nintent(other)", "module-reference"),
-            // A declaration, through a renaming.
+            (
+                "import { other } from './messages'\nintent(other)",
+                &["module-reference"][..],
+            ),
+            // A declaration, read as a value to rename it.
             (
                 "import { greeting } from './messages'\nconst hi = greeting\nintent(hi, { name: 'Ada' })",
-                "declaration-alias",
+                &["declaration-read", "declaration-alias"][..],
             ),
         ] {
             let app = text(app);
             let units = [("messages", MESSAGES), ("app", app.as_str())];
             let assembled = linked(&units);
-            assert_eq!(
-                reported(&assembled),
-                [("app".to_owned(), detail.to_owned())],
-                "{app}"
-            );
+            let expected: Vec<(String, String)> = details
+                .iter()
+                .map(|detail| ("app".to_owned(), (*detail).to_owned()))
+                .collect();
+            assert_eq!(reported(&assembled), expected, "{app}");
         }
     }
 
@@ -695,5 +701,27 @@ mod tests {
             .body()
             .references()
             .is_empty());
+    }
+
+    #[test]
+    fn an_imported_declaration_is_read_only_as_a_message_or_in_an_export() {
+        let app = text(
+            "import { greeting } from './messages'\nintent(greeting, { name: 'Ada' })\nexport { greeting }\nshow(greeting)",
+        );
+        let units = [("messages", MESSAGES), ("app", app.as_str())];
+        let assembled = linked(&units);
+        assert_eq!(
+            reported(&assembled),
+            [("app".to_owned(), "declaration-read".to_owned())]
+        );
+        let read = assembled.diagnostics()[0].location();
+        let Location::Region(region) = read else {
+            panic!("a read is a region of the unit");
+        };
+        let start = app.find("show(greeting)").unwrap() as u64 + 5;
+        assert_eq!(
+            (region.range().start(), region.range().end()),
+            (start, start + 8)
+        );
     }
 }

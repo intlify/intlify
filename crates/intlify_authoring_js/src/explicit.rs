@@ -36,13 +36,20 @@
 //! initializer is the tag itself, or through an import of that binding from
 //! the unit that declares it, which the caller resolves and hands over.
 //! Nothing is inferred about which message a value might hold at run time.
+//!
+//! Such a binding is read only as the message of `intent()` or
+//! `intentNodes()` and in an export. Any other read of its value, such as
+//! handing it to a function, writing it to an element, or renaming it, is
+//! reported where it is read (`declaration-read`): a declaration gives no
+//! text of its own. A read in a type position uses no value.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily};
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
-    Program, TaggedTemplateExpression, VariableDeclarationKind, VariableDeclarator,
+    ModuleExportName, Program, Statement, TaggedTemplateExpression, VariableDeclarationKind,
+    VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -70,6 +77,15 @@ use crate::syntax::{static_literal, static_string, transparent};
 /// count toward the interval.
 pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
+/// What recognizing the explicit forms of one unit gave: the candidates,
+/// the unit's intrinsic bindings, and where it reads a declaration as a
+/// value, which is reported there already.
+pub(crate) struct Explicit {
+    pub(crate) recognized: Recognized,
+    pub(crate) intrinsics: IntrinsicSymbols,
+    pub(crate) declaration_reads: BTreeSet<(u32, u32)>,
+}
+
 /// Recognize the explicit authoring forms of one accepted unit, whose
 /// imports from other units hold what `linked` says.
 pub(crate) fn recognize<C>(
@@ -80,7 +96,7 @@ pub(crate) fn recognize<C>(
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<(Recognized, IntrinsicSymbols), ProducerFailure>
+) -> Result<Explicit, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -105,6 +121,9 @@ where
         survey: None,
         mappings: BTreeMap::new(),
         imported_mappings: BTreeMap::new(),
+        messages: Vec::new(),
+        reads: Vec::new(),
+        declaration_reads: BTreeSet::new(),
         found: Recognized::default(),
     };
     recognizer.visit_program(parsed.program);
@@ -113,8 +132,13 @@ where
     }
     recognizer.resolve()?;
     recognizer.report_shared()?;
+    recognizer.report_declaration_reads()?;
     recognizer.check_overlap()?;
-    Ok((recognizer.found, intrinsics))
+    Ok(Explicit {
+        recognized: recognizer.found,
+        declaration_reads: recognizer.declaration_reads,
+        intrinsics,
+    })
 }
 
 /// What a `const` binding is initialized with, when that matters here.
@@ -188,6 +212,14 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     /// The names of each object of another unit a use took as its mapping,
     /// by the import that names it, or `None` when it cannot serve as one.
     imported_mappings: BTreeMap<SymbolId, Option<Vec<String>>>,
+    /// Where the message argument of each `intent()` and `intentNodes()`
+    /// call is written.
+    messages: Vec<(u32, u32)>,
+    /// Each read of the value of a `const` or an imported binding, any of
+    /// which may turn out to be a declaration.
+    reads: Vec<(SymbolId, Span)>,
+    /// Where a declaration is read as a value, as reported.
+    declaration_reads: BTreeSet<(u32, u32)>,
     found: Recognized,
 }
 
@@ -334,6 +366,11 @@ where
         assembles: bool,
     ) -> Result<(), ProducerFailure> {
         let unsupported = ReasonFamily::AuthoringFormUnsupported;
+        // Whatever form the message takes, a read inside it is a read as
+        // the message, which the form itself is reported for.
+        if let Some(message) = call.arguments.first() {
+            self.messages.push(key(message.span()));
+        }
         let arguments = if assembles {
             detail::intent_nodes_arguments
         } else {
@@ -821,6 +858,38 @@ where
         }
     }
 
+    /// Report each read of a declaration's value that is neither inside the
+    /// message of a use nor an export of the binding.
+    fn report_declaration_reads(&mut self) -> Result<(), ProducerFailure> {
+        let exported = exported_names(self.program);
+        for (symbol, span) in std::mem::take(&mut self.reads) {
+            let declared = matches!(self.constants.get(&symbol), Some(Initializer::Mf2(_)));
+            let imported = self
+                .scoping
+                .symbol_flags(symbol)
+                .contains(SymbolFlags::Import)
+                && self
+                    .linked
+                    .declarations
+                    .contains_key(self.scoping.symbol_name(symbol));
+            let read = key(span);
+            let allowed = exported.contains(&read)
+                || self
+                    .messages
+                    .iter()
+                    .any(|message| message.0 <= read.0 && read.1 <= message.1);
+            if (declared || imported) && !allowed {
+                self.report(
+                    ReasonFamily::AuthoringFormUnsupported,
+                    detail::declaration_read(),
+                    span,
+                )?;
+                self.declaration_reads.insert(read);
+            }
+        }
+        Ok(())
+    }
+
     /// Check that no two declarations claim overlapping source.
     fn check_overlap(&self) -> Result<(), ProducerFailure> {
         if overlapping(&self.found.declarations) {
@@ -928,6 +997,15 @@ where
         if !resolved.is_value() || self.allowed.contains(&reference) {
             return;
         }
+        if let Some(symbol) = resolved.symbol_id() {
+            if self
+                .scoping
+                .symbol_flags(symbol)
+                .intersects(SymbolFlags::ConstVariable | SymbolFlags::Import)
+            {
+                self.reads.push((symbol, identifier.span));
+            }
+        }
         if resolved
             .symbol_id()
             .is_some_and(|symbol| self.intrinsics.get(symbol).is_some())
@@ -955,6 +1033,32 @@ where
         }
         walk::walk_import_expression(self, import);
     }
+}
+
+/// Where `program` names a binding it exports: in an `export { … }` list
+/// without a source, or as `export default`.
+fn exported_names(program: &Program<'_>) -> BTreeSet<(u32, u32)> {
+    let mut names = BTreeSet::new();
+    for statement in &program.body {
+        match statement {
+            Statement::ExportNamedDeclaration(export) if export.source.is_none() => {
+                for specifier in &export.specifiers {
+                    if let ModuleExportName::IdentifierReference(local) = &specifier.local {
+                        names.insert(key(local.span));
+                    }
+                }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                if let Some(Expression::Identifier(local)) =
+                    export.declaration.as_expression().map(transparent)
+                {
+                    names.insert(key(local.span));
+                }
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 /// Collect the identifiers a conditional `intent()` source chooses among
@@ -1037,7 +1141,7 @@ mod tests {
         let arena = Allocator::default();
         let parsed = parse(&arena, text, grammar);
         let mut reporter = reporter(text);
-        let (recognized, _) = recognize(
+        let Explicit { recognized, .. } = recognize(
             &parsed,
             text,
             &bindings(),
@@ -1347,6 +1451,9 @@ mod tests {
                     // The tag reported why it is no declaration, so the use
                     // of its binding adds nothing.
                     ("template-substitution", at(&text, "mf2`Tagged ${x}`")),
+                    // Renaming a declaration reads it as a value.
+                    ("declaration-read", nth(&text, "greeting", 1)),
+                    ("declaration-read", nth(&text, "greeting", 2)),
                     ("declaration-alias", nth(&text, "alias", 1)),
                     ("module-reference", nth(&text, "shared", 1)),
                     // A `const` holding anything but a tag is a value.
@@ -1419,6 +1526,8 @@ mod tests {
         assert_eq!(
             seen.records,
             [
+                // Renaming a declaration reads it as a value.
+                ("declaration-read", nth(&text, "done", 1)),
                 // The tag reported why it is no declaration, so choosing it
                 // adds nothing.
                 ("template-substitution", at(&text, "mf2`Tagged ${x}`")),
@@ -1430,6 +1539,47 @@ mod tests {
                 ("conditional-selection", at(&text, "done || shared")),
             ]
         );
+    }
+
+    #[test]
+    fn a_declaration_is_read_only_as_a_message_or_in_an_export() {
+        let text = format!(
+            "{PRELUDE}const greeting = mf2`Hello {{$name}}!`\n\
+             const bye = mf2`Bye {{$name}}!`\n\
+             intent(greeting, {{ name }})\n\
+             intent(ok ? greeting : bye, {{ name }})\n\
+             intent(wrap(greeting))\n\
+             export {{ greeting, bye as farewell }}\n\
+             export default greeting\n\
+             type Greeting = typeof greeting\n\
+             show(greeting)\n\
+             const copy = {{ text: bye }}\n\
+             intent('Hi {{$x}}', {{ x: greeting }})\n\
+             noIntent(bye, 'why')\n"
+        );
+        let seen = seen_as(Grammar::TsModule, &text);
+        let reads: Vec<_> = seen
+            .records
+            .iter()
+            .filter(|(detail, _)| *detail == "declaration-read")
+            .map(|(_, range)| *range)
+            .collect();
+        assert_eq!(
+            reads,
+            [
+                nth(&text, "greeting", 7),
+                nth(&text, "bye", 3),
+                nth(&text, "greeting", 8),
+                nth(&text, "bye", 4),
+            ]
+        );
+        // A read inside a message the form of which is reported is no read
+        // of its own.
+        assert!(seen
+            .records
+            .contains(&("message-dynamic", at(&text, "wrap(greeting)"))));
+        // The two uses of the declarations, and the literal's.
+        assert_eq!(seen.uses.len(), 3);
     }
 
     #[test]

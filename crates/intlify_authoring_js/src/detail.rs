@@ -130,6 +130,14 @@ pub fn declaration_alias() -> Detail {
     Detail::literal("declaration-alias")
 }
 
+/// An `mf2` declaration, of the unit or imported from another, is read as a
+/// value: neither as the message of `intent()` or `intentNodes()`, nor in an
+/// export. A declaration gives no text of its own; a use formats it.
+#[must_use]
+pub fn declaration_read() -> Detail {
+    Detail::literal("declaration-read")
+}
+
 /// `intent()` and `noIntent()` are nested in each other, so one position is
 /// both localized and excluded.
 #[must_use]
@@ -406,6 +414,7 @@ mod tests {
             (conditional_selection(), "conditional-selection"),
             (module_reference(), "module-reference"),
             (declaration_alias(), "declaration-alias"),
+            (declaration_read(), "declaration-read"),
             (explicit_forms_nested(), "explicit-forms-nested"),
             (template_substitution(), "template-substitution"),
             (message_dynamic(), "message-dynamic"),

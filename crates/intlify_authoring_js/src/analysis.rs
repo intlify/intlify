@@ -12,6 +12,8 @@
 //! carries one diagnostic saying why, and it establishes nothing: a unit that
 //! could not be read is not evidence that it contains no declarations.
 
+use std::collections::BTreeSet;
+
 use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
     Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
@@ -352,8 +354,16 @@ where
     // With no intrinsic registered, no syntax is an authoring form, so there
     // is nothing to walk for.
     let bindings = profile.binding_set();
-    let (mut recognized, intrinsics) = if bindings.is_empty() {
-        (Recognized::default(), IntrinsicSymbols::default())
+    let explicit::Explicit {
+        mut recognized,
+        intrinsics,
+        declaration_reads,
+    } = if bindings.is_empty() {
+        explicit::Explicit {
+            recognized: Recognized::default(),
+            intrinsics: IntrinsicSymbols::default(),
+            declaration_reads: BTreeSet::new(),
+        }
     } else {
         explicit::recognize(
             &parsed,
@@ -374,6 +384,7 @@ where
             &dom::Known {
                 intrinsics: &intrinsics,
                 imported: &linked.traces,
+                declaration_reads: &declaration_reads,
             },
             limits,
             &mut reporter,

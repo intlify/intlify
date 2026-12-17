@@ -79,6 +79,9 @@ pub(crate) struct Known<'k> {
     /// Its imported names that another unit says are traced to explicit
     /// authoring, by local name.
     pub(crate) imported: &'k BTreeMap<String, Traced>,
+    /// Where it reads a declaration as a value, which is reported there
+    /// already.
+    pub(crate) declaration_reads: &'k BTreeSet<(u32, u32)>,
 }
 
 /// Recognize the proven sinks of one accepted unit.
@@ -97,6 +100,7 @@ where
     let Known {
         intrinsics,
         imported,
+        declaration_reads,
     } = *known;
     let scoping = parsed.semantic.scoping();
     let root = scoping.root_scope_id();
@@ -143,7 +147,7 @@ where
     };
     for candidate in &survey.candidates {
         let evidence = evidence(&survey, candidate, &crowded, &verdicts);
-        classify(candidate, evidence, reporter, &mut found)?;
+        classify(candidate, evidence, declaration_reads, reporter, &mut found)?;
     }
     // A table a sink may read could be given any text by such a write.
     for written in traces.table_writes(parsed.program, scoping) {
@@ -202,6 +206,7 @@ fn evidence(
 fn classify(
     candidate: &Candidate,
     evidence: Evidence,
+    declaration_reads: &BTreeSet<(u32, u32)>,
     reporter: &mut Reporter,
     found: &mut Found,
 ) -> Result<(), ProducerFailure> {
@@ -244,6 +249,8 @@ fn classify(
             Ok(())
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
+        // A declaration gives no text of its own, which its read says.
+        Value::Dynamic(span) if declaration_reads.contains(&(span.start, span.end)) => Ok(()),
         Value::Dynamic(span) if candidate.usage == TEXT_CONTENT_USAGE => {
             reporter.at(unsupported, detail::sink_value_dynamic(), *span)
         }
@@ -495,6 +502,7 @@ mod tests {
             &Known {
                 intrinsics: &intrinsics,
                 imported,
+                declaration_reads: &BTreeSet::new(),
             },
             limits,
             &mut reporter,
