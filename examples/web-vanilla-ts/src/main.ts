@@ -24,7 +24,10 @@ const used = document.querySelector<HTMLInputElement>('#used')!
 const currency = document.querySelector<HTMLSelectElement>('#currency')!
 const viewing = document.querySelector<HTMLInputElement>('#count-viewers')!
 const zone = document.querySelector<HTMLSelectElement>('#zone')!
+// The locale chosen last, which the renders after it show.
 let current = 'en'
+// The number of the render started last.
+let latest = 0
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
 const DETAIL = 'PUT /drafts/3 (2 of 3)'
@@ -75,12 +78,19 @@ const DUE = '2026-12-24'
  * Render the page in `locale` and the time zone the page chooses. The first
  * Localizer for a locale loads that locale's module; switching back to a
  * locale, or to another time zone, only creates another Localizer and
- * renders again.
+ * renders again. While a locale loads, a render started after it may finish
+ * first, so a render that another started after it changes nothing when its
+ * Localizer is ready.
  *
  * @param locale - One of the requested locales.
  */
 async function show(locale: string): Promise<void> {
+  current = locale
+  const render = ++latest
   const localizer = await createLocalizer({ locale, timeZone: zone.value })
+  if (render !== latest) {
+    return
+  }
   localizer.instantiate(app).render('Ada')
   localizer.instantiate(inbox).render(messages(), 12.3)
   localizer.instantiate(status).render(pending.checked, DETAIL)
@@ -93,7 +103,6 @@ async function show(locale: string): Promise<void> {
   localizer.instantiate(help).render()
   localizer.instantiate(footer).render(UPDATED.getUTCFullYear())
   document.documentElement.lang = localizer.locale
-  current = locale
 }
 
 await show('en')
