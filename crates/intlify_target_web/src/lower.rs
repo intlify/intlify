@@ -5,7 +5,8 @@
 //! locale-bound formatting binding.
 //!
 //! The module may hold only intrinsic imports, immutable `mf2` declarations,
-//! `const` declarations of the mappings its assembling uses name, type
+//! `const` declarations of the mappings its assembling uses name, directly or
+//! through declarations anywhere in the module that rename them, type
 //! declarations and one exported `render` function. A mapping at the top level
 //! holds only function expressions, arrow functions and identifiers none of
 //! which a later top-level declaration binds, or renames such a mapping
@@ -296,39 +297,36 @@ fn top_level(
 struct Constants {
     /// Where each top-level variable binding is declared, by its name.
     declared: BTreeMap<String, u32>,
-    /// The names an assembling use gives its mapping by, with every binding
-    /// one of them renames at the top level.
+    /// The names an assembling use gives its mapping by, with every name one
+    /// of them renames, through declarations anywhere in the module.
     mappings: BTreeSet<String>,
 }
 
 impl Constants {
     fn of(program: &Program<'_>, used: &BTreeSet<String>) -> Self {
         let mut declared = BTreeMap::new();
-        let mut renamings = BTreeMap::new();
         for statement in &program.body {
             let Statement::VariableDeclaration(declaration) = statement else {
                 continue;
             };
             for declarator in &declaration.declarations {
-                let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
-                    continue;
-                };
-                declared.insert(binding.name.to_string(), declarator.span.start);
-                if let Some(Expression::Identifier(target)) =
-                    declarator.init.as_ref().map(unwrapped)
-                {
-                    renamings.insert(binding.name.to_string(), target.name.to_string());
+                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
+                    declared.insert(binding.name.to_string(), declarator.span.start);
                 }
             }
         }
+        // A use may name a binding declared inside `render` that renames one
+        // at the top level, so renamings are followed at any depth, by name:
+        // a name that another scope also declares can only let one more
+        // `const` stand at the top level, which `admit` still checks.
+        let mut renamings = Renamings::default();
+        renamings.visit_program(program);
         let mut mappings = used.clone();
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for (name, target) in &renamings {
-                if mappings.contains(name) && !mappings.contains(target) {
-                    mappings.insert(target.clone());
-                    grew = true;
+        let mut pending: Vec<String> = used.iter().cloned().collect();
+        while let Some(name) = pending.pop() {
+            for target in renamings.0.get(&name).into_iter().flatten() {
+                if mappings.insert(target.clone()) {
+                    pending.push(target.clone());
                 }
             }
         }
@@ -393,6 +391,25 @@ impl Constants {
                 "a mapping at the top level may hold only function expressions, arrow functions and identifiers no later top-level declaration binds, or rename a mapping declared before it",
             ))
         }
+    }
+}
+
+/// Each variable declaration of the module, at any depth, that only renames
+/// another binding: by the name it binds, the names it renames.
+#[derive(Default)]
+struct Renamings(BTreeMap<String, Vec<String>>);
+
+impl<'a> Visit<'a> for Renamings {
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        if let (BindingPattern::BindingIdentifier(binding), Some(Expression::Identifier(target))) =
+            (&declarator.id, declarator.init.as_ref().map(unwrapped))
+        {
+            self.0
+                .entry(binding.name.to_string())
+                .or_default()
+                .push(target.name.to_string());
+        }
+        walk::walk_variable_declarator(self, declarator);
     }
 }
 
@@ -1381,6 +1398,8 @@ mod tests {
             "const elements = { elements }\n",
             "const elements = shared\nconst shared = { link: () => a() }\n",
             "const elements = elements\n",
+            // A cycle of renamings.
+            "const elements = other\nconst other = elements\n",
             "const elements = make()\n",
         ] {
             let source = shared(mapping);
@@ -1443,6 +1462,75 @@ mod tests {
         )
         .unwrap();
         assert!(lowered.contains("const elements = { link: () => document.createElement('a') }\n"));
+    }
+
+    /// A module whose top level holds the object `shared`, and whose `render`
+    /// is `body`, which assembles `help` with `elements`.
+    fn renamed_in_render(body: &str) -> (String, Vec<Site>) {
+        let source = [
+            "import { mf2 } from 'intlify'\n",
+            "import { intentNodes } from 'intlify/dom'\n",
+            "\n",
+            "const help = mf2`Read the {#link}guide{/link}.`\n",
+            "const shared = { link: () => document.createElement('a') }\n",
+            "\n",
+            "export function render(): void {\n",
+            body,
+            "}\n",
+        ]
+        .concat();
+        let sites = vec![
+            Site::Mf2Declaration {
+                range: range(&source, "mf2`Read the {#link}guide{/link}.`"),
+                handle: 0,
+            },
+            Site::DeclarationUse {
+                call: range(&source, "intentNodes(help, elements)"),
+                use_index: 0,
+                assembles: true,
+            },
+        ];
+        (source, sites)
+    }
+
+    #[test]
+    fn a_mapping_a_declaration_inside_render_renames_may_stand_at_the_top_level() {
+        for body in [
+            "  const elements = shared\n  document.body.append(intentNodes(help, elements))\n",
+            "  const elements = (shared as Elements)\n  document.body.append(intentNodes(help, elements))\n",
+            "  const first = shared\n  const elements = first\n  document.body.append(intentNodes(help, elements))\n",
+            // Inside a function that another declaration holds.
+            "  const draw = () => {\n    const elements = shared\n    document.body.append(intentNodes(help, elements))\n  }\n  draw()\n",
+        ] {
+            let (source, sites) = renamed_in_render(body);
+            let lowered = lower_module(
+                &source,
+                SourceType::ts(),
+                &["intlify", "intlify/dom"],
+                &sites,
+            )
+            .unwrap_or_else(|failure| panic!("{failure}: {body}"));
+            assert!(
+                lowered.contains("const shared = { link: () => document.createElement('a') }\n"),
+                "{body}"
+            );
+        }
+        // A renaming of the object that no use names leaves it unadmitted.
+        let (source, sites) = renamed_in_render(
+            "  const other = shared\n  const elements = { link: () => a() }\n  document.body.append(intentNodes(help, elements))\n",
+        );
+        let failure = lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify", "intlify/dom"],
+            &sites,
+        )
+        .unwrap_err();
+        assert_eq!(
+            failure.reason,
+            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
+        );
+        assert_eq!(failure.at, range(&source, "shared = ").start);
     }
 
     #[test]
