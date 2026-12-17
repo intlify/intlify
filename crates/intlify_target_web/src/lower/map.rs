@@ -560,6 +560,8 @@ mod tests {
                 StatementKind::Declaration
             ]
         );
+        // An import binds names, but declares none of the unit's own.
+        assert!(map.statements[0].declares.is_empty());
         assert_eq!(map.statements[1].declares, names(&["LIMIT"]));
         assert_eq!(map.statements[2].declares, names(&["label"]));
         // A local of the function is no top-level name.
@@ -705,6 +707,15 @@ mod tests {
                 local: "show".to_owned()
             }]
         );
+        let class = map("export default class App {}\n", &[]);
+        assert_eq!(class.statements[0].declares, names(&["App"]));
+        assert_eq!(
+            class.exports,
+            [Export::Local {
+                exported: "default".to_owned(),
+                local: "App".to_owned()
+            }]
+        );
         let anonymous = map("export default class {}\n", &[]);
         assert_eq!(anonymous.statements[0].declares, names(&[DEFAULT]));
         assert_eq!(
@@ -756,13 +767,62 @@ mod tests {
     #[test]
     fn ambient_and_type_declarations_never_run() {
         let map = map(
-            "declare const config: string\ninterface A {}\nexport type B = A\n;\n",
+            "declare const config: string\ninterface A {}\nexport type B = A\n;\nexport default interface C {}\n",
             &[],
         );
         assert!(map
             .statements
             .iter()
             .all(|statement| statement.kind == StatementKind::Inert));
+    }
+
+    #[test]
+    fn a_type_in_an_export_list_is_no_export() {
+        let map = map(
+            "const local = 1\ntype Shape = { a: 1 }\nexport { type Shape, local }\nexport { type Other, value } from './a'\n",
+            &[],
+        );
+        assert_eq!(
+            map.exports,
+            [
+                Export::Local {
+                    exported: "local".to_owned(),
+                    local: "local".to_owned()
+                },
+                Export::Named {
+                    exported: "value".to_owned(),
+                    specifier: "./a".to_owned(),
+                    imported: "value".to_owned()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_type_only_export_from_another_module_never_runs() {
+        let map = map(
+            "export type * from './types'\nexport type * as shapes from './shapes'\n",
+            &[],
+        );
+        assert!(map.exports.is_empty());
+        assert!(map
+            .statements
+            .iter()
+            .all(|statement| statement.kind == StatementKind::Inert));
+    }
+
+    #[test]
+    fn a_read_or_a_site_at_the_start_of_a_statement_counts() {
+        let source = "import { label } from './label'\nlabel()\nintent('Save')\n";
+        let sites = [Site::InlineIntent {
+            call: range(source, "intent('Save')"),
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        }];
+        let map = map(source, &sites);
+        assert_eq!(map.statements[1].reads, names(&["label"]));
+        assert!(map.statements[2].site);
     }
 
     #[test]
@@ -871,6 +931,27 @@ export * as space from './space'
             .unwrap();
         assert!(links.touches(&space));
         assert!(links.exported(&space).is_empty());
+    }
+
+    #[test]
+    fn a_unit_exports_its_own_names_that_need_a_localizer() {
+        let map = map(
+            "import { label } from './label'\nexport function show() { return label() }\nexport const LIMIT = 1\nexport { label as passed }\n",
+            &[],
+        );
+        let links = links(&[("./label", &["label"])]);
+        assert_eq!(links.exported(&map), names(&["passed", "show"]));
+    }
+
+    #[test]
+    fn a_unit_that_imports_nothing_that_needs_a_localizer_is_not_touched() {
+        // Its own exports, and a unit whose names need none, ask lowering
+        // for nothing.
+        let map = map(
+            "import { other } from './other'\nexport * from './other'\nexport const local = other\n",
+            &[],
+        );
+        assert!(!links(&[("./other", &[])]).touches(&map));
     }
 
     #[test]

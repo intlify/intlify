@@ -157,6 +157,15 @@ mod tests {
     }
 
     #[test]
+    fn statements_inside_a_concise_arrow_body_or_its_parameters_start_lists() {
+        assert_eq!(started("const f = () => () => { a() }\n"), ["a() }"]);
+        assert_eq!(
+            started("const g = (x = () => { b() }) => x\n"),
+            ["b() }) => x"]
+        );
+    }
+
+    #[test]
     fn only_expression_statements_are_started() {
         assert_eq!(
             started("const a = 1\nlet b\nif (a) {}\nfunction f() {}\n"),
