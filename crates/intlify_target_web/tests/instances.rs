@@ -5,8 +5,8 @@
 //! what needs no Localizer is evaluated once, with its module, each
 //! Localizer has instances of its own, a name read from another unit comes
 //! from that unit's instance for the same Localizer, units whose imports
-//! form a cycle work, and a top-level table of messages is formatted once
-//! for each instance.
+//! form a cycle work, a top-level table of messages is formatted once for
+//! each instance, and statements written without semicolons stay apart.
 //!
 //! The harness stands in for the runtime: a Localizer keeps one instance for
 //! each module, calls the factory as a plain function, and gives the
@@ -250,4 +250,47 @@ console.log(JSON.stringify([instance.shown(), instance.label()]))
 "
     );
     assert_eq!(run(&modules, &script), json!(["ja:10:0", "ja:10:0"]));
+}
+
+#[test]
+fn statements_written_without_semicolons_stay_apart_when_lowered() {
+    let parts = "import { intent } from 'intlify'\n\
+                 export function first(out) { out.push(intent('A')) }\n\
+                 export function second(out) { out.push(intent('B')) }\n";
+    // `show` moves, which leaves the table and the loop side by side.
+    let page = "import { first, second } from './parts.mjs'\n\
+                const order = []\n\
+                export function show() {\n\
+                  const out = []\n\
+                  first(out)\n\
+                  second(out)\n\
+                  return out\n\
+                }\n\
+                [1, 2].forEach(n => order.push(n))\n\
+                export function noted() { return order }\n";
+    let modules = [
+        (
+            "parts",
+            lowered(
+                parts,
+                &sites(parts, &[], &["intent('A')", "intent('B')"], &[]),
+                &Links::default(),
+            ),
+        ),
+        (
+            "page",
+            lowered(page, &[], &links(&[("./parts.mjs", &["first", "second"])])),
+        ),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as page from './page.mjs'
+const instance = localizer('en').instantiate(page)
+console.log(JSON.stringify({{ shown: instance.show(), order: instance.noted() }}))
+"
+    );
+    assert_eq!(
+        run(&modules, &script),
+        json!({ "shown": ["en:10:0", "en:11:1"], "order": [1, 2] })
+    );
 }

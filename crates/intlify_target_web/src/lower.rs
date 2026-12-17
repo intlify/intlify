@@ -46,6 +46,7 @@ use self::edit::{apply_ranges, check_nesting, Edit, Part};
 use self::map::{Links, UnitMap};
 use self::split::{Placement, Split};
 
+mod boundary;
 mod edit;
 pub mod map;
 mod split;
@@ -176,6 +177,7 @@ pub fn lower_module(
     // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
     // but two sites never cross.
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
+    boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
     assemble(
         source,
         &map,
@@ -222,9 +224,17 @@ fn assemble(
     let mut factory = String::new();
     for (index, placement) in placements.iter().enumerate() {
         let lead = texts.next().expect("a range for each lead");
-        let body = match placement {
-            Placement::Remove => String::new(),
-            _ => texts.next().expect("a range for each body"),
+        let body = if *placement == Placement::Remove {
+            String::new()
+        } else {
+            let body = texts.next().expect("a range for each body");
+            // What moves leaves the statements around it side by side, and
+            // the factory opens with statements of its own.
+            if boundary::continues(&body) {
+                format!(";{body}")
+            } else {
+                body
+            }
         };
         match placement {
             Placement::Stay => {
@@ -1021,6 +1031,71 @@ mod tests {
             "{lowered}"
         );
         assert!(lowered.contains("return (0, binding.instanceOf(inbox).label)()"));
+    }
+
+    #[test]
+    fn a_read_that_starts_a_statement_is_kept_apart_from_the_one_before() {
+        // Without a semicolon, `(0, …)` would call what the line before
+        // returns; after `)` of a head, or `=>`, nothing is continued.
+        let source = concat!(
+            "import { a, b } from './parts'\n",
+            "export function show(flag: boolean) {\n",
+            "  a()\n",
+            "  b()\n",
+            "  if (flag) a()\n",
+            "  const later = () => b()\n",
+            "  return later\n",
+            "}\n",
+        );
+        let lowered = lower_linked(source, &[("./parts", &["a", "b"])]).unwrap();
+        assert!(
+            lowered.contains(concat!(
+                "  ;(0, binding.instanceOf(unit).a)()\n",
+                "  ;(0, binding.instanceOf(unit).b)()\n",
+                "  if (flag) (0, binding.instanceOf(unit).a)()\n",
+                "  const later = () => (0, binding.instanceOf(unit).b)()\n",
+            )),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_excluded_value_that_starts_a_statement_is_kept_apart_from_the_one_before() {
+        let source = "import { noIntent } from 'intlify'\nexport function size(detail: string) {\n  let n = 0\n  noIntent(detail, 'Server text').length\n  return n\n}\n";
+        let sites = [Site::Exclusion {
+            call: range(source, "noIntent(detail, 'Server text')"),
+        }];
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
+        assert!(
+            lowered.contains("  let n = 0\n  ;(detail).length\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_statement_that_what_moves_leaves_beside_another_is_kept_apart() {
+        let source = concat!(
+            "import { intent } from 'intlify'\n",
+            "const parts = [1, 2]\n",
+            "export function label() { return intent('Hi') }\n",
+            "[3, 4].forEach(n => parts.push(n))\n",
+        );
+        let lowered = lower_linked(source, &[]).unwrap();
+        assert!(
+            lowered.starts_with(concat!(
+                "const parts = [1, 2]\n",
+                ";[3, 4].forEach(n => parts.push(n))\n",
+                "export function createApplication(binding) {\n",
+            )),
+            "{lowered}"
+        );
     }
 
     #[test]
