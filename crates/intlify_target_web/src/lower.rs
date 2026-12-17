@@ -837,6 +837,58 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_that_asks_for_a_function_says_where_the_function_is_received() {
+        let inline = |source: &str, call: &str| Site::InlineIntent {
+            call: range(source, call),
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        };
+        for (label, source, call) in [
+            (
+                "a statement that formats",
+                "document.title = intent('Hi')\n",
+                "intent('Hi')",
+            ),
+            (
+                "a statement that reads a name that formats",
+                "const label = () => intent('Hi')\nconsole.log(label())\n",
+                "intent('Hi')",
+            ),
+            (
+                "a value that calls a function that formats",
+                "const label = () => intent('Hi')\nconst shown = label()\n",
+                "intent('Hi')",
+            ),
+            (
+                "a value that spreads",
+                "const labels = [intent('Hi'), ...[]]\n",
+                "intent('Hi')",
+            ),
+            (
+                "an `intent()` with a parameter object",
+                "const label = intent('Hi {$n}', { n: 1 })\n",
+                "intent('Hi {$n}', { n: 1 })",
+            ),
+        ] {
+            let failure = lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &[inline(source, call)],
+                &Links::default(),
+            )
+            .unwrap_err();
+            assert!(
+                failure
+                    .reason
+                    .ends_with(" from `localizer.instantiate(module)`"),
+                "{label}: {failure}"
+            );
+        }
+    }
+
+    #[test]
     fn what_needs_no_localizer_stays_as_written_and_runs_once() {
         let source = concat!(
             "/* header */\n",

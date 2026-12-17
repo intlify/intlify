@@ -419,7 +419,7 @@ impl Splitter<'_, '_, '_> {
         let refused = || {
             failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, and objects and arrays of these: move anything else into a function",
+                "a top-level declaration that needs a Localizer may hold only functions, arrow functions that do not read `arguments`, `mf2` tags, literals, names imported or declared before it, `intent()` without a parameter object, and objects and arrays of these: move anything else into a function, and receive the function from `localizer.instantiate(module)`",
             )
         };
         match unwrapped(value) {
@@ -494,11 +494,11 @@ impl Splitter<'_, '_, '_> {
             }) if parameterless && self.names_one_declaration(&range) => Ok(()),
             Some(_) => Err(failure(
                 span.start,
-                "an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function",
+                "an `intent()` with a parameter object, an `intent()` choosing among declarations, or an `intentNodes()` may not be in a top-level declaration, where it would run for each Localizer: move it into a function, and receive the function from `localizer.instantiate(module)`",
             )),
             None => Err(failure(
                 value.span().start,
-                "a top-level declaration that needs a Localizer may not call anything but `intent()` without a parameter object: move the call into a function",
+                "a top-level declaration that needs a Localizer may not call anything but `intent()` without a parameter object: move the call into a function, and receive the function from `localizer.instantiate(module)`",
             )),
         }
     }
