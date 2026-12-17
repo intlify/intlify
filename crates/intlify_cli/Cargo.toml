@@ -64,5 +64,9 @@ required-features = ["experimental"]
 name = "sync"
 required-features = ["experimental"]
 
+[[test]]
+name = "top_level"
+required-features = ["experimental"]
+
 [build-dependencies]
 blake3 = { workspace = true }
