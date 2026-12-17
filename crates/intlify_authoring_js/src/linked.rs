@@ -448,6 +448,81 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_name_passed_on_by_an_export_list_is_traced() {
+        let found = traced(&[
+            ("shared", SHARED),
+            (
+                "middle",
+                "import { label } from './shared'\nexport { label }\n",
+            ),
+            ("app", "import { label } from './middle'\n"),
+        ]);
+        assert_eq!(found["app"]["label"], Traced::Function);
+    }
+
+    #[test]
+    fn units_listed_before_the_units_they_import_from_settle() {
+        let found = traced(&[
+            ("app", "import { twice } from './middle'\n"),
+            (
+                "middle",
+                "import { label } from './shared'\nexport function twice() { return label() }\n",
+            ),
+            ("shared", SHARED),
+        ]);
+        assert_eq!(found["app"]["twice"], Traced::Function);
+    }
+
+    #[test]
+    fn export_all_passes_on_every_name_but_the_default() {
+        let found = traced(&[
+            ("shared", SHARED),
+            ("index", "export * from './shared'\n"),
+            ("app", "import def, { label } from './index'\n"),
+        ]);
+        let names: Vec<&String> = found["app"].keys().collect();
+        assert_eq!(names, ["label"]);
+    }
+
+    #[test]
+    fn a_name_a_unit_exports_itself_wins_over_one_export_all_passes_on() {
+        let found = traced(&[
+            ("shared", SHARED),
+            (
+                "index",
+                "export { labels as label } from './shared'\nexport * from './shared'\n",
+            ),
+            ("app", "import { label } from './index'\n"),
+        ]);
+        assert!(
+            matches!(found["app"]["label"], Traced::Table(_)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_namespace_export_passes_on_no_name() {
+        let found = traced(&[
+            ("shared", SHARED),
+            ("index", "export * as space from './shared'\n"),
+            ("app", "import { label } from './index'\n"),
+        ]);
+        assert!(!found.contains_key("app"), "{found:?}");
+    }
+
+    #[test]
+    fn a_default_function_with_a_name_is_traced_as_the_default() {
+        let found = traced(&[
+            (
+                "shared",
+                "import { intent } from 'fixture-authoring'\nexport default function label() { return intent('Hi') }\n",
+            ),
+            ("app", "import shown from './shared'\n"),
+        ]);
+        assert_eq!(found["app"]["shown"], Traced::Function);
+    }
+
+    #[test]
     fn an_import_the_caller_does_not_resolve_is_not_traced() {
         let found = traced(&[
             ("shared", SHARED),

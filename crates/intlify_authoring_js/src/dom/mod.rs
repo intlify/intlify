@@ -730,6 +730,22 @@ mod tests {
     }
 
     #[test]
+    fn a_write_of_a_table_is_a_form_the_build_does_not_take() {
+        let text = "import { intent } from 'fixture-authoring'\n\
+                    const labels = { save: intent('Save') }\n\
+                    labels.save = 'x'\n";
+        let (_, diagnostics) = recognized(text, &generous());
+        let [written] = &diagnostics[..] else {
+            panic!("one diagnostic: {diagnostics:?}");
+        };
+        assert_eq!(
+            written.origin(),
+            intlify_authoring::DiagnosticOrigin::Authoring(ReasonFamily::AuthoringFormUnsupported)
+        );
+        assert!(written.is_blocking());
+    }
+
+    #[test]
     fn an_imported_name_is_traced_as_the_build_says() {
         let text = "import { label, labels, title, other } from './shared'\n\
                     const status = document.querySelector('#status')\n\

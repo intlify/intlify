@@ -443,3 +443,288 @@ impl<'a> Visit<'a> for Writes<'_> {
         walk::walk_for_of_statement(self, statement);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use oxc_allocator::Allocator;
+
+    use super::*;
+    use crate::binding;
+    use crate::grammar::Grammar;
+    use crate::test_support::{bindings, parse, reporter, PRELUDE};
+
+    /// Whether the value the last statement of `text`, after the intrinsics'
+    /// import, assigns to `sink` is traced.
+    fn traced(text: &str) -> bool {
+        let text = format!("{PRELUDE}{text}");
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, &text, Grammar::JsModule);
+        let mut reporter = reporter(&text);
+        let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
+        let scoping = parsed.semantic.scoping();
+        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        let Some(Statement::ExpressionStatement(last)) = parsed.program.body.last() else {
+            panic!("the text ends with `sink = value`");
+        };
+        let Expression::AssignmentExpression(assignment) = &last.expression else {
+            panic!("the text ends with `sink = value`");
+        };
+        traces.traced(&assignment.right, scoping, &intrinsics)
+    }
+
+    /// The text of each member of a table that `text`, after the
+    /// intrinsics' import, writes.
+    fn written(text: &str) -> Vec<String> {
+        let text = format!("{PRELUDE}{text}");
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, &text, Grammar::JsModule);
+        let mut reporter = reporter(&text);
+        let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
+        let scoping = parsed.semantic.scoping();
+        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        traces
+            .table_writes(parsed.program, scoping)
+            .into_iter()
+            .map(|span| text[span.start as usize..span.end as usize].to_owned())
+            .collect()
+    }
+
+    /// What the first binding named `name` in `text`, after the intrinsics'
+    /// import, holds.
+    fn held_by(text: &str, name: &str) -> Option<Traced> {
+        let text = format!("{PRELUDE}{text}");
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, &text, Grammar::JsModule);
+        let mut reporter = reporter(&text);
+        let intrinsics = binding::scan(parsed.program, &bindings(), &mut reporter).unwrap();
+        let scoping = parsed.semantic.scoping();
+        let traces = Traces::of(parsed.program, scoping, &intrinsics, &BTreeMap::new());
+        let symbol = scoping
+            .symbol_ids()
+            .find(|symbol| scoping.symbol_name(*symbol) == name)
+            .expect("the name is bound");
+        traces.get(symbol).cloned()
+    }
+
+    const TABLE: &str = "const t = { save: intent('Save'), form: { title: intent('Title') } }\n";
+
+    #[test]
+    fn a_call_of_intent_or_no_intent_is_traced() {
+        assert!(traced("sink = intent('Save')\n"));
+        assert!(traced("sink = noIntent(name, 'Server text')\n"));
+    }
+
+    #[test]
+    fn a_call_of_another_intrinsic_is_not_traced() {
+        assert!(!traced("sink = mf2('Save')\n"));
+    }
+
+    #[test]
+    fn an_optional_call_is_not_followed() {
+        assert!(!traced(
+            "const label = () => intent('Save')\nsink = label?.()\n"
+        ));
+    }
+
+    #[test]
+    fn a_call_through_parentheses_is_followed() {
+        assert!(traced(
+            "const label = () => intent('Save')\nsink = (label)()\n"
+        ));
+    }
+
+    #[test]
+    fn a_call_of_a_value_or_a_table_is_not_traced() {
+        assert!(!traced("const save = intent('Save')\nsink = save()\n"));
+        assert!(!traced(&format!("{TABLE}sink = t()\n")));
+    }
+
+    #[test]
+    fn a_const_that_holds_a_function_is_not_followed() {
+        assert!(!traced(
+            "function label() { return intent('Save') }\nconst alias = label\nsink = alias()\n"
+        ));
+    }
+
+    #[test]
+    fn a_table_member_read_by_its_name_is_traced() {
+        assert!(traced(&format!("{TABLE}sink = t.form.title\n")));
+    }
+
+    #[test]
+    fn an_optional_member_is_not_followed() {
+        assert!(!traced(&format!("{TABLE}sink = t?.save\n")));
+    }
+
+    #[test]
+    fn a_member_a_table_lacks_is_not_traced() {
+        assert!(!traced(&format!("{TABLE}sink = t.cancel\n")));
+    }
+
+    #[test]
+    fn a_member_of_a_value_is_not_traced() {
+        assert!(!traced("const save = intent('Save')\nsink = save.length\n"));
+    }
+
+    #[test]
+    fn a_table_itself_is_no_value() {
+        assert!(!traced(&format!("{TABLE}sink = t.form\n")));
+    }
+
+    #[test]
+    fn a_conditional_is_traced_only_when_both_branches_are() {
+        assert!(traced(
+            "const save = intent('Save')\nsink = flag ? save : intent('Cancel')\n"
+        ));
+        assert!(!traced(
+            "const save = intent('Save')\nsink = flag ? save : other\n"
+        ));
+        assert!(!traced(
+            "const save = intent('Save')\nsink = flag ? other : save\n"
+        ));
+    }
+
+    #[test]
+    fn an_object_with_a_spread_or_a_computed_name_is_no_table() {
+        assert!(!traced(
+            "const t = { ...rest, save: intent('Save') }\nsink = t.save\n"
+        ));
+        assert!(!traced(
+            "const t = { ['save']: intent('Save') }\nsink = t.save\n"
+        ));
+    }
+
+    #[test]
+    fn an_object_with_a_function_member_is_no_table() {
+        assert!(!traced(
+            "function label() { return intent('Save') }\nconst t = { save: intent('Save'), label }\nsink = t.save\n"
+        ));
+    }
+
+    #[test]
+    fn a_generator_or_an_async_function_is_not_followed() {
+        assert!(!traced(
+            "function* label() { return intent('Save') }\nsink = label()\n"
+        ));
+        assert!(!traced(
+            "async function label() { return intent('Save') }\nsink = label()\n"
+        ));
+        assert!(!traced(
+            "const label = async () => intent('Save')\nsink = label()\n"
+        ));
+    }
+
+    #[test]
+    fn a_concise_arrow_that_gives_a_table_is_not_followed() {
+        assert!(!traced(&format!(
+            "{TABLE}const label = () => t\nsink = label()\n"
+        )));
+    }
+
+    #[test]
+    fn a_const_function_that_returns_other_text_is_not_followed() {
+        assert!(!traced(
+            "const label = function () { return 'Save' }\nsink = label()\n"
+        ));
+        assert!(!traced(
+            "const label = () => { return 'Save' }\nsink = label()\n"
+        ));
+    }
+
+    #[test]
+    fn a_const_inside_a_const_function_is_followed() {
+        assert!(traced(
+            "const label = () => { const text = intent('Save'); return text }\nsink = label()\n"
+        ));
+    }
+
+    #[test]
+    fn a_function_declared_inside_a_function_is_followed() {
+        assert!(traced(
+            "function outer() { function inner() { return intent('Save') } return inner() }\nsink = outer()\n"
+        ));
+    }
+
+    #[test]
+    fn a_function_expression_is_followed_by_its_const_not_by_its_own_name() {
+        let text = "const label = function own() { return intent('Save') }\n";
+        assert_eq!(held_by(text, "label"), Some(Traced::Function));
+        assert_eq!(held_by(text, "own"), None);
+    }
+
+    #[test]
+    fn a_return_without_a_value_is_not_traced() {
+        assert!(!traced(
+            "function label(flag) { if (flag) return; return intent('Save') }\nsink = label(true)\n"
+        ));
+    }
+
+    #[test]
+    fn the_returns_of_functions_inside_a_function_do_not_count() {
+        assert!(traced(
+            "function label() {\n  function inner() { return 1 }\n  const arrow = () => { return 2 }\n  class Inner { method() { return 3 } }\n  return intent('Save')\n}\nsink = label()\n"
+        ));
+    }
+
+    #[test]
+    fn a_write_to_a_value_or_a_function_is_no_table_write() {
+        assert_eq!(
+            written("const save = intent('Save')\nfunction label() { return intent('Hi') }\nsave.x = 1\nlabel.y = 2\n"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_write_through_a_computed_member_of_a_table_is_found() {
+        assert_eq!(
+            written(&format!("{TABLE}t['form'].title = 'x'\n")),
+            ["t['form'].title"]
+        );
+    }
+
+    #[test]
+    fn a_destructuring_write_to_a_table_is_found() {
+        assert_eq!(
+            written(&format!(
+                "{TABLE};[...t.rest] = []\n;({{ a: t.save }} = source)\n;({{ ...t.more }} = source)\n;[t.form = 'd'] = []\n"
+            )),
+            ["t.rest", "t.save", "t.more", "t.form"]
+        );
+    }
+
+    #[test]
+    fn a_delete_through_a_computed_or_an_optional_member_is_found() {
+        assert_eq!(
+            written(&format!(
+                "{TABLE}delete t['save']\ndelete t?.save\ndelete t?.['form']\n"
+            )),
+            ["t['save']", "t?.save", "t?.['form']"]
+        );
+    }
+
+    #[test]
+    fn a_write_inside_another_expression_is_found() {
+        assert_eq!(
+            written(&format!("{TABLE}x = t.save = 'y'\n!(t.form = 'z')\n")),
+            ["t.save", "t.form"]
+        );
+    }
+
+    #[test]
+    fn a_read_through_another_operator_is_no_write() {
+        assert_eq!(
+            written(&format!("{TABLE}typeof t.save\n!t.save\nvoid t.save\n")),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_loop_that_writes_a_table_is_found() {
+        assert_eq!(
+            written(&format!(
+                "{TABLE}for (t.save in source) {{}}\nfor (t.form of list) {{}}\n"
+            )),
+            ["t.save", "t.form"]
+        );
+    }
+}
