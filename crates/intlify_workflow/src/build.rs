@@ -1652,6 +1652,51 @@ mod tests {
     }
 
     #[test]
+    fn export_all_that_reaches_one_declaration_by_two_names_binds_it() {
+        let x = declaring(
+            "export const msg = mf2`X`\nexport { msg as other }\n",
+            &[("mf2`X`", 1)],
+        );
+        let units = linked(&[
+            ("src/x.ts", x),
+            (
+                "src/y.ts",
+                script("export { other as msg } from './x'\n", &[], &[]),
+            ),
+            ("src/z.ts", script("export * from './x'\n", &[], &[])),
+            (
+                "src/index.ts",
+                script("export * from './y'\nexport * from './z'\n", &[], &[]),
+            ),
+            (
+                "src/page.ts",
+                script("import { msg } from './index'\n", &[], &[]),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("msg".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn a_default_import_passed_on_by_an_export_list_keeps_its_handle() {
+        let units = linked(&[
+            ("src/messages.ts", declared()),
+            (
+                "src/index.ts",
+                script(
+                    "import thanks from './messages'\nexport { thanks }\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/page.ts",
+                script("import { thanks } from './index'\n", &[], &[]),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("thanks".to_owned(), 5)]);
+    }
+
+    #[test]
     fn units_whose_export_all_forms_a_cycle_over_one_name_link() {
         let units = linked(&[
             (
