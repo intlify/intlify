@@ -470,6 +470,14 @@ where
                 let mut names = Vec::new();
                 match alternatives(source, &mut names) {
                     Ok(()) => {
+                        // Only the alternatives are read as the message: a
+                        // condition reads its value.
+                        let whole = key(source.span());
+                        if let Some(at) = self.messages.iter().rposition(|read| *read == whole) {
+                            self.messages.remove(at);
+                        }
+                        self.messages
+                            .extend(names.iter().map(|(span, _)| key(*span)));
                         self.pending.push(Pending {
                             names,
                             occurrence,
@@ -1539,6 +1547,28 @@ mod tests {
                 ("conditional-selection", at(&text, "done || shared")),
             ]
         );
+    }
+
+    #[test]
+    fn a_declaration_read_as_the_condition_of_a_message_is_a_read() {
+        let text = format!(
+            "{PRELUDE}const greeting = mf2`Hello`\n\
+             const bye = mf2`Bye`\n\
+             intent(greeting ? greeting : bye)\n\
+             intent(ok ? greeting : bye)\n\
+             intent(bye ? 'Hi' : greeting)\n"
+        );
+        let seen = seen_as(Grammar::JsModule, &text);
+        // The condition of an accepted message; a message of a form that is
+        // reported, as a conditional with a literal is, adds no read.
+        assert_eq!(
+            seen.records,
+            [
+                ("declaration-read", nth(&text, "greeting", 1)),
+                ("conditional-selection", at(&text, "'Hi'")),
+            ]
+        );
+        assert_eq!(seen.uses.len(), 2);
     }
 
     #[test]
