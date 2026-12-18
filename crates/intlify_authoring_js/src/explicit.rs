@@ -880,13 +880,16 @@ where
                     .linked
                     .declarations
                     .contains_key(self.scoping.symbol_name(symbol));
+            if !(declared || imported) {
+                continue;
+            }
             let read = key(span);
             let allowed = exported.contains(&read)
                 || self
                     .messages
                     .iter()
                     .any(|message| message.0 <= read.0 && read.1 <= message.1);
-            if (declared || imported) && !allowed {
+            if !allowed {
                 self.report(
                     ReasonFamily::AuthoringFormUnsupported,
                     detail::declaration_read(),
