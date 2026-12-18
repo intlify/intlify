@@ -680,6 +680,24 @@ mod tests {
     }
 
     #[test]
+    fn a_write_through_a_const_that_renames_an_imported_object_stops() {
+        let written = |units: &[(&str, &str)]| reported(&linked_with(&nodes_profile(), units));
+        let help = assembling("");
+        let middle = "import { elements } from './elements'\nexport const alias = elements\n";
+        // A unit that imports the renaming from the unit that renames it.
+        let other = "import { alias } from './middle'\nalias.link = null\n";
+        assert_eq!(
+            written(&[
+                ("elements", ELEMENTS),
+                ("help", &help),
+                ("middle", middle),
+                ("other", other)
+            ]),
+            [("other".to_owned(), "elements-written".to_owned())]
+        );
+    }
+
+    #[test]
     fn a_write_of_an_object_its_own_unit_assembles_with_stops_in_a_unit_that_imports_it() {
         let elements = format!(
             "{NODES_PRELUDE}export const elements = {{ link: () => a() }}\n\

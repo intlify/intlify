@@ -119,6 +119,9 @@ impl Module<'_> {
 struct Shared {
     declarations: BTreeMap<String, Occurrence>,
     mappings: BTreeMap<String, SharedMapping>,
+    /// The `const` bindings that only rename an import, by binding name,
+    /// with the import's local name: each holds what the import holds.
+    renamed_imports: BTreeMap<String, String>,
     uses: Vec<MappingUse>,
 }
 
@@ -158,9 +161,20 @@ pub(crate) fn linked(
     let declarations = settle(&modules, resolve, |module, _| {
         Ok(shared[module.identity()].declarations.clone())
     })?;
-    let mappings = settle(&modules, resolve, |module, _| {
-        Ok(shared[module.identity()].mappings.clone())
-    })?;
+    let mappings = settle(
+        &modules,
+        resolve,
+        |module, imported: &BTreeMap<String, SharedMapping>| {
+            let shared = &shared[module.identity()];
+            let mut own = shared.mappings.clone();
+            for (renaming, import) in &shared.renamed_imports {
+                if let Some(mapping) = imported.get(import) {
+                    own.insert(renaming.clone(), mapping.clone());
+                }
+            }
+            Ok(own)
+        },
+    )?;
     let mut linked: BTreeMap<String, Linked> = modules
         .iter()
         .map(|module| {
@@ -498,7 +512,8 @@ fn local_traces(
 /// recognizer reads one, and it is named by the occurrence the recognizer
 /// gives the tag. An object is one a `const` binding holds, directly or
 /// through `const` bindings that only rename another, read as the
-/// recognizer reads a mapping.
+/// recognizer reads a mapping. A `const` binding that only renames an
+/// import holds what the import holds, which the caller knows.
 fn local_shared(
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
@@ -552,6 +567,14 @@ fn local_shared(
                 &|| false,
             )?;
             for symbol in scoping.iter_bindings_in(root) {
+                if !imports.contains(&symbol) {
+                    if let Some(import) = survey.import(symbol) {
+                        shared.renamed_imports.insert(
+                            scoping.symbol_name(symbol).to_owned(),
+                            scoping.symbol_name(import).to_owned(),
+                        );
+                    }
+                }
                 if let Some(mapping) = survey.mapping(symbol) {
                     shared.mappings.insert(
                         scoping.symbol_name(symbol).to_owned(),
@@ -1214,6 +1237,40 @@ mod tests {
         ]);
         let names: Vec<&String> = found["app"].declarations.keys().collect();
         assert_eq!(names, ["own"]);
+    }
+
+    #[test]
+    fn a_const_that_renames_an_imported_object_passes_it_on() {
+        const ELEMENTS: &str = "export const elements = { link: () => a() }\n";
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", ELEMENTS),
+                (
+                    "middle",
+                    "import { elements } from './elements'\n\
+                     export const alias = elements\n\
+                     export const again = alias\n",
+                ),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { alias, again } from './middle'\n\
+                     intentNodes(help, alias)\n",
+                ),
+            ],
+        );
+        let (start, end) = span(ELEMENTS, "{ link: () => a() }");
+        for name in ["alias", "again"] {
+            let mapping = &found["help"].mappings[name];
+            assert_eq!(mapping.unit, "elements");
+            assert_eq!(mapping.object, (start as u32, end as u32));
+            assert!(mapping.used);
+        }
+        assert_eq!(
+            found["elements"].used_objects,
+            BTreeSet::from([(start as u32, end as u32)])
+        );
     }
 
     #[test]
