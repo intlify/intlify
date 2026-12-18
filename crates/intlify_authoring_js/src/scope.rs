@@ -13,9 +13,7 @@ use crate::limits::JsAuthoringLimits;
 use crate::linked::{linked, Linked, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
-use crate::producer::hand_over::{
-    established_facts, settle_uses, unassembled, unassembled_warning, Outputs, Shown,
-};
+use crate::producer::hand_over::{established_facts, settle_uses, warn_unassembled, Outputs};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
 use crate::profile::JsAuthoringProfile;
@@ -148,83 +146,50 @@ pub fn analyze_linked_scope(
 /// declarations are known: compare each with the declarations it names,
 /// report at the use, in its own unit, and add the references that hold.
 ///
-/// Each declaration such a use shows is then warned of as its own unit's
-/// uses alone would not have it: a use of another unit may assemble its
-/// markup, or show it only as text.
+/// Then each declaration of every unit whose markup a use shows as text,
+/// and no use of any unit assembles, is warned of. No unit warns of it
+/// before, so a warning a use of another unit would lift takes nothing of
+/// the unit's budget of diagnostics.
 fn settle_across(
     analyses: &mut [UnitAnalysis],
     limits: &JsAuthoringLimits,
 ) -> Result<(), ProducerFailure> {
-    if analyses.iter().all(|analysis| analysis.deferred.is_empty()) {
-        return Ok(());
-    }
-    let mut established: Vec<DeclarationFacts> = analyses
-        .iter()
-        .flat_map(|analysis| analysis.record.facts.declarations().iter().cloned())
-        .collect();
-    established.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
-    let facts_of = |occurrence: &Occurrence| established_facts(&established, occurrence);
     let budget = limits.authoring.diagnostics;
     let mut across = Outputs::new();
-    for analysis in analyses.iter_mut() {
-        let deferred = std::mem::take(&mut analysis.deferred);
-        if deferred.is_empty() {
-            continue;
-        }
-        let record = &mut analysis.record;
-        let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
-        let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
-        let (references, outputs) = settle_uses(deferred, facts_of, &mut reporter, &|| false)?;
-        if reporter.blocks() && record.outcome == UnitOutcome::Checked {
-            record.outcome = UnitOutcome::Blocked;
-        }
-        record.diagnostics = reporter.into_diagnostics();
-        record.facts.add_references(references);
-        for (declaration, shown) in outputs {
-            let all = across.entry(declaration).or_default();
-            all.text |= shown.text;
-            all.parts |= shown.parts;
-        }
-    }
-    for analysis in analyses.iter_mut() {
-        let record = &mut analysis.record;
-        let changed: Vec<(Occurrence, bool)> = record
-            .facts
-            .declarations()
+    if analyses
+        .iter()
+        .any(|analysis| !analysis.deferred.is_empty())
+    {
+        let mut established: Vec<DeclarationFacts> = analyses
             .iter()
-            .filter_map(|facts| {
-                let shown = across.get(facts.occurrence())?;
-                let own = analysis
-                    .outputs
-                    .get(facts.occurrence())
-                    .copied()
-                    .unwrap_or_default();
-                let all = Shown {
-                    text: own.text || shown.text,
-                    parts: own.parts || shown.parts,
-                };
-                let warned = unassembled(all, facts);
-                (warned != unassembled(own, facts)).then(|| (facts.occurrence().clone(), warned))
-            })
+            .flat_map(|analysis| analysis.record.facts.declarations().iter().cloned())
             .collect();
-        if changed.is_empty() {
-            continue;
-        }
-        let mut diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
-        let mut added = Vec::new();
-        for (occurrence, warned) in changed {
-            let warning = unassembled_warning(&occurrence);
-            if warned {
-                added.push(warning);
-            } else {
-                diagnostics.retain(|diagnostic| *diagnostic != warning);
+        established.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
+        let facts_of = |occurrence: &Occurrence| established_facts(&established, occurrence);
+        for analysis in analyses.iter_mut() {
+            let deferred = std::mem::take(&mut analysis.deferred);
+            if deferred.is_empty() {
+                continue;
+            }
+            let record = &mut analysis.record;
+            let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
+            let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
+            let (references, outputs) = settle_uses(deferred, facts_of, &mut reporter, &|| false)?;
+            if reporter.blocks() && record.outcome == UnitOutcome::Checked {
+                record.outcome = UnitOutcome::Blocked;
+            }
+            record.diagnostics = reporter.into_diagnostics();
+            record.facts.add_references(references);
+            for (declaration, shown) in outputs {
+                let all = across.entry(declaration).or_default();
+                all.text |= shown.text;
+                all.parts |= shown.parts;
             }
         }
-        let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
-        for warning in added {
-            reporter.push(warning)?;
-        }
-        record.diagnostics = reporter.into_diagnostics();
+    }
+    // Only now is every use of each declaration known, in whichever unit.
+    for analysis in analyses.iter_mut() {
+        warn_unassembled(&mut analysis.record, &analysis.outputs, &across, budget)?;
     }
     Ok(())
 }
@@ -596,6 +561,34 @@ mod tests {
             [("help".to_owned(), "markup-not-assembled".to_owned())]
         );
         assert_eq!(reported(&linked_with(&nodes_profile(), &units)), []);
+    }
+
+    #[test]
+    fn markup_a_use_of_another_unit_assembles_takes_none_of_the_diagnostic_budget() {
+        let help = format!("{HELP}intent(help)\n");
+        let page = format!(
+            "{NODES_PRELUDE}import {{ help }} from './help'\nintentNodes(help, {{ link: () => a() }})\n"
+        );
+        let units = [("help", help.as_str()), ("page", page.as_str())];
+        let names: Vec<&str> = units.iter().map(|(unit, _)| *unit).collect();
+        let membership = members(&names);
+        let supplied = supplied(&units);
+        let mut limits = generous();
+        limits.authoring.diagnostics = 0;
+        let assembled = analyze_linked_scope(
+            &context(),
+            &nodes_profile(),
+            &ScopeUnits {
+                scope: SCOPE,
+                completeness: Completeness::Complete,
+                membership: &membership,
+                units: &supplied,
+            },
+            &limits,
+            &|_, specifier| specifier.strip_prefix("./").map(str::to_owned),
+        )
+        .expect("the scope warns of nothing");
+        assert_eq!(reported(&assembled), []);
     }
 
     #[test]

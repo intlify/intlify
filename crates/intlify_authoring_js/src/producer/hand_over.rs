@@ -29,7 +29,7 @@ use intlify_authoring::{
 use super::annotation::Annotation;
 use super::candidate::{Declared, Recognized, Source, Target};
 use super::failure::ProducerFailure;
-use super::record::UnitFacts;
+use super::record::{UnitFacts, UnitRecord};
 use super::report::Reporter;
 use crate::limits::JsAuthoringLimits;
 
@@ -134,8 +134,9 @@ where
             local.push(settling);
         }
     }
+    // Markup is warned of once every use of the declaration is known,
+    // which a use of another unit may assemble.
     let (references, outputs) = settle_uses(local, facts_of, reporter, cancelled)?;
-    warn_unassembled(&outputs, facts_of, reporter)?;
 
     Ok(HandedOver {
         facts: unit_facts(established, references, recognized.exclusions),
@@ -285,21 +286,41 @@ where
     Ok((references, outputs))
 }
 
-/// Warn at each declaration with markup that `outputs` says a use shows as
-/// text and none assembles, since its markup is never shown.
-pub(crate) fn warn_unassembled<'f>(
-    outputs: &Outputs,
-    facts_of: impl Fn(&Occurrence) -> Option<&'f DeclarationFacts>,
-    reporter: &mut Reporter,
+/// Warn, in `record`, at each of its declarations with markup that a use
+/// shows as text and none assembles, since its markup is never shown: the
+/// uses of its own unit show each as `own` says, and those of other units
+/// as `across` says. The warnings count against the unit's `budget` of
+/// diagnostics.
+pub(crate) fn warn_unassembled(
+    record: &mut UnitRecord,
+    own: &Outputs,
+    across: &Outputs,
+    budget: u64,
 ) -> Result<(), ProducerFailure> {
-    for (declaration, shown) in outputs {
-        let Some(facts) = facts_of(declaration) else {
-            continue;
-        };
-        if unassembled(*shown, facts) {
-            reporter.push(unassembled_warning(facts.occurrence()))?;
-        }
+    let warnings: Vec<Diagnostic> = record
+        .facts
+        .declarations()
+        .iter()
+        .filter_map(|facts| {
+            let occurrence = facts.occurrence();
+            let own = own.get(occurrence).copied().unwrap_or_default();
+            let other = across.get(occurrence).copied().unwrap_or_default();
+            let shown = Shown {
+                text: own.text || other.text,
+                parts: own.parts || other.parts,
+            };
+            unassembled(shown, facts).then(|| unassembled_warning(occurrence))
+        })
+        .collect();
+    if warnings.is_empty() {
+        return Ok(());
     }
+    let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
+    let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
+    for warning in warnings {
+        reporter.push(warning)?;
+    }
+    record.diagnostics = reporter.into_diagnostics();
     Ok(())
 }
 

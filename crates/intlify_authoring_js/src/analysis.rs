@@ -29,7 +29,7 @@ use crate::metadata;
 use crate::parse::{self, Reading};
 use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
-use crate::producer::hand_over::{hand_over, HandedOver, Outputs, Settling};
+use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
 use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
@@ -169,7 +169,7 @@ pub fn analyze_unit_with_cancellation<C>(
 where
     C: Fn() -> bool + ?Sized,
 {
-    analyze_linked_unit(
+    let mut analysis = analyze_linked_unit(
         context,
         profile,
         unit,
@@ -177,7 +177,15 @@ where
         limits,
         workspace,
         cancelled,
-    )
+    )?;
+    // Alone, the unit's own uses are every use of its declarations.
+    warn_unassembled(
+        &mut analysis.record,
+        &analysis.outputs,
+        &Outputs::new(),
+        limits.authoring.diagnostics,
+    )?;
+    Ok(analysis)
 }
 
 /// Analyze one admitted unit whose imports from other units hold what
