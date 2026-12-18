@@ -568,7 +568,7 @@ pub fn prepare_for(
 /// order, cycles included.
 fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailure> {
     let paths: BTreeSet<String> = units.keys().cloned().collect();
-    let mut mapped: BTreeMap<String, (UnitMap, BTreeMap<String, String>)> = BTreeMap::new();
+    let mut mapped: Mapped = BTreeMap::new();
     for (path, unit) in units.iter() {
         let source = std::str::from_utf8(&unit.bytes)
             .map_err(|_| BuildFailure::Compile(format!("{path} is not UTF-8")))?;
@@ -603,20 +603,12 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
             break;
         }
     }
-    let mut declared: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
-    loop {
-        let mut changed = false;
-        for (path, (map, resolved)) in &mapped {
-            let exported = exported_declarations(map, resolved, &declared);
-            if declared.get(path) != Some(&exported) {
-                declared.insert(path.clone(), exported);
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
+    // What a unit declares does not depend on what it imports, so each
+    // export of a declaration is resolved once.
+    let declared: BTreeMap<String, BTreeMap<String, usize>> = mapped
+        .keys()
+        .map(|path| (path.clone(), exported_declarations(&mapped, path)))
+        .collect();
     for (path, unit) in units.iter_mut() {
         let (map, resolved) = &mapped[path];
         unit.links = links_of(resolved, &needing);
@@ -626,57 +618,151 @@ fn link_units(units: &mut BTreeMap<String, UnitBuild>) -> Result<(), BuildFailur
     Ok(())
 }
 
-/// The handle of each `mf2` declaration `map` exports, by exported name: of
-/// its own bindings and imports, and those it passes on from another unit,
-/// as `declared` says that unit exports them, every name but the default
-/// for `export *`.
-fn exported_declarations(
-    map: &UnitMap,
-    resolved: &BTreeMap<String, String>,
-    declared: &BTreeMap<String, BTreeMap<String, usize>>,
-) -> BTreeMap<String, usize> {
-    let imported = imported_declarations(map, resolved, declared);
-    let of = |specifier: &str| resolved.get(specifier).and_then(|unit| declared.get(unit));
-    // A name the unit exports itself, a declaration or not, is the one an
-    // import of it reads, not one `export *` passes on.
-    let own: BTreeSet<&str> = map
-        .exports
-        .iter()
-        .filter_map(|export| match export {
-            Export::Local { exported, .. }
-            | Export::Named { exported, .. }
-            | Export::Namespace { exported, .. } => Some(exported.as_str()),
-            Export::All { .. } => None,
+/// Each unit's map and the units its specifiers resolve to, by its path.
+type Mapped = BTreeMap<String, (UnitMap, BTreeMap<String, String>)>;
+
+/// The handle of each `mf2` declaration the unit at `path` exports, by
+/// exported name: its own, and those it passes on from another unit. Each
+/// export is resolved as ES resolves one, to the binding that declares it,
+/// so a name the unit exports itself, whatever it holds, comes before
+/// `export *`, and a name `export *` passes on from two different
+/// bindings is passed on by neither.
+fn exported_declarations(mapped: &Mapped, path: &str) -> BTreeMap<String, usize> {
+    exported_names(mapped, path, &mut BTreeSet::new())
+        .into_iter()
+        .filter_map(|name| {
+            let Resolution::Found(unit, binding) =
+                resolve_export(mapped, path, &name, &mut BTreeSet::new())
+            else {
+                return None;
+            };
+            let handle = mapped.get(&unit)?.0.declarations.get(&binding)?;
+            Some((name, *handle))
         })
-        .collect();
-    let mut found = BTreeMap::new();
+        .collect()
+}
+
+/// What resolving one exported name of a unit gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Resolution {
+    /// The binding it names: the unit's path and the binding's name there.
+    Found(String, String),
+    /// No binding: the unit does not export the name, the name names a
+    /// namespace or a module outside the project, or it resolves through a
+    /// cycle.
+    Missing,
+    /// `export *` passes the name on from two different bindings.
+    Ambiguous,
+}
+
+/// Resolve the export `name` of the unit at `path` to the binding it
+/// names, as ES resolves an export; `seen` holds the exports already asked
+/// for, so a cycle resolves to nothing.
+fn resolve_export(
+    mapped: &Mapped,
+    path: &str,
+    name: &str,
+    seen: &mut BTreeSet<(String, String)>,
+) -> Resolution {
+    let Some((map, resolved)) = mapped.get(path) else {
+        return Resolution::Missing;
+    };
+    if !seen.insert((path.to_owned(), name.to_owned())) {
+        return Resolution::Missing;
+    }
+    let follow = |specifier: &str, imported: &str, seen: &mut BTreeSet<(String, String)>| {
+        resolved.get(specifier).map_or(Resolution::Missing, |unit| {
+            resolve_export(mapped, unit, imported, seen)
+        })
+    };
     for export in &map.exports {
         match export {
-            Export::Local { exported, local } => {
-                if let Some(handle) = map.declarations.get(local).or_else(|| imported.get(local)) {
-                    found.insert(exported.clone(), *handle);
-                }
+            Export::Local { exported, local } if exported == name => {
+                return match imported_by(map, local) {
+                    Some((specifier, imported)) => follow(specifier, imported, seen),
+                    None => Resolution::Found(path.to_owned(), local.clone()),
+                };
             }
             Export::Named {
                 exported,
                 specifier,
-                imported: name,
-            } => {
-                if let Some(handle) = of(specifier).and_then(|names| names.get(name)) {
-                    found.insert(exported.clone(), *handle);
-                }
-            }
-            Export::All { specifier } => {
-                for (name, handle) in of(specifier).into_iter().flatten() {
-                    if name != "default" && !own.contains(name.as_str()) {
-                        found.entry(name.clone()).or_insert(*handle);
-                    }
-                }
-            }
-            Export::Namespace { .. } => {}
+                imported,
+            } if exported == name => return follow(specifier, imported, seen),
+            Export::Namespace { exported, .. } if exported == name => return Resolution::Missing,
+            _ => {}
         }
     }
-    found
+    if name == "default" {
+        return Resolution::Missing;
+    }
+    let mut star = None;
+    for export in &map.exports {
+        let Export::All { specifier } = export else {
+            continue;
+        };
+        match follow(specifier, name, seen) {
+            Resolution::Found(unit, binding) => match &star {
+                None => star = Some((unit, binding)),
+                Some(first) if *first == (unit.clone(), binding.clone()) => {}
+                Some(_) => return Resolution::Ambiguous,
+            },
+            Resolution::Ambiguous => return Resolution::Ambiguous,
+            Resolution::Missing => {}
+        }
+    }
+    star.map_or(Resolution::Missing, |(unit, binding)| {
+        Resolution::Found(unit, binding)
+    })
+}
+
+/// The specifier and the exported name a named or default import of `map`
+/// binds `local` from; nothing for a binding of the unit's own, or a
+/// namespace, which is the unit's binding.
+fn imported_by<'m>(map: &'m UnitMap, local: &str) -> Option<(&'m str, &'m str)> {
+    map.imports.iter().find_map(|import| {
+        import.bindings.iter().find_map(|binding| match binding {
+            ImportBinding::Named {
+                imported,
+                local: bound,
+            } if bound == local => Some((import.specifier.as_str(), imported.as_str())),
+            ImportBinding::Default { local: bound } if bound == local => {
+                Some((import.specifier.as_str(), "default"))
+            }
+            _ => None,
+        })
+    })
+}
+
+/// Every name the unit at `path` exports, its own and those `export *`
+/// passes on, but the default; `visited` holds the units already read, so
+/// a cycle of `export *` ends.
+fn exported_names(mapped: &Mapped, path: &str, visited: &mut BTreeSet<String>) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let Some((map, resolved)) = mapped.get(path) else {
+        return names;
+    };
+    if !visited.insert(path.to_owned()) {
+        return names;
+    }
+    for export in &map.exports {
+        match export {
+            Export::Local { exported, .. }
+            | Export::Named { exported, .. }
+            | Export::Namespace { exported, .. } => {
+                names.insert(exported.clone());
+            }
+            Export::All { specifier } => {
+                if let Some(unit) = resolved.get(specifier) {
+                    names.extend(
+                        exported_names(mapped, unit, visited)
+                            .into_iter()
+                            .filter(|name| name != "default"),
+                    );
+                }
+            }
+        }
+    }
+    names
 }
 
 /// The handle of each `mf2` declaration of another unit that an import of
@@ -1517,6 +1603,86 @@ mod tests {
         ]);
         // Neither the plain greeting nor the namespace is a declaration.
         assert!(bound(&units, "src/page.ts").is_empty());
+    }
+
+    /// A unit that declares one `mf2` message, `text`, as `msg`, with
+    /// `handle`.
+    fn message(text: &str, handle: usize) -> UnitBuild {
+        let source = format!("export const msg = mf2`{text}`\n");
+        let tag = format!("mf2`{text}`");
+        declaring(&source, &[(tag.as_str(), handle)])
+    }
+
+    #[test]
+    fn export_all_that_passes_on_two_declarations_by_one_name_binds_neither() {
+        let units = linked(&[
+            ("src/x.ts", message("X", 1)),
+            ("src/y.ts", message("Y", 2)),
+            (
+                "src/index.ts",
+                script("export * from './x'\nexport * from './y'\n", &[], &[]),
+            ),
+            (
+                "src/page.ts",
+                script(
+                    "import { msg } from './index'\nimport { msg as fromX } from './x'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("fromX".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn export_all_that_reaches_one_declaration_two_ways_binds_it() {
+        let units = linked(&[
+            ("src/x.ts", message("X", 1)),
+            ("src/y.ts", script("export * from './x'\n", &[], &[])),
+            (
+                "src/index.ts",
+                script("export * from './x'\nexport * from './y'\n", &[], &[]),
+            ),
+            (
+                "src/page.ts",
+                script("import { msg } from './index'\n", &[], &[]),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("msg".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn units_whose_export_all_forms_a_cycle_over_one_name_link() {
+        let units = linked(&[
+            (
+                "src/a.ts",
+                script(
+                    "export * from './b'\nexport * from './d'\nexport const ok = 1\n",
+                    &[],
+                    &[],
+                ),
+            ),
+            (
+                "src/b.ts",
+                script("export * from './c'\nexport * from './e'\n", &[], &[]),
+            ),
+            (
+                "src/c.ts",
+                script("export * from './a'\nexport * from './f'\n", &[], &[]),
+            ),
+            ("src/d.ts", message("D", 1)),
+            ("src/e.ts", message("E", 2)),
+            ("src/f.ts", message("F", 3)),
+            (
+                "src/page.ts",
+                script(
+                    "import { ok, msg } from './a'\nimport { msg as own } from './d'\n",
+                    &[],
+                    &[],
+                ),
+            ),
+        ]);
+        assert_eq!(bound(&units, "src/page.ts"), [("own".to_owned(), 1)]);
     }
 
     #[test]
