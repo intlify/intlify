@@ -1212,6 +1212,47 @@ mod tests {
     }
 
     #[test]
+    fn export_all_that_reaches_one_declaration_by_two_names_passes_it_on() {
+        // `x` exports its declaration as `msg` and as `other`; `index`
+        // reaches it through each.
+        let x = format!("{}export {{ msg as other }}\n", declaring("msg", "X"));
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", "export { other as msg } from './x'\n"),
+            ("z", "export * from './x'\n"),
+            ("index", "export * from './y'\nexport * from './z'\n"),
+            ("app", "import { msg } from './index'\n"),
+        ]);
+        let (start, end) = span(&x, "mf2`X`");
+        assert_eq!(place(&found["app"].declarations["msg"]), ("x", start, end));
+    }
+
+    #[test]
+    fn export_all_passes_on_no_default_to_trace_through() {
+        let found = traced(&[
+            ("shared", SHARED),
+            ("index", "export * from './shared'\n"),
+            (
+                "app",
+                "import show from './index'\nexport function shout() { return show() }\n",
+            ),
+            ("other", "import { shout } from './app'\n"),
+        ]);
+        assert!(!found.contains_key("other"), "{found:?}");
+    }
+
+    #[test]
+    fn export_all_passes_on_no_default_declaration() {
+        let found = linked_units(&[
+            ("messages", MESSAGES),
+            ("index", "export * from './messages'\n"),
+            ("app", "import welcome, { greeting } from './index'\n"),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["greeting"]);
+    }
+
+    #[test]
     fn units_whose_export_all_forms_a_cycle_over_one_name_settle() {
         // Each of a, b, and c passes on the next with `export *`, and a unit
         // that declares `msg` of its own, so `msg` is ambiguous in each.
