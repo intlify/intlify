@@ -212,6 +212,14 @@ pub(crate) fn linked(
 /// What each unit exports, by the unit's identity and then by exported
 /// name, given what `own` says the unit's top-level bindings hold when the
 /// names it imports hold what the units it imports from export.
+///
+/// Each export and each import is resolved as ES resolves one, to the
+/// binding of the unit that declares it: a name the unit exports itself,
+/// whatever it holds, comes before `export *`, a cycle resolves to nothing,
+/// and a name that `export *` passes on from two different bindings is
+/// ambiguous and resolves to nothing. That depends on the units' statements
+/// alone, so it is done once; only what the bindings hold is repeated over
+/// the units until nothing changes.
 fn settle<V: Clone + PartialEq>(
     modules: &[Module<'_>],
     resolve: &Resolve<'_>,
@@ -220,63 +228,59 @@ fn settle<V: Clone + PartialEq>(
         &BTreeMap<String, V>,
     ) -> Result<BTreeMap<String, V>, ProducerFailure>,
 ) -> Result<BTreeMap<String, BTreeMap<String, V>>, ProducerFailure> {
-    let mut exported: BTreeMap<String, BTreeMap<String, V>> = BTreeMap::new();
+    let index: BTreeMap<&str, &Module<'_>> = modules
+        .iter()
+        .map(|module| (module.identity(), module))
+        .collect();
+    let found = |unit: &str, name: &str| match resolve_export(
+        &index,
+        resolve,
+        unit,
+        name,
+        &mut BTreeSet::new(),
+    ) {
+        Resolution::Found(origin) => Some(origin),
+        Resolution::Missing | Resolution::Ambiguous => None,
+    };
+    let mut exports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
+    let mut imports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
+    for module in modules {
+        let unit = module.identity();
+        exports.insert(
+            unit,
+            exported_names(&index, resolve, unit, &mut BTreeSet::new())
+                .into_iter()
+                .filter_map(|name| found(unit, &name).map(|origin| (name, origin)))
+                .collect(),
+        );
+        imports.insert(
+            unit,
+            module
+                .imported
+                .iter()
+                .filter_map(|import| {
+                    let target = resolve(unit, &import.specifier)?;
+                    let origin = found(&target, &import.name)?;
+                    Some((import.local.clone(), origin))
+                })
+                .collect(),
+        );
+    }
+    let at = |held: &BTreeMap<&str, BTreeMap<String, V>>, (unit, binding): &Origin| {
+        held.get(unit.as_str())?.get(binding).cloned()
+    };
+    let mut held: BTreeMap<&str, BTreeMap<String, V>> = BTreeMap::new();
     loop {
         let mut changed = false;
         for module in modules {
-            let identity = module.identity();
-            let imported = imports_of(module, &exported, resolve);
-            let own = own(module, &imported)?;
-            // A name the unit exports itself, whatever it holds, is the one
-            // an import of it reads, not one `export *` passes on.
-            let named: BTreeSet<&str> = module
-                .exported
+            let unit = module.identity();
+            let imported = imports[unit]
                 .iter()
-                .filter_map(|export| match export {
-                    Exported::Local { exported, .. }
-                    | Exported::Named { exported, .. }
-                    | Exported::Namespace { exported } => Some(exported.as_str()),
-                    Exported::All { .. } => None,
-                })
+                .filter_map(|(local, origin)| Some((local.clone(), at(&held, origin)?)))
                 .collect();
-            let mut next = BTreeMap::new();
-            for export in &module.exported {
-                match export {
-                    Exported::Local {
-                        exported: name,
-                        local,
-                    } => {
-                        if let Some(held) = own.get(local).or_else(|| imported.get(local)) {
-                            next.insert(name.clone(), held.clone());
-                        }
-                    }
-                    Exported::Named {
-                        exported: name,
-                        specifier,
-                        name: imported_name,
-                    } => {
-                        if let Some(held) = resolve(identity, specifier)
-                            .and_then(|target| exported.get(&target)?.get(imported_name).cloned())
-                        {
-                            next.insert(name.clone(), held);
-                        }
-                    }
-                    Exported::All { specifier } => {
-                        if let Some(names) =
-                            resolve(identity, specifier).and_then(|target| exported.get(&target))
-                        {
-                            for (name, held) in names {
-                                if name != "default" && !named.contains(name.as_str()) {
-                                    next.entry(name.clone()).or_insert_with(|| held.clone());
-                                }
-                            }
-                        }
-                    }
-                    Exported::Namespace { .. } => {}
-                }
-            }
-            if exported.get(identity) != Some(&next) {
-                exported.insert(identity.to_owned(), next);
+            let next = own(module, &imported)?;
+            if held.get(unit) != Some(&next) {
+                held.insert(unit, next);
                 changed = true;
             }
         }
@@ -284,7 +288,130 @@ fn settle<V: Clone + PartialEq>(
             break;
         }
     }
-    Ok(exported)
+    Ok(exports
+        .into_iter()
+        .map(|(unit, names)| {
+            let names = names
+                .into_iter()
+                .filter_map(|(name, origin)| Some((name, at(&held, &origin)?)))
+                .collect();
+            (unit.to_owned(), names)
+        })
+        .collect())
+}
+
+/// The unit that declares a binding, by its identity, and the binding's
+/// name there.
+type Origin = (String, String);
+
+/// What resolving one exported name of a unit gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Resolution {
+    /// The binding it names.
+    Found(Origin),
+    /// No binding: the unit does not export the name, the name names a
+    /// namespace or a module outside the scope, or it resolves through a
+    /// cycle.
+    Missing,
+    /// `export *` passes the name on from two different bindings, so an
+    /// import cannot name it.
+    Ambiguous,
+}
+
+/// Resolve the export `name` of `unit` to the binding it names, as ES
+/// resolves an export; `seen` holds the exports already asked for, so a
+/// cycle resolves to nothing.
+fn resolve_export(
+    index: &BTreeMap<&str, &Module<'_>>,
+    resolve: &Resolve<'_>,
+    unit: &str,
+    name: &str,
+    seen: &mut BTreeSet<(String, String)>,
+) -> Resolution {
+    let Some(module) = index.get(unit) else {
+        return Resolution::Missing;
+    };
+    if !seen.insert((unit.to_owned(), name.to_owned())) {
+        return Resolution::Missing;
+    }
+    let follow = |specifier: &str, imported: &str, seen: &mut BTreeSet<(String, String)>| {
+        resolve(unit, specifier).map_or(Resolution::Missing, |target| {
+            resolve_export(index, resolve, &target, imported, seen)
+        })
+    };
+    for export in &module.exported {
+        match export {
+            Exported::Local { exported, local } if exported == name => {
+                return match module.imported.iter().find(|import| import.local == *local) {
+                    Some(import) => follow(&import.specifier, &import.name, seen),
+                    None => Resolution::Found((unit.to_owned(), local.clone())),
+                };
+            }
+            Exported::Named {
+                exported,
+                specifier,
+                name: imported,
+            } if exported == name => return follow(specifier, imported, seen),
+            Exported::Namespace { exported } if exported == name => return Resolution::Missing,
+            _ => {}
+        }
+    }
+    if name == "default" {
+        return Resolution::Missing;
+    }
+    let mut star = None;
+    for export in &module.exported {
+        let Exported::All { specifier } = export else {
+            continue;
+        };
+        match follow(specifier, name, seen) {
+            Resolution::Found(origin) => match &star {
+                None => star = Some(origin),
+                Some(first) if *first == origin => {}
+                Some(_) => return Resolution::Ambiguous,
+            },
+            Resolution::Ambiguous => return Resolution::Ambiguous,
+            Resolution::Missing => {}
+        }
+    }
+    star.map_or(Resolution::Missing, Resolution::Found)
+}
+
+/// Every name `unit` exports, its own and those `export *` passes on, but
+/// the default; `visited` holds the units already read, so a cycle of
+/// `export *` ends.
+fn exported_names(
+    index: &BTreeMap<&str, &Module<'_>>,
+    resolve: &Resolve<'_>,
+    unit: &str,
+    visited: &mut BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let Some(module) = index.get(unit) else {
+        return names;
+    };
+    if !visited.insert(unit.to_owned()) {
+        return names;
+    }
+    for export in &module.exported {
+        match export {
+            Exported::Local { exported, .. }
+            | Exported::Named { exported, .. }
+            | Exported::Namespace { exported } => {
+                names.insert(exported.clone());
+            }
+            Exported::All { specifier } => {
+                if let Some(target) = resolve(unit, specifier) {
+                    names.extend(
+                        exported_names(index, resolve, &target, visited)
+                            .into_iter()
+                            .filter(|name| name != "default"),
+                    );
+                }
+            }
+        }
+    }
+    names
 }
 
 /// What the names `module` imports hold, by local name, as far as
@@ -1025,6 +1152,68 @@ mod tests {
             ],
         );
         assert!(found["help"].mappings["elements"].used);
+    }
+
+    /// A unit that declares one `mf2` message, `text`, as `name`.
+    fn declaring(name: &str, text: &str) -> String {
+        format!("import {{ mf2 }} from 'fixture-authoring'\nexport const {name} = mf2`{text}`\n")
+    }
+
+    #[test]
+    fn export_all_that_passes_on_two_declarations_by_one_name_passes_on_neither() {
+        let (x, y) = (declaring("msg", "X"), declaring("msg", "Y"));
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", &y),
+            ("index", "export * from './x'\nexport * from './y'\n"),
+            (
+                "app",
+                "import { msg } from './index'\nimport { msg as fromX } from './x'\n",
+            ),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["fromX"]);
+    }
+
+    #[test]
+    fn export_all_that_reaches_one_declaration_two_ways_passes_it_on() {
+        let x = declaring("msg", "X");
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", "export * from './x'\n"),
+            ("index", "export * from './x'\nexport * from './y'\n"),
+            ("app", "import { msg } from './index'\n"),
+        ]);
+        let (start, end) = span(&x, "mf2`X`");
+        assert_eq!(place(&found["app"].declarations["msg"]), ("x", start, end));
+    }
+
+    #[test]
+    fn units_whose_export_all_forms_a_cycle_over_one_name_settle() {
+        // Each of a, b, and c passes on the next with `export *`, and a unit
+        // that declares `msg` of its own, so `msg` is ambiguous in each.
+        let (d, e, f) = (
+            declaring("msg", "D"),
+            declaring("msg", "E"),
+            declaring("msg", "F"),
+        );
+        let found = linked_units(&[
+            (
+                "a",
+                "export * from './b'\nexport * from './d'\nexport const ok = 1\n",
+            ),
+            ("b", "export * from './c'\nexport * from './e'\n"),
+            ("c", "export * from './a'\nexport * from './f'\n"),
+            ("d", &d),
+            ("e", &e),
+            ("f", &f),
+            (
+                "app",
+                "import { ok, msg } from './a'\nimport { msg as own } from './d'\n",
+            ),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["own"]);
     }
 
     #[test]
