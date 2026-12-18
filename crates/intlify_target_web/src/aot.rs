@@ -1410,7 +1410,7 @@ impl Services {
     fn declarations(&self) -> String {
         let mut out = String::new();
         if self.helpers.contains(&Helper::Integer) {
-            out.push_str("const { trunc } = Math\n");
+            out.push_str("const { round } = Math\n");
         }
         if self.helpers.contains(&Helper::IntegerKey)
             || self.helpers.contains(&Helper::DigitsOption)
@@ -1851,9 +1851,11 @@ const NUMERIC: &str = "function numeric(value, slot, context) {
 }
 ";
 
-/// `:integer` applied to a value: truncated toward zero, with a negative
-/// zero as zero. Anything but a number is a bad operand, and a value that
-/// has already failed stays the fallback value.
+/// `:integer` applied to a value: rounded to the nearest integer, a value
+/// halfway between two integers away from zero, and a negative zero as
+/// zero. `Math.round` takes a half toward positive infinity, so a negative
+/// value is rounded by its magnitude. Anything but a number is a bad
+/// operand, and a value that has already failed stays the fallback value.
 const INTEGER: &str = "function integer(value, slot, context) {
   if (value === undefined) {
     return undefined
@@ -1862,8 +1864,8 @@ const INTEGER: &str = "function integer(value, slot, context) {
     context.fail(\"bad-operand\", slot)
     return undefined
   }
-  const truncated = trunc(value)
-  return truncated === 0 ? 0 : truncated
+  const rounded = value < 0 ? -round(-value) : round(value)
+  return rounded === 0 ? 0 : rounded
 }
 ";
 
@@ -3092,7 +3094,7 @@ mod tests {
     }
 
     #[test]
-    fn integer_formats_no_fraction_digits_from_a_truncated_value() {
+    fn integer_formats_no_fraction_digits_from_a_rounded_value() {
         let module = emit(
             "en",
             &[pattern(
@@ -3106,7 +3108,7 @@ mod tests {
         assert!(module.contains(
             "number(number0, integer(input(slots, 0, context), 0, context), 0, \"{$count}\", context)"
         ));
-        assert!(module.contains("const { trunc } = Math\n"));
+        assert!(module.contains("const { round } = Math\n"));
         assert!(module.contains(INTEGER));
     }
 
@@ -3223,20 +3225,20 @@ mod tests {
         assert!(module.contains(
             "pluralCategory(\"en\", {\"type\": \"ordinal\", \"maximumFractionDigits\": 0})"
         ));
-        // The selector reads the value `:integer` truncated.
+        // The selector reads the value `:integer` rounded.
         assert!(module.contains("  const v0 = integer(input(slots, 0, context), 0, context)\n"));
     }
 
     /// `{$name} has {$count}`, where `count` is declared with `:integer`.
     fn declared_after_a_placeholder() -> LocaleMessage {
-        let truncated = integer(NumberOptions::default());
+        let rounded = integer(NumberOptions::default());
         LocaleMessage {
             prepared: Prepared {
                 kinds: vec![Kind::Number, Kind::Text],
                 literals: vec![],
                 declarations: vec![Declaration {
                     operand: Operand::Parameter(0),
-                    function: Some(Format::Number(truncated.clone())),
+                    function: Some(Format::Number(rounded.clone())),
                     runtime: RuntimeOptions::default(),
                 }],
                 body: Body::Pattern(vec![
@@ -3246,7 +3248,7 @@ mod tests {
                         operand: Operand::Declared(0),
                         source: "$count".to_owned(),
                         isolation: Isolation::FirstStrong,
-                        format: Formatting::Number(truncated),
+                        format: Formatting::Number(rounded),
                         annotated: false,
                         runtime: RuntimeOptions::default(),
                     }),

@@ -537,6 +537,33 @@ describe('the viewers besides the first are counted with :offset', () => {
   })
 })
 
+describe('a count of viewers that is not an integer is rounded by :integer', () => {
+  // 2.5 rounds to 3, as the locale's number formatting would show it, so
+  // two viewers besides the first are counted; truncation would count one.
+  test.each<{ locale: string; button: string; text: string }>([
+    {
+      locale: 'en',
+      button: 'English',
+      text: '\u2068Ada\u2069 and \u20682\u2069 other people are viewing this invoice.'
+    },
+    {
+      locale: 'ja',
+      button: '日本語',
+      text: '\u2068Ada\u2069 さんとほか \u20682\u2069 人がこの請求書を見ています。'
+    },
+    {
+      locale: 'ru',
+      button: 'Русский',
+      text: '\u2068Ada\u2069 и ещё \u20682\u2069 человека просматривают этот счёт.'
+    }
+  ])('2.5 in $locale', async ({ locale, button, text }) => {
+    await rendered()
+    await switchTo(button, locale)
+    enterViewers(2.5)
+    await expect.poll(() => document.getElementById('viewers')?.textContent).toBe(text)
+  })
+})
+
 /**
  * Chooses the page's time zone, as a visitor does.
  *

@@ -32,9 +32,13 @@ const downloads = mf2`{$count :number} downloads`
 total.textContent = intent(downloads, { count: 12345 })
 ```
 
+`:integer` rounds a value to the nearest integer before it formats it or selects by it, taking a value halfway between two integers away from zero, as `:number` rounds by default: `2.5` reads as `3` and selects the variant for 3, and `-2.5` reads as `-3`.
+
 A literal works as an operand too: `{42 :number}` formats the number 42, and `{|a b|}` the text `a b`. A number literal a numeric function cannot read, such as `{|horse| :number}`, stops the build. Attributes, such as `{$name @translate=no}`, never change the text.
 
 An option may take its value from a variable, a parameter as in `{$amount :number minimumFractionDigits=$digits}` or a declaration such as `.input {$digits :integer}`, except `select`, which takes only a literal. A declaration an option reads is evaluated only when the expression's own value has not failed. The variable's value has to be one the option takes: a whole number in range, or one written as digits, for a digit option, and one of the option's keywords otherwise. Any other value, `undefined` included, is reported as a `bad-option` failure, as [When a value fails](#when-a-value-fails) describes, and the option is left out while the rest of the expression formats. Formats for such options are created when a call needs them and kept in a cache of at most 256, shared by every module.
+
+An option MF2 does not define for the function, such as `foo` in `{$count :number foo=bar}`, stops the build, though the identity operations take the message. MF2 lets an implementation ignore such an option; Intlify refuses it, so a message that writes an option a later version of MF2 adds builds only once Intlify supports that option.
 
 A placeholder is isolated with U+2068 and U+2069, unless `u:dir` names a direction: `{$name :string u:dir=rtl}` isolates the name as right to left.
 

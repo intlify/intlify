@@ -771,7 +771,8 @@ impl NumberFormat {
 pub enum Function {
     /// `:number`: the value as it is.
     Number,
-    /// `:integer`: the value truncated toward zero.
+    /// `:integer`: the value rounded to the nearest integer, a value
+    /// halfway between two integers away from zero.
     Integer,
     /// `:percent`: the value a hundred times over, as a percent, which
     /// selects by plural rules on that value.
