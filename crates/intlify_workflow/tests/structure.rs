@@ -110,71 +110,202 @@ fn locked_packages(lock: &str) -> BTreeMap<String, BTreeSet<String>> {
     packages
 }
 
-/// Whether every bracket and brace a value opens is closed.
+/// Each character of `text` with its byte position, and whether it stands
+/// outside a quoted string. A quote counts as inside. A basic string
+/// (`"..."`) may escape its quote with a backslash; a literal string
+/// (`'...'`) may not.
+fn characters(text: &str) -> Vec<(usize, char, bool)> {
+    let mut found = Vec::new();
+    let mut quote = None;
+    let mut escaped = false;
+    for (index, character) in text.char_indices() {
+        let outside = quote.is_none() && character != '"' && character != '\'';
+        match quote {
+            None if character == '"' || character == '\'' => quote = Some(character),
+            Some(_) if escaped => escaped = false,
+            Some('"') if character == '\\' => escaped = true,
+            Some(open) if character == open => quote = None,
+            _ => {}
+        }
+        found.push((index, character, outside));
+    }
+    found
+}
+
+/// The position of the first `wanted` outside a quoted string.
+fn find_outside(text: &str, wanted: char) -> Option<usize> {
+    characters(text)
+        .into_iter()
+        .find(|&(_, character, outside)| outside && character == wanted)
+        .map(|(index, _, _)| index)
+}
+
+/// A line without its comment, which a `#` outside a quoted string opens.
+fn without_comment(line: &str) -> &str {
+    find_outside(line, '#').map_or(line, |index| &line[..index])
+}
+
+/// A part of a key or of a table's name, without its spacing and quotes.
+fn unquote(part: &str) -> String {
+    let part = part.trim();
+    for quote in ['"', '\''] {
+        if let Some(inner) = part
+            .strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+        {
+            return inner.to_owned();
+        }
+    }
+    part.to_owned()
+}
+
+/// The parts of a dotted key or of a table's name. `a.'b.c'.d` has three
+/// parts, and `"a.b"` one.
+fn key_path(key: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (index, character, outside) in characters(key) {
+        if outside && character == '.' {
+            parts.push(unquote(&key[start..index]));
+            start = index + 1;
+        }
+    }
+    parts.push(unquote(&key[start..]));
+    parts
+}
+
+/// What a value says once its quoted strings and spacing are left out:
+/// `{ path = "../a[", optional = true }` reads `{path=,optional=true}`.
+fn skeleton(value: &str) -> String {
+    characters(value)
+        .into_iter()
+        .filter(|&(_, character, outside)| outside && !character.is_whitespace())
+        .map(|(_, character, _)| character)
+        .collect()
+}
+
+/// A value without the spacing outside its quoted strings.
+fn compact(value: &str) -> String {
+    characters(value)
+        .into_iter()
+        .filter(|&(_, character, outside)| !(outside && character.is_whitespace()))
+        .map(|(_, character, _)| character)
+        .collect()
+}
+
+/// Whether every bracket and brace a value opens outside its strings is
+/// closed.
 fn is_whole(value: &str) -> bool {
+    let value = skeleton(value);
     value.matches('{').count() == value.matches('}').count()
         && value.matches('[').count() == value.matches(']').count()
 }
 
-/// What a manifest declares as a dependency of every ordinary build: the
-/// entries of `[dependencies]`, and of a `[target.*.dependencies]` table,
-/// that are not optional. A development or build dependency is not one.
-fn ordinary_dependencies(manifest: &str) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    let mut in_dependencies = false;
-    // A value may run over several lines, so an entry is kept until its
-    // brackets close.
-    let mut entry: Option<(String, String)> = None;
+/// One key of a manifest, with the table it stands in and its value.
+struct Entry {
+    table: Vec<String>,
+    key: Vec<String>,
+    value: String,
+}
+
+/// Every key of a manifest, with the table it stands in. A value runs on
+/// over the following lines until its brackets close. A multi-line string
+/// is refused, since a reading line by line would misread it.
+fn manifest_entries(manifest: &str) -> Vec<Entry> {
+    assert!(
+        !manifest.contains("\"\"\"") && !manifest.contains("'''"),
+        "a manifest with a multi-line string"
+    );
+    let mut entries = Vec::new();
+    let mut table = Vec::new();
+    let mut open: Option<Entry> = None;
     for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        if let Some((_, value)) = entry.as_mut() {
-            value.push(' ');
-            value.push_str(line);
+        let line = without_comment(line).trim();
+        if let Some(entry) = open.as_mut() {
+            entry.value.push(' ');
+            entry.value.push_str(line);
         } else if line.starts_with('[') {
-            // A dependency with a table of its own would keep its `optional`
-            // on a line this reading does not join to its name.
-            assert!(
-                !line.starts_with("[dependencies."),
-                "a dependency with a table of its own: {line}"
-            );
-            in_dependencies = line == "[dependencies]"
-                || (line.starts_with("[target.") && line.ends_with(".dependencies]"));
-            continue;
-        } else if in_dependencies && !line.is_empty() {
-            let (name, value) = line
-                .split_once('=')
-                .unwrap_or_else(|| panic!("a dependency without a value: {line}"));
-            // `name.workspace = true` names the dependency before the dot.
-            let name = name.trim().split('.').next().unwrap_or(name);
-            entry = Some((name.to_owned(), value.trim().to_owned()));
+            // `[[bench]]` opens a table as `[bench]` does.
+            table = key_path(line.trim_start_matches('[').trim_end_matches(']'));
+        } else if !line.is_empty() {
+            let index =
+                find_outside(line, '=').unwrap_or_else(|| panic!("a key without a value: {line}"));
+            open = Some(Entry {
+                table: table.clone(),
+                key: key_path(&line[..index]),
+                value: line[index + 1..].trim().to_owned(),
+            });
         }
-        match entry.take() {
-            Some((name, value)) if is_whole(&value) => {
-                let value = value.replace(' ', "");
-                // The lock names a renamed dependency by its package, not
-                // by the name a manifest gives it.
-                assert!(!value.contains("package="), "{name} is renamed");
-                if !value.contains("optional=true") {
-                    names.insert(name);
-                }
-            }
-            unfinished => entry = unfinished,
+        if open.as_ref().is_some_and(|entry| is_whole(&entry.value)) {
+            entries.extend(open.take());
         }
     }
-    assert!(entry.is_none(), "a dependency whose value never closes");
+    assert!(open.is_none(), "a value that never closes");
+    entries
+}
+
+/// Whether a table holds dependencies of every ordinary build:
+/// `[dependencies]`, or `[target.<cfg>.dependencies]`.
+fn is_ordinary_table(table: &[String]) -> bool {
+    match table {
+        [name] => name == "dependencies",
+        [target, _, name] => target == "target" && name == "dependencies",
+        _ => false,
+    }
+}
+
+/// The keys an inline table sets, each with what follows its `=`, from a
+/// value's skeleton.
+fn inline_keys(skeleton: &str) -> impl Iterator<Item = &str> {
+    skeleton.split(['{', ',', '}'])
+}
+
+/// What a manifest declares as a dependency of every ordinary build: the
+/// keys of `[dependencies]` and of `[target.<cfg>.dependencies]` that are
+/// not optional. A development or build dependency is not one. A form this
+/// reading would follow wrongly is refused rather than skipped.
+fn ordinary_dependencies(manifest: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for entry in manifest_entries(manifest) {
+        // A dependency with a table of its own keeps its `optional` there,
+        // apart from its name.
+        if let Some((_, outer)) = entry.table.split_last() {
+            assert!(
+                !is_ordinary_table(outer),
+                "a dependency with a table of its own: [{}]",
+                entry.table.join(".")
+            );
+        }
+        if !is_ordinary_table(&entry.table) {
+            continue;
+        }
+        let name = match entry.key.as_slice() {
+            [name] => name,
+            // `name.workspace = true` takes the dependency as the workspace
+            // declares it.
+            [name, inherited] if inherited == "workspace" => name,
+            key => panic!("a dependency written with a dotted key: {}", key.join(".")),
+        };
+        let value = skeleton(&entry.value);
+        // The lock names a renamed dependency by its package, not by the
+        // name a manifest gives it.
+        assert!(
+            !inline_keys(&value).any(|key| key.starts_with("package=")),
+            "{name} is renamed"
+        );
+        if !inline_keys(&value).any(|key| key == "optional=true") {
+            names.insert(name.clone());
+        }
+    }
     names
 }
 
 /// The name a manifest gives its package.
 fn package_name(manifest: &str) -> String {
-    manifest
-        .lines()
-        .skip_while(|line| line.trim() != "[package]")
-        .find_map(|line| line.trim().strip_prefix("name = "))
-        .map(|name| name.trim_matches('"').to_owned())
+    manifest_entries(manifest)
+        .into_iter()
+        .find(|entry| entry.table == ["package"] && entry.key == ["name"])
+        .map(|entry| unquote(&entry.value))
         .expect("a package with a name")
 }
 
@@ -209,13 +340,13 @@ fn hosts_and_targets(reached: &BTreeSet<String>) -> Vec<&str> {
         .collect()
 }
 
-/// The features a manifest turns on by default, as it writes them on the
-/// line that opens the list.
+/// The features a manifest's `[features]` table turns on by default, read
+/// whole and without the spacing outside its strings.
 fn default_features(manifest: &str) -> Option<String> {
-    manifest
-        .lines()
-        .map(|line| line.replace(' ', ""))
-        .find_map(|line| line.strip_prefix("default=").map(str::to_owned))
+    manifest_entries(manifest)
+        .into_iter()
+        .find(|entry| entry.table == ["features"] && entry.key == ["default"])
+        .map(|entry| compact(&entry.value))
 }
 
 /// The packages the workspace's lock file records.
@@ -350,20 +481,24 @@ fn a_manifest_without_default_features_turns_none_on() {
 }
 
 #[test]
-fn default_features_are_read_as_the_manifest_writes_them() {
+fn default_features_are_read_whole_without_their_spacing() {
     assert_eq!(
-        default_features("[features]\ndefault = []\n").as_deref(),
+        default_features("[features]\ndefault = [ ]\n").as_deref(),
         Some("[]")
     );
     assert_eq!(
-        default_features("[features]\ndefault = [\"measure\"]\n").as_deref(),
-        Some("[\"measure\"]")
+        default_features("[features]\ndefault = [\n  \"measure\", # kept\n]\n").as_deref(),
+        Some("[\"measure\",]")
     );
-    // A list that runs over several lines is not the empty one.
-    assert_eq!(
-        default_features("[features]\ndefault = [\n  \"measure\"\n]\n").as_deref(),
-        Some("[")
+}
+
+#[test]
+fn default_features_are_read_only_from_the_features_table() {
+    let manifest = concat!(
+        "[package.metadata.example]\ndefault = []\n\n",
+        "[features]\ndefault = [\"digest\"]\n",
     );
+    assert_eq!(default_features(manifest).as_deref(), Some("[\"digest\"]"));
 }
 
 #[test]
@@ -411,6 +546,7 @@ fn an_optional_dependency_is_not_one_of_every_ordinary_build() {
         "plain = \"1\"\n",
         "shared.workspace = true\n",
         "left = { path = \"../left\", optional = true }\n",
+        "first = { optional = true, path = \"../first\" }\n",
         "spaced = { version = \"1\", optional=true }\n",
     );
     assert_eq!(
@@ -467,27 +603,112 @@ fn a_dependency_written_over_several_lines_is_read_whole() {
 }
 
 #[test]
+fn a_dotted_name_splits_only_outside_its_quotes() {
+    assert_eq!(
+        key_path("target . 'cfg(a = \"1.0\")' . \"dependencies\""),
+        ["target", "cfg(a = \"1.0\")", "dependencies"]
+    );
+}
+
+#[test]
+fn a_comment_is_no_part_of_a_value() {
+    let manifest = concat!(
+        "[dependencies]\n",
+        "a = \"1\" # [\n",
+        "b = \"1\" # ]\n",
+        "c = { path = \"../c\" } # optional = true\n",
+    );
+    assert_eq!(
+        ordinary_dependencies(manifest),
+        BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()])
+    );
+}
+
+#[test]
+fn a_string_may_hold_a_hash_brackets_a_quote_or_a_key() {
+    let manifest = concat!(
+        "[dependencies]\n",
+        "a = { git = \"https://example.com/a#main\", optional = true }\n",
+        "b = { path = \"../b[\" }\n",
+        "c = { path = '../c#' }\n",
+        "d = { path = \"../d,optional=true\" }\n",
+        "e = { features = [\"x\\\"]\"] }\n",
+        "f = \"1\"\n",
+    );
+    assert_eq!(
+        ordinary_dependencies(manifest),
+        BTreeSet::from(["b", "c", "d", "e", "f"].map(str::to_owned))
+    );
+}
+
+#[test]
+fn a_table_name_is_read_with_its_spacing_quotes_and_comment() {
+    let manifest = concat!(
+        "[ \"dependencies\" ] # every build\n",
+        "a = \"1\"\n\n",
+        "[ target . 'cfg(unix)' . dependencies ] # one platform\n",
+        "b = \"1\"\n",
+    );
+    assert_eq!(
+        ordinary_dependencies(manifest),
+        BTreeSet::from(["a".to_owned(), "b".to_owned()])
+    );
+}
+
+#[test]
+fn a_quoted_key_names_the_dependency_it_quotes() {
+    let manifest = concat!(
+        "[dependencies]\n",
+        "\"a\" = \"1\"\n",
+        "'b' = { path = \"../b\" }\n",
+        "\"c\".workspace = true\n",
+    );
+    assert_eq!(
+        ordinary_dependencies(manifest),
+        BTreeSet::from(["a".to_owned(), "b".to_owned(), "c".to_owned()])
+    );
+}
+
+#[test]
 #[should_panic(expected = "a dependency with a table of its own")]
 fn a_dependency_with_a_table_of_its_own_is_refused() {
     ordinary_dependencies("[dependencies.hidden]\npath = \"../hidden\"\noptional = true\n");
 }
 
 #[test]
-#[should_panic(expected = "is renamed")]
-fn a_renamed_dependency_is_refused() {
-    ordinary_dependencies("[dependencies]\nalias = { package = \"real\", version = \"1\" }\n");
+#[should_panic(expected = "a dependency with a table of its own")]
+fn a_dependency_of_one_platform_with_a_table_of_its_own_is_refused() {
+    ordinary_dependencies("[target.'cfg(unix)'.dependencies.oxc_parser]\nworkspace = true\n");
 }
 
 #[test]
-#[should_panic(expected = "a dependency whose value never closes")]
-fn a_dependency_whose_value_never_closes_is_refused() {
+#[should_panic(expected = "is renamed")]
+fn a_renamed_dependency_is_refused() {
+    ordinary_dependencies("[dependencies]\nalias = { version = \"1\", package = \"real\" }\n");
+}
+
+#[test]
+#[should_panic(expected = "a dependency written with a dotted key")]
+fn a_dependency_written_with_a_dotted_key_is_refused() {
+    ordinary_dependencies("[dependencies]\nparser.package = \"oxc_parser\"\n");
+}
+
+#[test]
+#[should_panic(expected = "a value that never closes")]
+fn a_value_that_never_closes_is_refused() {
     ordinary_dependencies("[dependencies]\nopen = { path = \"../open\", features = [\n");
 }
 
 #[test]
-#[should_panic(expected = "a dependency without a value")]
-fn a_dependency_without_a_value_is_refused() {
+#[should_panic(expected = "a key without a value")]
+fn a_key_without_a_value_is_refused() {
     ordinary_dependencies("[dependencies]\nbare\n");
+}
+
+#[test]
+#[should_panic(expected = "a manifest with a multi-line string")]
+fn a_manifest_with_a_multi_line_string_is_refused() {
+    ordinary_dependencies("[package]\ndescription = \"\"\"\nmany\nlines\n\"\"\"\n");
 }
 
 #[test]
