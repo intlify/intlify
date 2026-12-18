@@ -249,14 +249,17 @@ fn classify(
             Ok(())
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
-        // A declaration gives no text of its own, which its read says.
-        Value::Dynamic(span) if declaration_reads.contains(&(span.start, span.end)) => Ok(()),
-        Value::Dynamic(span) if candidate.usage == TEXT_CONTENT_USAGE => {
+        // A declaration gives no text of its own, which its read says,
+        // however it is wrapped.
+        Value::Dynamic { inner, .. } if declaration_reads.contains(&(inner.start, inner.end)) => {
+            Ok(())
+        }
+        Value::Dynamic { span, .. } if candidate.usage == TEXT_CONTENT_USAGE => {
             reporter.at(unsupported, detail::sink_value_dynamic(), *span)
         }
         // An attribute often shows data as it is, such as an `alt` text from
         // a record, so its value is left as written, with a warning.
-        Value::Dynamic(span) => {
+        Value::Dynamic { span, .. } => {
             reporter.warn(unsupported, detail::attribute_value_dynamic(), *span)
         }
     }
@@ -310,7 +313,7 @@ fn displays(value: &Value) -> bool {
     match value {
         Value::Literal { cooked, .. } => shown(cooked),
         Value::Conditional(branches) => branches.iter().any(|branch| shown(&branch.cooked)),
-        Value::Descriptor(_) | Value::Dynamic(_) => false,
+        Value::Descriptor(_) | Value::Dynamic { .. } => false,
     }
 }
 
@@ -1179,7 +1182,10 @@ mod tests {
         let candidate = |receiver| Candidate {
             assignment: oxc_span::Span::new(1, 5),
             receiver,
-            value: Value::Dynamic(oxc_span::Span::new(4, 5)),
+            value: Value::Dynamic {
+                span: oxc_span::Span::new(4, 5),
+                inner: oxc_span::Span::new(4, 5),
+            },
             compound: false,
             usage: TEXT_CONTENT_USAGE,
         };
