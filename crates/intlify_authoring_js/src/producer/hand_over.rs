@@ -114,16 +114,21 @@ where
             .declarations
             .iter()
             .any(|target| matches!(target, Target::Imported(_)));
+        // A declaration the use reaches both in the unit and through an
+        // import of it, as a cycle of re-exports allows, is one target.
+        let mut targets: Vec<Occurrence> = Vec::new();
+        for target in used.declarations {
+            let occurrence = match target {
+                Target::Local(index) => declarations[index].occurrence.clone(),
+                Target::Imported(occurrence) => occurrence,
+            };
+            if !targets.contains(&occurrence) {
+                targets.push(occurrence);
+            }
+        }
         let settling = Settling {
             occurrence: used.occurrence,
-            targets: used
-                .declarations
-                .into_iter()
-                .map(|target| match target {
-                    Target::Local(index) => declarations[index].occurrence.clone(),
-                    Target::Imported(occurrence) => occurrence,
-                })
-                .collect(),
+            targets,
             shared: used.shared,
             parameters: used.parameters,
             elements: used.elements,

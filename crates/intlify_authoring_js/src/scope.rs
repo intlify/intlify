@@ -484,6 +484,36 @@ mod tests {
     }
 
     #[test]
+    fn a_declaration_chosen_as_its_own_and_through_an_import_of_it_is_one_target() {
+        let app = text(
+            "import { again } from './index'\n\
+             export const greeting = mf2`Hello {$name}!`\n\
+             intent(ok ? greeting : again, { name: 'Ada' })",
+        );
+        let units = [
+            ("app", app.as_str()),
+            ("index", "export { greeting as again } from './app'\n"),
+        ];
+        let assembled = linked(&units);
+        assert_eq!(
+            assembled.outcome(),
+            Outcome::Checked,
+            "{:?}",
+            reported(&assembled)
+        );
+        let inventory = assembled.inspection_inventory().body();
+        let [reference] = inventory.references() else {
+            panic!("one reference");
+        };
+        let targets: Vec<_> = reference
+            .declarations()
+            .iter()
+            .map(|target| seen(&units, target))
+            .collect();
+        assert_eq!(targets, [("app".to_owned(), "mf2`Hello {$name}!`")]);
+    }
+
+    #[test]
     fn a_conditional_may_choose_between_an_own_and_an_imported_declaration() {
         let app = text(
             "import { greeting } from './messages'\nconst bye = mf2`Bye {$name}!`\nintent(ok ? greeting : bye, { name: 'Ada' })",
