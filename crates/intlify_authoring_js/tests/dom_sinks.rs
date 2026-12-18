@@ -589,3 +589,62 @@ fn only_a_direct_call_on_the_global_is_an_origin() {
     assert_eq!(declared(&analysis), []);
     assert_eq!(analysis.outside_profile(), 3);
 }
+
+#[test]
+fn a_declaration_written_to_a_sink_through_a_wrapper_is_reported_as_read_and_only_so() {
+    let text = format!(
+        "{PRELUDE}const greeting = mf2`Hi`\n\
+         const label = document.querySelector('#label')\n\
+         label.textContent = (greeting)\n\
+         label.title = (greeting)\n"
+    );
+    let analysis = analyze_dom(&text);
+    let unsupported = ReasonFamily::AuthoringFormUnsupported;
+    let text_content = text.find("(greeting)").unwrap() as u64;
+    let title = text.rfind("(greeting)").unwrap() as u64;
+    assert_eq!(
+        diagnostics(&analysis),
+        [
+            expect(
+                unsupported,
+                detail::declaration_read(),
+                (text_content + 1, text_content + 9)
+            ),
+            expect(
+                unsupported,
+                detail::declaration_read(),
+                (title + 1, title + 9)
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_declaration_written_to_a_sink_is_reported_as_read_and_only_so() {
+    let text = format!(
+        "{PRELUDE}const greeting = mf2`Hi`\n\
+         const label = document.querySelector('#label')\n\
+         label.textContent = greeting\n\
+         label.title = ok ? greeting : 'Hi'\n"
+    );
+    let analysis = analyze_dom(&text);
+    let unsupported = ReasonFamily::AuthoringFormUnsupported;
+    let (start, _) = at(&text, "label.textContent = greeting");
+    let (title, _) = at(&text, "ok ? greeting");
+    assert_eq!(
+        diagnostics(&analysis),
+        [
+            expect(
+                unsupported,
+                detail::declaration_read(),
+                (start + 20, start + 28)
+            ),
+            expect(
+                unsupported,
+                detail::declaration_read(),
+                (title + 5, title + 13)
+            ),
+        ]
+    );
+    assert_eq!(analysis.outcome(), UnitOutcome::Blocked);
+}

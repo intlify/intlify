@@ -35,6 +35,20 @@ impl Reporter {
         }
     }
 
+    /// Go on reporting for a unit that already has `diagnostics`, under the
+    /// same budget.
+    pub(crate) const fn resume(
+        source: SourceSnapshot,
+        budget: u64,
+        diagnostics: Vec<Diagnostic>,
+    ) -> Self {
+        Self {
+            source,
+            budget,
+            diagnostics,
+        }
+    }
+
     /// Borrow the unit's snapshot.
     pub(crate) const fn source(&self) -> &SourceSnapshot {
         &self.source

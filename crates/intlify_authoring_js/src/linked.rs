@@ -2,38 +2,78 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! What the units of a scope pass each other through their imports: the
-//! names a value at a sink is traced through.
+//! names a value at a sink is traced through, the `mf2` declarations a use
+//! may name, and the `const` objects an assembling use may take as its
+//! mapping.
 //!
 //! The caller resolves each import between units, as it resolves every
-//! module reference; nothing here searches for a file. A unit's exports are
-//! traced as its own bindings are, given what the names it imports are
-//! traced as, and an export it passes on from another unit, by name or with
-//! `export *`, as that unit's. Since a unit's exports can depend on another
+//! module reference; nothing here searches for a file. A unit's exports hold
+//! what its own bindings hold, given what the names it imports hold, and an
+//! export it passes on from another unit, by name or with `export *`, holds
+//! what that unit's does. Since a unit's exports can depend on another
 //! unit's, and imports can form a cycle, this is repeated over the units
 //! until nothing changes. A unit that cannot be read passes nothing on; its
 //! own analysis reports why.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use intlify_authoring::{Occurrence, OccurrenceRole};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier, Program,
-    Statement,
+    Argument, BindingPattern, CallExpression, Declaration, ExportDefaultDeclarationKind,
+    Expression, ImportDeclarationSpecifier, Program, Statement, VariableDeclaration,
+    VariableDeclarationKind,
 };
+use oxc_ast_visit::{walk, Visit};
+use oxc_semantic::{Scoping, SymbolFlags, SymbolId};
 
-use crate::binding;
+use crate::binding::{self, Intrinsic, IntrinsicSymbols};
 use crate::dom::{Traced, Traces};
 use crate::limits::JsAuthoringLimits;
-use crate::parse::{self, Reading};
+use crate::mapping::Survey;
+use crate::parse::{self, Parsed, Reading};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::producer::unit::AdmittedUnit;
 use crate::profile::JsAuthoringProfile;
+use crate::span::SpanReporter;
 use crate::syntax::transparent;
 
 /// Given an importing unit's identity and a specifier it imports, the
 /// identity of the unit the caller resolves it to, if it resolves it to one.
 pub type Resolve<'r> = dyn Fn(&str, &str) -> Option<String> + 'r;
+
+/// What the names a unit imports from other units hold, by local name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Linked {
+    /// The names a value at a sink is traced through to explicit authoring.
+    pub(crate) traces: BTreeMap<String, Traced>,
+    /// The `mf2` declarations, each by the occurrence of its tag in the unit
+    /// that declares it.
+    pub(crate) declarations: BTreeMap<String, Occurrence>,
+    /// The `const` object literals an assembling use may take as its
+    /// mapping.
+    pub(crate) mappings: BTreeMap<String, SharedMapping>,
+    /// Where the `const` object literals of the unit itself are written that
+    /// an assembling use of another unit takes as its mapping.
+    pub(crate) used_objects: BTreeSet<(u32, u32)>,
+}
+
+/// A `const` object literal of one unit, which a unit that imports it may
+/// give an assembling use as its mapping.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SharedMapping {
+    /// The identity of the unit that declares the object.
+    pub(crate) unit: String,
+    /// Where the object literal is written in that unit.
+    pub(crate) object: (u32, u32),
+    /// The names reading the object as a mapping gave, or `None` when it
+    /// cannot be read as one.
+    pub(crate) names: Option<Vec<String>>,
+    /// Whether an assembling use of any unit takes the object as its
+    /// mapping.
+    pub(crate) used: bool,
+}
 
 /// One name a unit's imports bind: the local name, the specifier, and the
 /// name its module exports it by, `default` for a default import.
@@ -66,75 +106,195 @@ struct Module<'u> {
     exported: Vec<Exported>,
 }
 
-/// The names each unit imports that are traced to explicit authoring, by the
-/// unit's identity and then by local name.
-pub(crate) fn imported_traces(
+impl Module<'_> {
+    fn identity(&self) -> &str {
+        self.unit.snapshot().unit().as_str()
+    }
+}
+
+/// What the top level of one unit declares that another may import, apart
+/// from what is traced, by binding name, and the objects its assembling uses
+/// name as their mappings.
+#[derive(Debug, Default)]
+struct Shared {
+    declarations: BTreeMap<String, Occurrence>,
+    mappings: BTreeMap<String, SharedMapping>,
+    /// The `const` bindings that only rename an import, by binding name,
+    /// with the import's local name: each holds what the import holds.
+    renamed_imports: BTreeMap<String, String>,
+    uses: Vec<MappingUse>,
+}
+
+/// The object an assembling use names as its mapping.
+#[derive(Debug)]
+enum MappingUse {
+    /// One a `const` binding of the unit holds, by where it is written.
+    Own((u32, u32)),
+    /// One an import of the unit names, by the import's local name.
+    Import(String),
+}
+
+/// What the names each unit imports from other units hold, by the unit's
+/// identity. A unit whose imports hold nothing is left out.
+pub(crate) fn linked(
     profile: &JsAuthoringProfile,
     units: &[AdmittedUnit<'_>],
     limits: &JsAuthoringLimits,
     resolve: &Resolve<'_>,
-) -> Result<BTreeMap<String, BTreeMap<String, Traced>>, ProducerFailure> {
+) -> Result<BTreeMap<String, Linked>, ProducerFailure> {
     let modules: Vec<Module<'_>> = units.iter().filter_map(module_of).collect();
     if modules.iter().all(|module| module.imported.is_empty()) {
         return Ok(BTreeMap::new());
     }
-    let mut exported: BTreeMap<String, BTreeMap<String, Traced>> = BTreeMap::new();
-    loop {
-        let mut changed = false;
-        for module in &modules {
-            let identity = module.unit.snapshot().unit().as_str();
-            let imported = imports_of(module, &exported, resolve);
-            let own = local_traces(profile, module.unit, &imported, limits)?;
-            // A name the unit exports itself, whatever it holds, is the one
-            // an import of it reads, not one `export *` passes on.
-            let named: BTreeSet<&str> = module
-                .exported
-                .iter()
-                .filter_map(|export| match export {
-                    Exported::Local { exported, .. }
-                    | Exported::Named { exported, .. }
-                    | Exported::Namespace { exported } => Some(exported.as_str()),
-                    Exported::All { .. } => None,
-                })
-                .collect();
-            let mut next = BTreeMap::new();
-            for export in &module.exported {
-                match export {
-                    Exported::Local {
-                        exported: name,
-                        local,
-                    } => {
-                        if let Some(held) = own.get(local).or_else(|| imported.get(local)) {
-                            next.insert(name.clone(), held.clone());
-                        }
-                    }
-                    Exported::Named {
-                        exported: name,
-                        specifier,
-                        name: imported_name,
-                    } => {
-                        if let Some(held) = resolve(identity, specifier)
-                            .and_then(|target| exported.get(&target)?.get(imported_name).cloned())
-                        {
-                            next.insert(name.clone(), held);
-                        }
-                    }
-                    Exported::All { specifier } => {
-                        if let Some(names) =
-                            resolve(identity, specifier).and_then(|target| exported.get(&target))
-                        {
-                            for (name, held) in names {
-                                if name != "default" && !named.contains(name.as_str()) {
-                                    next.entry(name.clone()).or_insert_with(|| held.clone());
-                                }
-                            }
-                        }
-                    }
-                    Exported::Namespace { .. } => {}
+    let traces = settle(&modules, resolve, |module, imported| {
+        local_traces(profile, module.unit, imported, limits)
+    })?;
+    let mut shared = BTreeMap::new();
+    for module in &modules {
+        shared.insert(
+            module.identity(),
+            local_shared(profile, module.unit, limits)?,
+        );
+    }
+    // What a unit declares does not depend on what it imports, so only the
+    // names it passes on from other units take more than one round.
+    let declarations = settle(&modules, resolve, |module, _| {
+        Ok(shared[module.identity()].declarations.clone())
+    })?;
+    let mappings = settle(
+        &modules,
+        resolve,
+        |module, imported: &BTreeMap<String, SharedMapping>| {
+            let shared = &shared[module.identity()];
+            let mut own = shared.mappings.clone();
+            for (renaming, import) in &shared.renamed_imports {
+                if let Some(mapping) = imported.get(import) {
+                    own.insert(renaming.clone(), mapping.clone());
                 }
             }
-            if exported.get(identity) != Some(&next) {
-                exported.insert(identity.to_owned(), next);
+            Ok(own)
+        },
+    )?;
+    let mut linked: BTreeMap<String, Linked> = modules
+        .iter()
+        .map(|module| {
+            let linked = Linked {
+                traces: imports_of(module, &traces, resolve),
+                declarations: imports_of(module, &declarations, resolve),
+                mappings: imports_of(module, &mappings, resolve),
+                used_objects: BTreeSet::new(),
+            };
+            (module.identity().to_owned(), linked)
+        })
+        .collect();
+    // An object an assembling use of any unit takes as its mapping may not
+    // be written by any unit, so each unit learns which of its own objects
+    // another unit uses, and which of the objects it imports some unit uses.
+    let mut anywhere = BTreeSet::new();
+    let mut elsewhere = BTreeSet::new();
+    for module in &modules {
+        let identity = module.identity();
+        for named in &shared[identity].uses {
+            match named {
+                MappingUse::Own(object) => {
+                    anywhere.insert((identity.to_owned(), *object));
+                }
+                MappingUse::Import(name) => {
+                    if let Some(mapping) = linked[identity].mappings.get(name) {
+                        let object = (mapping.unit.clone(), mapping.object);
+                        anywhere.insert(object.clone());
+                        elsewhere.insert(object);
+                    }
+                }
+            }
+        }
+    }
+    for (identity, linked) in &mut linked {
+        for mapping in linked.mappings.values_mut() {
+            mapping.used = anywhere.contains(&(mapping.unit.clone(), mapping.object));
+        }
+        linked.used_objects = elsewhere
+            .iter()
+            .filter(|(unit, _)| unit == identity)
+            .map(|(_, object)| *object)
+            .collect();
+    }
+    linked.retain(|_, linked| *linked != Linked::default());
+    Ok(linked)
+}
+
+/// What each unit exports, by the unit's identity and then by exported
+/// name, given what `own` says the unit's top-level bindings hold when the
+/// names it imports hold what the units it imports from export.
+///
+/// Each export and each import is resolved as ES resolves one, to the
+/// binding of the unit that declares it: a name the unit exports itself,
+/// whatever it holds, comes before `export *`, a cycle resolves to nothing,
+/// and a name that `export *` passes on from two different bindings is
+/// ambiguous and resolves to nothing. That depends on the units' statements
+/// alone, so it is done once; only what the bindings hold is repeated over
+/// the units until nothing changes.
+fn settle<V: Clone + PartialEq>(
+    modules: &[Module<'_>],
+    resolve: &Resolve<'_>,
+    mut own: impl FnMut(
+        &Module<'_>,
+        &BTreeMap<String, V>,
+    ) -> Result<BTreeMap<String, V>, ProducerFailure>,
+) -> Result<BTreeMap<String, BTreeMap<String, V>>, ProducerFailure> {
+    let index: BTreeMap<&str, &Module<'_>> = modules
+        .iter()
+        .map(|module| (module.identity(), module))
+        .collect();
+    let found = |unit: &str, name: &str| match resolve_export(
+        &index,
+        resolve,
+        unit,
+        name,
+        &mut BTreeSet::new(),
+    ) {
+        Resolution::Found(origin) => Some(origin),
+        Resolution::Missing | Resolution::Ambiguous => None,
+    };
+    let mut exports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
+    let mut imports: BTreeMap<&str, BTreeMap<String, Origin>> = BTreeMap::new();
+    for module in modules {
+        let unit = module.identity();
+        exports.insert(
+            unit,
+            exported_names(&index, resolve, unit, &mut BTreeSet::new())
+                .into_iter()
+                .filter_map(|name| found(unit, &name).map(|origin| (name, origin)))
+                .collect(),
+        );
+        imports.insert(
+            unit,
+            module
+                .imported
+                .iter()
+                .filter_map(|import| {
+                    let target = resolve(unit, &import.specifier)?;
+                    let origin = found(&target, &import.name)?;
+                    Some((import.local.clone(), origin))
+                })
+                .collect(),
+        );
+    }
+    let at = |held: &BTreeMap<&str, BTreeMap<String, V>>, (unit, binding): &Origin| {
+        held.get(unit.as_str())?.get(binding).cloned()
+    };
+    let mut held: BTreeMap<&str, BTreeMap<String, V>> = BTreeMap::new();
+    loop {
+        let mut changed = false;
+        for module in modules {
+            let unit = module.identity();
+            let imported = imports[unit]
+                .iter()
+                .filter_map(|(local, origin)| Some((local.clone(), at(&held, origin)?)))
+                .collect();
+            let next = own(module, &imported)?;
+            if held.get(unit) != Some(&next) {
+                held.insert(unit, next);
                 changed = true;
             }
         }
@@ -142,47 +302,160 @@ pub(crate) fn imported_traces(
             break;
         }
     }
-    Ok(modules
-        .iter()
-        .map(|module| {
-            (
-                module.unit.snapshot().unit().as_str().to_owned(),
-                imports_of(module, &exported, resolve),
-            )
+    Ok(exports
+        .into_iter()
+        .map(|(unit, names)| {
+            let names = names
+                .into_iter()
+                .filter_map(|(name, origin)| Some((name, at(&held, &origin)?)))
+                .collect();
+            (unit.to_owned(), names)
         })
-        .filter(|(_, imported)| !imported.is_empty())
         .collect())
 }
 
-/// The names `module` imports that are traced, by local name, as far as
-/// `exported` says.
-fn imports_of(
-    module: &Module<'_>,
-    exported: &BTreeMap<String, BTreeMap<String, Traced>>,
+/// The unit that declares a binding, by its identity, and the binding's
+/// name there.
+type Origin = (String, String);
+
+/// What resolving one exported name of a unit gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Resolution {
+    /// The binding it names.
+    Found(Origin),
+    /// No binding: the unit does not export the name, the name names a
+    /// namespace or a module outside the scope, or it resolves through a
+    /// cycle.
+    Missing,
+    /// `export *` passes the name on from two different bindings, so an
+    /// import cannot name it.
+    Ambiguous,
+}
+
+/// Resolve the export `name` of `unit` to the binding it names, as ES
+/// resolves an export; `seen` holds the exports already asked for, so a
+/// cycle resolves to nothing.
+fn resolve_export(
+    index: &BTreeMap<&str, &Module<'_>>,
     resolve: &Resolve<'_>,
-) -> BTreeMap<String, Traced> {
-    let identity = module.unit.snapshot().unit().as_str();
+    unit: &str,
+    name: &str,
+    seen: &mut BTreeSet<(String, String)>,
+) -> Resolution {
+    let Some(module) = index.get(unit) else {
+        return Resolution::Missing;
+    };
+    if !seen.insert((unit.to_owned(), name.to_owned())) {
+        return Resolution::Missing;
+    }
+    let follow = |specifier: &str, imported: &str, seen: &mut BTreeSet<(String, String)>| {
+        resolve(unit, specifier).map_or(Resolution::Missing, |target| {
+            resolve_export(index, resolve, &target, imported, seen)
+        })
+    };
+    for export in &module.exported {
+        match export {
+            Exported::Local { exported, local } if exported == name => {
+                return match module.imported.iter().find(|import| import.local == *local) {
+                    Some(import) => follow(&import.specifier, &import.name, seen),
+                    None => Resolution::Found((unit.to_owned(), local.clone())),
+                };
+            }
+            Exported::Named {
+                exported,
+                specifier,
+                name: imported,
+            } if exported == name => return follow(specifier, imported, seen),
+            Exported::Namespace { exported } if exported == name => return Resolution::Missing,
+            _ => {}
+        }
+    }
+    if name == "default" {
+        return Resolution::Missing;
+    }
+    let mut star = None;
+    for export in &module.exported {
+        let Exported::All { specifier } = export else {
+            continue;
+        };
+        match follow(specifier, name, seen) {
+            Resolution::Found(origin) => match &star {
+                None => star = Some(origin),
+                Some(first) if *first == origin => {}
+                Some(_) => return Resolution::Ambiguous,
+            },
+            Resolution::Ambiguous => return Resolution::Ambiguous,
+            Resolution::Missing => {}
+        }
+    }
+    star.map_or(Resolution::Missing, Resolution::Found)
+}
+
+/// Every name `unit` exports, its own and those `export *` passes on, but
+/// the default; `visited` holds the units already read, so a cycle of
+/// `export *` ends.
+fn exported_names(
+    index: &BTreeMap<&str, &Module<'_>>,
+    resolve: &Resolve<'_>,
+    unit: &str,
+    visited: &mut BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let Some(module) = index.get(unit) else {
+        return names;
+    };
+    if !visited.insert(unit.to_owned()) {
+        return names;
+    }
+    for export in &module.exported {
+        match export {
+            Exported::Local { exported, .. }
+            | Exported::Named { exported, .. }
+            | Exported::Namespace { exported } => {
+                names.insert(exported.clone());
+            }
+            Exported::All { specifier } => {
+                if let Some(target) = resolve(unit, specifier) {
+                    names.extend(
+                        exported_names(index, resolve, &target, visited)
+                            .into_iter()
+                            .filter(|name| name != "default"),
+                    );
+                }
+            }
+        }
+    }
+    names
+}
+
+/// What the names `module` imports hold, by local name, as far as
+/// `exported` says.
+fn imports_of<V: Clone>(
+    module: &Module<'_>,
+    exported: &BTreeMap<String, BTreeMap<String, V>>,
+    resolve: &Resolve<'_>,
+) -> BTreeMap<String, V> {
     module
         .imported
         .iter()
         .filter_map(|import| {
-            let target = resolve(identity, &import.specifier)?;
+            let target = resolve(module.identity(), &import.specifier)?;
             let held = exported.get(&target)?.get(&import.name)?;
             Some((import.local.clone(), held.clone()))
         })
         .collect()
 }
 
-/// What each top-level binding of `unit` is traced as, by name, given what
-/// its imported names are traced as.
-fn local_traces(
+/// Give what `read` gives of `unit`, parsed as its analysis parses it, with
+/// the intrinsics its imports bind; or nothing when it cannot be read.
+fn reading<T: Default>(
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
     limits: &JsAuthoringLimits,
-) -> Result<BTreeMap<String, Traced>, ProducerFailure> {
+    read: impl FnOnce(&Parsed<'_>, &IntrinsicSymbols, &Reporter, &str) -> Result<T, ProducerFailure>,
+) -> Result<T, ProducerFailure> {
     let Some(text) = unit.text() else {
-        return Ok(BTreeMap::new());
+        return Ok(T::default());
     };
     let allocator = Allocator::default();
     let parsed = match parse::read(
@@ -194,29 +467,203 @@ fn local_traces(
         &|| false,
     )? {
         Reading::Accepted(parsed) => parsed,
-        Reading::Rejected(_) => return Ok(BTreeMap::new()),
+        Reading::Rejected(_) => return Ok(T::default()),
     };
     let mut reporter = Reporter::new(unit.snapshot().clone(), limits.authoring.diagnostics);
     let intrinsics = binding::scan(parsed.program, profile.binding_set(), &mut reporter)?;
-    let scoping = parsed.semantic.scoping();
-    let root = scoping.root_scope_id();
-    let imported = imported
-        .iter()
-        .filter_map(|(name, held)| {
-            scoping
-                .get_binding(root, name.as_str().into())
-                .map(|symbol| (symbol, held.clone()))
-        })
-        .collect();
-    let traces = Traces::of(parsed.program, scoping, &intrinsics, &imported);
-    Ok(scoping
-        .iter_bindings_in(root)
-        .filter_map(|symbol| {
-            traces
-                .get(symbol)
-                .map(|held| (scoping.symbol_name(symbol).to_owned(), held.clone()))
-        })
-        .collect())
+    read(&parsed, &intrinsics, &reporter, text)
+}
+
+/// What each top-level binding of `unit` is traced as, by name, given what
+/// its imported names are traced as.
+fn local_traces(
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    imported: &BTreeMap<String, Traced>,
+    limits: &JsAuthoringLimits,
+) -> Result<BTreeMap<String, Traced>, ProducerFailure> {
+    reading(profile, unit, limits, |parsed, intrinsics, _, _| {
+        let scoping = parsed.semantic.scoping();
+        let root = scoping.root_scope_id();
+        let imported = imported
+            .iter()
+            .filter_map(|(name, held)| {
+                scoping
+                    .get_binding(root, name.as_str().into())
+                    .map(|symbol| (symbol, held.clone()))
+            })
+            .collect();
+        let traces = Traces::of(parsed.program, scoping, intrinsics, &imported);
+        Ok(scoping
+            .iter_bindings_in(root)
+            .filter_map(|symbol| {
+                traces
+                    .get(symbol)
+                    .map(|held| (scoping.symbol_name(symbol).to_owned(), held.clone()))
+            })
+            .collect())
+    })
+}
+
+/// The `mf2` declarations and the `const` object literals at the top level
+/// of `unit`, by binding name.
+///
+/// A declaration is a `const` binding initialized with an `mf2` tag, as the
+/// recognizer reads one, and it is named by the occurrence the recognizer
+/// gives the tag. An object is one a `const` binding holds, directly or
+/// through `const` bindings that only rename another, read as the
+/// recognizer reads a mapping. A `const` binding that only renames an
+/// import holds what the import holds, which the caller knows.
+fn local_shared(
+    profile: &JsAuthoringProfile,
+    unit: &AdmittedUnit<'_>,
+    limits: &JsAuthoringLimits,
+) -> Result<Shared, ProducerFailure> {
+    reading(
+        profile,
+        unit,
+        limits,
+        |parsed, intrinsics, reporter, text| {
+            let scoping = parsed.semantic.scoping();
+            let mut shared = Shared::default();
+            for declaration in top_level_constants(parsed.program) {
+                for declarator in &declaration.declarations {
+                    let (BindingPattern::BindingIdentifier(binding), Some(init)) =
+                        (&declarator.id, &declarator.init)
+                    else {
+                        continue;
+                    };
+                    let Expression::TaggedTemplateExpression(tag) = transparent(init) else {
+                        continue;
+                    };
+                    let Expression::Identifier(callee) = &tag.tag else {
+                        continue;
+                    };
+                    let intrinsic = callee
+                        .reference_id
+                        .get()
+                        .and_then(|reference| scoping.get_reference(reference).symbol_id())
+                        .and_then(|symbol| intrinsics.get(symbol));
+                    if intrinsic == Some(Intrinsic::Mf2) {
+                        shared.declarations.insert(
+                            binding.name.to_string(),
+                            reporter.occurrence(tag.span, OccurrenceRole::Mf2Declaration)?,
+                        );
+                    }
+                }
+            }
+            let root = scoping.root_scope_id();
+            let imports: BTreeSet<SymbolId> = scoping
+                .iter_bindings_in(root)
+                .filter(|symbol| scoping.symbol_flags(*symbol).contains(SymbolFlags::Import))
+                .collect();
+            let survey = Survey::of(
+                parsed.program,
+                scoping,
+                text,
+                limits,
+                reporter.source(),
+                &imports,
+                &|| false,
+            )?;
+            for symbol in scoping.iter_bindings_in(root) {
+                if !imports.contains(&symbol) {
+                    if let Some(import) = survey.import(symbol) {
+                        shared.renamed_imports.insert(
+                            scoping.symbol_name(symbol).to_owned(),
+                            scoping.symbol_name(import).to_owned(),
+                        );
+                    }
+                }
+                if let Some(mapping) = survey.mapping(symbol) {
+                    shared.mappings.insert(
+                        scoping.symbol_name(symbol).to_owned(),
+                        SharedMapping {
+                            unit: unit.snapshot().unit().as_str().to_owned(),
+                            object: (mapping.span.start, mapping.span.end),
+                            names: mapping.reading.names.clone(),
+                            used: false,
+                        },
+                    );
+                }
+            }
+            let mut named = MappingNames {
+                scoping,
+                intrinsics,
+                found: Vec::new(),
+            };
+            named.visit_program(parsed.program);
+            for symbol in named.found {
+                if let Some(mapping) = survey.mapping(symbol) {
+                    shared
+                        .uses
+                        .push(MappingUse::Own((mapping.span.start, mapping.span.end)));
+                } else if let Some(import) = survey.import(symbol) {
+                    shared
+                        .uses
+                        .push(MappingUse::Import(scoping.symbol_name(import).to_owned()));
+                }
+            }
+            Ok(shared)
+        },
+    )
+}
+
+/// The bindings the assembling uses of a unit name as their mappings, as
+/// written: each `intentNodes()` call whose mapping is an identifier.
+struct MappingNames<'s> {
+    scoping: &'s Scoping,
+    intrinsics: &'s IntrinsicSymbols,
+    found: Vec<SymbolId>,
+}
+
+impl MappingNames<'_> {
+    fn symbol(&self, expression: &Expression<'_>) -> Option<SymbolId> {
+        let Expression::Identifier(identifier) = expression else {
+            return None;
+        };
+        self.scoping
+            .get_reference(identifier.reference_id.get()?)
+            .symbol_id()
+    }
+}
+
+impl<'a> Visit<'a> for MappingNames<'_> {
+    fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
+        let assembles = !call.optional
+            && self
+                .symbol(&call.callee)
+                .and_then(|symbol| self.intrinsics.get(symbol))
+                == Some(Intrinsic::IntentNodes);
+        if assembles {
+            if let Some(symbol) = call
+                .arguments
+                .get(1)
+                .and_then(Argument::as_expression)
+                .and_then(|mapping| self.symbol(transparent(mapping)))
+            {
+                self.found.push(symbol);
+            }
+        }
+        walk::walk_call_expression(self, call);
+    }
+}
+
+/// The `const` declarations at the top level of `program`, exported or not.
+fn top_level_constants<'p, 'a>(
+    program: &'p Program<'a>,
+) -> impl Iterator<Item = &'p VariableDeclaration<'a>> {
+    program.body.iter().filter_map(|statement| {
+        let declaration = match statement {
+            Statement::VariableDeclaration(declaration) => declaration,
+            Statement::ExportNamedDeclaration(export) => match &export.declaration {
+                Some(Declaration::VariableDeclaration(declaration)) => declaration,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        (declaration.kind == VariableDeclarationKind::Const).then_some(&**declaration)
+    })
 }
 
 /// What `unit` says of its imports and exports, unless it cannot be read.
@@ -359,7 +806,7 @@ mod tests {
     use super::*;
     use crate::grammar::Grammar;
     use crate::limits::tests::generous;
-    use crate::test_support::{admit, profile};
+    use crate::test_support::{admit, nodes_profile, profile};
 
     const SHARED: &str = "import { intent } from 'fixture-authoring'\n\
                           export function label() { return intent('Hi') }\n\
@@ -374,13 +821,28 @@ mod tests {
         specifier.strip_prefix("./").map(str::to_owned)
     }
 
-    fn traced(units: &[(&str, &str)]) -> BTreeMap<String, BTreeMap<String, Traced>> {
+    fn linked_under(
+        profile: &JsAuthoringProfile,
+        units: &[(&str, &str)],
+    ) -> BTreeMap<String, Linked> {
         let supplied: Vec<(&str, Grammar, &[u8])> = units
             .iter()
             .map(|(unit, text)| (*unit, Grammar::JsModule, text.as_bytes()))
             .collect();
         let admitted = admit(&supplied);
-        imported_traces(&profile(), &admitted, &generous(), &by_name).unwrap()
+        linked(profile, &admitted, &generous(), &by_name).unwrap()
+    }
+
+    fn linked_units(units: &[(&str, &str)]) -> BTreeMap<String, Linked> {
+        linked_under(&profile(), units)
+    }
+
+    fn traced(units: &[(&str, &str)]) -> BTreeMap<String, BTreeMap<String, Traced>> {
+        linked_units(units)
+            .into_iter()
+            .filter(|(_, linked)| !linked.traces.is_empty())
+            .map(|(unit, linked)| (unit, linked.traces))
+            .collect()
     }
 
     #[test]
@@ -463,6 +925,111 @@ mod tests {
             ),
         ]);
         assert!(found.is_empty());
+    }
+
+    const MESSAGES: &str = "import { mf2 } from 'fixture-authoring'\n\
+                            export const greeting = mf2`Hello {$name}!`\n\
+                            const farewell = (mf2`Bye`)\n\
+                            export { farewell as bye }\n\
+                            export default farewell\n\
+                            export const plain = 1\n\
+                            export const hello = greeting\n";
+
+    /// The unit and range of an occurrence.
+    fn place(occurrence: &Occurrence) -> (&str, u64, u64) {
+        let range = occurrence.range();
+        (
+            occurrence.source().unit().as_str(),
+            range.start(),
+            range.end(),
+        )
+    }
+
+    /// The range of `needle` in `text`.
+    fn span(text: &str, needle: &str) -> (u64, u64) {
+        let start = text.find(needle).unwrap() as u64;
+        (start, start + needle.len() as u64)
+    }
+
+    #[test]
+    fn a_declaration_is_passed_on_as_the_occurrence_of_its_tag() {
+        let found = linked_units(&[
+            ("messages", MESSAGES),
+            (
+                "app",
+                "import welcome, { greeting, bye, plain, hello } from './messages'\n",
+            ),
+        ]);
+        let declarations = &found["app"].declarations;
+        let at = |name: &str| place(&declarations[name]);
+        let (start, end) = span(MESSAGES, "mf2`Hello {$name}!`");
+        assert_eq!(at("greeting"), ("messages", start, end));
+        let (start, end) = span(MESSAGES, "mf2`Bye`");
+        assert_eq!(at("bye"), ("messages", start, end));
+        assert_eq!(at("welcome"), ("messages", start, end));
+        // A value, and a binding that only renames a declaration, are not
+        // declarations.
+        let names: Vec<&String> = declarations.keys().collect();
+        assert_eq!(names, ["bye", "greeting", "welcome"]);
+        assert_eq!(
+            declarations["greeting"].role(),
+            OccurrenceRole::Mf2Declaration
+        );
+    }
+
+    #[test]
+    fn a_declaration_passed_on_through_another_unit_is_its_declaring_units() {
+        let found = linked_units(&[
+            ("messages", MESSAGES),
+            (
+                "index",
+                "import { bye } from './messages'\n\
+                 export { bye as farewell }\n\
+                 export { greeting as hi } from './messages'\n\
+                 export * from './messages'\n",
+            ),
+            ("app", "import { farewell, hi, greeting } from './index'\n"),
+        ]);
+        let declarations = &found["app"].declarations;
+        let (start, end) = span(MESSAGES, "mf2`Bye`");
+        assert_eq!(place(&declarations["farewell"]), ("messages", start, end));
+        let (start, end) = span(MESSAGES, "mf2`Hello {$name}!`");
+        assert_eq!(place(&declarations["hi"]), ("messages", start, end));
+        assert_eq!(place(&declarations["greeting"]), ("messages", start, end));
+    }
+
+    #[test]
+    fn an_object_a_unit_exports_is_passed_on_with_its_names() {
+        const ELEMENTS: &str = "export const elements = { link: () => a(), strong: () => b() }\n\
+                                const base = { em: () => c() }\n\
+                                export const renamed = base\n\
+                                export const spread = { ...more }\n\
+                                export const plain = 1\n\
+                                export function make() { return { link: () => a() } }\n";
+        let found = linked_units(&[
+            ("elements", ELEMENTS),
+            (
+                "app",
+                "import { elements, renamed, spread, plain, make } from './elements'\n",
+            ),
+        ]);
+        let mappings = &found["app"].mappings;
+        let names: Vec<&String> = mappings.keys().collect();
+        assert_eq!(names, ["elements", "renamed", "spread"]);
+        let elements = &mappings["elements"];
+        assert_eq!(elements.unit, "elements");
+        let (start, end) = span(ELEMENTS, "{ link: () => a(), strong: () => b() }");
+        assert_eq!(elements.object, (start as u32, end as u32));
+        assert_eq!(
+            elements.names.as_deref(),
+            Some(["link".to_owned(), "strong".to_owned()].as_slice())
+        );
+        // A renaming holds the object it renames.
+        let (start, end) = span(ELEMENTS, "{ em: () => c() }");
+        assert_eq!(mappings["renamed"].object, (start as u32, end as u32));
+        // An object that cannot be read as a mapping is passed on without
+        // names, for its use to report.
+        assert_eq!(mappings["spread"].names, None);
     }
 
     #[test]
@@ -556,6 +1123,225 @@ mod tests {
         // the name `export *` passes on unshadowed is traced.
         let names: Vec<&String> = found["app"].keys().collect();
         assert_eq!(names, ["loud"]);
+    }
+
+    #[test]
+    fn only_a_const_bound_to_an_mf2_tag_is_passed_on_as_a_declaration() {
+        let found = linked_units(&[
+            (
+                "messages",
+                "import { intent, mf2 } from 'fixture-authoring'\n\
+                 export const odd = intent`Hi`\n\
+                 export let changing = mf2`Hi`\n\
+                 export var old = mf2`Old`\n",
+            ),
+            ("app", "import { odd, changing, old } from './messages'\n"),
+        ]);
+        assert!(!found.contains_key("app"), "{found:?}");
+    }
+
+    #[test]
+    fn only_a_direct_intent_nodes_call_takes_an_object_as_its_mapping() {
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", "export const elements = { link: () => a() }\n"),
+                (
+                    "help",
+                    "import { intent } from 'fixture-authoring'\n\
+                     import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { elements } from './elements'\n\
+                     intentNodes?.(help, elements)\n\
+                     intent(help, elements)\n",
+                ),
+            ],
+        );
+        assert!(!found["help"].mappings["elements"].used);
+        assert!(!found.contains_key("elements"), "{found:?}");
+    }
+
+    #[test]
+    fn a_mapping_is_named_through_parentheses() {
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", "export const elements = { link: () => a() }\n"),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { elements } from './elements'\n\
+                     intentNodes(help, (elements))\n",
+                ),
+            ],
+        );
+        assert!(found["help"].mappings["elements"].used);
+    }
+
+    /// A unit that declares one `mf2` message, `text`, as `name`.
+    fn declaring(name: &str, text: &str) -> String {
+        format!("import {{ mf2 }} from 'fixture-authoring'\nexport const {name} = mf2`{text}`\n")
+    }
+
+    #[test]
+    fn export_all_that_passes_on_two_declarations_by_one_name_passes_on_neither() {
+        let (x, y) = (declaring("msg", "X"), declaring("msg", "Y"));
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", &y),
+            ("index", "export * from './x'\nexport * from './y'\n"),
+            (
+                "app",
+                "import { msg } from './index'\nimport { msg as fromX } from './x'\n",
+            ),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["fromX"]);
+    }
+
+    #[test]
+    fn export_all_that_reaches_one_declaration_two_ways_passes_it_on() {
+        let x = declaring("msg", "X");
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", "export * from './x'\n"),
+            ("index", "export * from './x'\nexport * from './y'\n"),
+            ("app", "import { msg } from './index'\n"),
+        ]);
+        let (start, end) = span(&x, "mf2`X`");
+        assert_eq!(place(&found["app"].declarations["msg"]), ("x", start, end));
+    }
+
+    #[test]
+    fn export_all_that_reaches_one_declaration_by_two_names_passes_it_on() {
+        // `x` exports its declaration as `msg` and as `other`; `index`
+        // reaches it through each.
+        let x = format!("{}export {{ msg as other }}\n", declaring("msg", "X"));
+        let found = linked_units(&[
+            ("x", &x),
+            ("y", "export { other as msg } from './x'\n"),
+            ("z", "export * from './x'\n"),
+            ("index", "export * from './y'\nexport * from './z'\n"),
+            ("app", "import { msg } from './index'\n"),
+        ]);
+        let (start, end) = span(&x, "mf2`X`");
+        assert_eq!(place(&found["app"].declarations["msg"]), ("x", start, end));
+    }
+
+    #[test]
+    fn export_all_passes_on_no_default_to_trace_through() {
+        let found = traced(&[
+            ("shared", SHARED),
+            ("index", "export * from './shared'\n"),
+            (
+                "app",
+                "import show from './index'\nexport function shout() { return show() }\n",
+            ),
+            ("other", "import { shout } from './app'\n"),
+        ]);
+        assert!(!found.contains_key("other"), "{found:?}");
+    }
+
+    #[test]
+    fn export_all_passes_on_no_default_declaration() {
+        let found = linked_units(&[
+            ("messages", MESSAGES),
+            ("index", "export * from './messages'\n"),
+            ("app", "import welcome, { greeting } from './index'\n"),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["greeting"]);
+    }
+
+    #[test]
+    fn units_whose_export_all_forms_a_cycle_over_one_name_settle() {
+        // Each of a, b, and c passes on the next with `export *`, and a unit
+        // that declares `msg` of its own, so `msg` is ambiguous in each.
+        let (d, e, f) = (
+            declaring("msg", "D"),
+            declaring("msg", "E"),
+            declaring("msg", "F"),
+        );
+        let found = linked_units(&[
+            (
+                "a",
+                "export * from './b'\nexport * from './d'\nexport const ok = 1\n",
+            ),
+            ("b", "export * from './c'\nexport * from './e'\n"),
+            ("c", "export * from './a'\nexport * from './f'\n"),
+            ("d", &d),
+            ("e", &e),
+            ("f", &f),
+            (
+                "app",
+                "import { ok, msg } from './a'\nimport { msg as own } from './d'\n",
+            ),
+        ]);
+        let names: Vec<&String> = found["app"].declarations.keys().collect();
+        assert_eq!(names, ["own"]);
+    }
+
+    #[test]
+    fn a_const_that_renames_an_imported_object_passes_it_on() {
+        const ELEMENTS: &str = "export const elements = { link: () => a() }\n";
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", ELEMENTS),
+                (
+                    "middle",
+                    "import { elements } from './elements'\n\
+                     export const alias = elements\n\
+                     export const again = alias\n",
+                ),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                     import { alias, again } from './middle'\n\
+                     intentNodes(help, alias)\n",
+                ),
+            ],
+        );
+        let (start, end) = span(ELEMENTS, "{ link: () => a() }");
+        for name in ["alias", "again"] {
+            let mapping = &found["help"].mappings[name];
+            assert_eq!(mapping.unit, "elements");
+            assert_eq!(mapping.object, (start as u32, end as u32));
+            assert!(mapping.used);
+        }
+        assert_eq!(
+            found["elements"].used_objects,
+            BTreeSet::from([(start as u32, end as u32)])
+        );
+    }
+
+    #[test]
+    fn each_unit_learns_which_shared_objects_an_assembling_use_takes() {
+        const ELEMENTS: &str = "export const elements = { link: () => a() }\n\
+                                export const unused = { em: () => b() }\n";
+        let found = linked_under(
+            &nodes_profile(),
+            &[
+                ("elements", ELEMENTS),
+                (
+                    "help",
+                    "import { intentNodes } from 'fixture-authoring/dom'\n\
+                 import { elements, unused } from './elements'\n\
+                 const shared = elements\n\
+                 intentNodes(help, shared)\n",
+                ),
+                ("other", "import { elements } from './elements'\n"),
+            ],
+        );
+        let (start, end) = span(ELEMENTS, "{ link: () => a() }");
+        assert_eq!(
+            found["elements"].used_objects,
+            BTreeSet::from([(start as u32, end as u32)])
+        );
+        assert!(found["help"].mappings["elements"].used);
+        assert!(!found["help"].mappings["unused"].used);
+        // A unit that only imports the object learns that another uses it.
+        assert!(found["other"].mappings["elements"].used);
+        assert!(found["help"].used_objects.is_empty());
     }
 
     #[test]

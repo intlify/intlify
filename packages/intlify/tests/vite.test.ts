@@ -229,8 +229,20 @@ describe('resolveId', () => {
       resolve(root, 'src/inbox.ts')
     )
     await expect(result).rejects.toThrow(
-      '"@/inbox" names the source unit src/inbox.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "../inbox.ts"'
+      'src/pages/app.ts imports the source unit src/inbox.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "../inbox.ts"'
     )
+  })
+
+  test('names the importing unit, not the path an alias makes, which is what Vite hands the hook', async () => {
+    const { result } = resolving(
+      resolve(root, 'src/inbox'),
+      resolve(root, 'src/page.ts'),
+      resolve(root, 'src/inbox.ts')
+    )
+    await expect(result).rejects.toMatchObject({
+      message:
+        'src/page.ts imports the source unit src/inbox.ts through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as "./inbox.ts"'
+    })
   })
 
   test("suggests the relative path from the importer's own directory", async () => {

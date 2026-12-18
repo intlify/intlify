@@ -117,8 +117,9 @@ pub(super) enum Value {
     Conditional(Vec<Branch>),
     /// An `mf2` tag, which declares a message rather than being one to show.
     Descriptor(Span),
-    /// Anything else.
-    Dynamic(Span),
+    /// Anything else: where it is written, and where the expression is
+    /// written inside its transparent wrappers, such as parentheses or `as`.
+    Dynamic { span: Span, inner: Span },
 }
 
 /// One write to a sink of a receiver with a known DOM origin.
@@ -367,20 +368,26 @@ impl Surveyor<'_> {
                     span: literal.span(),
                     cooked,
                 },
-                None => Value::Dynamic(literal.span()),
+                None => Value::Dynamic {
+                    span: literal.span(),
+                    inner: literal.span(),
+                },
             };
         }
         if let Expression::ConditionalExpression(_) = transparent(expression) {
             let mut branches = Vec::new();
             return match self.branches(expression, &mut branches) {
                 Ok(()) => Value::Conditional(branches),
-                Err(span) => Value::Dynamic(span),
+                Err(span) => Value::Dynamic { span, inner: span },
             };
         }
         if self.is_descriptor(expression) {
             Value::Descriptor(expression.span())
         } else {
-            Value::Dynamic(expression.span())
+            Value::Dynamic {
+                span: expression.span(),
+                inner: transparent(expression).span(),
+            }
         }
     }
 
@@ -893,7 +900,7 @@ mod tests {
                         Value::Literal { .. } => "unsupported",
                         Value::Conditional(_) => "conditional",
                         Value::Descriptor(_) => "descriptor",
-                        Value::Dynamic(_) => "dynamic",
+                        Value::Dynamic { .. } => "dynamic",
                     };
                     (receiver, value, candidate.compound)
                 })

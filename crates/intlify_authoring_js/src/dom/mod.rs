@@ -54,7 +54,7 @@ use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
-use crate::producer::candidate::{Declared, Source, Used};
+use crate::producer::candidate::{Declared, Source, Target, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::profile::TEXT_CONTENT_USAGE;
@@ -79,6 +79,9 @@ pub(crate) struct Known<'k> {
     /// Its imported names that another unit says are traced to explicit
     /// authoring, by local name.
     pub(crate) imported: &'k BTreeMap<String, Traced>,
+    /// Where it reads a declaration as a value, which is reported there
+    /// already.
+    pub(crate) declaration_reads: &'k BTreeSet<(u32, u32)>,
 }
 
 /// Recognize the proven sinks of one accepted unit.
@@ -97,6 +100,7 @@ where
     let Known {
         intrinsics,
         imported,
+        declaration_reads,
     } = *known;
     let scoping = parsed.semantic.scoping();
     let root = scoping.root_scope_id();
@@ -143,7 +147,7 @@ where
     };
     for candidate in &survey.candidates {
         let evidence = evidence(&survey, candidate, &crowded, &verdicts);
-        classify(candidate, evidence, reporter, &mut found)?;
+        classify(candidate, evidence, declaration_reads, reporter, &mut found)?;
     }
     // A table a sink may read could be given any text by such a write.
     for written in traces.table_writes(parsed.program, scoping) {
@@ -202,6 +206,7 @@ fn evidence(
 fn classify(
     candidate: &Candidate,
     evidence: Evidence,
+    declaration_reads: &BTreeSet<(u32, u32)>,
     reporter: &mut Reporter,
     found: &mut Found,
 ) -> Result<(), ProducerFailure> {
@@ -244,12 +249,17 @@ fn classify(
             Ok(())
         }
         Value::Descriptor(span) => reporter.at(unsupported, detail::sink_descriptor(), *span),
-        Value::Dynamic(span) if candidate.usage == TEXT_CONTENT_USAGE => {
+        // A declaration gives no text of its own, which its read says,
+        // however it is wrapped.
+        Value::Dynamic { inner, .. } if declaration_reads.contains(&(inner.start, inner.end)) => {
+            Ok(())
+        }
+        Value::Dynamic { span, .. } if candidate.usage == TEXT_CONTENT_USAGE => {
             reporter.at(unsupported, detail::sink_value_dynamic(), *span)
         }
         // An attribute often shows data as it is, such as an `alt` text from
         // a record, so its value is left as written, with a warning.
-        Value::Dynamic(span) => {
+        Value::Dynamic { span, .. } => {
             reporter.warn(unsupported, detail::attribute_value_dynamic(), *span)
         }
     }
@@ -284,7 +294,7 @@ fn display(
     let used = reporter.occurrence(used, OccurrenceRole::Reference)?;
     found.uses.push(Used {
         occurrence: used,
-        declarations: vec![found.declarations.len() - 1],
+        declarations: vec![Target::Local(found.declarations.len() - 1)],
         shared: false,
         parameters: Vec::new(),
         elements: None,
@@ -303,7 +313,7 @@ fn displays(value: &Value) -> bool {
     match value {
         Value::Literal { cooked, .. } => shown(cooked),
         Value::Conditional(branches) => branches.iter().any(|branch| shown(&branch.cooked)),
-        Value::Descriptor(_) | Value::Dynamic(_) => false,
+        Value::Descriptor(_) | Value::Dynamic { .. } => false,
     }
 }
 
@@ -495,6 +505,7 @@ mod tests {
             &Known {
                 intrinsics: &intrinsics,
                 imported,
+                declaration_reads: &BTreeSet::new(),
             },
             limits,
             &mut reporter,
@@ -552,7 +563,7 @@ mod tests {
         let [used] = &found.uses[..] else {
             panic!("one use");
         };
-        assert_eq!(used.declarations, [0]);
+        assert_eq!(used.declarations, [Target::Local(0)]);
         assert!(!used.shared && used.parameters.is_empty());
         let range = used.occurrence.range();
         assert_eq!(
@@ -602,7 +613,7 @@ mod tests {
                 .iter()
                 .map(|used| used.declarations.clone())
                 .collect::<Vec<_>>(),
-            [vec![0], vec![1]]
+            [vec![Target::Local(0)], vec![Target::Local(1)]]
         );
     }
 
@@ -1171,7 +1182,10 @@ mod tests {
         let candidate = |receiver| Candidate {
             assignment: oxc_span::Span::new(1, 5),
             receiver,
-            value: Value::Dynamic(oxc_span::Span::new(4, 5)),
+            value: Value::Dynamic {
+                span: oxc_span::Span::new(4, 5),
+                inner: oxc_span::Span::new(4, 5),
+            },
             compound: false,
             usage: TEXT_CONTENT_USAGE,
         };

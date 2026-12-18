@@ -364,6 +364,12 @@ fn only_a_const_bound_to_the_tag_itself_names_a_declaration() {
     assert_eq!(
         diagnostics(&analysis),
         [
+            // Renaming the declaration reads it as a value.
+            expect(
+                unsupported,
+                detail::declaration_read(),
+                nth(&text, "greeting", 1)
+            ),
             expect(
                 unsupported,
                 detail::declaration_alias(),

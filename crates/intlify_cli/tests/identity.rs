@@ -24,7 +24,11 @@ fn identity(dir: &Path, command: &str) -> intlify_cli::CliRunResult {
 }
 
 fn edit(dir: &Path, from: &str, to: &str) {
-    let path = dir.join("src/app.ts");
+    edit_in(dir, "src/app.ts", from, to);
+}
+
+fn edit_in(dir: &Path, file: &str, from: &str, to: &str) {
+    let path = dir.join(file);
     let text = fs::read_to_string(&path).unwrap();
     assert_eq!(text.matches(from).count(), 1, "{from}");
     fs::write(path, text.replacen(from, to, 1)).unwrap();
@@ -32,7 +36,12 @@ fn edit(dir: &Path, from: &str, to: &str) {
 
 /// The line and column, from 1, at which `text` starts in `src/app.ts`.
 fn place(dir: &Path, text: &str) -> (usize, usize) {
-    let source = fs::read_to_string(dir.join("src/app.ts")).unwrap();
+    place_in(dir, "src/app.ts", text)
+}
+
+/// The line and column, from 1, at which `text` starts in `file`.
+fn place_in(dir: &Path, file: &str, text: &str) -> (usize, usize) {
+    let source = fs::read_to_string(dir.join(file)).unwrap();
     let before = &source[..source.find(text).unwrap()];
     let line = before.matches('\n').count() + 1;
     let column = before.len() - before.rfind('\n').map_or(0, |index| index + 1) + 1;
@@ -77,7 +86,12 @@ fn ids(registry: &Value, state: &str) -> BTreeSet<String> {
 
 /// The active entry whose declaration is `text` in the current `src/app.ts`.
 fn entry_for<'r>(dir: &Path, registry: &'r Value, text: &str) -> &'r Value {
-    let source = fs::read_to_string(dir.join("src/app.ts")).unwrap();
+    entry_in(dir, "src/app.ts", registry, text)
+}
+
+/// The active entry whose declaration is `text` in the current `file`.
+fn entry_in<'r>(dir: &Path, file: &str, registry: &'r Value, text: &str) -> &'r Value {
+    let source = fs::read_to_string(dir.join(file)).unwrap();
     let found: Vec<&Value> = registry["body"]["entries"]
         .as_array()
         .unwrap()
@@ -114,7 +128,8 @@ fn the_example_keeps_a_current_registry() {
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     assert_eq!(result.stdout, "The identity registry is up to date.\n");
     assert_eq!(kept(dir.path()), before);
-    // In app.ts the mf2 declaration and the two UI strings, in inbox.ts its
+    // In messages.ts the greeting's mf2 declaration, which app.ts and
+    // page.ts use, in app.ts its two UI strings, in inbox.ts its
     // two messages and the count's label, in status.ts the box's label and
     // the six texts its state may show, in search.ts its four attribute
     // texts, in members.ts the role's message and the seats, in billing.ts
@@ -128,26 +143,31 @@ fn the_example_keeps_a_current_registry() {
     );
 }
 
-/// The help sentences share one mapping at the top level of their unit. A
-/// name it no longer has stops the update and the build at each use, and a
-/// write of one of its properties stops them at the write.
+/// The help sentences share one mapping, which another unit exports. A name
+/// it no longer has stops the update and the build at each use, and a write
+/// of one of its properties through the import stops them at the write.
 #[test]
 fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
     let dir = example_project();
-    let path = dir.path().join("src/help.ts");
-    let source = fs::read_to_string(&path).unwrap();
+    let elements = dir.path().join("src/elements.ts");
+    let help = dir.path().join("src/help.ts");
+    let (mapping, source) = (
+        fs::read_to_string(&elements).unwrap(),
+        fs::read_to_string(&help).unwrap(),
+    );
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
-    let blocked = |text: &str| {
-        fs::write(&path, text).unwrap();
+    let blocked = |path: &Path, text: &str| {
+        fs::write(path, text).unwrap();
         let update = identity(dir.path(), "update");
         assert_eq!(update.exit_code, 1, "{}", update.stderr);
         let build = prepare(&config, &BTreeMap::new()).unwrap_err().to_string();
         (update.stderr, build)
     };
 
-    let strong = ",\n  strong: () => document.createElement('strong')\n";
-    assert_eq!(source.matches(strong).count(), 1);
-    let (update, build) = blocked(&source.replacen(strong, "\n", 1));
+    let strong = mapping.find(",\n  /**\n   * Create the emphasis.").unwrap();
+    let end = mapping[strong..].find("\n}").unwrap() + strong;
+    let missing = format!("{}{}", &mapping[..strong], &mapping[end..]);
+    let (update, build) = blocked(&elements, &missing);
     for text in [&update, &build] {
         assert!(
             text.contains("the sources have 2 blocking diagnostic(s):"),
@@ -163,6 +183,7 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
             );
         }
     }
+    fs::write(&elements, &mapping).unwrap();
 
     let render = "export function render(): void {\n";
     assert_eq!(source.matches(render).count(), 1);
@@ -171,14 +192,14 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
         &format!("elements.link = () => document.createElement('b')\n\n{render}"),
         1,
     );
-    let (update, build) = blocked(&written);
+    let (update, build) = blocked(&help, &written);
     for text in [&update, &build] {
         assert!(
             text.contains("the sources have 1 blocking diagnostic(s):"),
             "{text}"
         );
         assert!(
-            text.contains("  elements.link\n    elements-written"),
+            text.contains("src/help.ts") && text.contains("  elements.link\n    elements-written"),
             "{text}"
         );
     }
@@ -490,8 +511,12 @@ fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
 
 /// The ID of the active entry declared by `text`, before any edit.
 fn id_of(dir: &Path, text: &str) -> String {
+    id_in(dir, "src/app.ts", text)
+}
+
+fn id_in(dir: &Path, file: &str, text: &str) -> String {
     let registry = artifact(dir, "registry.json");
-    entry_for(dir, &registry, text)["intentId"]["value"]
+    entry_in(dir, file, &registry, text)["intentId"]["value"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -612,15 +637,24 @@ fn a_restore_gives_a_retired_id_back() {
 /// the greeting. Save is wrapped in `intent()`, and the greeting's last
 /// character is rewritten together with a semicolon after it, across its end.
 fn two_stopped_edits(dir: &Path) -> [(String, String); 2] {
+    const MESSAGES: &str = "src/messages.ts";
     let save = id_of(dir, "'Save'");
-    let greeting = id_of(dir, "mf2`Hello {$name}!`");
+    let greeting = id_in(dir, MESSAGES, "mf2`Hello {$name}!`");
     edit(dir, "'Save'\n", "intent('Save')\n");
-    edit(dir, "mf2`Hello {$name}!`\n", "mf2`Hello {$name}.`;\n");
-    let at = |text: &str| {
-        let (line, column) = place(dir, text);
-        format!("src/app.ts:{line}:{column}")
+    edit_in(
+        dir,
+        MESSAGES,
+        "mf2`Hello {$name}!`\n",
+        "mf2`Hello {$name}.`;\n",
+    );
+    let at = |file: &str, text: &str| {
+        let (line, column) = place_in(dir, file, text);
+        format!("{file}:{line}:{column}")
     };
-    [(save, at("'Save'")), (greeting, at("mf2`Hello"))]
+    [
+        (save, at("src/app.ts", "'Save'")),
+        (greeting, at(MESSAGES, "mf2`Hello")),
+    ]
 }
 
 #[test]

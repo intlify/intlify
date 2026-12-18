@@ -11,27 +11,68 @@
 //! declaration may be written anywhere in the unit. A use whose declaration
 //! could not be established is not a fact either; the declaration's own
 //! diagnostics say why, so the use adds none.
+//!
+//! A use of a declaration another unit exports is settled the same way, but
+//! only once every unit of the scope is read, since that unit's facts are
+//! not known while this one is: the unit hands it back unsettled, with the
+//! way its own uses showed each declaration, for the scope to settle.
 
 use std::collections::BTreeMap;
 
 use intlify_authoring::{
     compare_elements, compare_parameters, detail, markup_names,
     resolve_declarations_with_cancellation, AuthoringContext, DeclarationFacts, DeclarationInput,
-    DeclarationMetadata, Diagnostic, DiagnosticOrigin, Exclusion, MessageInput, Outcome,
-    ReasonFamily, ReferenceFacts, ReferenceOutput, Severity, Stage,
+    DeclarationMetadata, Diagnostic, DiagnosticOrigin, Exclusion, MessageInput, Occurrence,
+    Outcome, ParameterBinding, ReasonFamily, ReferenceFacts, ReferenceOutput, Severity, Stage,
 };
 
 use super::annotation::Annotation;
-use super::candidate::{Declared, Recognized, Source, Used};
+use super::candidate::{Declared, Recognized, Source, Target};
 use super::failure::ProducerFailure;
-use super::record::UnitFacts;
+use super::record::{UnitFacts, UnitRecord};
 use super::report::Reporter;
 use crate::limits::JsAuthoringLimits;
 
-/// Hand the declarations to the shared crate and settle every use.
-///
-/// Returns the established facts and whether the shared crate blocked any
-/// declaration.
+/// How the uses that settled showed one declaration: as text, assembled into
+/// DOM nodes, or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Shown {
+    pub(crate) text: bool,
+    pub(crate) parts: bool,
+}
+
+/// How the uses that settled showed each declaration, by its occurrence.
+pub(crate) type Outputs = BTreeMap<Occurrence, Shown>;
+
+/// A use to settle against the declarations it may use, named by their
+/// occurrences.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Settling {
+    pub(crate) occurrence: Occurrence,
+    pub(crate) targets: Vec<Occurrence>,
+    /// Whether the declarations are shared, so the use site's parameters are
+    /// compared on their own rather than as the declaration's.
+    pub(crate) shared: bool,
+    pub(crate) parameters: Vec<ParameterBinding>,
+    /// The names of the mapping a use that assembles gives, or `None` for a
+    /// use that formats to text.
+    pub(crate) elements: Option<Vec<String>>,
+}
+
+/// What handing one unit over established.
+#[derive(Debug, Default)]
+pub(crate) struct HandedOver {
+    pub(crate) facts: UnitFacts,
+    /// Whether the shared crate blocked any declaration.
+    pub(crate) blocked: bool,
+    /// The uses of a declaration another unit exports, still to settle.
+    pub(crate) deferred: Vec<Settling>,
+    /// How the uses that settled showed each declaration.
+    pub(crate) outputs: Outputs,
+}
+
+/// Hand the declarations to the shared crate and settle every use that
+/// names only declarations of the unit.
 pub(crate) fn hand_over<C>(
     context: &dyn AuthoringContext,
     recognized: Recognized,
@@ -39,7 +80,7 @@ pub(crate) fn hand_over<C>(
     shared: &mut intlify_authoring::AnalysisWorkspace,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<(UnitFacts, bool), ProducerFailure>
+) -> Result<HandedOver, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -47,7 +88,7 @@ where
         && recognized.uses.is_empty()
         && recognized.exclusions.is_empty()
     {
-        return Ok((UnitFacts::default(), false));
+        return Ok(HandedOver::default());
     }
     let inputs = declaration_inputs(&recognized.declarations);
     let result = resolve_declarations_with_cancellation(
@@ -64,21 +105,63 @@ where
     // The established facts, found by declaration. Facts come back in
     // canonical order, which is what makes the search valid.
     let established = result.inspection_facts();
+    let facts_of = |occurrence: &Occurrence| established_facts(established, occurrence);
     let declarations = &recognized.declarations;
-    let facts_of = |index: usize| -> Option<&DeclarationFacts> {
-        let occurrence = &declarations[index].occurrence;
-        established
-            .binary_search_by(|facts| facts.occurrence().canonical_cmp(occurrence))
-            .ok()
-            .map(|found| &established[found])
-            .filter(|facts| facts.occurrence() == occurrence)
-    };
-    let references = settle_uses(recognized.uses, facts_of, reporter, cancelled)?;
+    let mut local = Vec::new();
+    let mut deferred = Vec::new();
+    for used in recognized.uses {
+        let imported = used
+            .declarations
+            .iter()
+            .any(|target| matches!(target, Target::Imported(_)));
+        // A declaration the use reaches both in the unit and through an
+        // import of it, as a cycle of re-exports allows, is one target.
+        let mut targets: Vec<Occurrence> = Vec::new();
+        for target in used.declarations {
+            let occurrence = match target {
+                Target::Local(index) => declarations[index].occurrence.clone(),
+                Target::Imported(occurrence) => occurrence,
+            };
+            if !targets.contains(&occurrence) {
+                targets.push(occurrence);
+            }
+        }
+        let settling = Settling {
+            occurrence: used.occurrence,
+            targets,
+            shared: used.shared,
+            parameters: used.parameters,
+            elements: used.elements,
+        };
+        if imported {
+            deferred.push(settling);
+        } else {
+            local.push(settling);
+        }
+    }
+    // Markup is warned of once every use of the declaration is known,
+    // which a use of another unit may assemble.
+    let (references, outputs) = settle_uses(local, facts_of, reporter, cancelled)?;
 
-    Ok((
-        unit_facts(established, references, recognized.exclusions),
-        result.outcome() == Outcome::Blocked,
-    ))
+    Ok(HandedOver {
+        facts: unit_facts(established, references, recognized.exclusions),
+        blocked: result.outcome() == Outcome::Blocked,
+        deferred,
+        outputs,
+    })
+}
+
+/// The facts `established` holds for the declaration at `occurrence`, if
+/// it was established. `established` is in canonical order.
+pub(crate) fn established_facts<'f>(
+    established: &'f [DeclarationFacts],
+    occurrence: &Occurrence,
+) -> Option<&'f DeclarationFacts> {
+    established
+        .binary_search_by(|facts| facts.occurrence().canonical_cmp(occurrence))
+        .ok()
+        .map(|found| &established[found])
+        .filter(|facts| facts.occurrence() == occurrence)
 }
 
 /// The input the shared crate resolves for each declaration whose annotation
@@ -119,33 +202,29 @@ fn declaration_inputs(declarations: &[Declared]) -> Vec<DeclarationInput<'_>> {
 }
 
 /// The reference facts of the uses whose declarations were all established,
-/// in canonical order. A use of shared declarations is kept only when its
-/// own parameters match every one of them, and a use that assembles DOM
-/// nodes only when its mapping names every markup of each of them, whose
-/// open and close markup nest. A declaration with markup that a use formats
-/// to text and no use assembles is reported as a warning at the
-/// declaration, since its markup is never shown.
-fn settle_uses<'f, C>(
-    uses: Vec<Used>,
-    facts_of: impl Fn(usize) -> Option<&'f DeclarationFacts>,
+/// in canonical order, and how they showed each declaration. A use of
+/// shared declarations is kept only when its own parameters match every one
+/// of them, and a use that assembles DOM nodes only when its mapping names
+/// every markup of each of them, whose open and close markup nest.
+pub(crate) fn settle_uses<'f, C>(
+    uses: Vec<Settling>,
+    facts_of: impl Fn(&Occurrence) -> Option<&'f DeclarationFacts>,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<Vec<ReferenceFacts>, ProducerFailure>
+) -> Result<(Vec<ReferenceFacts>, Outputs), ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
     let mut references = Vec::new();
-    // Whether some use formats each declaration to text, and whether some
-    // use assembles it, by its index.
-    let mut outputs: BTreeMap<usize, (bool, bool)> = BTreeMap::new();
+    let mut outputs = Outputs::new();
     for used in uses {
         if cancelled() {
             return Err(ProducerFailure::Cancelled);
         }
         let Some(targets) = used
-            .declarations
+            .targets
             .iter()
-            .map(|declaration| facts_of(*declaration))
+            .map(&facts_of)
             .collect::<Option<Vec<_>>>()
         else {
             continue;
@@ -183,12 +262,12 @@ where
         if !matched {
             continue;
         }
-        for declaration in &used.declarations {
-            let output = outputs.entry(*declaration).or_default();
+        for target in &used.targets {
+            let shown = outputs.entry(target.clone()).or_default();
             if used.elements.is_some() {
-                output.1 = true;
+                shown.parts = true;
             } else {
-                output.0 = true;
+                shown.text = true;
             }
         }
         let output = if used.elements.is_some() {
@@ -208,27 +287,66 @@ where
             .with_output(output),
         );
     }
-    for (declaration, (text, parts)) in outputs {
-        let Some(facts) = facts_of(declaration) else {
-            continue;
-        };
-        if text && !parts && !markup_names(&facts.projection().message).is_empty() {
-            reporter.push(
-                Diagnostic::new(
-                    Stage::ContextResolution,
-                    DiagnosticOrigin::Authoring(ReasonFamily::AuthoringFormUnsupported),
-                    Severity::Warning,
-                    facts.occurrence().clone(),
-                )
-                .with_detail(detail::markup_not_assembled()),
-            )?;
-        }
-    }
     references.sort_by(|left, right| left.occurrence().canonical_cmp(right.occurrence()));
-    Ok(references)
+    Ok((references, outputs))
 }
 
-/// A unit's facts, each list in canonical order.
+/// Warn, in `record`, at each of its declarations with markup that a use
+/// shows as text and none assembles, since its markup is never shown: the
+/// uses of its own unit show each as `own` says, and those of other units
+/// as `across` says. The warnings count against the unit's `budget` of
+/// diagnostics.
+pub(crate) fn warn_unassembled(
+    record: &mut UnitRecord,
+    own: &Outputs,
+    across: &Outputs,
+    budget: u64,
+) -> Result<(), ProducerFailure> {
+    let warnings: Vec<Diagnostic> = record
+        .facts
+        .declarations()
+        .iter()
+        .filter_map(|facts| {
+            let occurrence = facts.occurrence();
+            let own = own.get(occurrence).copied().unwrap_or_default();
+            let other = across.get(occurrence).copied().unwrap_or_default();
+            let shown = Shown {
+                text: own.text || other.text,
+                parts: own.parts || other.parts,
+            };
+            unassembled(shown, facts).then(|| unassembled_warning(occurrence))
+        })
+        .collect();
+    if warnings.is_empty() {
+        return Ok(());
+    }
+    let diagnostics = std::mem::take(&mut record.diagnostics).into_vec();
+    let mut reporter = Reporter::resume(record.source.clone(), budget, diagnostics);
+    for warning in warnings {
+        reporter.push(warning)?;
+    }
+    record.diagnostics = reporter.into_diagnostics();
+    Ok(())
+}
+
+/// Whether a declaration shown as `shown` has markup that no use assembles
+/// although a use shows it as text.
+pub(crate) fn unassembled(shown: Shown, facts: &DeclarationFacts) -> bool {
+    shown.text && !shown.parts && !markup_names(&facts.projection().message).is_empty()
+}
+
+/// The warning that the markup of the declaration at `occurrence` is never
+/// shown.
+pub(crate) fn unassembled_warning(occurrence: &Occurrence) -> Diagnostic {
+    Diagnostic::new(
+        Stage::ContextResolution,
+        DiagnosticOrigin::Authoring(ReasonFamily::AuthoringFormUnsupported),
+        Severity::Warning,
+        occurrence.clone(),
+    )
+    .with_detail(detail::markup_not_assembled())
+}
+
 fn unit_facts(
     established: &[DeclarationFacts],
     references: Vec<ReferenceFacts>,
@@ -297,7 +415,8 @@ mod tests {
             &mut AnalysisWorkspace::new(),
             &mut reporter,
             &|| false,
-        );
+        )
+        .map(|handed| (handed.facts, handed.blocked));
         (result, reporter.into_diagnostics().len())
     }
 

@@ -68,6 +68,7 @@ fn links(entries: &[(&str, &[&str])]) -> Links {
                 )
             })
             .collect::<BTreeMap<_, _>>(),
+        declarations: BTreeMap::new(),
     }
 }
 
@@ -292,5 +293,47 @@ console.log(JSON.stringify({{ shown: instance.show(), order: instance.noted() }}
     assert_eq!(
         run(&modules, &script),
         json!({ "shown": ["en:10:0", "en:11:1"], "order": [1, 2] })
+    );
+}
+
+#[test]
+fn a_declaration_of_another_unit_is_the_instances_handle_of_it() {
+    let messages = "import { mf2 } from 'intlify'\n\
+                    globalThis.read = (globalThis.read ?? 0) + 1\n\
+                    export const greeting = mf2`Hello {$name}!`\n";
+    let messages_sites = sites(messages, &["mf2`Hello {$name}!`"], &[], &[]);
+    let page = "import { intent } from 'intlify'\n\
+                import { greeting } from './messages.mjs'\n\
+                export function show(name) { return intent(greeting, { name }) }\n";
+    let call = page.find("intent(greeting, { name })").unwrap();
+    let page_sites = [Site::DeclarationUse {
+        call: call..call + "intent(greeting, { name })".len(),
+        use_index: 5,
+        assembles: false,
+    }];
+    let mut page_links = links(&[("./messages.mjs", &["greeting"])]);
+    page_links.declarations = BTreeMap::from([("greeting".to_owned(), 0)]);
+    let modules = [
+        (
+            "messages",
+            lowered(messages, &messages_sites, &Links::default()),
+        ),
+        ("page", lowered(page, &page_sites, &page_links)),
+    ];
+    let script = format!(
+        "{HARNESS}
+import * as page from './page.mjs'
+const shown = [localizer('en').instantiate(page).show('Ada'), localizer('ja').instantiate(page).show('Ada')]
+console.log(JSON.stringify({{ shown, read: globalThis.read }}))
+"
+    );
+    // The importing unit formats with the handle its own Localizer gives,
+    // and the declaring unit still runs, once.
+    assert_eq!(
+        run(&modules, &script),
+        json!({
+            "shown": ["en:0:5:{\"name\":\"Ada\"}", "ja:0:5:{\"name\":\"Ada\"}"],
+            "read": 1
+        })
     );
 }

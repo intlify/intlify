@@ -3,6 +3,8 @@
  * @author kazuya kawaguchi (a.k.a. kazupon)
  */
 
+import { intent } from 'intlify'
+
 import { render as renderActivity } from './activity'
 import { render as renderApp } from './app'
 import { render as renderBilling } from './billing'
@@ -10,10 +12,14 @@ import { render as renderFooter } from './footer'
 import { render as renderHelp } from './help'
 import { render as renderInbox } from './inbox'
 import { render as renderMembers } from './members'
+import { greeting } from './messages'
 import { render as renderSearch } from './search'
 import { render as renderStatus } from './status'
 
 import type { Amount, DateTime } from 'intlify'
+
+/** Who is signed in. */
+const USER = 'Ada'
 
 /** What the page's controls and data give it to show. */
 export interface View {
@@ -48,11 +54,15 @@ export default class Page {
    * @param view - What the page shows.
    */
   show(view: View): void {
-    renderApp('Ada')
+    renderApp(USER)
+    // The page greets the user a second time, with the declaration the
+    // header's greeting shares.
+    const second = document.querySelector('#second')!
+    second.textContent = intent(greeting, { name: USER })
     renderInbox(view.messages, 12.3)
     renderStatus(view.pending, view.detail)
     renderSearch()
-    renderMembers('Ada', view.role, view.seats)
+    renderMembers(USER, view.role, view.seats)
     renderBilling(view.price, 0.15, view.viewers)
     renderActivity(view.updated, view.due)
     renderHelp()

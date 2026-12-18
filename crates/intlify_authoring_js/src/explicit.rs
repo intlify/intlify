@@ -24,7 +24,8 @@
 //! | an `mf2` tagged template | an `mf2-declaration` used here |
 //! | a `const` binding initialized with an `mf2` tag | a use of that shared declaration |
 //! | an alias of such a binding | unsupported (`declaration-alias`) |
-//! | an imported binding | unsupported (`module-reference`) |
+//! | a binding imported from a unit that exports a declaration by that name | a use of that declaration |
+//! | another imported binding | unsupported (`module-reference`) |
 //! | a conditional each alternative of which is such a binding, or such a conditional | a use of every alternative |
 //! | another conditional, or a logical expression | unsupported (`conditional-selection`) |
 //! | `noIntent(...)` | unsupported (`explicit-forms-nested`) |
@@ -32,15 +33,23 @@
 //! | anything else | dynamic (`message-dynamic`) |
 //!
 //! A use names a shared declaration only through the `const` binding whose
-//! initializer is the tag itself. Nothing is inferred about which message a
-//! value might hold at run time.
+//! initializer is the tag itself, or through an import of that binding from
+//! the unit that declares it, which the caller resolves and hands over.
+//! Nothing is inferred about which message a value might hold at run time.
+//!
+//! Such a binding is read only as the message of `intent()` or
+//! `intentNodes()` and in an export. Any other read of its value, such as
+//! handing it to a function, writing it to an element, or renaming it, is
+//! reported where it is read (`declaration-read`): a declaration gives no
+//! text of its own. A read in a type position uses no value.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{Exclusion, Occurrence, OccurrenceRole, ParameterBinding, ReasonFamily};
 use oxc_ast::ast::{
     Argument, BindingPattern, CallExpression, Expression, IdentifierReference, ImportExpression,
-    Program, TaggedTemplateExpression, VariableDeclarationKind, VariableDeclarator,
+    ModuleExportName, Program, Statement, TaggedTemplateExpression, VariableDeclarationKind,
+    VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
@@ -51,11 +60,12 @@ use crate::binding::{self, Bindings, Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, cook_template, settle, Cooked};
 use crate::detail;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::linked::Linked;
 use crate::mapping::Survey;
 use crate::parameters;
 use crate::parse::Parsed;
 use crate::producer::annotation::Annotation;
-use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Used};
+use crate::producer::candidate::{overlapping, Declared, Recognized, Source, Target, Used};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::report::Reporter;
 use crate::span::SpanReporter;
@@ -67,15 +77,26 @@ use crate::syntax::{static_literal, static_string, transparent};
 /// count toward the interval.
 pub(crate) const PROBE_INTERVAL: u32 = 1024;
 
-/// Recognize the explicit authoring forms of one accepted unit.
+/// What recognizing the explicit forms of one unit gave: the candidates,
+/// the unit's intrinsic bindings, and where it reads a declaration as a
+/// value, which is reported there already.
+pub(crate) struct Explicit {
+    pub(crate) recognized: Recognized,
+    pub(crate) intrinsics: IntrinsicSymbols,
+    pub(crate) declaration_reads: BTreeSet<(u32, u32)>,
+}
+
+/// Recognize the explicit authoring forms of one accepted unit, whose
+/// imports from other units hold what `linked` says.
 pub(crate) fn recognize<C>(
     parsed: &Parsed<'_>,
     text: &str,
     bindings: &Bindings,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     reporter: &mut Reporter,
     cancelled: &C,
-) -> Result<(Recognized, IntrinsicSymbols), ProducerFailure>
+) -> Result<Explicit, ProducerFailure>
 where
     C: Fn() -> bool + ?Sized,
 {
@@ -86,6 +107,7 @@ where
         scoping: parsed.semantic.scoping(),
         intrinsics: &intrinsics,
         bindings,
+        linked,
         limits,
         reporter,
         cancelled,
@@ -98,6 +120,10 @@ where
         pending: Vec::new(),
         survey: None,
         mappings: BTreeMap::new(),
+        imported_mappings: BTreeMap::new(),
+        messages: Vec::new(),
+        reads: Vec::new(),
+        declaration_reads: BTreeSet::new(),
         found: Recognized::default(),
     };
     recognizer.visit_program(parsed.program);
@@ -105,8 +131,14 @@ where
         return Err(failure);
     }
     recognizer.resolve()?;
+    recognizer.report_shared()?;
+    recognizer.report_declaration_reads()?;
     recognizer.check_overlap()?;
-    Ok((recognizer.found, intrinsics))
+    Ok(Explicit {
+        recognized: recognizer.found,
+        declaration_reads: recognizer.declaration_reads,
+        intrinsics,
+    })
 }
 
 /// What a `const` binding is initialized with, when that matters here.
@@ -134,10 +166,12 @@ struct Pending {
 }
 
 /// What an identifier handed to `intent()` turned out to name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Named {
     /// A declaration, by index.
     Declaration(usize),
+    /// A declaration another unit exports, by its occurrence there.
+    Imported(Occurrence),
     /// A declaration that could not be established; it reported why.
     Failed,
     /// An intrinsic, which its own reference already reported.
@@ -153,6 +187,8 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     scoping: &'r Scoping,
     intrinsics: &'r IntrinsicSymbols,
     bindings: &'r Bindings,
+    /// What the unit's imports from other units hold.
+    linked: &'r Linked,
     limits: &'r JsAuthoringLimits,
     reporter: &'r mut Reporter,
     cancelled: &'r C,
@@ -173,6 +209,17 @@ struct Recognizer<'r, 'p, C: ?Sized> {
     /// The names of each `const` object a use took as its mapping, by the
     /// object's span, or `None` when it cannot serve as one.
     mappings: BTreeMap<(u32, u32), Option<Vec<String>>>,
+    /// The names of each object of another unit a use took as its mapping,
+    /// by the import that names it, or `None` when it cannot serve as one.
+    imported_mappings: BTreeMap<SymbolId, Option<Vec<String>>>,
+    /// Where the message argument of each `intent()` and `intentNodes()`
+    /// call is written.
+    messages: Vec<(u32, u32)>,
+    /// Each read of the value of a `const` or an imported binding, any of
+    /// which may turn out to be a declaration.
+    reads: Vec<(SymbolId, Span)>,
+    /// Where a declaration is read as a value, as reported.
+    declaration_reads: BTreeSet<(u32, u32)>,
     found: Recognized,
 }
 
@@ -259,7 +306,7 @@ where
     fn use_declaration(
         &mut self,
         occurrence: Occurrence,
-        declarations: Vec<usize>,
+        declarations: Vec<Target>,
         shared: bool,
         parameters: Vec<ParameterBinding>,
         elements: Option<Vec<String>>,
@@ -319,6 +366,11 @@ where
         assembles: bool,
     ) -> Result<(), ProducerFailure> {
         let unsupported = ReasonFamily::AuthoringFormUnsupported;
+        // Whatever form the message takes, a read inside it is a read as
+        // the message, which the form itself is reported for.
+        if let Some(message) = call.arguments.first() {
+            self.messages.push(key(message.span()));
+        }
         let arguments = if assembles {
             detail::intent_nodes_arguments
         } else {
@@ -389,7 +441,7 @@ where
                     match supplied {
                         Some(parameters) => self.use_declaration(
                             occurrence,
-                            vec![index],
+                            vec![Target::Local(index)],
                             false,
                             parameters,
                             elements,
@@ -418,6 +470,14 @@ where
                 let mut names = Vec::new();
                 match alternatives(source, &mut names) {
                     Ok(()) => {
+                        // Only the alternatives are read as the message: a
+                        // condition reads its value.
+                        let whole = key(source.span());
+                        if let Some(at) = self.messages.iter().rposition(|read| *read == whole) {
+                            self.messages.remove(at);
+                        }
+                        self.messages
+                            .extend(names.iter().map(|(span, _)| key(*span)));
                         self.pending.push(Pending {
                             names,
                             occurrence,
@@ -453,11 +513,13 @@ where
 
     /// Read the mapping of one `intentNodes()` call: an object literal
     /// written at the call, or one a `const` declaration of the unit holds,
+    /// or one another unit exports that an import of the unit names,
     /// directly or through `const` declarations that only rename it.
     ///
-    /// A `const` object is read once, whichever uses name it, and a write of
-    /// one of its properties anywhere in the unit is reported at the member
-    /// written; the object then serves no use.
+    /// An object is read once, whichever uses name it, and a write of one of
+    /// its properties anywhere in the unit is reported at the member
+    /// written; the object then serves no use. Another unit's object is read
+    /// as that unit reads it, and reported there when it cannot be read.
     fn mapping(&mut self, argument: &Argument<'_>) -> Result<Option<Vec<String>>, ProducerFailure> {
         let symbol = match argument.as_expression().map(transparent) {
             Some(Expression::Identifier(identifier)) => identifier
@@ -467,43 +529,35 @@ where
             _ => None,
         };
         if let Some(symbol) = symbol {
-            if self.survey.is_none() {
-                self.survey = Some(Survey::of(
-                    self.program,
-                    self.scoping,
-                    self.text,
-                    self.limits,
-                    self.reporter.source(),
-                    self.cancelled,
-                )?);
-            }
-            let held = match self
-                .survey
-                .as_ref()
-                .and_then(|survey| survey.mapping(symbol))
-            {
-                Some(mapping) => {
-                    let object = key(mapping.span);
-                    if let Some(names) = self.mappings.get(&object) {
-                        return Ok(names.clone());
-                    }
-                    Some((object, mapping.reading.clone(), mapping.writes.to_vec()))
+            self.ensure_survey()?;
+            let survey = self.survey.as_ref().expect("the survey is made");
+            if let Some(mapping) = survey.mapping(symbol) {
+                let object = key(mapping.span);
+                if let Some(names) = self.mappings.get(&object) {
+                    return Ok(names.clone());
                 }
-                None => None,
-            };
-            if let Some((object, reading, writes)) = held {
+                let (reading, writes) = (mapping.reading.clone(), mapping.writes.to_vec());
                 for record in reading.records {
                     self.reporter.push(record)?;
                 }
-                for member in &writes {
-                    self.report(
-                        ReasonFamily::AuthoringFormUnsupported,
-                        detail::elements_written(),
-                        *member,
-                    )?;
-                }
+                self.report_writes(&writes)?;
                 let names = reading.names.filter(|_| writes.is_empty());
                 self.mappings.insert(object, names.clone());
+                return Ok(names);
+            }
+            if let Some(import) = survey.import(symbol) {
+                if let Some(names) = self.imported_mappings.get(&import) {
+                    return Ok(names.clone());
+                }
+                let writes = survey.writes(import).to_vec();
+                // An object that cannot be read as a mapping is reported
+                // where it is written, by the unit that declares it.
+                let names = self.linked.mappings[self.scoping.symbol_name(import)]
+                    .names
+                    .clone()
+                    .filter(|_| writes.is_empty());
+                self.report_writes(&writes)?;
+                self.imported_mappings.insert(import, names.clone());
                 return Ok(names);
             }
         }
@@ -520,6 +574,89 @@ where
                 .map(|binding| binding.name().to_owned())
                 .collect()
         }))
+    }
+
+    /// Make the walk of the unit that finds its `const` objects and the
+    /// members it writes, the first time it is needed.
+    fn ensure_survey(&mut self) -> Result<(), ProducerFailure> {
+        if self.survey.is_none() {
+            let root = self.scoping.root_scope_id();
+            let imports = self
+                .scoping
+                .iter_bindings_in(root)
+                .filter(|symbol| {
+                    self.scoping
+                        .symbol_flags(*symbol)
+                        .contains(SymbolFlags::Import)
+                        && self
+                            .linked
+                            .mappings
+                            .contains_key(self.scoping.symbol_name(*symbol))
+                })
+                .collect();
+            self.survey = Some(Survey::of(
+                self.program,
+                self.scoping,
+                self.text,
+                self.limits,
+                self.reporter.source(),
+                &imports,
+                self.cancelled,
+            )?);
+        }
+        Ok(())
+    }
+
+    /// Report each member of `writes`, written in an object a use takes as
+    /// its mapping.
+    fn report_writes(&mut self, writes: &[Span]) -> Result<(), ProducerFailure> {
+        for member in writes {
+            self.report(
+                ReasonFamily::AuthoringFormUnsupported,
+                detail::elements_written(),
+                *member,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Report what no use of the unit reported about an object a use of
+    /// another unit takes as its mapping: for each such object of the unit,
+    /// what reading it gave and the members the unit writes, and for each
+    /// such object it imports, the members it writes through the import.
+    fn report_shared(&mut self) -> Result<(), ProducerFailure> {
+        let imported_used = self.linked.mappings.values().any(|mapping| mapping.used);
+        if self.linked.used_objects.is_empty() && !imported_used {
+            return Ok(());
+        }
+        self.ensure_survey()?;
+        let survey = self.survey.as_ref().expect("the survey is made");
+        let mut own = Vec::new();
+        for mapping in survey.objects() {
+            let object = key(mapping.span);
+            if self.linked.used_objects.contains(&object) && !self.mappings.contains_key(&object) {
+                own.push((object, mapping.reading.clone(), mapping.writes.to_vec()));
+            }
+        }
+        let mut imported = Vec::new();
+        for import in survey.imports() {
+            let used = self.linked.mappings[self.scoping.symbol_name(*import)].used;
+            if used && !self.imported_mappings.contains_key(import) {
+                imported.push((*import, survey.writes(*import).to_vec()));
+            }
+        }
+        for (object, reading, writes) in own {
+            for record in reading.records {
+                self.reporter.push(record)?;
+            }
+            self.report_writes(&writes)?;
+            self.mappings.insert(object, None);
+        }
+        for (import, writes) in imported {
+            self.report_writes(&writes)?;
+            self.imported_mappings.insert(import, None);
+        }
+        Ok(())
     }
 
     /// Declare a literal `intent()` source and its use at the call.
@@ -541,9 +678,13 @@ where
             supplied.clone(),
         )?;
         match supplied {
-            Some(parameters) => {
-                self.use_declaration(occurrence, vec![index], false, parameters, elements)
-            }
+            Some(parameters) => self.use_declaration(
+                occurrence,
+                vec![Target::Local(index)],
+                false,
+                parameters,
+                elements,
+            ),
             None => Ok(()),
         }
     }
@@ -627,13 +768,13 @@ where
             let mut settled = true;
             for (span, reference) in pending.names {
                 let symbol = self.scoping.get_reference(reference).symbol_id();
-                match self.named(symbol) {
-                    Named::Declaration(index) => {
-                        if !declarations.contains(&index) {
-                            declarations.push(index);
-                        }
+                let target = match self.named(symbol) {
+                    Named::Declaration(index) => Target::Local(index),
+                    Named::Imported(occurrence) => Target::Imported(occurrence),
+                    Named::Failed | Named::Intrinsic => {
+                        settled = false;
+                        continue;
                     }
-                    Named::Failed | Named::Intrinsic => settled = false,
                     Named::Alias => {
                         settled = false;
                         self.report(
@@ -641,6 +782,7 @@ where
                             detail::declaration_alias(),
                             span,
                         )?;
+                        continue;
                     }
                     Named::Module => {
                         settled = false;
@@ -649,6 +791,7 @@ where
                             detail::module_reference(),
                             span,
                         )?;
+                        continue;
                     }
                     Named::Dynamic => {
                         settled = false;
@@ -657,7 +800,11 @@ where
                             detail::message_dynamic(),
                             span,
                         )?;
+                        continue;
                     }
+                };
+                if !declarations.contains(&target) {
+                    declarations.push(target);
                 }
             }
             if let (true, Some(parameters)) = (settled, pending.parameters) {
@@ -705,10 +852,53 @@ where
             .symbol_flags(symbol)
             .contains(SymbolFlags::Import)
         {
-            Named::Module
+            match self
+                .linked
+                .declarations
+                .get(self.scoping.symbol_name(symbol))
+            {
+                Some(_) if aliased => Named::Alias,
+                Some(occurrence) => Named::Imported(occurrence.clone()),
+                None => Named::Module,
+            }
         } else {
             Named::Dynamic
         }
+    }
+
+    /// Report each read of a declaration's value that is neither inside the
+    /// message of a use nor an export of the binding.
+    fn report_declaration_reads(&mut self) -> Result<(), ProducerFailure> {
+        let exported = exported_names(self.program);
+        for (symbol, span) in std::mem::take(&mut self.reads) {
+            let declared = matches!(self.constants.get(&symbol), Some(Initializer::Mf2(_)));
+            let imported = self
+                .scoping
+                .symbol_flags(symbol)
+                .contains(SymbolFlags::Import)
+                && self
+                    .linked
+                    .declarations
+                    .contains_key(self.scoping.symbol_name(symbol));
+            if !(declared || imported) {
+                continue;
+            }
+            let read = key(span);
+            let allowed = exported.contains(&read)
+                || self
+                    .messages
+                    .iter()
+                    .any(|message| message.0 <= read.0 && read.1 <= message.1);
+            if !allowed {
+                self.report(
+                    ReasonFamily::AuthoringFormUnsupported,
+                    detail::declaration_read(),
+                    span,
+                )?;
+                self.declaration_reads.insert(read);
+            }
+        }
+        Ok(())
     }
 
     /// Check that no two declarations claim overlapping source.
@@ -818,6 +1008,15 @@ where
         if !resolved.is_value() || self.allowed.contains(&reference) {
             return;
         }
+        if let Some(symbol) = resolved.symbol_id() {
+            if self
+                .scoping
+                .symbol_flags(symbol)
+                .intersects(SymbolFlags::ConstVariable | SymbolFlags::Import)
+            {
+                self.reads.push((symbol, identifier.span));
+            }
+        }
         if resolved
             .symbol_id()
             .is_some_and(|symbol| self.intrinsics.get(symbol).is_some())
@@ -845,6 +1044,32 @@ where
         }
         walk::walk_import_expression(self, import);
     }
+}
+
+/// Where `program` names a binding it exports: in an `export { … }` list
+/// without a source, or as `export default`.
+fn exported_names(program: &Program<'_>) -> BTreeSet<(u32, u32)> {
+    let mut names = BTreeSet::new();
+    for statement in &program.body {
+        match statement {
+            Statement::ExportNamedDeclaration(export) if export.source.is_none() => {
+                for specifier in &export.specifiers {
+                    if let ModuleExportName::IdentifierReference(local) = &specifier.local {
+                        names.insert(key(local.span));
+                    }
+                }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                if let Some(Expression::Identifier(local)) =
+                    export.declaration.as_expression().map(transparent)
+                {
+                    names.insert(key(local.span));
+                }
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 /// Collect the identifiers a conditional `intent()` source chooses among
@@ -927,8 +1152,15 @@ mod tests {
         let arena = Allocator::default();
         let parsed = parse(&arena, text, grammar);
         let mut reporter = reporter(text);
-        let (recognized, _) =
-            recognize(&parsed, text, &bindings(), limits, &mut reporter, cancelled)?;
+        let Explicit { recognized, .. } = recognize(
+            &parsed,
+            text,
+            &bindings(),
+            &Linked::default(),
+            limits,
+            &mut reporter,
+            cancelled,
+        )?;
         let records = reporter
             .into_diagnostics()
             .iter()
@@ -968,7 +1200,13 @@ mod tests {
                     assert_eq!(used.occurrence.role(), OccurrenceRole::Reference);
                     (
                         range(&used.occurrence),
-                        used.declarations.clone(),
+                        used.declarations
+                            .iter()
+                            .map(|target| match target {
+                                Target::Local(index) => *index,
+                                Target::Imported(_) => panic!("a unit alone imports nothing"),
+                            })
+                            .collect(),
                         used.shared,
                         names(&used.parameters),
                     )
@@ -1224,6 +1462,9 @@ mod tests {
                     // The tag reported why it is no declaration, so the use
                     // of its binding adds nothing.
                     ("template-substitution", at(&text, "mf2`Tagged ${x}`")),
+                    // Renaming a declaration reads it as a value.
+                    ("declaration-read", nth(&text, "greeting", 1)),
+                    ("declaration-read", nth(&text, "greeting", 2)),
                     ("declaration-alias", nth(&text, "alias", 1)),
                     ("module-reference", nth(&text, "shared", 1)),
                     // A `const` holding anything but a tag is a value.
@@ -1296,6 +1537,8 @@ mod tests {
         assert_eq!(
             seen.records,
             [
+                // Renaming a declaration reads it as a value.
+                ("declaration-read", nth(&text, "done", 1)),
                 // The tag reported why it is no declaration, so choosing it
                 // adds nothing.
                 ("template-substitution", at(&text, "mf2`Tagged ${x}`")),
@@ -1307,6 +1550,76 @@ mod tests {
                 ("conditional-selection", at(&text, "done || shared")),
             ]
         );
+    }
+
+    #[test]
+    fn a_declaration_read_as_the_condition_of_a_message_is_a_read() {
+        let text = format!(
+            "{PRELUDE}const greeting = mf2`Hello`\n\
+             const bye = mf2`Bye`\n\
+             intent(greeting ? greeting : bye)\n\
+             intent(ok ? greeting : bye)\n\
+             intent(bye ? 'Hi' : greeting)\n"
+        );
+        let seen = seen_as(Grammar::JsModule, &text);
+        // The condition of an accepted message; a message of a form that is
+        // reported, as a conditional with a literal is, adds no read.
+        assert_eq!(
+            seen.records,
+            [
+                ("declaration-read", nth(&text, "greeting", 1)),
+                ("conditional-selection", at(&text, "'Hi'")),
+            ]
+        );
+        assert_eq!(seen.uses.len(), 2);
+    }
+
+    #[test]
+    fn a_declaration_is_read_only_as_a_message_or_in_an_export() {
+        let text = format!(
+            "{PRELUDE}const greeting = mf2`Hello {{$name}}!`\n\
+             const bye = mf2`Bye {{$name}}!`\n\
+             intent(greeting, {{ name }})\n\
+             intent(ok ? greeting : bye, {{ name }})\n\
+             intent(wrap(greeting))\n\
+             export {{ greeting, bye as farewell }}\n\
+             export default greeting\n\
+             type Greeting = typeof greeting\n\
+             show(greeting)\n\
+             const copy = {{ text: bye }}\n\
+             intent('Hi {{$x}}', {{ x: greeting }})\n\
+             noIntent(bye, 'why')\n"
+        );
+        let seen = seen_as(Grammar::TsModule, &text);
+        let reads: Vec<_> = seen
+            .records
+            .iter()
+            .filter(|(detail, _)| *detail == "declaration-read")
+            .map(|(_, range)| *range)
+            .collect();
+        assert_eq!(
+            reads,
+            [
+                nth(&text, "greeting", 7),
+                nth(&text, "bye", 3),
+                nth(&text, "greeting", 8),
+                nth(&text, "bye", 4),
+            ]
+        );
+        // A read inside a message the form of which is reported is no read
+        // of its own.
+        assert!(seen
+            .records
+            .contains(&("message-dynamic", at(&text, "wrap(greeting)"))));
+        // The two uses of the declarations, and the literal's.
+        assert_eq!(seen.uses.len(), 3);
+    }
+
+    #[test]
+    fn a_default_export_of_a_declaration_reads_it_through_parentheses() {
+        let text = format!("{PRELUDE}const greeting = mf2`Hi`\nexport default (greeting)\n");
+        let seen = seen_as(Grammar::JsModule, &text);
+        assert_eq!(seen.records, []);
     }
 
     #[test]

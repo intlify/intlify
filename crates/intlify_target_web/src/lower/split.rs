@@ -68,6 +68,10 @@ pub(super) struct Split {
     /// What the factory returns: one property for each export that needs a
     /// Localizer, in the order of the exports.
     pub(super) returned: Vec<String>,
+    /// Each `mf2` declaration of another unit that an import names, which
+    /// the factory binds to its handle: the import's local name, and the
+    /// handle, in the order of the imports.
+    pub(super) bound: Vec<(String, usize)>,
 }
 
 /// What splitting reads of the unit.
@@ -96,9 +100,16 @@ pub(super) fn split(
         modules,
         ..
     } = *unit;
-    let imported = links.imported_locals(map);
-    let needs = map.needing(&imported);
-    let needing = map.needing_names(&imported);
+    let reaching = links.imported_locals(map);
+    let needs = map.needing(&reaching);
+    let needing = map.needing_names(&reaching);
+    // A declaration of another unit is bound to its handle in the factory,
+    // not read from that unit's instance.
+    let imported: BTreeSet<String> = reaching
+        .iter()
+        .filter(|local| !links.declarations.contains_key(*local))
+        .cloned()
+        .collect();
     if map.exports.iter().any(|export| match export {
         Export::Local { exported, .. }
         | Export::Named { exported, .. }
@@ -167,10 +178,23 @@ pub(super) fn split(
     splitter.check_namespace_reads()?;
     splitter.rewrite_reads(&placements);
     splitter.return_exports(source);
+    let bound = map
+        .imports
+        .iter()
+        .flat_map(|import| &import.bindings)
+        .filter_map(|binding| match binding {
+            ImportBinding::Named { local, .. } | ImportBinding::Default { local } => links
+                .declarations
+                .get(local)
+                .map(|handle| (local.clone(), *handle)),
+            ImportBinding::Namespace { .. } => None,
+        })
+        .collect();
     Ok(Split {
         placements,
         edits: splitter.edits,
         returned: splitter.returned,
+        bound,
     })
 }
 
@@ -261,16 +285,38 @@ impl Splitter<'_, '_, '_> {
         let Some(needing) = self.needing_of(specifier).cloned() else {
             return Ok(());
         };
-        let removed = |binding: &ImportDeclarationSpecifier<'_>| match binding {
+        let declarations = &self.unit.links.declarations;
+        // A name that needs a Localizer is read through the namespace of its
+        // unit, unless it is a declaration, which the factory binds to its
+        // handle; both leave the import.
+        let bound = |binding: &ImportDeclarationSpecifier<'_>| match binding {
             ImportDeclarationSpecifier::ImportSpecifier(named) => {
-                named.import_kind.is_value() && needing.contains(named.imported.name().as_str())
+                named.import_kind.is_value() && declarations.contains_key(named.local.name.as_str())
             }
-            ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => needing.contains("default"),
+            ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                declarations.contains_key(default.local.name.as_str())
+            }
             ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => false,
+        };
+        let read = |binding: &ImportDeclarationSpecifier<'_>| {
+            !bound(binding)
+                && match binding {
+                    ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                        named.import_kind.is_value()
+                            && needing.contains(named.imported.name().as_str())
+                    }
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => {
+                        needing.contains("default")
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => false,
+                }
         };
         let specifiers: Vec<&ImportDeclarationSpecifier<'_>> =
             import.specifiers.iter().flatten().collect();
-        if !specifiers.iter().any(|binding| removed(binding)) {
+        if !specifiers
+            .iter()
+            .any(|binding| bound(binding) || read(binding))
+        {
             return Ok(());
         }
         if import.with_clause.is_some() {
@@ -282,8 +328,9 @@ impl Splitter<'_, '_, '_> {
         let source = self.unit.source;
         let quoted = &source[span_range(import.source.span)];
         let mut text = String::new();
+        let through = specifiers.iter().any(|binding| read(binding));
         // A new namespace is bound once, where it is first read through.
-        if !self.namespace_bound(specifier) {
+        if through && !self.namespace_bound(specifier) {
             let (namespace, _) = self.namespaces[specifier].clone();
             let _ = writeln!(text, "import * as {namespace} from {quoted}");
             self.namespaces
@@ -292,7 +339,7 @@ impl Splitter<'_, '_, '_> {
         let mut default = None;
         let mut named = Vec::new();
         for binding in specifiers {
-            if removed(binding) {
+            if bound(binding) || read(binding) {
                 continue;
             }
             match binding {
@@ -314,6 +361,9 @@ impl Splitter<'_, '_, '_> {
                 kept.push(format!("{{ {} }}", named.join(", ")));
             }
             let _ = write!(text, "import {} from {quoted}", kept.join(", "));
+        } else if !through {
+            // The unit still runs, and runs where it is imported.
+            let _ = write!(text, "import {quoted}");
         } else if text.ends_with('\n') {
             text.pop();
         }

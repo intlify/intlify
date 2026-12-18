@@ -170,6 +170,7 @@ pub fn lower_module(
         placements,
         mut edits,
         returned,
+        bound,
     } = split::split(&unit, &binding, &mut names)?;
     for site in sites {
         edits.push(site_edit(site, &calls, &called)?);
@@ -178,14 +179,12 @@ pub fn lower_module(
     // but two sites never cross.
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
     boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
-    assemble(
-        source,
-        &map,
-        &placements,
-        &edits,
-        &prologue(&binding, format.as_deref(), nodes.as_deref(), &handles),
-        &returned,
-    )
+    let mut opening = prologue(&binding, format.as_deref(), nodes.as_deref(), &handles);
+    // A declaration of another unit is this instance's handle of it.
+    for (local, handle) in &bound {
+        let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
+    }
+    assemble(source, &map, &placements, &edits, &opening, &returned)
 }
 
 /// The module with every edit applied: what stays, in its order, and then
@@ -1251,6 +1250,7 @@ mod tests {
                     )
                 })
                 .collect(),
+            declarations: BTreeMap::new(),
         };
         let sites: Vec<Site> = source
             .find("intent('Hi')")
@@ -1375,6 +1375,132 @@ mod tests {
                 ";[3, 4].forEach(n => parts.push(n))\n",
                 "export function createApplication(binding) {\n",
             )),
+            "{lowered}"
+        );
+    }
+
+    /// `source`, whose `intent(greeting, …)` is a use, lowered knowing that
+    /// `./messages` exports the declaration `greeting` at handle 7 and the
+    /// names `needing`.
+    fn lower_declared(source: &str, needing: &[&str]) -> String {
+        let call = source
+            .find("intent(greeting")
+            .map(|start| start..start + source[start..].find(')').unwrap() + 1)
+            .unwrap();
+        let links = Links {
+            needing: BTreeMap::from([(
+                "./messages".to_owned(),
+                needing
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .chain(["greeting".to_owned()])
+                    .collect(),
+            )]),
+            declarations: BTreeMap::from([("greeting".to_owned(), 7)]),
+        };
+        let sites = [Site::DeclarationUse {
+            call,
+            use_index: 0,
+            assembles: false,
+        }];
+        lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)
+            .unwrap_or_else(|failure| panic!("{failure}\n{source}"))
+    }
+
+    #[test]
+    fn an_imported_declaration_is_bound_to_its_handle_in_the_factory() {
+        assert_eq!(
+            lower_declared(
+                "import { greeting } from './messages'\nexport function show() { return intent(greeting) }\n",
+                &[],
+            ),
+            concat!(
+                "import './messages'\n",
+                "export function createApplication(binding) {\n",
+                "  const format = binding.format\n",
+                "  const handles = binding.handles\n",
+                "  const greeting = handles[7]\n",
+                "function show() { return format(greeting, 0) }\n",
+                "  return { show }\n",
+                "}\n",
+            )
+        );
+    }
+
+    #[test]
+    fn an_imported_declaration_leaves_the_rest_of_its_import() {
+        // Beside a name that needs a Localizer, read through the namespace.
+        let lowered = lower_declared(
+            "import { greeting, label } from './messages'\nexport function show() { return [intent(greeting), label()] }\n",
+            &["label"],
+        );
+        assert!(
+            lowered.starts_with(
+                "import * as unit from './messages'\nexport function createApplication"
+            ),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("  const greeting = handles[7]\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("[format(greeting, 0), (0, binding.instanceOf(unit).label)()]"),
+            "{lowered}"
+        );
+        // Beside a name that needs none, which stays imported.
+        let lowered = lower_declared(
+            "import { LIMIT, greeting } from './messages'\nexport function show() { return [LIMIT, intent(greeting)] }\n",
+            &[],
+        );
+        assert!(
+            lowered.starts_with("import { LIMIT } from './messages'\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_imported_declaration_the_unit_exports_is_returned_as_bound() {
+        let lowered = lower_declared(
+            "import { greeting } from './messages'\nexport { greeting as hello }\nexport function show() { return intent(greeting) }\n",
+            &[],
+        );
+        assert!(
+            lowered.contains("  return { hello: greeting, show }\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_imported_declaration_is_bound_by_its_local_name_however_it_is_imported() {
+        for import in [
+            "import greeting from './messages'",
+            "import { welcome as greeting } from './messages'",
+        ] {
+            let lowered = lower_declared(
+                &format!("{import}\nexport function show() {{ return intent(greeting) }}\n"),
+                &["default", "welcome"],
+            );
+            assert!(
+                lowered.starts_with("import './messages'\nexport function createApplication"),
+                "{lowered}"
+            );
+            assert!(
+                lowered.contains("  const greeting = handles[7]\n"),
+                "{lowered}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bound_declaration_reads_the_handles_by_their_fresh_name() {
+        let lowered = lower_declared(
+            "import { greeting } from './messages'\nexport function show(handles: unknown) { return [handles, intent(greeting)] }\n",
+            &[],
+        );
+        assert!(
+            lowered
+                .contains("  const handles1 = binding.handles\n  const greeting = handles1[7]\n"),
             "{lowered}"
         );
     }

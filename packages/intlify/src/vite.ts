@@ -125,13 +125,14 @@ export default function intlify(
         return RESOLVED + id
       }
       // A unit's import that is not relative may still name a unit, through
-      // an alias or a path mapping, which the analysis does not follow.
-      if (
-        importer === undefined ||
-        id.startsWith('.') ||
-        id.startsWith('\0') ||
-        unitPath(config, importer) === undefined
-      ) {
+      // an alias or a path mapping, which the analysis does not follow. Vite
+      // hands this hook the path an alias makes, not what the unit wrote, so
+      // the stop names the importing unit; its place shows the import.
+      if (importer === undefined || id.startsWith('.') || id.startsWith('\0')) {
+        return undefined
+      }
+      const from = unitPath(config, importer)
+      if (from === undefined) {
         return undefined
       }
       return this.resolve(id, importer, { ...resolveOptions, skipSelf: true }).then(resolved => {
@@ -141,7 +142,7 @@ export default function intlify(
             : unitPath(config, resolved.id)
         if (target !== undefined && resolved !== null) {
           this.error(
-            `${JSON.stringify(id)} names the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
+            `${from} imports the source unit ${target} through an alias or a path mapping, which Intlify does not follow; import it by a relative path, such as ${JSON.stringify(relativeSpecifier(importer, resolved.id))}`
           )
         }
         return undefined

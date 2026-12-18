@@ -12,22 +12,24 @@
 //! carries one diagnostic saying why, and it establishes nothing: a unit that
 //! could not be read is not evidence that it contains no declarations.
 
+use std::collections::BTreeSet;
+
 use intlify_authoring::{
     AuthoringBasis, AuthoringContext, AuthoringFailure, AuthoringLimitKind, Detail, Diagnostic,
     Location, ReasonFamily, Region, SourceSnapshot, UnitOutcome,
 };
-use std::collections::BTreeMap;
 
 use crate::binding::IntrinsicSymbols;
 use crate::detail;
-use crate::dom::{self, Traced};
+use crate::dom;
 use crate::explicit;
 use crate::limits::{JsAuthoringLimits, JsLimitKind};
+use crate::linked::Linked;
 use crate::metadata;
 use crate::parse::{self, Reading};
-use crate::producer::candidate::{overlapping, Recognized};
+use crate::producer::candidate::{overlapping, Recognized, Target};
 use crate::producer::failure::ProducerFailure;
-use crate::producer::hand_over::hand_over;
+use crate::producer::hand_over::{hand_over, warn_unassembled, HandedOver, Outputs, Settling};
 use crate::producer::record::{Analyzed, UnitFacts, UnitRecord};
 use crate::producer::report::Reporter;
 use crate::producer::unit::{check_usage_profile, AdmittedUnit};
@@ -40,9 +42,14 @@ use crate::workspace::JsAnalysisWorkspace;
 /// moves on to another unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitAnalysis {
-    record: UnitRecord,
+    pub(crate) record: UnitRecord,
     work: UnitWork,
     outside_profile: u64,
+    /// The uses of a declaration another unit exports, which the scope
+    /// settles once every unit is read.
+    pub(crate) deferred: Vec<Settling>,
+    /// How the uses the unit settled itself showed each declaration.
+    pub(crate) outputs: Outputs,
 }
 
 impl UnitAnalysis {
@@ -162,25 +169,32 @@ pub fn analyze_unit_with_cancellation<C>(
 where
     C: Fn() -> bool + ?Sized,
 {
-    analyze_linked_unit(
+    let mut analysis = analyze_linked_unit(
         context,
         profile,
         unit,
-        &BTreeMap::new(),
+        &Linked::default(),
         limits,
         workspace,
         cancelled,
-    )
+    )?;
+    // Alone, the unit's own uses are every use of its declarations.
+    warn_unassembled(
+        &mut analysis.record,
+        &analysis.outputs,
+        &Outputs::new(),
+        limits.authoring.diagnostics,
+    )?;
+    Ok(analysis)
 }
 
-/// Analyze one admitted unit whose imported names hold what `imported`
-/// says: by local name, the names another unit exports that a value at a
-/// sink is traced through to explicit authoring.
-pub fn analyze_linked_unit<C>(
+/// Analyze one admitted unit whose imports from other units hold what
+/// `linked` says.
+pub(crate) fn analyze_linked_unit<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     workspace: &mut JsAnalysisWorkspace,
     cancelled: &C,
@@ -193,13 +207,16 @@ where
         mut reporter,
         work,
         outside_profile,
-    } = match classify_linked(
-        context, profile, unit, imported, limits, workspace, cancelled,
-    )? {
+    } = match classify_linked(context, profile, unit, linked, limits, workspace, cancelled)? {
         Classification::Failed(analysis) => return Ok(analysis),
         Classification::Read(classified) => classified,
     };
-    let (facts, blocked_by_shared) = hand_over(
+    let HandedOver {
+        facts,
+        blocked,
+        deferred,
+        outputs,
+    } = hand_over(
         context,
         recognized,
         limits,
@@ -207,7 +224,7 @@ where
         &mut reporter,
         cancelled,
     )?;
-    let outcome = if blocked_by_shared || reporter.blocks() {
+    let outcome = if blocked || reporter.blocks() {
         UnitOutcome::Blocked
     } else {
         UnitOutcome::Checked
@@ -223,6 +240,8 @@ where
         },
         work,
         outside_profile,
+        deferred,
+        outputs,
     })
 }
 
@@ -273,19 +292,20 @@ where
         context,
         profile,
         unit,
-        &BTreeMap::new(),
+        &Linked::default(),
         limits,
         workspace,
         cancelled,
     )
 }
 
-/// [`classify`] a unit whose imported names hold what `imported` says.
+/// [`classify`] a unit whose imports from other units hold what `linked`
+/// says.
 pub(crate) fn classify_linked<C>(
     context: &dyn AuthoringContext,
     profile: &JsAuthoringProfile,
     unit: &AdmittedUnit<'_>,
-    imported: &BTreeMap<String, Traced>,
+    linked: &Linked,
     limits: &JsAuthoringLimits,
     workspace: &mut JsAnalysisWorkspace,
     cancelled: &C,
@@ -342,10 +362,26 @@ where
     // With no intrinsic registered, no syntax is an authoring form, so there
     // is nothing to walk for.
     let bindings = profile.binding_set();
-    let (mut recognized, intrinsics) = if bindings.is_empty() {
-        (Recognized::default(), IntrinsicSymbols::default())
+    let explicit::Explicit {
+        mut recognized,
+        intrinsics,
+        declaration_reads,
+    } = if bindings.is_empty() {
+        explicit::Explicit {
+            recognized: Recognized::default(),
+            intrinsics: IntrinsicSymbols::default(),
+            declaration_reads: BTreeSet::new(),
+        }
     } else {
-        explicit::recognize(&parsed, text, bindings, limits, &mut reporter, cancelled)?
+        explicit::recognize(
+            &parsed,
+            text,
+            bindings,
+            linked,
+            limits,
+            &mut reporter,
+            cancelled,
+        )?
     };
     let mut outside_profile = 0;
     if profile.admits_document() {
@@ -355,7 +391,8 @@ where
             unit.grammar().is_script(),
             &dom::Known {
                 intrinsics: &intrinsics,
-                imported,
+                imported: &linked.traces,
+                declaration_reads: &declaration_reads,
             },
             limits,
             &mut reporter,
@@ -410,7 +447,9 @@ fn merge(
         .uses
         .extend(found.uses.into_iter().map(|mut used| {
             for declaration in &mut used.declarations {
-                *declaration += offset;
+                if let Target::Local(index) = declaration {
+                    *index += offset;
+                }
             }
             used
         }));
@@ -445,6 +484,8 @@ fn failed(
         },
         work,
         outside_profile: 0,
+        deferred: Vec::new(),
+        outputs: Outputs::new(),
     }))
 }
 

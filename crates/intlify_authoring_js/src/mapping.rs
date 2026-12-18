@@ -23,8 +23,12 @@
 //! names the build checked, so a use of the object as a mapping stops the
 //! build. Any other use of the object, such as handing it to a function, is
 //! left to the binding, which reads the names again at each call.
+//!
+//! An object another unit declares is held, in the same way, by the import
+//! that names it and the `const` bindings that rename that import, so the
+//! members written through them are found too.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use intlify_authoring::{Diagnostic, SourceSnapshot};
 use oxc_ast::ast::{
@@ -78,22 +82,26 @@ pub(crate) struct Survey {
     /// Each binding a `const` declaration initializes with an object
     /// literal, with that object.
     objects: BTreeMap<SymbolId, Object>,
-    /// Each binding that holds an object, directly or through renamings, with
-    /// the binding of the object it holds.
+    /// The imports that name an object another unit declares.
+    imports: BTreeSet<SymbolId>,
+    /// Each binding that holds an object or such an import, directly or
+    /// through renamings, with the binding of the object or the import.
     holders: BTreeMap<SymbolId, SymbolId>,
-    /// The members written through the bindings that hold each object, by
-    /// the object's binding, in source order.
+    /// The members written through the bindings that hold each object or
+    /// import, by the object's binding or the import, in source order.
     written: BTreeMap<SymbolId, Vec<Span>>,
 }
 
 impl Survey {
-    /// Walk `program`, asking `cancelled` as the recognizer's walk does.
+    /// Walk `program`, whose bindings `imports` each name an object another
+    /// unit declares, asking `cancelled` as the recognizer's walk does.
     pub(crate) fn of<C>(
         program: &Program<'_>,
         scoping: &Scoping,
         text: &str,
         limits: &JsAuthoringLimits,
         source: &SourceSnapshot,
+        imports: &BTreeSet<SymbolId>,
         cancelled: &C,
     ) -> Result<Self, ProducerFailure>
     where
@@ -114,7 +122,12 @@ impl Survey {
         walk.visit_program(program);
         match walk.failure {
             Some(failure) => Err(failure),
-            None => Ok(Self::resolved(walk.objects, &walk.renamings, &walk.writes)),
+            None => Ok(Self::resolved(
+                walk.objects,
+                imports.clone(),
+                &walk.renamings,
+                &walk.writes,
+            )),
         }
     }
 
@@ -127,6 +140,7 @@ impl Survey {
     /// at a binding that holds no object, is under none.
     fn resolved(
         objects: BTreeMap<SymbolId, Object>,
+        imports: BTreeSet<SymbolId>,
         renamings: &[(SymbolId, SymbolId)],
         writes: &[(SymbolId, Span)],
     ) -> Self {
@@ -135,7 +149,7 @@ impl Survey {
             renamers.entry(*target).or_default().push(*binding);
         }
         let mut holders = BTreeMap::new();
-        for object in objects.keys() {
+        for object in objects.keys().chain(&imports) {
             let mut pending = vec![*object];
             while let Some(binding) = pending.pop() {
                 holders.insert(binding, *object);
@@ -150,6 +164,7 @@ impl Survey {
         }
         Self {
             objects,
+            imports,
             holders,
             written,
         }
@@ -164,12 +179,41 @@ impl Survey {
         Some(Mapping {
             span: *span,
             reading,
-            writes: self
-                .written
-                .get(object)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+            writes: self.writes(*object),
         })
+    }
+
+    /// The import of another unit's object that `symbol` holds, through
+    /// `const` declarations that only rename another binding.
+    pub(crate) fn import(&self, symbol: SymbolId) -> Option<SymbolId> {
+        self.holders
+            .get(&symbol)
+            .copied()
+            .filter(|holder| self.imports.contains(holder))
+    }
+
+    /// The members written through the bindings that hold the object of
+    /// `holder`, or the import `holder`, in source order.
+    pub(crate) fn writes(&self, holder: SymbolId) -> &[Span] {
+        self.written
+            .get(&holder)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+    }
+
+    /// Each object a `const` declaration of the unit initializes its binding
+    /// with, as [`Survey::mapping`] gives it for that binding.
+    pub(crate) fn objects(&self) -> impl Iterator<Item = Mapping<'_>> {
+        self.objects.iter().map(|(binding, object)| Mapping {
+            span: object.span,
+            reading: &object.reading,
+            writes: self.writes(*binding),
+        })
+    }
+
+    /// The imports that name another unit's object.
+    pub(crate) fn imports(&self) -> &BTreeSet<SymbolId> {
+        &self.imports
     }
 }
 
@@ -465,6 +509,7 @@ mod tests {
             text,
             &generous(),
             reporter.source(),
+            &BTreeSet::new(),
             &|| false,
         )
         .expect("the walk runs");
@@ -736,6 +781,7 @@ mod tests {
             &text,
             &generous(),
             reporter.source(),
+            &BTreeSet::new(),
             &|| {
                 asked.set(asked.get() + 1);
                 false
@@ -750,6 +796,7 @@ mod tests {
             &text,
             &generous(),
             reporter.source(),
+            &BTreeSet::new(),
             &|| true,
         );
         assert!(matches!(survey, Err(ProducerFailure::Cancelled)));

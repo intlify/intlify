@@ -56,11 +56,8 @@ mod syntax;
 mod test_support;
 mod workspace;
 
-pub use analysis::{
-    analyze_linked_unit, analyze_unit, analyze_unit_with_cancellation, UnitAnalysis, UnitWork,
-};
+pub use analysis::{analyze_unit, analyze_unit_with_cancellation, UnitAnalysis, UnitWork};
 pub use binding::{BindingError, Intrinsic, IntrinsicBinding};
-pub use dom::Traced;
 pub use grammar::{Grammar, GRAMMAR_REVISION};
 pub use limits::{JsAuthoringLimits, JsLimitKind, JsLimitsError};
 pub use linked::Resolve;

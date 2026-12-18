@@ -50,16 +50,18 @@ pub fn intent_nodes_arguments() -> Detail {
 }
 
 /// The mapping of an `intentNodes()` call is neither an object literal nor
-/// a binding a `const` declaration of the unit initializes with one,
-/// directly or through `const` declarations that only rename it.
+/// a binding a `const` declaration of the unit initializes with one, nor an
+/// import of one another unit exports, directly or through `const`
+/// declarations that only rename it.
 #[must_use]
 pub fn elements_opaque() -> Detail {
     Detail::literal("elements-opaque")
 }
 
-/// Code in the unit writes a property of the object an `intentNodes()` call
-/// takes as its mapping from a `const` declaration, by assignment, `delete`,
-/// or an update.
+/// Code in the unit writes a property of an object an `intentNodes()` call
+/// of any unit takes as its mapping from a `const` declaration, through a
+/// binding that holds it or an import of it, by assignment, `delete`, or an
+/// update.
 #[must_use]
 pub fn elements_written() -> Detail {
     Detail::literal("elements-written")
@@ -105,15 +107,17 @@ pub fn intent_arguments() -> Detail {
 }
 
 /// `intent()` chooses with a condition or a logical expression among
-/// something other than local `mf2` declarations. The condition is not
-/// evaluated, and no alternative is chosen.
+/// something other than `mf2` declarations, of the unit or imported from
+/// another. The condition is not evaluated, and no alternative is chosen.
 #[must_use]
 pub fn conditional_selection() -> Detail {
     Detail::literal("conditional-selection")
 }
 
-/// `intent()` names an imported binding, which only a module reference could
-/// resolve.
+/// `intent()` names an imported binding that names no `mf2` declaration the
+/// caller resolved: one imported from a module that is not one of the
+/// units, or that the caller did not resolve, or a name that unit does not
+/// export as a declaration.
 #[must_use]
 pub fn module_reference() -> Detail {
     Detail::literal("module-reference")
@@ -124,6 +128,14 @@ pub fn module_reference() -> Detail {
 #[must_use]
 pub fn declaration_alias() -> Detail {
     Detail::literal("declaration-alias")
+}
+
+/// An `mf2` declaration, of the unit or imported from another, is read as a
+/// value: neither as the message of `intent()` or `intentNodes()`, nor in an
+/// export. A declaration gives no text of its own; a use formats it.
+#[must_use]
+pub fn declaration_read() -> Detail {
+    Detail::literal("declaration-read")
 }
 
 /// `intent()` and `noIntent()` are nested in each other, so one position is
@@ -402,6 +414,7 @@ mod tests {
             (conditional_selection(), "conditional-selection"),
             (module_reference(), "module-reference"),
             (declaration_alias(), "declaration-alias"),
+            (declaration_read(), "declaration-read"),
             (explicit_forms_nested(), "explicit-forms-nested"),
             (template_substitution(), "template-substitution"),
             (message_dynamic(), "message-dynamic"),
