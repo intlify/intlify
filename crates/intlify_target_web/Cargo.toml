@@ -24,6 +24,9 @@ oxc_ast = { workspace = true }
 oxc_ast_visit = { workspace = true }
 oxc_diagnostics = { workspace = true }
 oxc_parser = { workspace = true, features = ["regular_expression"] }
+# Which top-level bindings each statement reads, through the scopes that
+# might shadow them.
+oxc_semantic = { workspace = true }
 oxc_span = { workspace = true }
 
 [dev-dependencies]

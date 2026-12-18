@@ -4,10 +4,13 @@
 //! One scope's inventory: assembled from the analyses a caller ran, or read
 //! in one call by a caller with nothing to do between the steps.
 
+use std::collections::BTreeMap;
+
 use intlify_authoring::{AuthoringContext, Completeness};
 
-use crate::analysis::{analyze_unit, UnitAnalysis};
+use crate::analysis::{analyze_linked_unit, UnitAnalysis};
 use crate::limits::JsAuthoringLimits;
+use crate::linked::{imported_traces, Resolve};
 use crate::producer::assembly::{assemble, AssembledInventory};
 use crate::producer::failure::ProducerFailure;
 use crate::producer::unit::{admit_units, SourceUnit, UnitMember};
@@ -56,18 +59,81 @@ pub fn analyze_scope(
     units: &[SourceUnit<'_>],
     limits: &JsAuthoringLimits,
 ) -> Result<AssembledInventory, ProducerFailure> {
-    let admitted = admit_units(context, profile, completeness, membership, units, limits)?;
+    analyze_linked_scope(
+        context,
+        profile,
+        &ScopeUnits {
+            scope,
+            completeness,
+            membership,
+            units,
+        },
+        limits,
+        &|_, _| None,
+    )
+}
+
+/// The units of one scope: the scope, whether it is complete, its members,
+/// and their source units, as [`admit_units`] and [`assemble_inventory`]
+/// take them.
+#[derive(Debug, Clone, Copy)]
+pub struct ScopeUnits<'s> {
+    /// The scope's identity.
+    pub scope: &'s str,
+    /// Whether the units are the whole scope.
+    pub completeness: Completeness,
+    /// The scope's members.
+    pub membership: &'s [UnitMember],
+    /// The members' source units.
+    pub units: &'s [SourceUnit<'s>],
+}
+
+/// Read one scope as [`analyze_scope`] does, with the imports between its
+/// units that `resolve` resolves: given an importing unit's identity and a
+/// specifier, the identity of the unit the caller resolves it to. A value at
+/// a sink is then traced through the names a unit imports from another, as
+/// that unit exports them.
+pub fn analyze_linked_scope(
+    context: &dyn AuthoringContext,
+    profile: &JsAuthoringProfile,
+    units: &ScopeUnits<'_>,
+    limits: &JsAuthoringLimits,
+    resolve: &Resolve<'_>,
+) -> Result<AssembledInventory, ProducerFailure> {
+    let admitted = admit_units(
+        context,
+        profile,
+        units.completeness,
+        units.membership,
+        units.units,
+        limits,
+    )?;
+    let imported = imported_traces(profile, &admitted, limits, resolve)?;
+    let none = BTreeMap::new();
     let mut workspace = JsAnalysisWorkspace::new();
     let analyses = admitted
         .iter()
-        .map(|unit| analyze_unit(context, profile, unit, limits, &mut workspace))
+        .map(|unit| {
+            let imported = imported
+                .get(unit.snapshot().unit().as_str())
+                .unwrap_or(&none);
+            analyze_linked_unit(
+                context,
+                profile,
+                unit,
+                imported,
+                limits,
+                &mut workspace,
+                &|| false,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
     assemble_inventory(
         context,
         profile,
-        scope,
-        completeness,
-        membership,
+        units.scope,
+        units.completeness,
+        units.membership,
         &analyses,
         limits,
     )
@@ -75,6 +141,7 @@ pub fn analyze_scope(
 
 #[cfg(test)]
 mod tests {
+    use crate::analysis::analyze_unit;
     use intlify_authoring::{AuthoringFailure, AuthoringLimitKind};
 
     use super::*;

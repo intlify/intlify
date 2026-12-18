@@ -15,6 +15,7 @@
 //! - [`sources`] captures the source units under the project's `src`
 //!   directory.
 //! - [`analysis`] analyzes them into one admitted inventory.
+//! - [`imports`] resolves the imports between them.
 //! - [`identity`] initializes and updates the registry kept in
 //!   `.intlify/registry`.
 //! - [`place`] says where a declaration is, for a reader.
@@ -31,6 +32,7 @@ pub mod command;
 pub mod config;
 mod describe;
 pub mod identity;
+pub mod imports;
 mod limits;
 pub mod place;
 mod project;

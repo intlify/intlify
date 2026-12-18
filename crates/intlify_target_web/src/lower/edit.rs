@@ -93,49 +93,36 @@ pub(super) fn check_nesting(edits: &mut [Edit]) -> Result<(), usize> {
     Ok(())
 }
 
-/// `source` with every edit applied, in the order `check_nesting` leaves
-/// them, and `insertion` written at `insert_at`. An edit inside text that
-/// another edit replaces is never written, and is returned by its start.
-pub(super) fn apply(
+/// Each of `ranges`, which do not overlap, written with the edits inside it
+/// applied, the edits in the order `check_nesting` leaves them. An edit that
+/// lies inside no range, or inside text another edit replaces, is never
+/// written, and is returned by its start.
+pub(super) fn apply_ranges(
     source: &str,
     edits: &[Edit],
-    insert_at: usize,
-    insertion: &str,
-) -> Result<String, usize> {
+    ranges: &[Range<usize>],
+) -> Result<Vec<String>, usize> {
     let mut writer = Writer {
         source,
         edits,
         written: vec![false; edits.len()],
     };
-    let mut out = String::with_capacity(source.len() + 256);
-    let mut position = 0;
-    let mut inserted = false;
-    for index in writer.outermost(&(0..source.len()), None) {
-        let range = edits[index].range.clone();
-        if !inserted && range.start >= insert_at {
-            out.push_str(&source[position..insert_at.max(position)]);
-            position = position.max(insert_at);
-            out.push_str(insertion);
-            inserted = true;
+    let mut written = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        let mut out = String::with_capacity(range.len());
+        let mut position = range.start;
+        for index in writer.outermost(range, None) {
+            out.push_str(&source[position..edits[index].range.start]);
+            writer.write(index, &mut out);
+            position = edits[index].range.end;
         }
-        out.push_str(&source[position..range.start]);
-        writer.write(index, &mut out);
-        position = range.end;
-        if !inserted && position == insert_at {
-            out.push_str(insertion);
-            inserted = true;
-        }
+        out.push_str(&source[position..range.end]);
+        written.push(out);
     }
-    if !inserted {
-        out.push_str(&source[position..insert_at.max(position)]);
-        position = position.max(insert_at);
-        out.push_str(insertion);
-    }
-    out.push_str(&source[position..]);
     if let Some(index) = writer.written.iter().position(|written| !written) {
         return Err(edits[index].range.start);
     }
-    Ok(out)
+    Ok(written)
 }
 
 #[cfg(test)]
@@ -151,12 +138,18 @@ mod tests {
         }
     }
 
+    /// The whole source with the edits applied.
+    fn whole(edits: &[Edit]) -> Result<String, usize> {
+        apply_ranges(SOURCE, edits, std::slice::from_ref(&(0..SOURCE.len())))
+            .map(|written| written.concat())
+    }
+
     #[test]
-    fn without_an_edit_the_source_is_written_with_the_insertion() {
-        assert_eq!(apply(SOURCE, &[], 0, "> "), Ok(format!("> {SOURCE}")));
+    fn without_an_edit_each_range_is_written_as_it_is() {
+        assert_eq!(whole(&[]), Ok(SOURCE.to_owned()));
         assert_eq!(
-            apply(SOURCE, &[], SOURCE.len(), "<\n"),
-            Ok(format!("{SOURCE}<\n"))
+            apply_ranges(SOURCE, &[], &[0..4, 8..15]),
+            Ok(vec!["let ".to_owned(), "f(b, c)".to_owned()])
         );
     }
 
@@ -164,7 +157,7 @@ mod tests {
     fn an_edit_replaces_its_range_and_a_removal_drops_it() {
         let mut edits = vec![text(8..9, "g"), Edit::removal(0..4)];
         assert_eq!(check_nesting(&mut edits), Ok(()));
-        assert_eq!(apply(SOURCE, &edits, 0, ""), Ok("a = g(b, c)\n".to_owned()));
+        assert_eq!(whole(&edits), Ok("a = g(b, c)\n".to_owned()));
     }
 
     #[test]
@@ -183,10 +176,7 @@ mod tests {
         ];
         assert_eq!(check_nesting(&mut edits), Ok(()));
         assert_eq!(edits[0].range, 8..15, "the outer edit comes first");
-        assert_eq!(
-            apply(SOURCE, &edits, 0, ""),
-            Ok("let a = [b, d]\n".to_owned())
-        );
+        assert_eq!(whole(&edits), Ok("let a = [b, d]\n".to_owned()));
     }
 
     #[test]
@@ -205,10 +195,7 @@ mod tests {
         ];
         assert_eq!(check_nesting(&mut edits), Ok(()));
         assert_eq!(edits[0].range, 8..15);
-        assert_eq!(
-            apply(SOURCE, &edits, 0, ""),
-            Ok("let a = [g(b, c]\n".to_owned())
-        );
+        assert_eq!(whole(&edits), Ok("let a = [g(b, c]\n".to_owned()));
     }
 
     #[test]
@@ -224,28 +211,21 @@ mod tests {
     fn an_edit_inside_replaced_text_is_never_written() {
         let mut edits = vec![text(8..15, "g()"), text(10..11, "z")];
         assert_eq!(check_nesting(&mut edits), Ok(()));
-        assert_eq!(apply(SOURCE, &edits, 0, ""), Err(10));
+        assert_eq!(whole(&edits), Err(10));
     }
 
     #[test]
-    fn the_insertion_goes_before_the_first_edit_at_or_after_it() {
-        let mut edits = vec![text(8..9, "g")];
+    fn each_range_is_written_with_the_edits_inside_it() {
+        let mut edits = vec![text(4..5, "b"), text(8..9, "g")];
         assert_eq!(check_nesting(&mut edits), Ok(()));
         assert_eq!(
-            apply(SOURCE, &edits, 4, "{ "),
-            Ok("let { a = g(b, c)\n".to_owned())
+            apply_ranges(SOURCE, &edits, &[8..16, 0..8]),
+            Ok(vec!["g(b, c)\n".to_owned(), "let b = ".to_owned()])
         );
-        // An edit starting where the insertion goes comes after it.
-        let edits = [text(4..5, "b")];
+        // An edit that lies in no range is never written.
         assert_eq!(
-            apply(SOURCE, &edits, 4, "{ "),
-            Ok("let { b = f(b, c)\n".to_owned())
-        );
-        // An edit ending where the insertion goes puts it right after.
-        let edits = [Edit::removal(0..4)];
-        assert_eq!(
-            apply(SOURCE, &edits, 4, "{ "),
-            Ok("{ a = f(b, c)\n".to_owned())
+            apply_ranges(SOURCE, &edits, std::slice::from_ref(&(0..8))),
+            Err(8)
         );
     }
 }

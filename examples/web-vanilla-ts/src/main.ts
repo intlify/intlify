@@ -5,15 +5,7 @@
 
 import { createLocalizer } from 'intlify/runtime'
 
-import * as activity from './activity'
-import * as app from './app'
-import * as billing from './billing'
-import * as footer from './footer'
-import * as help from './help'
-import * as inbox from './inbox'
-import * as members from './members'
-import * as search from './search'
-import * as status from './status'
+import * as page from './page'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
 const pending = document.querySelector<HTMLInputElement>('#pending')!
@@ -91,17 +83,21 @@ async function show(locale: string): Promise<void> {
   if (render !== latest) {
     return
   }
-  localizer.instantiate(app).render('Ada')
-  localizer.instantiate(inbox).render(messages(), 12.3)
-  localizer.instantiate(status).render(pending.checked, DETAIL)
-  localizer.instantiate(search).render()
-  localizer.instantiate(members).render('Ada', role.value, seats())
-  localizer
-    .instantiate(billing)
-    .render({ value: PRICES[currency.value] ?? 0, currency: currency.value }, 0.15, viewers())
-  localizer.instantiate(activity).render(UPDATED, DUE)
-  localizer.instantiate(help).render()
-  localizer.instantiate(footer).render(UPDATED.getUTCFullYear())
+  // Only the page's module is instantiated here; each module it imports a
+  // part from is instantiated for the same Localizer when the page first
+  // reads that part.
+  const { default: Page } = localizer.instantiate(page)
+  new Page().show({
+    messages: messages(),
+    pending: pending.checked,
+    detail: DETAIL,
+    role: role.value,
+    seats: seats(),
+    price: { value: PRICES[currency.value] ?? 0, currency: currency.value },
+    viewers: viewers(),
+    updated: UPDATED,
+    due: DUE
+  })
   document.documentElement.lang = localizer.locale
 }
 

@@ -1,50 +1,55 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Lowering one bounded application module into a factory that receives a
-//! locale-bound formatting binding.
+//! Lowering one application module: the declarations that need a Localizer
+//! move into a factory that receives a locale-bound formatting binding, and
+//! everything else stays as written.
 //!
-//! The module may hold only intrinsic imports, immutable `mf2` declarations,
-//! `const` declarations of the mappings its assembling uses name, directly or
-//! through declarations anywhere in the module that rename them, type
-//! declarations and one exported `render` function. A mapping at the top level
-//! holds only function expressions, arrow functions that read neither `this`
-//! nor `arguments`, and identifiers that top-level declarations before it
-//! bind, or renames such a mapping declared before it, so evaluating it has
-//! no effect and moving it changes nothing: it reads no global, which could be
-//! an accessor or be missing, and none of its arrows takes `this` or
-//! `arguments` from the module, which the factory would replace with its own.
+//! [`map`] reads what each top-level statement declares and reads, and
+//! decides which need a Localizer, given what the units the module imports
+//! from say. A declaration needs one when it holds a site that formats or
+//! declares a message, or reads a name that needs one. Only those
+//! declarations move, in the forms whose evaluation runs no application
+//! code, and the factory returns the module's exports among them; the
+//! module's other imports, declarations, statements, and exports stay where
+//! they are written and are evaluated once, with the module. An import of a
+//! name that needs a Localizer is read from the instance of its module for
+//! the same Localizer. A statement that runs with the module and reads such
+//! a name is refused, as is any declaration that would have to move in
+//! another form.
+//!
 //! Each recognized site is replaced in place: a UI literal and an inline
-//! `intent()` call become a
-//! call of the binding's `format` with the message's handle and the use's
-//! number, `intent(local, ...)` keeps the read of its local declaration, an
-//! `mf2` tag becomes the handle, and `noIntent(value, reason)` becomes the
-//! parenthesized value. A site inside another, as the tag of
-//! `intent(mf2`...`)` is, is replaced inside its parent's replacement. The
-//! intrinsic imports are removed, and every other statement moves into
-//! `createApplication(binding)`, which returns `{ render }`, wherever the
-//! imports stand. Parameter objects and receivers stay where they were, so
-//! they evaluate once and in their original order. Anything else is refused
-//! rather than rewritten.
+//! `intent()` call become a call of the binding's `format` with the
+//! message's handle and the use's number, `intent(declaration, ...)` keeps
+//! the read of its declaration, an `mf2` tag becomes the handle, and
+//! `noIntent(value, reason)` becomes the parenthesized value. A site inside
+//! another, as the tag of `intent(mf2`...`)` is, is replaced inside its
+//! parent's replacement. The intrinsic imports are removed. Parameter
+//! objects and receivers stay where they were, so they evaluate once and in
+//! their original order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::ops::Range;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, BindingPattern, CallExpression, Declaration, Expression,
-    ImportDeclaration, ImportDeclarationSpecifier, ObjectPropertyKind, Program, PropertyKind,
-    Statement, VariableDeclarationKind, VariableDeclarator,
+    ArrowFunctionExpression, CallExpression, Expression, ImportDeclaration,
+    ImportDeclarationSpecifier, Program, Statement,
 };
 use oxc_ast::AstKind;
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
-use self::edit::{apply, check_nesting, Edit, Part};
+use self::edit::{apply_ranges, check_nesting, Edit, Part};
+use self::map::{Links, UnitMap};
+use self::split::{Placement, Split};
 
+mod boundary;
 mod edit;
+pub mod map;
+mod split;
 
 /// One recognized site of the module, by byte range.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,22 +115,27 @@ impl fmt::Display for LoweringFailure {
     }
 }
 
-/// Lower `source`, whose intrinsics are imported from `modules`.
+/// Lower `source`, whose intrinsics are imported from `modules`, knowing
+/// of the units it imports from what `links` says.
+///
+/// # Errors
+///
+/// When `source` does not parse, a site is not where it is said to be, or
+/// the module needs a Localizer in a form lowering does not take.
 pub fn lower_module(
     source: &str,
     source_type: SourceType,
     modules: &[&str],
     sites: &[Site],
+    links: &Links,
 ) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
     let program = parse(&allocator, source, source_type)?;
+    let semantic = map::semantic(&program);
+    let map = UnitMap::read(&program, &semantic, sites);
     let mut calls = Calls::default();
     calls.visit_program(&program);
-    let TopLevel {
-        mut edits,
-        insert_at,
-    } = top_level(source, &program, modules, sites, &calls.mappings(sites))?;
-    let names = Names::new(source);
+    let mut names = Names::new(source);
     let (binding, handles) = (names.fresh("binding"), names.fresh("handles"));
     // Each of the binding's entries is bound only where a use calls it: the
     // formatting entry where a use formats to text, and the assembling one
@@ -146,18 +156,116 @@ pub fn lower_module(
         nodes: nodes.as_deref().unwrap_or_default(),
         handles: &handles,
     };
+    let unit = split::Unit {
+        source,
+        program: &program,
+        semantic: &semantic,
+        map: &map,
+        links,
+        modules,
+        sites,
+        calls: &calls,
+    };
+    let Split {
+        placements,
+        mut edits,
+        returned,
+    } = split::split(&unit, &binding, &mut names)?;
     for site in sites {
         edits.push(site_edit(site, &calls, &called)?);
     }
     // A site may lie inside another, as the tag of `intent(mf2`...`)` does,
     // but two sites never cross.
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
-    write(
+    boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
+    assemble(
         source,
+        &map,
+        &placements,
         &edits,
-        insert_at,
         &prologue(&binding, format.as_deref(), nodes.as_deref(), &handles),
+        &returned,
     )
+}
+
+/// The module with every edit applied: what stays, in its order, and then
+/// the factory, which opens with `prologue`, holds what moves, in its order,
+/// and returns `returned`. A statement's leading text, from the end of the
+/// line of the one before, goes with it, except the first statement's,
+/// which is the module's own. Without anything that moves or is returned,
+/// the module has no factory.
+fn assemble(
+    source: &str,
+    map: &UnitMap,
+    placements: &[Placement],
+    edits: &[Edit],
+    prologue: &str,
+    returned: &[String],
+) -> Result<String, LoweringFailure> {
+    let mut ranges = Vec::with_capacity(map.statements.len() * 2 + 1);
+    let mut previous = 0;
+    for (statement, placement) in map.statements.iter().zip(placements) {
+        let end = after_newline(source, statement.range.end);
+        ranges.push(previous..statement.range.start);
+        if *placement != Placement::Remove {
+            ranges.push(statement.range.start..end);
+        }
+        previous = end;
+    }
+    ranges.push(previous..source.len());
+    let written = apply_ranges(source, edits, &ranges).map_err(|at| {
+        failure(
+            at as u32,
+            "a site lies inside text that another site replaces",
+        )
+    })?;
+    let mut texts = written.into_iter();
+    let mut out = String::with_capacity(source.len() + 256);
+    let mut factory = String::new();
+    for (index, placement) in placements.iter().enumerate() {
+        let lead = texts.next().expect("a range for each lead");
+        let body = if *placement == Placement::Remove {
+            String::new()
+        } else {
+            let body = texts.next().expect("a range for each body");
+            // What moves leaves the statements around it side by side, and
+            // the factory opens with statements of its own.
+            if boundary::continues(&body) {
+                format!(";{body}")
+            } else {
+                body
+            }
+        };
+        match placement {
+            Placement::Stay => {
+                out.push_str(&lead);
+                out.push_str(&body);
+            }
+            Placement::Move => {
+                if index == 0 {
+                    out.push_str(&lead);
+                } else {
+                    factory.push_str(&lead);
+                }
+                factory.push_str(&body);
+                if !factory.ends_with('\n') {
+                    factory.push('\n');
+                }
+            }
+            Placement::Remove => out.push_str(&lead),
+        }
+    }
+    out.push_str(&texts.next().expect("a range for the rest"));
+    if factory.is_empty() && returned.is_empty() {
+        return Ok(out);
+    }
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(prologue);
+    out.push_str(&factory);
+    let _ = write!(out, "  return {{ {} }}\n}}\n", returned.join(", "));
+    Ok(out)
 }
 
 /// The names the lowered module calls the binding's members by.
@@ -185,226 +293,14 @@ fn parse<'a>(
     Ok(parsed.program)
 }
 
-/// What the top level of a module in the bounded shape gives the lowering.
-struct TopLevel {
-    /// The intrinsic imports removed, and the `export` dropped from
-    /// `render`.
-    edits: Vec<Edit>,
-    /// Where the factory opens: after the intrinsic imports that start the
-    /// module, or else at its first other statement, so a later import moves
-    /// nothing out.
-    insert_at: usize,
-}
-
-/// Check that the module's top level is in the bounded shape, and find what
-/// the lowering removes from it and where the factory opens. `mappings` are
-/// the names the assembling uses give their mappings by.
-fn top_level(
-    source: &str,
-    program: &Program<'_>,
-    modules: &[&str],
-    sites: &[Site],
-    mappings: &BTreeSet<String>,
-) -> Result<TopLevel, LoweringFailure> {
-    let mf2_ranges: BTreeSet<(usize, usize)> = sites
-        .iter()
-        .filter_map(|site| match site {
-            Site::Mf2Declaration { range, .. } => Some((range.start, range.end)),
-            _ => None,
-        })
-        .collect();
-    let constants = Constants::of(program, mappings);
-    let mut edits: Vec<Edit> = Vec::new();
-    let mut opening_imports_end = None;
-    let mut first_statement = None;
-    let mut render = false;
-    for statement in &program.body {
-        let span = statement.span();
-        let intrinsic = matches!(
-            statement,
-            Statement::ImportDeclaration(import) if modules.contains(&import.source.value.as_str())
-        );
-        match statement {
-            Statement::ImportDeclaration(_) if intrinsic => {
-                let end = after_newline(source, span.end as usize);
-                edits.push(Edit::removal(span.start as usize..end));
-                if first_statement.is_none() {
-                    opening_imports_end = Some(end);
-                }
-            }
-            Statement::ImportDeclaration(import) => {
-                return Err(failure(
-                    span.start,
-                    &format!(
-                        "only imports from `{}` are supported, not from `{}`",
-                        modules.join("` and `"),
-                        import.source.value
-                    ),
-                ));
-            }
-            Statement::ExportNamedDeclaration(export) => match &export.declaration {
-                Some(Declaration::FunctionDeclaration(function))
-                    if export.source.is_none()
-                        && export.specifiers.is_empty()
-                        && function.id.as_ref().is_some_and(|id| id.name == "render")
-                        && !render =>
-                {
-                    render = true;
-                    edits.push(Edit::removal(
-                        span.start as usize..function.span.start as usize,
-                    ));
-                }
-                _ => {
-                    return Err(failure(
-                        span.start,
-                        "the only supported export is one `export function render`",
-                    ));
-                }
-            },
-            Statement::VariableDeclaration(declaration)
-                if declaration.kind == VariableDeclarationKind::Const =>
-            {
-                for declarator in &declaration.declarations {
-                    let mf2 = declarator.init.as_ref().is_some_and(|init| {
-                        let span = init.span();
-                        mf2_ranges.contains(&(span.start as usize, span.end as usize))
-                    });
-                    if !mf2 {
-                        constants.admit(declarator)?;
-                    }
-                }
-            }
-            Statement::TSTypeAliasDeclaration(_)
-            | Statement::TSInterfaceDeclaration(_)
-            | Statement::EmptyStatement(_) => {}
-            _ => {
-                return Err(failure(
-                    span.start,
-                    "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level",
-                ));
-            }
-        }
-        if !intrinsic && first_statement.is_none() {
-            first_statement = Some(span.start as usize);
-        }
-    }
-    if !render {
-        return Err(failure(0, "the module has no `export function render`"));
-    }
-    Ok(TopLevel {
-        edits,
-        insert_at: opening_imports_end.or(first_statement).unwrap_or(0),
-    })
-}
-
-/// The top level's variable bindings, and which of its `const` bindings hold
-/// a mapping an assembling use names.
-struct Constants {
-    /// Where each top-level variable binding is declared, by its name.
-    declared: BTreeMap<String, u32>,
-    /// The names an assembling use gives its mapping by, with every name one
-    /// of them renames, through declarations anywhere in the module.
-    mappings: BTreeSet<String>,
-}
-
-impl Constants {
-    fn of(program: &Program<'_>, used: &BTreeSet<String>) -> Self {
-        let mut declared = BTreeMap::new();
-        for statement in &program.body {
-            let Statement::VariableDeclaration(declaration) = statement else {
-                continue;
-            };
-            for declarator in &declaration.declarations {
-                if let BindingPattern::BindingIdentifier(binding) = &declarator.id {
-                    declared.insert(binding.name.to_string(), declarator.span.start);
-                }
-            }
-        }
-        // A use may name a binding declared inside `render` that renames one
-        // at the top level, so renamings are followed at any depth, by name:
-        // a name that another scope also declares can only let one more
-        // `const` stand at the top level, which `admit` still checks.
-        let mut renamings = Renamings::default();
-        renamings.visit_program(program);
-        let mut mappings = used.clone();
-        let mut pending: Vec<String> = used.iter().cloned().collect();
-        while let Some(name) = pending.pop() {
-            for target in renamings.0.get(&name).into_iter().flatten() {
-                if mappings.insert(target.clone()) {
-                    pending.push(target.clone());
-                }
-            }
-        }
-        Self { declared, mappings }
-    }
-
-    /// Whether `name` is bound by a top-level declaration before `start`,
-    /// whose binding a read at `start` finds initialized.
-    fn bound_before(&self, name: &str, start: u32) -> bool {
-        self.declared.get(name).is_some_and(|at| *at < start)
-    }
-
-    /// Admit one top-level `const` declarator other than an `mf2`
-    /// declaration: a mapping whose evaluation has no effect.
-    fn admit(&self, declarator: &VariableDeclarator<'_>) -> Result<(), LoweringFailure> {
-        let start = declarator.span.start;
-        let mapping = match &declarator.id {
-            BindingPattern::BindingIdentifier(binding) => {
-                self.mappings.contains(binding.name.as_str())
-            }
-            _ => false,
-        };
-        if !mapping {
-            return Err(failure(
-                start,
-                "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level",
-            ));
-        }
-        let admitted = match declarator.init.as_ref().map(unwrapped) {
-            Some(Expression::ObjectExpression(object)) => {
-                object.properties.iter().all(|property| match property {
-                    ObjectPropertyKind::ObjectProperty(property) => {
-                        property.kind == PropertyKind::Init
-                            && !property.method
-                            && !property.computed
-                            && match unwrapped(&property.value) {
-                                Expression::FunctionExpression(_) => true,
-                                // An arrow takes `this` and `arguments` from
-                                // where it is written: from the module, and
-                                // from the factory once moved into it.
-                                Expression::ArrowFunctionExpression(arrow) => !reads_context(arrow),
-                                // A name the module does not bind is a
-                                // global, whose read could run a getter or
-                                // throw, and one bound later is not yet
-                                // initialized.
-                                Expression::Identifier(identifier) => {
-                                    self.bound_before(&identifier.name, start)
-                                }
-                                _ => false,
-                            }
-                    }
-                    ObjectPropertyKind::SpreadProperty(_) => false,
-                })
-            }
-            Some(Expression::Identifier(target)) => self.bound_before(&target.name, start),
-            _ => false,
-        };
-        if admitted {
-            Ok(())
-        } else {
-            Err(failure(
-                start,
-                "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it",
-            ))
-        }
-    }
-}
-
-/// Whether `arrow` reads `this` or `arguments` where it takes them from the
-/// code around it: anywhere but inside a function in it that is not an
-/// arrow, which has its own. A class's fields and static blocks count as
-/// reading them, which can only refuse more.
-fn reads_context(arrow: &ArrowFunctionExpression<'_>) -> bool {
+/// Whether `arrow` reads `arguments` where it takes it from the code around
+/// it: anywhere but inside a function in it that is not an arrow, which has
+/// its own. Inside the factory it would read the factory's arguments, where
+/// the module's top level has none. `this` reads the same once moved, since
+/// the factory is called as a plain function and `this` is `undefined` at a
+/// module's top level too. A class's fields and static blocks count as
+/// reading it, which can only refuse more.
+fn reads_arguments(arrow: &ArrowFunctionExpression<'_>) -> bool {
     let mut context = Context::default();
     context.visit_arrow_function_expression(arrow);
     context.reads
@@ -421,7 +317,6 @@ impl<'a> Visit<'a> for Context {
     fn enter_node(&mut self, kind: AstKind<'a>) {
         match kind {
             AstKind::Function(_) => self.depth += 1,
-            AstKind::ThisExpression(_) => self.reads |= self.depth == 0,
             AstKind::IdentifierReference(identifier) if identifier.name == "arguments" => {
                 self.reads |= self.depth == 0;
             }
@@ -433,25 +328,6 @@ impl<'a> Visit<'a> for Context {
         if matches!(kind, AstKind::Function(_)) {
             self.depth -= 1;
         }
-    }
-}
-
-/// Each variable declaration of the module, at any depth, that only renames
-/// another binding: by the name it binds, the names it renames.
-#[derive(Default)]
-struct Renamings(BTreeMap<String, Vec<String>>);
-
-impl<'a> Visit<'a> for Renamings {
-    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
-        if let (BindingPattern::BindingIdentifier(binding), Some(Expression::Identifier(target))) =
-            (&declarator.id, declarator.init.as_ref().map(unwrapped))
-        {
-            self.0
-                .entry(binding.name.to_string())
-                .or_default()
-                .push(target.name.to_string());
-        }
-        walk::walk_variable_declarator(self, declarator);
     }
 }
 
@@ -558,27 +434,6 @@ fn site_edit(site: &Site, calls: &Calls, called: &Called<'_>) -> Result<Edit, Lo
     })
 }
 
-/// The module with every edit applied, the factory's prologue written at
-/// `insert_at`, and the factory closed after the last statement.
-fn write(
-    source: &str,
-    edits: &[Edit],
-    insert_at: usize,
-    prologue: &str,
-) -> Result<String, LoweringFailure> {
-    let mut out = apply(source, edits, insert_at, prologue).map_err(|at| {
-        failure(
-            at as u32,
-            "a site lies inside text that another site replaces",
-        )
-    })?;
-    if !out.ends_with('\n') {
-        out.push('\n');
-    }
-    out.push_str("  return { render }\n}\n");
-    Ok(out)
-}
-
 /// Whether `source` imports values from `module`. Such a module is lowered
 /// even when it uses no intrinsic, so that the import never reaches the
 /// runtime. An import that names only types, with `import type` or with
@@ -660,27 +515,6 @@ impl Calls {
             .map(Vec::as_slice)
             .ok_or_else(|| failure(call.start as u32, "no call is at the recognized site"))
     }
-
-    /// The names the assembling uses among `sites` give their mappings by,
-    /// for those that name it by an identifier.
-    fn mappings(&self, sites: &[Site]) -> BTreeSet<String> {
-        sites
-            .iter()
-            .filter_map(|site| match site {
-                Site::InlineIntent {
-                    call,
-                    assembles: true,
-                    ..
-                }
-                | Site::DeclarationUse {
-                    call,
-                    assembles: true,
-                    ..
-                } => self.names.get(&(call.start, call.end))?.get(1)?.clone(),
-                _ => None,
-            })
-            .collect()
-    }
 }
 
 impl<'a> Visit<'a> for Calls {
@@ -732,20 +566,17 @@ impl Names {
         Self { words }
     }
 
-    /// `base`, or `base` with the smallest number that no word of the
-    /// source spells.
-    fn fresh(&self, base: &str) -> String {
-        if !self.words.contains(base) {
-            return base.to_owned();
-        }
+    /// `base`, or `base` with the smallest number, that no word of the
+    /// source spells and no earlier call gave.
+    fn fresh(&mut self, base: &str) -> String {
+        let mut name = base.to_owned();
         let mut n = 1_usize;
-        loop {
-            let name = format!("{base}{n}");
-            if !self.words.contains(&name) {
-                return name;
-            }
+        while self.words.contains(&name) {
+            name = format!("{base}{n}");
             n += 1;
         }
+        self.words.insert(name.clone());
+        name
     }
 }
 
@@ -805,14 +636,28 @@ mod tests {
     #[test]
     fn a_module_without_a_final_line_break_closes_the_factory_on_its_own_line() {
         let source = APP.trim_end();
-        let lowered = lower_module(source, SourceType::ts(), &["intlify"], &sites()).unwrap();
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites(),
+            &Links::default(),
+        )
+        .unwrap();
         assert!(lowered.ends_with("  first.title = ('Intlify')\n}\n  return { render }\n}\n"));
     }
 
     #[test]
     fn the_module_becomes_a_factory_with_each_site_replaced() {
         assert_eq!(
-            lower_module(APP, SourceType::ts(), &["intlify"], &sites()).unwrap(),
+            lower_module(
+                APP,
+                SourceType::ts(),
+                &["intlify"],
+                &sites(),
+                &Links::default()
+            )
+            .unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -842,7 +687,14 @@ mod tests {
             .into_iter()
             .map(|site| shift(site, &source))
             .collect();
-        let lowered = lower_module(&source, SourceType::ts(), &["intlify"], &sites).unwrap();
+        let lowered = lower_module(
+            &source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
         assert!(lowered.contains("const format1 = binding.format"));
         assert!(lowered.contains("save.textContent = format1(handles[0], 0)"));
     }
@@ -887,43 +739,986 @@ mod tests {
         }
     }
 
+    /// The reason a top-level declaration that needs a Localizer is refused
+    /// for a value it may not hold.
+    const HOLDS_ONLY: &str = "a top-level declaration that needs a Localizer may hold only";
+    /// The reason it is refused for a call.
+    const CALLS: &str =
+        "a top-level declaration that needs a Localizer may not call anything but `intent()`";
+    /// The reason a class that needs a Localizer is refused.
+    const CLASS: &str = "a top-level class that needs a Localizer";
+
     #[test]
-    fn a_module_outside_the_bounded_shape_is_refused() {
-        for (label, source) in [
+    fn a_module_that_needs_a_localizer_where_lowering_cannot_move_it_is_refused() {
+        // Each source holds one `intent('Hi')` or `mf2` tag, a site.
+        for (label, source, reason) in [
             (
-                "another import",
-                "import x from 'other'\nexport function render() {}\n",
+                "a statement that formats",
+                "document.title = intent('Hi')\n",
+                "this statement runs once, when the module is evaluated, and formats a message",
             ),
             (
-                "another export",
-                "export const x = 1\nexport function render() {}\n",
+                "a statement that reads a name that formats",
+                "const label = () => intent('Hi')\nconsole.log(label())\n",
+                "this statement runs once, when the module is evaluated, and reads `label`",
             ),
             (
-                "module code",
-                "console.log(1)\nexport function render() {}\n",
+                "a `let`",
+                "let label = mf2`Hi`\n",
+                "a `let` or `var` declaration that needs a Localizer",
             ),
             (
-                "a plain constant",
-                "const x = 1\nexport function render() {}\n",
+                "a call beside the message",
+                "const label = { text: intent('Hi'), at: Date.now() }\n",
+                "a top-level declaration that needs a Localizer may not call anything but `intent()`",
             ),
-            ("no render", "const x = 1\n"),
             (
-                "two renders",
-                "export function render() {}\nexport function render() {}\n",
+                "a destructuring `const`",
+                "const { a } = { a: intent('Hi') }\n",
+                "a top-level `const` that needs a Localizer binds one name to a value",
+            ),
+            (
+                "a static block",
+                "class App { static { console.log(1) } render() { return intent('Hi') } }\n",
+                "a top-level class that needs a Localizer",
+            ),
+            (
+                "a computed key",
+                "class App { ['render']() { return intent('Hi') } }\n",
+                "a top-level class that needs a Localizer",
+            ),
+            (
+                "a static field that calls",
+                "class App { static at = Date.now(); render() { return intent('Hi') } }\n",
+                "a top-level declaration that needs a Localizer may not call anything",
+            ),
+            (
+                "an enum",
+                "enum Label { Hi = intent('Hi') }\n",
+                "only a function, a class, or a `const` may need a Localizer at the top level",
+            ),
+            (
+                "a template with a placeholder",
+                "const label = { a: `${x}`, b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a tagged template that is no message",
+                "const greeting = mf2`Hi`\nconst label = { a: html`x`, b: greeting }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a name declared after it",
+                "const label = { a: later, b: intent('Hi') }\nconst later = 1\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a global",
+                "const label = { a: location, b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a computed property name",
+                "const label = { [key]: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a spread",
+                "const label = { ...rest, b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a member read",
+                "const label = { a: Math.PI, b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "an arrow that reads `arguments`",
+                "const label = { a: () => arguments, b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "an arrow that reads `arguments` after a function",
+                "const label = { a: () => [function () {}, arguments], b: intent('Hi') }\n",
+                HOLDS_ONLY,
+            ),
+            (
+                "a call in an array",
+                "const labels = [intent('Hi'), Date.now()]\n",
+                CALLS,
+            ),
+            (
+                "an exported `const` that calls",
+                "export const label = { at: Date.now(), text: intent('Hi') }\n",
+                CALLS,
+            ),
+            (
+                "a default value that calls",
+                "export default { at: Date.now(), text: intent('Hi') }\n",
+                CALLS,
+            ),
+            (
+                "an exported enum",
+                "export enum Label { Hi = intent('Hi') }\n",
+                "only a function, a class, or a `const` may need a Localizer at the top level",
+            ),
+            (
+                "an exported class with a static block",
+                "export class App { static { go() } render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a default class with a static block",
+                "export default class { static { go() } render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a decorated class",
+                "@sealed class App { render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a class that extends a global",
+                "class App extends HTMLElement { render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a class that extends a call",
+                "class App extends mixin(Base) { render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a decorated method",
+                "class App { @bound render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a computed field",
+                "class App { ['x'] = 1; render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a decorated field",
+                "class App { @tracked x = 1; render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a computed accessor",
+                "class App { accessor ['x'] = 1; render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a decorated accessor",
+                "class App { @tracked accessor x = 1; render() { return intent('Hi') } }\n",
+                CLASS,
+            ),
+            (
+                "a static accessor that calls",
+                "class App { static accessor at = Date.now(); render() { return intent('Hi') } }\n",
+                CALLS,
             ),
         ] {
-            assert!(
-                lower_module(source, SourceType::ts(), &["intlify"], &[]).is_err(),
-                "{label}"
-            );
+            let site = if source.contains("mf2`Hi`") {
+                Site::Mf2Declaration {
+                    range: range(source, "mf2`Hi`"),
+                    handle: 0,
+                }
+            } else {
+                Site::InlineIntent {
+                    call: range(source, "intent('Hi')"),
+                    handle: 0,
+                    use_index: 0,
+                    assembles: false,
+                }
+            };
+            let failure = lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &[site],
+                &Links::default(),
+            )
+            .unwrap_err();
+            assert!(failure.reason.starts_with(reason), "{label}: {failure}");
         }
         assert!(lower_module(
             "export function render( {}\n",
             SourceType::ts(),
             &["intlify"],
-            &[]
+            &[],
+            &Links::default()
         )
         .is_err());
+        let failure = lower_module(
+            "export function createApplication() {}\n",
+            SourceType::ts(),
+            &["intlify"],
+            &[],
+            &Links::default(),
+        )
+        .unwrap_err();
+        assert!(
+            failure
+                .reason
+                .starts_with("`createApplication` is the name"),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_stop_that_asks_for_a_function_says_where_the_function_is_received() {
+        let inline = |source: &str, call: &str| Site::InlineIntent {
+            call: range(source, call),
+            handle: 0,
+            use_index: 0,
+            assembles: false,
+        };
+        for (label, source, call) in [
+            (
+                "a statement that formats",
+                "document.title = intent('Hi')\n",
+                "intent('Hi')",
+            ),
+            (
+                "a statement that reads a name that formats",
+                "const label = () => intent('Hi')\nconsole.log(label())\n",
+                "intent('Hi')",
+            ),
+            (
+                "a value that calls a function that formats",
+                "const label = () => intent('Hi')\nconst shown = label()\n",
+                "intent('Hi')",
+            ),
+            (
+                "a value that spreads",
+                "const labels = [intent('Hi'), ...[]]\n",
+                "intent('Hi')",
+            ),
+            (
+                "an `intent()` with a parameter object",
+                "const label = intent('Hi {$n}', { n: 1 })\n",
+                "intent('Hi {$n}', { n: 1 })",
+            ),
+        ] {
+            let failure = lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &[inline(source, call)],
+                &Links::default(),
+            )
+            .unwrap_err();
+            assert!(
+                failure
+                    .reason
+                    .ends_with(" from `localizer.instantiate(module)`"),
+                "{label}: {failure}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_top_level_const_that_needs_a_localizer_may_hold_each_admitted_value() {
+        // Creating it runs no code of the application.
+        let source = concat!(
+            "import { LIMIT } from './limits'\n",
+            "const before = 1\n",
+            "const table = {\n",
+            "  f: function () { return 1 },\n",
+            "  a: () => [function () { return arguments }],\n",
+            "  s: 's', n: 1, b: 1n, t: true, z: null, r: /x/, q: `q`,\n",
+            "  i: LIMIT, d: before, x: intent('Hi'),\n",
+            "  o: { y: [1, , 2] },\n",
+            "  get g() { return 1 },\n",
+            "}\n",
+            "export { table }\n",
+        );
+        let lowered = lower_linked(source, &[]).unwrap_or_else(|failure| panic!("{failure}"));
+        assert!(lowered.ends_with("  return { table }\n}\n"), "{lowered}");
+    }
+
+    #[test]
+    fn a_top_level_const_may_hold_a_use_of_one_declaration_but_not_a_choice() {
+        let lower = |source: &str, call: &str| {
+            let sites = [
+                Site::Mf2Declaration {
+                    range: range(source, "mf2`A`"),
+                    handle: 0,
+                },
+                Site::Mf2Declaration {
+                    range: range(source, "mf2`B`"),
+                    handle: 1,
+                },
+                Site::DeclarationUse {
+                    call: range(source, call),
+                    use_index: 0,
+                    assembles: false,
+                },
+            ];
+            lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &sites,
+                &Links::default(),
+            )
+        };
+        let one = "const a = mf2`A`\nconst b = mf2`B`\nexport const label = intent(a)\n";
+        assert!(lower(one, "intent(a)").is_ok());
+        let choice =
+            "const a = mf2`A`\nconst b = mf2`B`\nexport const label = intent(flag ? a : b)\n";
+        let failure = lower(choice, "intent(flag ? a : b)").unwrap_err();
+        assert!(
+            failure.reason.starts_with(
+                "an `intent()` with a parameter object, an `intent()` choosing among declarations"
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn the_factory_starts_on_a_line_of_its_own() {
+        let lowered = lower_linked(
+            "export function show() { return intent('Hi') }\nconst LIMIT = 1",
+            &[],
+        )
+        .unwrap();
+        assert!(
+            lowered.starts_with("const LIMIT = 1\nexport function createApplication"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn text_after_the_last_statement_stays() {
+        let lowered = lower_linked(
+            "export function show() { return intent('Hi') }\n// The end.\n",
+            &[],
+        )
+        .unwrap();
+        assert!(
+            lowered.starts_with("// The end.\nexport function createApplication"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_imported_default_passed_on_by_an_export_list_is_read_from_its_instance() {
+        let lowered = lower_linked(
+            "import show from './inbox'\nexport { show }\n",
+            &[("./inbox", &["default"])],
+        )
+        .unwrap();
+        assert!(
+            lowered.ends_with(
+                "  return { get show() { return binding.instanceOf(unit).default } }\n}\n"
+            ),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn what_needs_no_localizer_stays_as_written_and_runs_once() {
+        let source = concat!(
+            "/* header */\n",
+            "import { intent } from 'intlify'\n",
+            "import { clamp } from './clamp'\n",
+            "\n",
+            "const LIMIT = 99\n",
+            "let count = 0\n",
+            "console.log('loaded')\n",
+            "\n",
+            "/** The label. */\n",
+            "export function label(n: number): string {\n",
+            "  count += 1\n",
+            "  return intent('{$n} left', { n: clamp(n, LIMIT) })\n",
+            "}\n",
+            "\n",
+            "export const MAX = LIMIT\n",
+        );
+        let sites = [Site::InlineIntent {
+            call: range(source, "intent('{$n} left', { n: clamp(n, LIMIT) })"),
+            handle: 3,
+            use_index: 7,
+            assembles: false,
+        }];
+        assert_eq!(
+            lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &sites,
+                &Links::default()
+            )
+            .unwrap(),
+            concat!(
+                "/* header */\n",
+                "import { clamp } from './clamp'\n",
+                "\n",
+                "const LIMIT = 99\n",
+                "let count = 0\n",
+                "console.log('loaded')\n",
+                "\n",
+                "export const MAX = LIMIT\n",
+                "export function createApplication(binding) {\n",
+                "  const format = binding.format\n",
+                "  const handles = binding.handles\n",
+                "\n",
+                "/** The label. */\n",
+                "function label(n: number): string {\n",
+                "  count += 1\n",
+                "  return format(handles[3], 7, { n: clamp(n, LIMIT) })\n",
+                "}\n",
+                "  return { label }\n",
+                "}\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_module_that_needs_no_localizer_has_no_factory() {
+        let source = "import { noIntent } from 'intlify'\nexport const brand = noIntent('Intlify', 'Product name')\n";
+        let sites = [Site::Exclusion {
+            call: range(source, "noIntent('Intlify', 'Product name')"),
+        }];
+        assert_eq!(
+            lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &sites,
+                &Links::default()
+            )
+            .unwrap(),
+            "export const brand = ('Intlify')\n"
+        );
+    }
+
+    #[test]
+    fn a_top_level_table_of_messages_formats_once_for_each_instance() {
+        let source = concat!(
+            "import { intent, mf2 } from 'intlify'\n",
+            "const saved = mf2`Saved`\n",
+            "export const labels = { save: intent('Save'), saved: intent(saved), list: [intent('A')] }\n",
+        );
+        let sites = [
+            Site::Mf2Declaration {
+                range: range(source, "mf2`Saved`"),
+                handle: 0,
+            },
+            Site::InlineIntent {
+                call: range(source, "intent('Save')"),
+                handle: 1,
+                use_index: 0,
+                assembles: false,
+            },
+            Site::DeclarationUse {
+                call: range(source, "intent(saved)"),
+                use_index: 1,
+                assembles: false,
+            },
+            Site::InlineIntent {
+                call: range(source, "intent('A')"),
+                handle: 2,
+                use_index: 2,
+                assembles: false,
+            },
+        ];
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
+        assert!(lowered.contains(
+            "const labels = { save: format(handles[1], 0), saved: format(saved, 1), list: [format(handles[2], 2)] }\n"
+        ));
+        assert!(lowered.ends_with("  return { labels }\n}\n"), "{lowered}");
+    }
+
+    /// `source`, whose `intent('Hi')` is a site, lowered knowing that the
+    /// units its specifiers name export `needing`.
+    fn lower_linked(source: &str, needing: &[(&str, &[&str])]) -> Result<String, LoweringFailure> {
+        let links = Links {
+            needing: needing
+                .iter()
+                .map(|(specifier, names)| {
+                    (
+                        (*specifier).to_owned(),
+                        names.iter().map(|name| (*name).to_owned()).collect(),
+                    )
+                })
+                .collect(),
+        };
+        let sites: Vec<Site> = source
+            .find("intent('Hi')")
+            .map(|start| Site::InlineIntent {
+                call: start..start + "intent('Hi')".len(),
+                handle: 0,
+                use_index: 0,
+                assembles: false,
+            })
+            .into_iter()
+            .collect();
+        lower_module(source, SourceType::ts(), &["intlify"], &sites, &links)
+    }
+
+    #[test]
+    fn an_imported_name_that_needs_a_localizer_is_read_from_its_units_instance() {
+        let source = concat!(
+            "import show, { label, LIMIT } from './inbox'\n",
+            "export class App {\n",
+            "  render(n: number) { return { label, text: label(n), max: LIMIT, again: show } }\n",
+            "}\n",
+        );
+        assert_eq!(
+            lower_linked(source, &[("./inbox", &["default", "label"])]).unwrap(),
+            concat!(
+                "import * as unit from './inbox'\n",
+                "import { LIMIT } from './inbox'\n",
+                "export function createApplication(binding) {\n",
+                "  const handles = binding.handles\n",
+                "class App {\n",
+                "  render(n: number) { return { label: (0, binding.instanceOf(unit).label), text: (0, binding.instanceOf(unit).label)(n), max: LIMIT, again: (0, binding.instanceOf(unit).default) } }\n",
+                "}\n",
+                "  return { App }\n",
+                "}\n",
+            )
+        );
+    }
+
+    #[test]
+    fn an_import_of_only_names_that_need_a_localizer_becomes_its_namespace() {
+        let source = "import { label } from './inbox'\nimport { other } from './inbox'\nexport function show() { return [label(), other()] }\n";
+        let lowered = lower_linked(source, &[("./inbox", &["label", "other"])]).unwrap();
+        assert!(
+            lowered.starts_with(
+                "import * as unit from './inbox'\n\nexport function createApplication"
+            ),
+            "{lowered}"
+        );
+        assert!(lowered.contains(
+            "[(0, binding.instanceOf(unit).label)(), (0, binding.instanceOf(unit).other)()]"
+        ));
+        // A namespace the unit binds already is read through.
+        let source = "import * as inbox from './inbox'\nimport { label } from './inbox'\nexport function show() { return label() }\n";
+        let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
+        assert!(
+            lowered.starts_with(
+                "import * as inbox from './inbox'\n\nexport function createApplication"
+            ),
+            "{lowered}"
+        );
+        assert!(lowered.contains("return (0, binding.instanceOf(inbox).label)()"));
+    }
+
+    #[test]
+    fn a_read_that_starts_a_statement_is_kept_apart_from_the_one_before() {
+        // Without a semicolon, `(0, …)` would call what the line before
+        // returns; after `)` of a head, or `=>`, nothing is continued.
+        let source = concat!(
+            "import { a, b } from './parts'\n",
+            "export function show(flag: boolean) {\n",
+            "  a()\n",
+            "  b()\n",
+            "  if (flag) a()\n",
+            "  const later = () => b()\n",
+            "  return later\n",
+            "}\n",
+        );
+        let lowered = lower_linked(source, &[("./parts", &["a", "b"])]).unwrap();
+        assert!(
+            lowered.contains(concat!(
+                "  ;(0, binding.instanceOf(unit).a)()\n",
+                "  ;(0, binding.instanceOf(unit).b)()\n",
+                "  if (flag) (0, binding.instanceOf(unit).a)()\n",
+                "  const later = () => (0, binding.instanceOf(unit).b)()\n",
+            )),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_excluded_value_that_starts_a_statement_is_kept_apart_from_the_one_before() {
+        let source = "import { noIntent } from 'intlify'\nexport function size(detail: string) {\n  let n = 0\n  noIntent(detail, 'Server text').length\n  return n\n}\n";
+        let sites = [Site::Exclusion {
+            call: range(source, "noIntent(detail, 'Server text')"),
+        }];
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
+        assert!(
+            lowered.contains("  let n = 0\n  ;(detail).length\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_statement_that_what_moves_leaves_beside_another_is_kept_apart() {
+        let source = concat!(
+            "import { intent } from 'intlify'\n",
+            "const parts = [1, 2]\n",
+            "export function label() { return intent('Hi') }\n",
+            "[3, 4].forEach(n => parts.push(n))\n",
+        );
+        let lowered = lower_linked(source, &[]).unwrap();
+        assert!(
+            lowered.starts_with(concat!(
+                "const parts = [1, 2]\n",
+                ";[3, 4].forEach(n => parts.push(n))\n",
+                "export function createApplication(binding) {\n",
+            )),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn exports_that_need_a_localizer_are_returned_by_the_factory() {
+        let source = concat!(
+            "import { label } from './inbox'\n",
+            "const LIMIT = 1\n",
+            "function local() { return intent('Hi') }\n",
+            "export { local as shown, LIMIT, label }\n",
+            "export { other as passed, kept } from './other'\n",
+            "export * from './all'\n",
+            "export const count = 1\n",
+        );
+        let lowered = lower_linked(
+            source,
+            &[
+                ("./inbox", &["label"]),
+                ("./other", &["other"]),
+                ("./all", &["default", "count", "everything"]),
+            ],
+        )
+        .unwrap();
+        assert!(lowered.contains("export { LIMIT }\n"), "{lowered}");
+        assert!(
+            lowered.contains("import * as unit1 from './other'\nexport { kept } from './other'\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("import * as unit2 from './all'\nexport * from './all'\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with(concat!(
+                "  return { shown: local, get label() { return binding.instanceOf(unit).label }, ",
+                "get passed() { return binding.instanceOf(unit1).other }, ",
+                "get everything() { return binding.instanceOf(unit2).everything } }\n",
+                "}\n",
+            )),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_default_export_that_needs_a_localizer_is_returned_as_default() {
+        let lowered =
+            lower_linked("export default function () { return intent('Hi') }\n", &[]).unwrap();
+        assert!(
+            lowered.contains("function defaultExport() { return format(handles[0], 0) }\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with("  return { default: defaultExport }\n}\n"),
+            "{lowered}"
+        );
+        let lowered = lower_linked(
+            "export default class { render() { return intent('Hi') } }\n",
+            &[],
+        )
+        .unwrap();
+        assert!(
+            lowered.contains("class defaultExport { render() { return format(handles[0], 0) } }\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with("  return { default: defaultExport }\n}\n"),
+            "{lowered}"
+        );
+        let lowered = lower_linked("export default { label: intent('Hi') }\n", &[]).unwrap();
+        assert!(
+            lowered.contains("const defaultExport = { label: format(handles[0], 0) }\n"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with("  return { default: defaultExport }\n}\n"),
+            "{lowered}"
+        );
+        // The name goes before the type parameters.
+        let lowered = lower_linked(
+            "export default function <T>(value: T) { return [value, intent('Hi')] }\n",
+            &[],
+        )
+        .unwrap();
+        assert!(
+            lowered.contains("function defaultExport<T>(value: T) {"),
+            "{lowered}"
+        );
+        let lowered = lower_linked(
+            "function show() { return intent('Hi') }\nexport default show\n",
+            &[],
+        )
+        .unwrap();
+        assert!(!lowered.contains("export default"), "{lowered}");
+        assert!(
+            lowered.ends_with("  return { default: show }\n}\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_import_keeps_as_written_what_needs_no_localizer() {
+        // An import of only such names, and a default or a namespace beside
+        // a name that needs one.
+        let source = concat!(
+            "import { LIMIT } from './inbox'\n",
+            "import show, { label } from './inbox'\n",
+            "import other, * as all from './other'\n",
+            "export function render() { return [label(), other(), all.x, LIMIT, show] }\n",
+        );
+        let lowered = lower_linked(
+            source,
+            &[("./inbox", &["label"]), ("./other", &["default"])],
+        )
+        .unwrap();
+        assert!(
+            lowered.starts_with(concat!(
+                "import { LIMIT } from './inbox'\n",
+                "import * as unit from './inbox'\nimport show from './inbox'\n",
+                "import * as all from './other'\n",
+            )),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("(0, binding.instanceOf(all).default)()"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_unit_with_no_name_that_needs_a_localizer_is_imported_as_written() {
+        // Its namespace may be read by a computed name.
+        let source = "import * as config from './config'\nexport function show(key: string) { return [config[key], intent('Hi')] }\n";
+        let lowered = lower_linked(source, &[("./config", &[])]).unwrap();
+        assert!(
+            lowered.starts_with(
+                "import * as config from './config'\nexport function createApplication"
+            ),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_import_with_attributes_of_a_unit_with_names_that_need_a_localizer_is_refused() {
+        let failure = lower_linked(
+            "import { label } from './inbox' with { type: 'js' }\nexport function show() { return label() }\n",
+            &[("./inbox", &["label"])],
+        )
+        .unwrap_err();
+        assert!(
+            failure
+                .reason
+                .starts_with("an import with attributes may not name a unit"),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_module_that_passes_on_the_name_of_the_factory_is_refused() {
+        for source in [
+            "export { other as createApplication } from './other'\n",
+            "export * as createApplication from './other'\n",
+        ] {
+            let failure = lower_linked(source, &[]).unwrap_err();
+            assert!(
+                failure
+                    .reason
+                    .starts_with("`createApplication` is the name"),
+                "{source}: {failure}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_no_identifier_is_quoted() {
+        let source = concat!(
+            "import { \"a-b\" as ab, $label } from './inbox'\n",
+            "function local() { return [ab(), $label(), intent('Hi')] }\n",
+            "export { local as \"1st\" }\n",
+            "export { other as \"c d\" } from './other'\n",
+        );
+        let lowered = lower_linked(
+            source,
+            &[("./inbox", &["a-b", "$label"]), ("./other", &["other"])],
+        )
+        .unwrap();
+        assert!(
+            lowered.contains("(0, binding.instanceOf(unit)[\"a-b\"])()"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("(0, binding.instanceOf(unit).$label)()"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with(
+                "  return { \"1st\": local, get \"c d\"() { return binding.instanceOf(unit1).other } }\n}\n"
+            ),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn an_export_that_passes_on_nothing_that_needs_a_localizer_stays_as_written() {
+        let source = concat!(
+            "export {LIMIT} from './inbox'\n",
+            "export * from './dflt'\n",
+            "export * as space from './inbox'\n",
+            "const local = 1\n",
+            "export {local}\n",
+            "export function show() { return intent('Hi') }\n",
+        );
+        let lowered =
+            lower_linked(source, &[("./inbox", &["label"]), ("./dflt", &["default"])]).unwrap();
+        assert!(
+            lowered.starts_with(concat!(
+                "export {LIMIT} from './inbox'\n",
+                "export * from './dflt'\n",
+                "export * as space from './inbox'\n",
+                "const local = 1\n",
+                "export {local}\n",
+            )),
+            "{lowered}"
+        );
+        assert!(lowered.ends_with("  return { show }\n}\n"), "{lowered}");
+    }
+
+    #[test]
+    fn an_export_whose_every_name_needs_a_localizer_is_removed() {
+        let source = concat!(
+            "export { label } from './inbox'\n",
+            "function show() { return intent('Hi') }\n",
+            "export { show }\n",
+        );
+        let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
+        assert!(
+            lowered
+                .starts_with("import * as unit from './inbox'\nexport function createApplication"),
+            "{lowered}"
+        );
+        assert!(
+            lowered.ends_with(
+                "  return { get label() { return binding.instanceOf(unit).label }, show }\n}\n"
+            ),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_name_export_all_passes_on_is_returned_once() {
+        // Not again for a name the unit exports itself, nor for one a
+        // second `export *` passes on.
+        let source = concat!(
+            "import { title } from './inbox'\n",
+            "export { title }\n",
+            "export { label } from './inbox'\n",
+            "export * from './inbox'\n",
+            "export * from './other'\n",
+            "export * as count from './other'\n",
+        );
+        let lowered = lower_linked(
+            source,
+            &[
+                ("./inbox", &["label", "title", "extra"]),
+                ("./other", &["extra", "count", "default"]),
+            ],
+        )
+        .unwrap();
+        assert!(
+            lowered.ends_with(concat!(
+                "  return { get title() { return binding.instanceOf(unit).title }, ",
+                "get label() { return binding.instanceOf(unit).label }, ",
+                "get extra() { return binding.instanceOf(unit).extra } }\n",
+                "}\n",
+            )),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_type_only_specifier_stays_as_written() {
+        let source = concat!(
+            "import { type label, other } from './inbox'\n",
+            "export { type other as Other, label as shown } from './inbox'\n",
+            "export function show() { return other() }\n",
+            "export { type show as Show }\n",
+        );
+        let lowered = lower_linked(source, &[("./inbox", &["label", "other"])]).unwrap();
+        assert!(
+            lowered.starts_with(concat!(
+                "import * as unit from './inbox'\nimport { type label } from './inbox'\n",
+                "export { type other as Other } from './inbox'\n",
+            )),
+            "{lowered}"
+        );
+        assert!(
+            lowered.contains("export { type show as Show }\n"),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_type_that_names_an_imported_name_is_not_rewritten() {
+        let source = "import { label } from './inbox'\nexport function show(): ReturnType<typeof label> { return label() }\n";
+        let lowered = lower_linked(source, &[("./inbox", &["label"])]).unwrap();
+        assert!(
+            lowered.contains(
+                "function show(): ReturnType<typeof label> { return (0, binding.instanceOf(unit).label)() }"
+            ),
+            "{lowered}"
+        );
+    }
+
+    #[test]
+    fn a_name_that_needs_a_localizer_read_from_a_namespace_is_refused() {
+        let failure = lower_linked(
+            "import * as inbox from './inbox'\nexport function show() { return inbox.label() }\n",
+            &[("./inbox", &["label"])],
+        )
+        .unwrap_err();
+        assert!(
+            failure
+                .reason
+                .starts_with("`label` needs a Localizer: import it by name"),
+            "{failure}"
+        );
+        let failure = lower_linked(
+            "import * as inbox from './inbox'\nexport function show(name: string) { return inbox[name] }\n",
+            &[("./inbox", &["label"])],
+        )
+        .unwrap_err();
+        assert!(
+            failure
+                .reason
+                .contains("may not be read by a computed name"),
+            "{failure}"
+        );
+        // A name that needs none, and the namespace passed whole or as a
+        // key, are read.
+        assert!(lower_linked(
+            "import * as inbox from './inbox'\nexport function show(f: (x: unknown) => void, t: any) { f(inbox); t[inbox]; return inbox.LIMIT }\n",
+            &[("./inbox", &["label"])],
+        )
+        .is_ok());
     }
 
     #[test]
@@ -931,7 +1726,14 @@ mod tests {
         let wrong = [Site::Exclusion {
             call: range(APP, "'Intlify'"),
         }];
-        assert!(lower_module(APP, SourceType::ts(), &["intlify"], &wrong).is_err());
+        assert!(lower_module(
+            APP,
+            SourceType::ts(),
+            &["intlify"],
+            &wrong,
+            &Links::default()
+        )
+        .is_err());
     }
 
     #[test]
@@ -978,7 +1780,14 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap(),
+            lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &sites,
+                &Links::default()
+            )
+            .unwrap(),
             concat!(
                 "export function createApplication(binding) {\n",
                 "  const format = binding.format\n",
@@ -1019,7 +1828,14 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap(),
+            lower_module(
+                source,
+                SourceType::ts(),
+                &["intlify"],
+                &sites,
+                &Links::default()
+            )
+            .unwrap(),
             concat!(
                 "/// <reference types=\"vite/client\" />\n",
                 "export function createApplication(binding) {\n",
@@ -1053,9 +1869,15 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, SourceType::ts(), &["intlify"], &crossing)
-                .unwrap_err()
-                .reason,
+            lower_module(
+                APP,
+                SourceType::ts(),
+                &["intlify"],
+                &crossing,
+                &Links::default()
+            )
+            .unwrap_err()
+            .reason,
             "two sites overlap"
         );
         // An inline `intent()` drops its literal, so a site there is lost.
@@ -1074,9 +1896,15 @@ mod tests {
             },
         ];
         assert_eq!(
-            lower_module(APP, SourceType::ts(), &["intlify"], &dropped)
-                .unwrap_err()
-                .reason,
+            lower_module(
+                APP,
+                SourceType::ts(),
+                &["intlify"],
+                &dropped,
+                &Links::default()
+            )
+            .unwrap_err()
+            .reason,
             "a site lies inside text that another site replaces"
         );
     }
@@ -1168,6 +1996,7 @@ mod tests {
             SourceType::ts(),
             &["intlify", "intlify/dom"],
             &assembling_sites(),
+            &Links::default(),
         )
         .unwrap();
         assert_eq!(
@@ -1193,24 +2022,39 @@ mod tests {
     }
 
     #[test]
-    fn a_module_imports_only_from_the_modules_it_is_given() {
-        // Without the DOM entry, its import is application code.
-        assert!(lower_module(NODES, SourceType::ts(), &["intlify"], &assembling_sites()).is_err());
-        // An import from any other module is refused, naming each module
-        // given.
-        let failure = lower_module(
-            "import { intent } from 'intlify'\nimport { helper } from './helper'\n",
+    fn a_module_removes_only_the_imports_of_the_modules_it_is_given() {
+        // Without the DOM entry, its import is application code, kept.
+        let lowered = lower_module(
+            NODES,
+            SourceType::ts(),
+            &["intlify"],
+            &assembling_sites(),
+            &Links::default(),
+        )
+        .unwrap();
+        assert!(lowered.contains("from 'intlify/dom'"));
+        // An import of another module stays as written.
+        let source = "import { intent } from 'intlify'\nimport { helper } from './helper'\nexport function render() { return helper(intent('Hi')) }\n";
+        let lowered = lower_module(
+            source,
             SourceType::ts(),
             &["intlify", "intlify/dom"],
-            &[],
+            &[Site::InlineIntent {
+                call: range(source, "intent('Hi')"),
+                handle: 0,
+                use_index: 0,
+                assembles: false,
+            }],
+            &Links::default(),
         )
-        .unwrap_err();
+        .unwrap();
         assert!(
-            failure.to_string().starts_with(
-                "only imports from `intlify` and `intlify/dom` are supported, not from `./helper`"
+            lowered.starts_with(
+                "import { helper } from './helper'\nexport function createApplication"
             ),
-            "{failure}"
+            "{lowered}"
         );
+        assert!(lowered.contains("return helper(format(handles[0], 0))"));
         // Without an assembling use, no name is bound for the entry.
         let text_only: Vec<Site> = assembling_sites()
             .into_iter()
@@ -1259,6 +2103,7 @@ mod tests {
             SourceType::ts(),
             &["intlify", "intlify/dom"],
             &sites,
+            &Links::default(),
         )
         .unwrap();
         assert!(!lowered.contains("binding.nodes"));
@@ -1312,6 +2157,7 @@ mod tests {
             SourceType::ts(),
             &["intlify", "intlify/dom"],
             &sites,
+            &Links::default(),
         )
         .unwrap();
         assert!(lowered.starts_with(concat!(
@@ -1371,11 +2217,12 @@ mod tests {
             SourceType::ts(),
             &["intlify", "intlify/dom"],
             &shared_sites(&source),
+            &Links::default(),
         )
     }
 
     #[test]
-    fn a_mapping_at_the_top_level_moves_into_the_factory_as_written() {
+    fn a_mapping_that_formats_nothing_stays_at_the_top_level() {
         let mapping = concat!(
             "const elements = {\n",
             "  link: () => document.createElement('a'),\n",
@@ -1385,13 +2232,13 @@ mod tests {
         assert_eq!(
             lower_shared(mapping).unwrap(),
             [
+                mapping,
                 "export function createApplication(binding) {\n",
                 "  const nodes = binding.nodes\n",
                 "  const handles = binding.handles\n",
                 "\n",
                 "const help = handles[0]\n",
                 "const reply = handles[1]\n",
-                mapping,
                 "\n",
                 "function render(): void {\n",
                 "  document.body.append(nodes(help, 0, elements))\n",
@@ -1424,56 +2271,21 @@ mod tests {
     }
 
     #[test]
-    fn a_mapping_at_the_top_level_that_evaluation_could_observe_is_refused() {
-        let reason = "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it";
+    fn a_mapping_that_formats_nothing_may_take_any_form() {
         for mapping in [
             "const elements = { link: make() }\n",
             "const elements = { link: document.createElement }\n",
-            "const elements = { link: () => a(), strong: `strong` }\n",
             "const elements = { ...more }\n",
-            "const elements = { link() { return a() } }\n",
             "const elements = { get link() { return a } }\n",
             "const elements = { [name]: () => a() }\n",
-            // A global, whose read could run a getter or throw, and a
-            // function declaration, which is no declaration before it.
-            "const elements = { link: makeLink }\n",
-            "const elements = { link: () => a(), strong: makeStrong }\n",
-            "const elements = { render }\n",
-            // `later` is uninitialized when the mapping is evaluated.
             "const elements = { link: later }\nconst later = { link: () => a() }\n",
-            "const elements = { elements }\n",
-            "const elements = shared\nconst shared = { link: () => a() }\n",
-            "const elements = elements\n",
-            // A cycle of renamings.
-            "const elements = other\nconst other = elements\n",
-            "const elements = make()\n",
+            "let elements = { link: () => a() }\n",
+            "const elements = { link: () => this.a }\n",
         ] {
-            let source = shared(mapping);
-            let failure = lower_module(
-                &source,
-                SourceType::ts(),
-                &["intlify", "intlify/dom"],
-                &shared_sites(&source),
-            )
-            .unwrap_err();
-            assert_eq!(failure.reason, reason, "{mapping}");
-            assert_eq!(failure.at, range(&source, "elements = ").start, "{mapping}");
+            let lowered =
+                lower_shared(mapping).unwrap_or_else(|failure| panic!("{failure}: {mapping}"));
+            assert!(lowered.starts_with(mapping), "{mapping}");
         }
-        // A `const` object no assembling use names is not a mapping.
-        let mapping = "const elements = { link: () => a() }\nconst other = { link: () => a() }\n";
-        let source = shared(mapping);
-        let failure = lower_module(
-            &source,
-            SourceType::ts(),
-            &["intlify", "intlify/dom"],
-            &shared_sites(&source),
-        )
-        .unwrap_err();
-        assert_eq!(
-            failure.reason,
-            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
-        );
-        assert_eq!(failure.at, range(&source, "other = ").start);
     }
 
     #[test]
@@ -1505,47 +2317,36 @@ mod tests {
             SourceType::ts(),
             &["intlify", "intlify/dom"],
             &sites,
+            &Links::default(),
         )
         .unwrap();
         assert!(lowered.contains("const elements = { link: () => document.createElement('a') }\n"));
     }
 
     #[test]
-    fn a_top_level_arrow_that_reads_the_modules_this_or_arguments_is_refused() {
-        let reason = "a mapping at the top level may hold only function expressions, arrow functions that read neither `this` nor `arguments`, and identifiers of top-level declarations before it, or rename a mapping declared before it";
-        for mapping in [
-            "const elements = { link: () => this.a }\n",
-            "const elements = { link: (x = this) => x }\n",
-            "const elements = { link: () => arguments[0] }\n",
-            "const elements = { link: () => () => this }\n",
-            // Read after a function that has its own, or before one that
-            // reads its own.
-            "const elements = { link: () => [function () {}, this] }\n",
-            "const elements = { link: () => [this, function () { return this }] }\n",
-            "const elements = { link: () => [arguments, function () { return arguments }] }\n",
-            // A computed key is evaluated where the class is written.
-            "const elements = { link: () => class { [this.key]() {} } }\n",
+    fn a_top_level_arrow_that_formats_and_reads_the_modules_arguments_is_refused() {
+        for source in [
+            "const label = () => arguments[0] + intent('Hi')\n",
+            "const labels = { hi: () => [function () {}, arguments, intent('Hi')] }\n",
+            "const label = () => class { static x = arguments; y = intent('Hi') }\n",
         ] {
-            let source = shared(mapping);
-            let failure = lower_module(
-                &source,
-                SourceType::ts(),
-                &["intlify", "intlify/dom"],
-                &shared_sites(&source),
-            )
-            .unwrap_err();
-            assert_eq!(failure.reason, reason, "{mapping}");
-            assert_eq!(failure.at, range(&source, "elements = ").start, "{mapping}");
+            let failure = lower_linked(source, &[]).unwrap_err();
+            assert!(
+                failure
+                    .reason
+                    .starts_with("a top-level declaration that needs a Localizer may hold only"),
+                "{source}: {failure}"
+            );
         }
-        // A function that is not an arrow has its own `this` and
+        // `this` reads `undefined` at the top level and in the factory
+        // alike, and a function that is not an arrow has its own
         // `arguments`, wherever it is.
-        for mapping in [
-            "const elements = { link: function () { return this } }\n",
-            "const elements = { link: () => function () { return arguments } }\n",
-            "const elements = { link: () => ({ make() { return this } }) }\n",
-            "const elements = { link: () => class { make() { return this } } }\n",
+        for source in [
+            "const label = () => this?.prefix + intent('Hi')\n",
+            "const label = function () { return arguments[0] + intent('Hi') }\n",
+            "const label = () => function () { return arguments[0] + intent('Hi') }\n",
         ] {
-            assert!(lower_shared(mapping).is_ok(), "{mapping}");
+            assert!(lower_linked(source, &[]).is_ok(), "{source}");
         }
     }
 
@@ -1586,6 +2387,8 @@ mod tests {
             "  const first = shared\n  const elements = first\n  document.body.append(intentNodes(help, elements))\n",
             // Inside a function that another declaration holds.
             "  const draw = () => {\n    const elements = shared\n    document.body.append(intentNodes(help, elements))\n  }\n  draw()\n",
+            // A renaming no use names leaves it standing too.
+            "  const other = shared\n  const elements = { link: () => a() }\n  document.body.append(intentNodes(help, elements))\n",
         ] {
             let (source, sites) = renamed_in_render(body);
             let lowered = lower_module(
@@ -1593,33 +2396,18 @@ mod tests {
                 SourceType::ts(),
                 &["intlify", "intlify/dom"],
                 &sites,
+                &Links::default(),
             )
             .unwrap_or_else(|failure| panic!("{failure}: {body}"));
             assert!(
-                lowered.contains("const shared = { link: () => document.createElement('a') }\n"),
+                lowered.starts_with("const shared = { link: () => document.createElement('a') }\n"),
                 "{body}"
             );
         }
-        // A renaming of the object that no use names leaves it unadmitted.
-        let (source, sites) = renamed_in_render(
-            "  const other = shared\n  const elements = { link: () => a() }\n  document.body.append(intentNodes(help, elements))\n",
-        );
-        let failure = lower_module(
-            &source,
-            SourceType::ts(),
-            &["intlify", "intlify/dom"],
-            &sites,
-        )
-        .unwrap_err();
-        assert_eq!(
-            failure.reason,
-            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
-        );
-        assert_eq!(failure.at, range(&source, "shared = ").start);
     }
 
     #[test]
-    fn the_parameters_a_formatting_use_names_are_no_mapping() {
+    fn a_parameter_object_at_the_top_level_stays_as_written() {
         let source = concat!(
             "import { intent, mf2 } from 'intlify'\n",
             "\n",
@@ -1641,11 +2429,17 @@ mod tests {
                 assembles: false,
             },
         ];
-        let failure = lower_module(source, SourceType::ts(), &["intlify"], &sites).unwrap_err();
-        assert_eq!(
-            failure.reason,
-            "only `mf2` declarations, mappings of assembling uses, types and `export function render` may be at the top level"
+        let lowered = lower_module(
+            source,
+            SourceType::ts(),
+            &["intlify"],
+            &sites,
+            &Links::default(),
+        )
+        .unwrap();
+        assert!(
+            lowered.starts_with("const parameters = { name: () => 'Ada' }\n"),
+            "{lowered}"
         );
-        assert_eq!(failure.at, range(source, "parameters = ").start);
     }
 }

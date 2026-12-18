@@ -9,6 +9,7 @@
 //! The inventory it seals is admitted back from its bytes, as a later reader
 //! would admit it, so what the host plans from is exactly what is kept.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use intlify_authoring::test_context::{admit_inventory, TestContext};
@@ -17,12 +18,13 @@ use intlify_authoring::{
     SurfaceVocabulary,
 };
 use intlify_authoring_js::{
-    analyze_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile, ProducerFailure,
-    SourceUnit, UnitMember,
+    analyze_linked_scope, DomGlobal, Intrinsic, IntrinsicBinding, JsAuthoringProfile,
+    ProducerFailure, ScopeUnits, SourceUnit, UnitMember,
 };
 
 use crate::config::ProjectConfig;
 use crate::describe;
+use crate::imports::resolve_unit;
 use crate::limits::{analysis_limits, authoring_limits};
 use crate::sources::CapturedUnit;
 
@@ -133,14 +135,34 @@ pub fn analyze(
         .iter()
         .map(|unit| SourceUnit::new(unit.snapshot.clone(), &unit.bytes))
         .collect();
-    let assembled = analyze_scope(
+    // The imports between units are resolved here, by their paths, and the
+    // analysis asks by the units' identities.
+    let paths: BTreeSet<String> = units.iter().map(|unit| unit.path.clone()).collect();
+    let path_of: BTreeMap<&str, &str> = units
+        .iter()
+        .map(|unit| (unit.snapshot.unit().as_str(), unit.path.as_str()))
+        .collect();
+    let identity_of: BTreeMap<&str, &str> = path_of
+        .iter()
+        .map(|(identity, path)| (*path, *identity))
+        .collect();
+    let resolve = |importer: &str, specifier: &str| {
+        let target = resolve_unit(path_of.get(importer)?, specifier, &paths)?;
+        identity_of
+            .get(target.as_str())
+            .map(|identity| (*identity).to_owned())
+    };
+    let assembled = analyze_linked_scope(
         context,
         &profile,
-        config.scope.as_str(),
-        Completeness::Complete,
-        &membership,
-        &supplied,
+        &ScopeUnits {
+            scope: config.scope.as_str(),
+            completeness: Completeness::Complete,
+            membership: &membership,
+            units: &supplied,
+        },
         &limits,
+        &resolve,
     )
     .map_err(AnalysisFailure::Producer)?;
     let diagnostics = assembled.diagnostics().to_vec();

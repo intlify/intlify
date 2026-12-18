@@ -5,15 +5,7 @@
 
 import { createLocalizer } from 'intlify/runtime'
 
-import * as activity from './activity'
-import * as app from './app'
-import * as billing from './billing'
-import * as footer from './footer'
-import * as help from './help'
-import * as inbox from './inbox'
-import * as members from './members'
-import * as search from './search'
-import * as status from './status'
+import * as page from './page'
 
 const count = document.querySelector<HTMLInputElement>('#count')!
 const pending = document.querySelector<HTMLInputElement>('#pending')!
@@ -24,7 +16,10 @@ const used = document.querySelector<HTMLInputElement>('#used')!
 const currency = document.querySelector<HTMLSelectElement>('#currency')!
 const viewing = document.querySelector<HTMLInputElement>('#count-viewers')!
 const zone = document.querySelector<HTMLSelectElement>('#zone')!
+// The locale chosen last, which the renders after it show.
 let current = 'en'
+// The number of the render started last.
+let latest = 0
 
 /** What the server says while it saves; it is shown as it is, in any locale. */
 const DETAIL = 'PUT /drafts/3 (2 of 3)'
@@ -72,27 +67,38 @@ const UPDATED = new Date(Date.UTC(2026, 11, 14, 3, 4))
 const DUE = '2026-12-24'
 
 /**
- * Render the page in `locale` and the time zone the page chooses. Every
- * locale was prepared by the first call, so switching the locale or the
- * time zone only creates another Localizer and renders again.
+ * Render the page in `locale` and the time zone the page chooses. The first
+ * Localizer for a locale loads that locale's module; switching back to a
+ * locale, or to another time zone, only creates another Localizer and
+ * renders again. While a locale loads, a render started after it may finish
+ * first, so a render that another started after it changes nothing when its
+ * Localizer is ready.
  *
  * @param locale - One of the requested locales.
  */
 async function show(locale: string): Promise<void> {
-  const localizer = await createLocalizer({ locale, timeZone: zone.value })
-  localizer.instantiate(app).render('Ada')
-  localizer.instantiate(inbox).render(messages(), 12.3)
-  localizer.instantiate(status).render(pending.checked, DETAIL)
-  localizer.instantiate(search).render()
-  localizer.instantiate(members).render('Ada', role.value, seats())
-  localizer
-    .instantiate(billing)
-    .render({ value: PRICES[currency.value] ?? 0, currency: currency.value }, 0.15, viewers())
-  localizer.instantiate(activity).render(UPDATED, DUE)
-  localizer.instantiate(help).render()
-  localizer.instantiate(footer).render(UPDATED.getUTCFullYear())
-  document.documentElement.lang = localizer.locale
   current = locale
+  const render = ++latest
+  const localizer = await createLocalizer({ locale, timeZone: zone.value })
+  if (render !== latest) {
+    return
+  }
+  // Only the page's module is instantiated here; each module it imports a
+  // part from is instantiated for the same Localizer when the page first
+  // reads that part.
+  const { default: Page } = localizer.instantiate(page)
+  new Page().show({
+    messages: messages(),
+    pending: pending.checked,
+    detail: DETAIL,
+    role: role.value,
+    seats: seats(),
+    price: { value: PRICES[currency.value] ?? 0, currency: currency.value },
+    viewers: viewers(),
+    updated: UPDATED,
+    due: DUE
+  })
+  document.documentElement.lang = localizer.locale
 }
 
 await show('en')

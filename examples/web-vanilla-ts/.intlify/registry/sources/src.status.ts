@@ -8,6 +8,9 @@ import { intent, mf2, noIntent } from 'intlify'
 const syncing = mf2`Syncing…`
 const synced = mf2`All changes saved`
 
+/** What the status says, formatted once for each Localizer. */
+const said = { saving: intent(syncing), saved: intent(synced) }
+
 /**
  * Write the save state, and name the box that switches it. Each element
  * chooses its text by the state in its own way: a literal per branch,
@@ -27,7 +30,7 @@ export function render(pending: boolean, detail: string): void {
 
   label.textContent = 'Saving changes'
   badge.textContent = pending ? 'Busy' : 'Ready'
-  status.textContent = intent(pending ? syncing : synced)
+  status.textContent = pending ? said.saving : said.saved
   hint.textContent = pending ? intent('Please wait') : ''
   note.textContent = pending ? noIntent(detail, 'Server-provided text') : 'Done'
 }
