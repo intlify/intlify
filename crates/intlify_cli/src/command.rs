@@ -47,19 +47,27 @@ pub(crate) fn top_level_help() -> String {
         "Commands:\n",
         "  messages                    Analyze and emit project message resources.\n",
         "  fmt                         Format source and resource files.\n",
-        "  lint                        Lint source and resource files.\n",
-        "  check                       Run project checks.\n",
-        "  init                        Scaffold project configuration.\n",
+        "  lint                        Lint source and resource files (not available yet).\n",
+        "  check                       Run project checks (not available yet).\n",
     )
     .to_owned();
-    // Only a build with the `experimental` feature has these commands.
+    // A build with the `experimental` feature has these commands, its own
+    // `init` among them; any other build keeps `init` reserved.
+    #[cfg(not(feature = "experimental"))]
+    help.push_str(
+        "  init                        Scaffold project configuration (not available yet).\n",
+    );
     #[cfg(feature = "experimental")]
     help.push_str(concat!(
         "\n",
         "Experimental commands:\n",
+        "  init                        Create the configuration file and an empty identity registry.\n",
         "  identity                    Keep the project's identity registry.\n",
         "  sync                        Write the untranslated messages to a work set.\n",
         "  import                      Validate the filled work set into the Store.\n",
+        "\n",
+        "  Run `init` once. After editing UI text, run `identity update`. To translate, run\n",
+        "  `sync`, fill each candidate in .intlify/work-set.json, and run `import`. Then build.\n",
     ));
     help.push_str(concat!(
         "\n",

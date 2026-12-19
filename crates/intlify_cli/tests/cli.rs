@@ -39,6 +39,30 @@ fn no_args_prints_top_level_help() {
 }
 
 #[test]
+fn top_level_help_says_which_commands_are_not_available_yet() {
+    let help = run(&["--help"]).stdout;
+
+    for command in ["lint", "check"] {
+        let line = help
+            .lines()
+            .find(|line| line.trim_start().starts_with(command))
+            .expect("the command is listed");
+        assert!(line.ends_with("(not available yet)."), "{line}");
+    }
+    let init = help
+        .lines()
+        .find(|line| line.trim_start().starts_with("init"))
+        .expect("init is listed");
+    if cfg!(feature = "experimental") {
+        assert!(init.ends_with("Create the configuration file and an empty identity registry."));
+        assert!(help.contains("Run `init` once. After editing UI text, run `identity update`."));
+    } else {
+        assert!(init.ends_with("(not available yet)."), "{init}");
+        assert!(!help.contains("Experimental commands:"));
+    }
+}
+
+#[test]
 fn messages_namespace_and_emit_help_are_human_readable() {
     let namespace = run(&["messages"]);
     let emit = run(&["messages", "emit", "--help", "unexpected"]);
@@ -196,7 +220,13 @@ fn explicit_text_reporter_writes_operational_errors_to_stderr() {
 
 #[test]
 fn reserved_command_help_prints_placeholder_help() {
-    for command in ["lint", "check", "init"] {
+    // A build with the experimental commands has its own `init`.
+    let commands: &[&str] = if cfg!(feature = "experimental") {
+        &["lint", "check"]
+    } else {
+        &["lint", "check", "init"]
+    };
+    for &command in commands {
         let result = run(&[command, "--help"]);
 
         assert_eq!(result.exit_code, 0);
@@ -231,6 +261,7 @@ fn fmt_help_prints_formatter_help() {
 }
 
 #[test]
+#[cfg(not(feature = "experimental"))]
 fn init_help_mentions_future_config_scaffolding() {
     let result = run(&["init", "--help"]);
 
@@ -479,11 +510,11 @@ fn unknown_positional_uses_first_token_as_command() {
 
 #[test]
 fn reserved_command_details_match_required_phases() {
-    let cases = [
-        ("lint", "3C", false),
-        ("check", "3B+3C", true),
-        ("init", "3B+3C", true),
-    ];
+    let mut cases = vec![("lint", "3C", false), ("check", "3B+3C", true)];
+    // A build with the experimental commands has its own `init`.
+    if !cfg!(feature = "experimental") {
+        cases.push(("init", "3B+3C", true));
+    }
 
     for (command, required_phase, requires_engines) in cases {
         let result = run(&[command, "--reporter=json"]);

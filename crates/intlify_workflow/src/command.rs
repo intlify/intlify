@@ -1,9 +1,12 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `identity`, `sync` and `import` commands, from
+//! The experimental `init`, `identity`, `sync` and `import` commands, from
 //! command-line arguments to output text.
 //!
+//! `intlify init` writes what a project needs before its first update: the
+//! configuration file, an empty registry, and a section of `AGENTS.md` for
+//! coding agents; then it says what to do next.
 //! `intlify identity init` creates an empty registry where none is kept,
 //! `intlify identity update` updates it from the current sources, and
 //! `intlify identity confirm` takes the developer's explicit choices and
@@ -22,6 +25,7 @@ use crate::identity::{
     self, Choice, ChoiceKind, IdentityFailure, UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
+use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
 /// The name of the configuration file read when none is named.
@@ -63,13 +67,19 @@ impl CommandOutput {
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     let (first, rest) = args.split_first()?;
     let (parsed, help) = match first.as_str() {
+        "init" => return Some(init(rest, cwd)),
         "identity" => (parse(rest, None), identity_help()),
         "sync" => (parse(rest, Some(Operation::Sync)), sync_help()),
         "import" => (parse(rest, Some(Operation::Import)), import_help()),
         _ => return None,
     };
     Some(match parsed {
-        Ok(Parsed::Help) => CommandOutput::success(help),
+        Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
+            ("identity", Some(Operation::Init)) => identity_init_help(),
+            ("identity", Some(Operation::Update)) => identity_update_help(),
+            ("identity", Some(Operation::Confirm)) => identity_confirm_help(),
+            _ => help,
+        }),
         Ok(Parsed::Run {
             operation,
             config,
@@ -91,6 +101,159 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
             stderr: format!("error: {message}\n\n{help}"),
         },
     })
+}
+
+/// Run `intlify init` with `args`, the arguments after the command, from
+/// `cwd`.
+fn init(args: &[String], cwd: &Path) -> CommandOutput {
+    let request = match parse_init(args) {
+        Ok(Some(request)) => request,
+        Ok(None) => return CommandOutput::success(init_help()),
+        Err(message) => {
+            return CommandOutput {
+                exit_code: 2,
+                stdout: String::new(),
+                stderr: format!("error: {message}\n\n{}", init_help()),
+            }
+        }
+    };
+    let config = request.config.clone();
+    let written = Request {
+        config: cwd.join(&request.config),
+        ..request
+    };
+    match scaffold::scaffold(&written) {
+        Ok(report) => CommandOutput::success(initialized(&config, &report)),
+        Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+    }
+}
+
+/// The request the arguments of `intlify init` make, or `None` for help.
+fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
+    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
+        return Ok(None);
+    }
+    let mut request = Request {
+        config: PathBuf::from(DEFAULT_CONFIG),
+        profile: "app".to_owned(),
+        project: None,
+        source_locale: "en".to_owned(),
+        locales: Vec::new(),
+        agents: true,
+    };
+    let (mut config, mut profile, mut project, mut source) = (None, None, None, None);
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        let (name, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
+            _ => (arg.as_str(), None),
+        };
+        match name {
+            "--no-agents" if inline.is_none() => request.agents = false,
+            "--config" | "--profile" | "--project" | "--source-locale" | "--locale" => {
+                let value = match inline {
+                    Some(value) => value,
+                    None => iter
+                        .next()
+                        .cloned()
+                        .ok_or_else(|| format!("{name} needs a value"))?,
+                };
+                if value.is_empty() {
+                    return Err(format!("{name} needs a value"));
+                }
+                let slot = match name {
+                    "--config" => &mut config,
+                    "--profile" => &mut profile,
+                    "--project" => &mut project,
+                    "--source-locale" => &mut source,
+                    _ => {
+                        request.locales.push(value);
+                        continue;
+                    }
+                };
+                if slot.replace(value).is_some() {
+                    return Err(format!("{name} is given twice"));
+                }
+            }
+            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
+            other => return Err(format!("unexpected argument `{other}`")),
+        }
+    }
+    if let Some(config) = config {
+        request.config = PathBuf::from(config);
+    }
+    if let Some(profile) = profile {
+        request.profile = profile;
+    }
+    request.project = project;
+    if let Some(source) = source {
+        request.source_locale = source;
+    }
+    Ok(Some(request))
+}
+
+/// What `intlify init` wrote, and what to do next, for a configuration
+/// named `config` on the command line.
+fn initialized(config: &Path, report: &scaffold::Report) -> String {
+    let project = &report.config;
+    let mut out = format!(
+        "Created {} with the profile `{}`:\n",
+        config.display(),
+        project.profile
+    );
+    for (member, value) in [
+        ("projectId", project.owner.identity().as_str().to_owned()),
+        ("selectionScope", project.scope.as_str().to_owned()),
+        ("requestedLocales", project.requested_locales.join(", ")),
+        (
+            "defaultRequestedLocale",
+            project.default_requested_locale.clone(),
+        ),
+        ("defaultSourceLocale", project.default_source_locale.clone()),
+    ] {
+        let _ = writeln!(out, "  {member:<23} {value}");
+    }
+    let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}.");
+    if let Some(change) = report.agents {
+        let _ = writeln!(
+            out,
+            "{}",
+            match change {
+                AgentsChange::Created =>
+                    format!("Created {AGENTS_FILE} with the Intlify section for coding agents."),
+                AgentsChange::Added =>
+                    format!("Added the Intlify section for coding agents to {AGENTS_FILE}."),
+                AgentsChange::Updated => format!("Updated the Intlify section in {AGENTS_FILE}."),
+                AgentsChange::Unchanged =>
+                    format!("{AGENTS_FILE} already has the Intlify section."),
+            }
+        );
+    }
+    let options = suggested_options(config, None);
+    let command = |words: &str| {
+        let mut line = format!("intlify {words}");
+        for option in &options {
+            line.push(' ');
+            line.push_str(option);
+        }
+        line
+    };
+    let plugin = if config == Path::new(DEFAULT_CONFIG) {
+        "intlify({ devUpdates: true })".to_owned()
+    } else {
+        format!(
+            "intlify({{ config: {}, devUpdates: true }})",
+            serde_json::Value::String(config.display().to_string())
+        )
+    };
+    let _ = write!(
+        out,
+        "\nNext:\n  1. Add the plugin to the Vite configuration:\n       import intlify from 'intlify/vite'\n       plugins: [{plugin}]\n  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n  3. After editing UI text, run `{update}`.\n  4. To translate, run `{sync}`, fill each candidate in {WORK_SET}, and run `{import}`.\n  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
+        update = command("identity update"),
+        sync = command("sync"),
+        import = command("import"),
+    );
+    out
 }
 
 /// The options a command the output suggests is given, so that it reads
@@ -117,7 +280,8 @@ enum Operation {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Parsed {
-    Help,
+    /// Help, for the operation the line names if it names one.
+    Help(Option<Operation>),
     Run {
         operation: Operation,
         config: PathBuf,
@@ -139,9 +303,17 @@ struct Named<'a> {
 /// `--continue` or `--restore` of a confirmation is followed by its `--from`,
 /// and each choice, an `--allocate` included, by its `--reason` if any.
 fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> {
-    // Help wins over anything else on the line, an error included.
+    // Help wins over anything else on the line, an error included. It is
+    // the help of the `identity` operation the line names, if it names one.
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        return Ok(Parsed::Help);
+        return Ok(Parsed::Help(args.iter().find_map(
+            |arg| match arg.as_str() {
+                "init" => Some(Operation::Init),
+                "update" => Some(Operation::Update),
+                "confirm" => Some(Operation::Confirm),
+                _ => None,
+            },
+        )));
     }
     let mut operation = command;
     let mut config = None;
@@ -247,7 +419,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
         (_, Some(flag)) => Err(format!("{flag} is only for `identity confirm`")),
     }?;
     match operation {
-        None => Ok(Parsed::Help),
+        None => Ok(Parsed::Help(None)),
         Some(operation) => Ok(Parsed::Run {
             operation,
             config: PathBuf::from(config.unwrap_or_else(|| DEFAULT_CONFIG.to_owned())),
@@ -381,6 +553,84 @@ fn warned(warnings: &[Warning]) -> String {
         let _ = writeln!(out, "  {}\n    {}", warning.place, warning.reason);
     }
     out
+}
+
+fn init_help() -> String {
+    concat!(
+        "Usage: intlify init [options]\n",
+        "\n",
+        "Create the configuration file and an empty identity registry, and add a section for\n",
+        "coding agents to AGENTS.md, without asking anything (experimental). Nothing is\n",
+        "written over an existing configuration file or registry.\n",
+        "\n",
+        "Options:\n",
+        "      --source-locale <locale>  The locale UI text is written in (default: en).\n",
+        "      --locale <locale>      Another locale to build the application for; repeat it\n",
+        "                             for each.\n",
+        "      --project <id>         The project's ID (default: the package.json name, else\n",
+        "                             the directory's name).\n",
+        "      --profile <id>         The ID of the profile to declare (default: app).\n",
+        "      --config <path>        The configuration file to create (default:\n",
+        "                             intlify.config.json).\n",
+        "      --no-agents            Leave AGENTS.md alone.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn identity_init_help() -> String {
+    concat!(
+        "Usage: intlify identity init [options]\n",
+        "\n",
+        "Create an empty identity registry in .intlify/registry (experimental). `intlify init`\n",
+        "does this too, after it writes the configuration file.\n",
+        "\n",
+        "Options:\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn identity_update_help() -> String {
+    concat!(
+        "Usage: intlify identity update [options]\n",
+        "\n",
+        "Read the sources under src and give each new message an ID in .intlify/registry\n",
+        "(experimental). Run it after editing UI text. It stops on blocking diagnostics, and\n",
+        "where an edit may have moved a message it prints the `intlify identity confirm`\n",
+        "commands to choose with. Warnings go to standard error.\n",
+        "\n",
+        "Options:\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn identity_confirm_help() -> String {
+    concat!(
+        "Usage: intlify identity confirm <choice>... [options]\n",
+        "\n",
+        "Choose IDs for the declarations `intlify identity update` stopped at, and update in\n",
+        "the same run (experimental). A place is path:line:column, as the update printed it.\n",
+        "\n",
+        "Choices:\n",
+        "      --continue <place> --from <ID>\n",
+        "                             Keep the ID through the edit to the declaration there.\n",
+        "      --allocate <place>     Give the declaration there a new ID.\n",
+        "      --restore <place> --from <ID>\n",
+        "                             Give a retired ID back to the declaration there.\n",
+        "      --reason <text>        Why, kept in the registry, after its choice.\n",
+        "\n",
+        "Options:\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
 }
 
 fn identity_help() -> String {
@@ -525,9 +775,15 @@ mod tests {
                 choices: vec![],
             })
         );
-        assert_eq!(parse_identity(&args("")), Ok(Parsed::Help));
-        assert_eq!(parse_identity(&args("update --help")), Ok(Parsed::Help));
-        assert_eq!(parse_identity(&args("update --force -h")), Ok(Parsed::Help));
+        assert_eq!(parse_identity(&args("")), Ok(Parsed::Help(None)));
+        assert_eq!(
+            parse_identity(&args("update --help")),
+            Ok(Parsed::Help(Some(Operation::Update)))
+        );
+        assert_eq!(
+            parse_identity(&args("update --force -h")),
+            Ok(Parsed::Help(Some(Operation::Update)))
+        );
     }
 
     #[test]
@@ -735,5 +991,186 @@ mod tests {
         assert_eq!(output.exit_code, 1);
         assert!(output.stderr.contains("intlify.config.json"));
         assert!(!dir.path().join(".intlify").exists());
+    }
+
+    #[test]
+    fn each_identity_command_has_its_own_help() {
+        let help = |line: &str| run(&args(line), Path::new(".")).unwrap();
+        for (line, usage) in [
+            ("identity --help", "Usage: intlify identity <command>"),
+            ("identity init --help", "Usage: intlify identity init"),
+            ("identity update -h", "Usage: intlify identity update"),
+            (
+                "identity confirm --help --allocate x",
+                "Usage: intlify identity confirm",
+            ),
+            ("sync --help", "Usage: intlify sync"),
+            ("import --help", "Usage: intlify import"),
+            ("init --help --nonsense", "Usage: intlify init"),
+        ] {
+            let output = help(line);
+            assert_eq!(output.exit_code, 0, "{line}");
+            assert!(
+                output.stdout.starts_with(usage),
+                "{line}: {}",
+                output.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn init_reads_its_options_in_both_spellings() {
+        assert_eq!(
+            parse_init(&args("")).unwrap().unwrap(),
+            Request {
+                config: PathBuf::from(DEFAULT_CONFIG),
+                profile: "app".to_owned(),
+                project: None,
+                source_locale: "en".to_owned(),
+                locales: vec![],
+                agents: true,
+            }
+        );
+        assert_eq!(
+            parse_init(&args(
+                "--source-locale ja --locale en --locale=fr --project=storefront --profile web --config conf/intlify.json --no-agents"
+            ))
+            .unwrap()
+            .unwrap(),
+            Request {
+                config: PathBuf::from("conf/intlify.json"),
+                profile: "web".to_owned(),
+                project: Some("storefront".to_owned()),
+                source_locale: "ja".to_owned(),
+                locales: vec!["en".to_owned(), "fr".to_owned()],
+                agents: false,
+            }
+        );
+        assert_eq!(parse_init(&args("--locale ja --help")), Ok(None));
+        for (line, message) in [
+            ("--locale", "--locale needs a value"),
+            ("--project=", "--project needs a value"),
+            (
+                "--source-locale en --source-locale ja",
+                "--source-locale is given twice",
+            ),
+            ("--no-agents=yes", "unknown option --no-agents"),
+            ("--force", "unknown option --force"),
+            ("now", "unexpected argument `now`"),
+        ] {
+            assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
+        }
+    }
+
+    #[test]
+    fn init_says_what_it_wrote_and_what_to_do_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run(&args("init --project mail --locale ja"), dir.path()).unwrap();
+        assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
+        assert_eq!(
+            output.stdout,
+            concat!(
+                "Created intlify.config.json with the profile `app`:\n",
+                "  projectId               mail\n",
+                "  selectionScope          mail.web\n",
+                "  requestedLocales        en, ja\n",
+                "  defaultRequestedLocale  en\n",
+                "  defaultSourceLocale     en\n",
+                "Created an empty identity registry in .intlify/registry.\n",
+                "Created AGENTS.md with the Intlify section for coding agents.\n",
+                "\n",
+                "Next:\n",
+                "  1. Add the plugin to the Vite configuration:\n",
+                "       import intlify from 'intlify/vite'\n",
+                "       plugins: [intlify({ devUpdates: true })]\n",
+                "  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n",
+                "  3. After editing UI text, run `intlify identity update`.\n",
+                "  4. To translate, run `intlify sync`, fill each candidate in .intlify/work-set.json, and run `intlify import`.\n",
+                "  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
+            )
+        );
+        let again = run(&args("init"), dir.path()).unwrap();
+        assert_eq!(again.exit_code, 1);
+        assert!(
+            again.stderr.starts_with("error: ")
+                && again
+                    .stderr
+                    .contains("intlify.config.json already exists, so nothing was written"),
+            "{}",
+            again.stderr
+        );
+        let update = run(&args("identity update"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    }
+
+    #[test]
+    fn init_names_another_configuration_in_what_to_do_next() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run(
+            &args("init --project mail --config web.json --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert!(output
+            .stdout
+            .starts_with("Created web.json with the profile `app`:\n"));
+        assert!(!output.stdout.contains("AGENTS.md"));
+        assert!(output
+            .stdout
+            .contains("plugins: [intlify({ config: \"web.json\", devUpdates: true })]"));
+        assert!(output
+            .stdout
+            .contains("run `intlify identity update --config web.json`"));
+        assert!(output
+            .stdout
+            .contains("run `intlify sync --config web.json`, fill"));
+        assert!(output
+            .stdout
+            .contains("run `intlify import --config web.json`"));
+        assert!(!dir.path().join(AGENTS_FILE).exists());
+    }
+
+    #[test]
+    fn init_reports_each_change_to_the_agents_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(AGENTS_FILE), "# Rules\n").unwrap();
+        let output = run(&args("init --project mail"), dir.path()).unwrap();
+        assert!(
+            output
+                .stdout
+                .contains("Added the Intlify section for coding agents to AGENTS.md.\n"),
+            "{}",
+            output.stdout
+        );
+        for (change, line) in [
+            (
+                AgentsChange::Updated,
+                "Updated the Intlify section in AGENTS.md.\n",
+            ),
+            (
+                AgentsChange::Unchanged,
+                "AGENTS.md already has the Intlify section.\n",
+            ),
+        ] {
+            let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
+            let text = initialized(
+                Path::new(DEFAULT_CONFIG),
+                &scaffold::Report {
+                    config,
+                    agents: Some(change),
+                },
+            );
+            assert!(text.contains(line), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_usage_error_of_init_shows_its_help() {
+        let output = run(&args("init --force"), Path::new(".")).unwrap();
+        assert_eq!(output.exit_code, 2);
+        assert!(output
+            .stderr
+            .starts_with("error: unknown option --force\n\nUsage: intlify init"));
     }
 }
