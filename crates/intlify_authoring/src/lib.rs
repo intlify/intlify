@@ -44,6 +44,7 @@ pub mod benchmark;
 mod context;
 mod declaration;
 mod diagnostic;
+pub mod explanation;
 mod inventory;
 mod limits;
 mod message;
