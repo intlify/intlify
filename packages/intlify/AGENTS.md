@@ -1,0 +1,37 @@
+# Intlify for coding agents
+
+Intlify localizes an application's UI text when it builds. The UI text is written in the source, in the source locale, and the build compiles each message into every requested locale. There are no translation keys or catalogs to keep. This guide is the short form of [README.md](./README.md); read the README for any detail.
+
+## Writing UI text
+
+- Write the text where it is shown, in the source locale. Never add keys, catalogs, JSON resources, or a `t()` function.
+- A string literal is localized as it is only where Intlify follows it: written to `textContent`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector('…')` or `document.createElement('…')`, written to directly or through a `const`, in the function that found or made it.
+- Write any other UI text with `intent()` from `intlify`. Text written through `innerHTML`, `innerText`, `append()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, or `alert()`, or to an element from `document.getElementById()`, is not localized unless it is an `intent()`, and nothing reports it.
+- Put text and values in one message with placeholders: `intent('Hello, {$name}!', { name })`. Never join text with `+` or a template literal.
+- Write numbers, plural forms, currencies, and dates in MF2: `{$count :number}`, `.match`, `{$price :currency currency=USD}`, `{$date :date length=long}`. Declare a long message once with `` mf2`…` `` and use it with `intent(declaration, parameters)`.
+- Write a sentence that holds a link or other markup with `intentNodes()` from `intlify/dom`: ``intentNodes(mf2`Read the {#link}guide{/link}.`, { link: () => anchor })``, and put the nodes in the element with `replaceChildren()`.
+- Keep text that must not be translated, such as a brand name, with `noIntent('Acme Mail', 'Brand name')`; the reason is required.
+- Code that formats a message runs inside a function. The entry module creates a Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls what it gets from `localizer.instantiate(module)`. A statement at the top of a module that formats a message stops the build.
+
+## The commands
+
+Run them from the directory of `intlify.config.json`.
+
+1. `intlify init`, once, writes the configuration and an empty registry. Name each locale besides the source one with `--locale`.
+2. After editing UI text, run `intlify identity update`.
+   - When it stops at blocking diagnostics, fix each at the place it names.
+   - When it stops because an edit may have moved a message, run one of the `intlify identity confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.
+3. To translate, run `intlify sync`, then edit `.intlify/work-set.json`: fill each item's `candidate` with the translation in MF2, using the parameters of its `source`. A translation may choose its own plural forms. Change no other field. Then run `intlify import`. When it refuses, fix each item it names and run it again; it imports nothing until every item is right.
+4. Build for production. The build stops while a requested locale lacks a translation, and names each message and locale.
+
+## Checking the result
+
+- A production build passes.
+- Open the page in each requested locale and read its text. Every placeholder's value is wrapped in U+2068 and U+2069, so compare displayed text with them removed.
+- Look for text that is still in the source locale: Intlify does not report text written in a way it does not follow.
+
+## Do not
+
+- Edit anything under `.intlify/registry/` or `.intlify/store/` by hand.
+- Change `projectId`, `selectionScope`, or `defaultSourceLocale` in the configuration after the registry is made.
+- Commit `.intlify/work-set.json`. Commit the configuration, `.intlify/registry/`, and `.intlify/store/`.
