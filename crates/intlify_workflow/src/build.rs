@@ -202,7 +202,7 @@ impl BuildFailure {
         // A place at line 0 names only a unit.
         let in_unit = |place: &&Place| place.line > 0;
         match self {
-            Self::Identity(IdentityFailure::Blocked(items)) => {
+            Self::Identity(IdentityFailure::Blocked(items, _)) => {
                 items.iter().map(|item| &item.place).find(in_unit)
             }
             Self::Unresolved(items) => items.iter().map(|item| &item.place).find(in_unit),
@@ -2288,7 +2288,7 @@ mod tests {
         );
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
         let failure = prepare(&config, &overrides).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);
@@ -2956,7 +2956,7 @@ mod tests {
         let edited = assembling.replace("{ link }, { name }", "{ anchor: link }, { name }");
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
         let failure = prepare(&config, &overrides).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);

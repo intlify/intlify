@@ -68,9 +68,10 @@ pub(crate) fn capture_and_analyze(
         }
     }
     let analysis = analysis::analyze(config, context, &units).map_err(|failure| match failure {
-        AnalysisFailure::Blocked(diagnostics) => {
-            IdentityFailure::Blocked(blocking(&units, &diagnostics))
-        }
+        AnalysisFailure::Blocked(diagnostics) => IdentityFailure::Blocked(
+            blocking(&units, &diagnostics),
+            warnings(&units, &diagnostics),
+        ),
         other => IdentityFailure::Analysis(other),
     })?;
     Ok((units, analysis))

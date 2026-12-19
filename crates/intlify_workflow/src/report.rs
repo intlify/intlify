@@ -167,16 +167,24 @@ pub(crate) fn identity_error(
         IdentityFailure::Restore(_) => "registry_does_not_fit",
         IdentityFailure::Capture(_) => "sources_not_captured",
         IdentityFailure::Analysis(_) => "analysis_failed",
-        IdentityFailure::Blocked(_) => "blocking_diagnostics",
+        IdentityFailure::Blocked(..) => "blocking_diagnostics",
         IdentityFailure::Derive(..) => "edit_not_derived",
         IdentityFailure::Host(_) => "host_refused",
         IdentityFailure::Choice(_) => "choice_not_taken",
         IdentityFailure::Unresolved(_) => "identity_choice_required",
     };
     let diagnostics = match failure {
-        IdentityFailure::Blocked(items) => items
+        IdentityFailure::Blocked(items, warnings) => items
             .iter()
             .map(|item| diagnostic("error", &item.place, &item.reason, item.explained.as_ref()))
+            .chain(warnings.iter().map(|warning| {
+                diagnostic(
+                    "warning",
+                    &warning.place,
+                    &warning.reason,
+                    warning.explained.as_ref(),
+                )
+            }))
             .collect(),
         _ => Vec::new(),
     };
@@ -482,8 +490,11 @@ mod tests {
                 fix: "Write a message.".to_owned(),
             }),
         };
-        let (error, diagnostics) =
-            identity_error(&IdentityFailure::Blocked(vec![blocking]), &[], &[]);
+        let (error, diagnostics) = identity_error(
+            &IdentityFailure::Blocked(vec![blocking], Vec::new()),
+            &[],
+            &[],
+        );
         assert_eq!(error["code"], "blocking_diagnostics");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0]["code"], "sink-value-dynamic");

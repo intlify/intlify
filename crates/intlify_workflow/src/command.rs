@@ -2089,6 +2089,51 @@ mod tests {
     }
 
     #[test]
+    fn a_stopped_update_names_its_warnings_too() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "export function render(name: string): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Hello, ' + name\n  heading.innerHTML = 'Read the <b>docs</b>'\n}\n",
+        )
+        .unwrap();
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        let text = run(&args("identity update"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        let warning = text
+            .stderr
+            .find(
+                "\nwarning: the sources have 1 diagnostic(s) that stop nothing:\n  src/app.ts:4:23",
+            )
+            .expect("the warning follows the blocking diagnostics");
+        assert!(
+            text.stderr[..warning].contains("sink-value-dynamic"),
+            "{}",
+            text.stderr
+        );
+        assert!(
+            text.stderr[warning..].contains("text-unfollowed"),
+            "{}",
+            text.stderr
+        );
+        let report = json_of(&run(&args("identity update --reporter json"), dir.path()).unwrap());
+        let found: Vec<(serde_json::Value, serde_json::Value)> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|diagnostic| (diagnostic["severity"].clone(), diagnostic["code"].clone()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (json!("error"), json!("sink-value-dynamic")),
+                (json!("warning"), json!("text-unfollowed")),
+            ]
+        );
+    }
+
+    #[test]
     fn an_option_is_not_read_as_the_value_of_another() {
         for (line, message) in [
             ("update --config --profile web", "--config needs a value"),
