@@ -22,12 +22,15 @@ use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::slice;
 
+use serde_json::json;
+
 use crate::config::read_config;
 use crate::identity::{
     self, intlify_line, option_words, Choice, ChoiceKind, IdentityFailure, UpdateOutcome,
     UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
+use crate::report::{self, Report};
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, STORE_DIR, WORK_SET};
 
@@ -66,15 +69,30 @@ impl CommandOutput {
 
 /// Run the command `args` names, from `cwd`, when it is one of the
 /// experimental commands. Any other command is not this module's, and gives
-/// `None`.
+/// `None`. `--reporter json`, before or after the command, makes it report
+/// in one JSON document on standard output.
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
+    let (reporter, args) = reporter_of(args);
     let (first, rest) = args.split_first()?;
-    let (parsed, help) = match first.as_str() {
-        "init" => return Some(init(rest, cwd)),
-        "identity" => (parse(rest, None), identity_help()),
-        "sync" => (parse(rest, Some(Operation::Sync)), sync_help()),
-        "import" => (parse(rest, Some(Operation::Import)), import_help()),
+    let help = match first.as_str() {
+        "init" => init_help(),
+        "identity" => identity_help(),
+        "sync" => sync_help(),
+        "import" => import_help(),
         _ => return None,
+    };
+    let reporter = match reporter {
+        Ok(reporter) => reporter,
+        // The reporter is what is wrong, so the error is reported as text.
+        Err(message) => return Some(usage(Reporter::Text, first, cwd, &message, &help)),
+    };
+    if first == "init" {
+        return Some(init(rest, cwd, reporter));
+    }
+    let parsed = match first.as_str() {
+        "identity" => parse(rest, None),
+        "sync" => parse(rest, Some(Operation::Sync)),
+        _ => parse(rest, Some(Operation::Import)),
     };
     Some(match parsed {
         Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
@@ -96,38 +114,179 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
                 profile.as_deref(),
                 &choices,
                 &options,
+                reporter,
             )
         }
-        Err(message) => CommandOutput {
+        Err(message) => usage(reporter, first, cwd, &message, &help),
+    })
+}
+
+/// How a command reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reporter {
+    /// Sentences, on standard output and standard error.
+    Text,
+    /// One JSON document on standard output.
+    Json,
+}
+
+/// The reporter `--reporter` names, wherever it is on the line, and the
+/// arguments without it.
+fn reporter_of(args: &[String]) -> (Result<Reporter, String>, Vec<String>) {
+    let mut rest = Vec::with_capacity(args.len());
+    let mut named = None;
+    let (mut twice, mut missing) = (false, false);
+    let mut iter = args.iter().peekable();
+    while let Some(arg) = iter.next() {
+        if arg == "--reporter" {
+            match iter.next_if(|next| !next.starts_with('-')) {
+                Some(value) => twice |= named.replace(value.clone()).is_some(),
+                None => missing = true,
+            }
+        } else if let Some(value) = arg.strip_prefix("--reporter=") {
+            twice |= named.replace(value.to_owned()).is_some();
+        } else {
+            rest.push(arg.clone());
+        }
+    }
+    let reporter = if missing {
+        Err("--reporter needs a value".to_owned())
+    } else if twice {
+        Err("--reporter is given twice".to_owned())
+    } else {
+        match named.as_deref() {
+            None | Some("text") => Ok(Reporter::Text),
+            Some("json") => Ok(Reporter::Json),
+            Some(other) => Err(format!("--reporter takes text or json, not `{other}`")),
+        }
+    };
+    (reporter, rest)
+}
+
+/// A usage error of `command`, run from `cwd`: with its help as text, or as
+/// a JSON report.
+fn usage(
+    reporter: Reporter,
+    command: &str,
+    cwd: &Path,
+    message: &str,
+    help: &str,
+) -> CommandOutput {
+    match reporter {
+        Reporter::Text => CommandOutput {
             exit_code: 2,
             stdout: String::new(),
             stderr: format!("error: {message}\n\n{help}"),
         },
-    })
+        Reporter::Json => {
+            let mut report = Report::new(command, cwd);
+            report.summary = json!({ "status": "error" });
+            report.errors.push(report::usage_error(message));
+            reported_json(2, &report)
+        }
+    }
+}
+
+/// `report` as the output of a command that ended with `exit_code`.
+fn reported_json(exit_code: i32, report: &Report) -> CommandOutput {
+    CommandOutput {
+        exit_code,
+        stdout: report.line(),
+        stderr: String::new(),
+    }
+}
+
+/// The directory of the configuration file at `config`, which a JSON report
+/// names as the project root.
+fn root_of(config: &Path) -> PathBuf {
+    config
+        .parent()
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 /// Run `intlify init` with `args`, the arguments after the command, from
 /// `cwd`.
-fn init(args: &[String], cwd: &Path) -> CommandOutput {
+fn init(args: &[String], cwd: &Path, reporter: Reporter) -> CommandOutput {
     let request = match parse_init(args) {
         Ok(Some(request)) => request,
         Ok(None) => return CommandOutput::success(init_help()),
-        Err(message) => {
-            return CommandOutput {
-                exit_code: 2,
-                stdout: String::new(),
-                stderr: format!("error: {message}\n\n{}", init_help()),
-            }
-        }
+        Err(message) => return usage(reporter, "init", cwd, &message, &init_help()),
     };
     let config = request.config.clone();
     let written = Request {
         config: cwd.join(&request.config),
         ..request
     };
-    match scaffold::scaffold(&written) {
-        Ok(report) => CommandOutput::success(initialized(&config, &report)),
-        Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+    let outcome = scaffold::scaffold(&written);
+    if reporter == Reporter::Text {
+        return match outcome {
+            Ok(report) => CommandOutput::success(initialized(&config, &report)),
+            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        };
+    }
+    let mut report = Report::new("init", &root_of(&written.config));
+    match outcome {
+        Ok(done) => {
+            report.results.push(initialized_json(&config, &done));
+            reported_json(0, &report)
+        }
+        Err(failure) => {
+            let (error, diagnostics) = report::scaffold_error(&failure);
+            report.summary = json!({ "status": "error" });
+            report.errors.push(error);
+            report.diagnostics = diagnostics;
+            reported_json(1, &report)
+        }
+    }
+}
+
+/// What `intlify init` wrote, and what to do next, as a JSON result.
+fn initialized_json(config: &Path, done: &scaffold::Report) -> serde_json::Value {
+    let project = &done.config;
+    let options = suggested_options(config, None);
+    let command = |words: &[&str]| -> Vec<String> {
+        let mut command: Vec<String> = std::iter::once("intlify")
+            .chain(words.iter().copied())
+            .map(str::to_owned)
+            .collect();
+        command.extend(options.iter().cloned());
+        command
+    };
+    json!({
+        "config": config.display().to_string(),
+        "profile": project.profile,
+        "projectId": project.owner.identity().as_str(),
+        "selectionScope": project.scope.as_str(),
+        "requestedLocales": project.requested_locales,
+        "defaultRequestedLocale": project.default_requested_locale,
+        "defaultSourceLocale": project.default_source_locale,
+        "registry": STATE_DIR,
+        "agents": done.agents.map(|change| match change {
+            AgentsChange::Created => "created",
+            AgentsChange::Added => "added",
+            AgentsChange::Updated => "updated",
+            AgentsChange::Unchanged => "unchanged",
+        }),
+        "next": {
+            "plugin": plugin_call(config),
+            "commands": [
+                command(&["identity", "update"]),
+                command(&["sync"]),
+                command(&["import"]),
+            ],
+        },
+    })
+}
+
+/// The call that adds the plugin, reading the configuration file `config`.
+fn plugin_call(config: &Path) -> String {
+    if config == Path::new(DEFAULT_CONFIG) {
+        "intlify({ devUpdates: true })".to_owned()
+    } else {
+        format!(
+            "intlify({{ config: {}, devUpdates: true }})",
+            serde_json::Value::String(config.display().to_string())
+        )
     }
 }
 
@@ -220,14 +379,7 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
     }
     let options = suggested_options(config, None);
     let command = |words: &str| intlify_line(words, &options);
-    let plugin = if config == Path::new(DEFAULT_CONFIG) {
-        "intlify({ devUpdates: true })".to_owned()
-    } else {
-        format!(
-            "intlify({{ config: {}, devUpdates: true }})",
-            serde_json::Value::String(config.display().to_string())
-        )
-    };
+    let plugin = plugin_call(config);
     let _ = write!(
         out,
         "\nNext:\n  1. Add the plugin to the Vite configuration (Intlify builds only with Vite for now, Vite+ included):\n       import intlify from 'intlify/vite'\n       plugins: [{plugin}]\n  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n  3. After editing UI text, run `{update}`.\n  4. To translate, run `{sync}`, fill each candidate in {WORK_SET}, and run `{import}`.\n  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
@@ -442,7 +594,11 @@ fn execute(
     profile: Option<&str>,
     choices: &[Choice],
     options: &[String],
+    reporter: Reporter,
 ) -> CommandOutput {
+    if reporter == Reporter::Json {
+        return execute_json(operation, config_path, profile, choices, options);
+    }
     let config = match read_config(config_path, profile) {
         Ok(config) => config,
         Err(failure) => return CommandOutput::failure(1, &failure.to_string()),
@@ -488,6 +644,158 @@ fn execute(
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
     }
+}
+
+/// Run `operation` as `execute` does, reporting in one JSON document.
+fn execute_json(
+    operation: Operation,
+    config_path: &Path,
+    profile: Option<&str>,
+    choices: &[Choice],
+    options: &[String],
+) -> CommandOutput {
+    let name = match operation {
+        Operation::Init => "identity init",
+        Operation::Update => "identity update",
+        Operation::Confirm => "identity confirm",
+        Operation::Sync => "sync",
+        Operation::Import => "import",
+    };
+    let mut report = Report::new(name, &root_of(config_path));
+    let failed = |mut report: Report, error: serde_json::Value, diagnostics| {
+        report.summary = json!({ "status": "error" });
+        report.errors.push(error);
+        report.diagnostics = diagnostics;
+        reported_json(1, &report)
+    };
+    let config = match read_config(config_path, profile) {
+        Ok(config) => config,
+        Err(failure) => return failed(report, report::config_error(&failure), Vec::new()),
+    };
+    match operation {
+        Operation::Init => match identity::init(&config) {
+            Ok(_) => {
+                report.summary = json!({ "status": "ok", "registry": STATE_DIR });
+                reported_json(0, &report)
+            }
+            Err(failure) => {
+                let (error, diagnostics) = report::identity_error(&failure, options, &[]);
+                failed(report, error, diagnostics)
+            }
+        },
+        Operation::Update | Operation::Confirm => {
+            let taken = if operation == Operation::Confirm {
+                choices
+            } else {
+                &[]
+            };
+            let result = if operation == Operation::Confirm {
+                identity::confirm(&config, choices)
+            } else {
+                identity::update(&config)
+            };
+            match result {
+                Ok(outcome) => {
+                    report.summary = updated_summary(&outcome.report);
+                    report.results = changes(&outcome.report);
+                    report.diagnostics = outcome
+                        .warnings
+                        .iter()
+                        .map(|warning| {
+                            report::diagnostic(
+                                "warning",
+                                &warning.place,
+                                &warning.reason,
+                                warning.explained.as_ref(),
+                            )
+                        })
+                        .collect();
+                    reported_json(0, &report)
+                }
+                Err(failure) => {
+                    let (error, diagnostics) = report::identity_error(&failure, options, taken);
+                    failed(report, error, diagnostics)
+                }
+            }
+        }
+        Operation::Sync => match sync::sync(&config) {
+            Ok(count) => {
+                report.summary = json!({
+                    "status": "ok",
+                    "items": count,
+                    "workSet": (count > 0).then_some(WORK_SET),
+                });
+                reported_json(0, &report)
+            }
+            Err(failure) => {
+                let (error, diagnostics) = report::sync_error(&failure, options);
+                failed(report, error, diagnostics)
+            }
+        },
+        Operation::Import => match sync::import(&config) {
+            Ok(imported) => {
+                report.summary = json!({ "status": "ok", "imported": imported.count });
+                report.diagnostics = imported
+                    .warnings
+                    .iter()
+                    .map(|warning| {
+                        json!({
+                            "severity": "warning",
+                            "code": null,
+                            "about": null,
+                            "message": warning,
+                            "fix": null,
+                            "place": null,
+                        })
+                    })
+                    .collect();
+                reported_json(0, &report)
+            }
+            Err(failure) => {
+                let (error, diagnostics) = report::sync_error(&failure, options);
+                failed(report, error, diagnostics)
+            }
+        },
+    }
+}
+
+/// What an update did, as a JSON summary: its status, and how many of each
+/// change it made.
+fn updated_summary(report: &UpdateReport) -> serde_json::Value {
+    match report {
+        UpdateReport::Unchanged => json!({ "status": "unchanged" }),
+        UpdateReport::Updated(changes) => json!({
+            "status": "updated",
+            "kept": changes.kept,
+            "continued": changes.continued.len(),
+            "allocated": changes.allocated.len(),
+            "restored": changes.restored.len(),
+            "retired": changes.retired.len(),
+        }),
+    }
+}
+
+/// Each ID an update continued, allocated, restored or retired, with the
+/// place of its declaration.
+fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
+    let UpdateReport::Updated(changes) = report else {
+        return Vec::new();
+    };
+    let placed = |change: &str, list: &[(String, crate::place::Place)]| -> Vec<serde_json::Value> {
+        list.iter()
+            .map(|(id, at)| json!({ "change": change, "id": id, "place": report::place(at) }))
+            .collect()
+    };
+    let mut results = placed("continued", &changes.continued);
+    results.extend(placed("allocated", &changes.allocated));
+    results.extend(placed("restored", &changes.restored));
+    results.extend(
+        changes
+            .retired
+            .iter()
+            .map(|id| json!({ "change": "retired", "id": id, "place": null })),
+    );
+    results
 }
 
 /// What an update or a confirmation of `choices` printed: what it did on
@@ -581,6 +889,7 @@ fn init_help() -> String {
         "      --config <path>        The configuration file to create (default:\n",
         "                             intlify.config.json).\n",
         "      --no-agents            Leave AGENTS.md alone.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -596,6 +905,7 @@ fn identity_init_help() -> String {
         "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -613,6 +923,7 @@ fn identity_update_help() -> String {
         "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -636,6 +947,7 @@ fn identity_confirm_help() -> String {
         "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -662,6 +974,7 @@ fn identity_help() -> String {
         "      --reason <text>        For confirm: why, kept in the registry, after its choice.\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -676,6 +989,7 @@ fn sync_help() -> String {
         "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -690,6 +1004,7 @@ fn import_help() -> String {
         "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
         "  -h, --help                 Show help.\n"
     )
     .to_owned()
@@ -1207,6 +1522,316 @@ mod tests {
         assert!(output
             .stderr
             .starts_with("error: unknown option --force\n\nUsage: intlify init"));
+    }
+
+    /// The one JSON document `output` holds on standard output.
+    fn json_of(output: &CommandOutput) -> serde_json::Value {
+        assert!(output.stderr.is_empty(), "{}", output.stderr);
+        assert_eq!(output.stdout.matches('\n').count(), 1, "{}", output.stdout);
+        serde_json::from_str(&output.stdout).unwrap()
+    }
+
+    #[test]
+    fn the_reporter_is_read_before_or_after_the_command() {
+        assert_eq!(
+            reporter_of(&args("--reporter json sync")),
+            (Ok(Reporter::Json), args("sync"))
+        );
+        assert_eq!(
+            reporter_of(&args("sync --reporter=json --profile web")),
+            (Ok(Reporter::Json), args("sync --profile web"))
+        );
+        assert_eq!(
+            reporter_of(&args("sync")),
+            (Ok(Reporter::Text), args("sync"))
+        );
+        assert_eq!(
+            reporter_of(&args("sync --reporter text")).0,
+            Ok(Reporter::Text)
+        );
+        // The value of another option is never read as an option, and an
+        // option is never read as the value of another.
+        let line = "identity confirm --allocate src/a.ts:1:1 --reason=--reporter";
+        assert_eq!(reporter_of(&args(line)), (Ok(Reporter::Text), args(line)));
+        assert_eq!(
+            reporter_of(&args("sync --profile --reporter json")),
+            (Ok(Reporter::Json), args("sync --profile"))
+        );
+        for (line, message) in [
+            ("sync --reporter", "--reporter needs a value"),
+            ("sync --reporter --profile web", "--reporter needs a value"),
+            (
+                "--reporter json sync --reporter json",
+                "--reporter is given twice",
+            ),
+            (
+                "sync --reporter xml",
+                "--reporter takes text or json, not `xml`",
+            ),
+        ] {
+            assert_eq!(
+                reporter_of(&args(line)).0,
+                Err(message.to_owned()),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_usage_error_is_reported_by_the_reporter_unless_the_reporter_is_wrong() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run(&args("--reporter json sync --force"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 2);
+        let report = json_of(&output);
+        assert_eq!(report["command"], "sync");
+        assert_eq!(report["summary"], json!({ "status": "error" }));
+        assert_eq!(
+            report["errors"],
+            json!([{ "kind": "usage", "code": "invalid_arguments", "message": "unknown option --force" }])
+        );
+        let output = run(&args("init --force --reporter json"), dir.path()).unwrap();
+        assert_eq!(
+            (output.exit_code, json_of(&output)["command"].clone()),
+            (2, json!("init"))
+        );
+        let output = run(&args("sync --reporter xml"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 2);
+        assert!(output
+            .stderr
+            .starts_with("error: --reporter takes text or json, not `xml`\n\nUsage: intlify sync"));
+        // Help stays text.
+        let output = run(&args("--reporter json identity update --help"), dir.path()).unwrap();
+        assert!(output.stdout.starts_with("Usage: intlify identity update"));
+    }
+
+    #[test]
+    fn each_command_reports_in_one_json_document() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let unit = |text: &str| {
+            std::fs::write(
+                dir.path().join("src/app.ts"),
+                format!("export function render(name: string): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = {text}\n}}\n"),
+            )
+            .unwrap();
+        };
+        unit("'Team inbox'");
+        let json = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
+
+        let init = json("init --project mail --target-locale ja --no-agents --reporter json");
+        let root = std::path::absolute(dir.path())
+            .unwrap()
+            .display()
+            .to_string()
+            .replace('\\', "/");
+        assert_eq!(init["projectRoot"], root);
+        assert_eq!(
+            (init["command"].clone(), init["summary"].clone()),
+            (json!("init"), json!({ "status": "ok" }))
+        );
+        let result = &init["results"][0];
+        assert_eq!(result["projectId"], "mail");
+        assert_eq!(result["requestedLocales"], json!(["en", "ja"]));
+        assert_eq!(result["agents"], serde_json::Value::Null);
+        assert_eq!(result["registry"], ".intlify/registry");
+        assert_eq!(
+            result["next"]["commands"],
+            json!([
+                ["intlify", "identity", "update"],
+                ["intlify", "sync"],
+                ["intlify", "import"]
+            ])
+        );
+        let again = run(&args("init --reporter json"), dir.path()).unwrap();
+        assert_eq!(again.exit_code, 1);
+        let again = json_of(&again);
+        assert_eq!(again["summary"], json!({ "status": "error" }));
+        assert_eq!(again["errors"][0]["code"], "config_exists");
+
+        let early = run(&args("sync --reporter json"), dir.path()).unwrap();
+        assert_eq!(
+            json_of(&early)["errors"][0]["code"],
+            "identity_update_required"
+        );
+        let update = json("--reporter json identity update");
+        assert_eq!(update["command"], "identity update");
+        assert_eq!(
+            update["summary"],
+            json!({ "status": "updated", "kept": 0, "continued": 0, "allocated": 1, "restored": 0, "retired": 0 })
+        );
+        assert_eq!(update["results"][0]["change"], "allocated");
+        assert_eq!(update["results"][0]["place"]["path"], "src/app.ts");
+        assert_eq!(
+            json("identity update --reporter json")["summary"],
+            json!({ "status": "unchanged" })
+        );
+
+        assert_eq!(
+            json("sync --reporter json")["summary"],
+            json!({ "status": "ok", "items": 1, "workSet": ".intlify/work-set.json" })
+        );
+        let import = run(&args("import --reporter json"), dir.path()).unwrap();
+        assert_eq!(import.exit_code, 1);
+        let import = json_of(&import);
+        assert_eq!(import["errors"][0]["kind"], "import");
+        assert_eq!(import["errors"][0]["code"], "candidates_rejected");
+        let problem = &import["errors"][0]["details"]["problems"][0];
+        assert_eq!(
+            (problem["problem"].clone(), problem["locale"].clone()),
+            (json!("invalid"), json!("ja"))
+        );
+        assert_eq!(problem["reason"], "the candidate is empty");
+        // An item left out, and one no message asks for, are named too.
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let mut stray = work.clone();
+        stray["items"][0]["intentId"] = json!("0".repeat(32));
+        stray["items"][0]["candidate"] = json!("受信トレイ");
+        std::fs::write(&path, stray.to_string()).unwrap();
+        let refused = json_of(&run(&args("import --reporter json"), dir.path()).unwrap());
+        let problems: Vec<serde_json::Value> = refused["errors"][0]["details"]["problems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|problem| problem["problem"].clone())
+            .collect();
+        assert_eq!(problems, [json!("missing"), json!("unsolicited")]);
+        // Fill the work set, and the import takes it.
+        work["items"][0]["candidate"] = json!("受信トレイ");
+        std::fs::write(&path, work.to_string()).unwrap();
+        assert_eq!(
+            json("import --reporter json")["summary"],
+            json!({ "status": "ok", "imported": 1 })
+        );
+        assert_eq!(
+            json("sync --reporter json")["summary"],
+            json!({ "status": "ok", "items": 0, "workSet": null })
+        );
+        let missing = run(&args("import --reporter json"), dir.path()).unwrap();
+        assert_eq!(json_of(&missing)["errors"][0]["code"], "io_failed");
+        std::fs::write(&path, "{").unwrap();
+        let unreadable = run(&args("import --reporter json"), dir.path()).unwrap();
+        assert_eq!(
+            json_of(&unreadable)["errors"][0]["code"],
+            "work_set_unreadable"
+        );
+        std::fs::remove_file(&path).unwrap();
+
+        // A warning is a diagnostic of its own severity.
+        unit("'Team inbox'\n  heading.title = name");
+        let warned = json("identity update --reporter json");
+        assert_eq!(warned["summary"]["status"], "updated");
+        assert_eq!(warned["diagnostics"][0]["severity"], "warning");
+        assert_eq!(warned["diagnostics"][0]["code"], "attribute-value-dynamic");
+
+        unit("'Hello, ' + name");
+        let blocked = run(&args("identity update --reporter json"), dir.path()).unwrap();
+        assert_eq!(blocked.exit_code, 1);
+        let blocked = json_of(&blocked);
+        assert_eq!(blocked["errors"][0]["code"], "blocking_diagnostics");
+        assert_eq!(blocked["diagnostics"][0]["severity"], "error");
+        assert_eq!(blocked["diagnostics"][0]["code"], "sink-value-dynamic");
+        assert_eq!(blocked["diagnostics"][0]["place"]["line"], 3);
+        assert!(blocked["diagnostics"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .contains("`intent("));
+    }
+
+    #[test]
+    fn a_configuration_problem_is_reported_in_json_with_its_problems() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(DEFAULT_CONFIG), "{}").unwrap();
+        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 1);
+        let report = json_of(&output);
+        assert_eq!(report["summary"], json!({ "status": "error" }));
+        assert_eq!(report["errors"][0]["code"], "config_invalid");
+        assert_eq!(
+            report["errors"][0]["details"]["problems"]
+                .as_array()
+                .map(Vec::len),
+            Some(2)
+        );
+        let output = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        assert_eq!(json_of(&output)["command"], "identity init");
+    }
+
+    #[test]
+    fn init_names_what_it_did_to_the_agents_file_in_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run(&args("init --project mail --reporter json"), dir.path()).unwrap();
+        assert_eq!(json_of(&output)["results"][0]["agents"], "created");
+        let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
+        for (change, name) in [
+            (AgentsChange::Added, "added"),
+            (AgentsChange::Updated, "updated"),
+            (AgentsChange::Unchanged, "unchanged"),
+        ] {
+            let result = initialized_json(
+                Path::new(DEFAULT_CONFIG),
+                &scaffold::Report {
+                    config: config.clone(),
+                    agents: Some(change),
+                },
+            );
+            assert_eq!(result["agents"], name);
+        }
+    }
+
+    #[test]
+    fn identity_init_reports_the_registry_it_made_and_what_stops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEFAULT_CONFIG),
+            r#"{ "schemaVersion": "0", "profiles": { "app": { "projectId": "mail", "selectionScope": "mail.web", "requestedLocales": ["en"], "defaultRequestedLocale": "en", "defaultSourceLocale": "en" } } }"#,
+        )
+        .unwrap();
+        let before = run(&args("sync --reporter json"), dir.path()).unwrap();
+        assert_eq!(json_of(&before)["errors"][0]["code"], "registry_absent");
+        let made = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        assert_eq!(made.exit_code, 0);
+        assert_eq!(
+            json_of(&made)["summary"],
+            json!({ "status": "ok", "registry": ".intlify/registry" })
+        );
+        let again = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        assert_eq!(again.exit_code, 1);
+        assert_eq!(json_of(&again)["errors"][0]["code"], "registry_exists");
+    }
+
+    #[test]
+    fn each_change_of_an_update_is_a_result_with_its_place() {
+        let at = |line| crate::place::Place {
+            path: "src/app.ts".to_owned(),
+            line,
+            column: 3,
+            text: "'a'".to_owned(),
+        };
+        let report = UpdateReport::Updated(crate::identity::Changes {
+            kept: 4,
+            continued: vec![("c".to_owned(), at(1))],
+            allocated: vec![("a".to_owned(), at(2))],
+            restored: vec![("r".to_owned(), at(3))],
+            retired: vec!["x".to_owned()],
+        });
+        assert_eq!(
+            updated_summary(&report),
+            json!({ "status": "updated", "kept": 4, "continued": 1, "allocated": 1, "restored": 1, "retired": 1 })
+        );
+        let place =
+            |line| json!({ "path": "src/app.ts", "line": line, "column": 3, "text": "'a'" });
+        assert_eq!(
+            changes(&report),
+            [
+                json!({ "change": "continued", "id": "c", "place": place(1) }),
+                json!({ "change": "allocated", "id": "a", "place": place(2) }),
+                json!({ "change": "restored", "id": "r", "place": place(3) }),
+                json!({ "change": "retired", "id": "x", "place": null }),
+            ]
+        );
+        assert!(changes(&UpdateReport::Unchanged).is_empty());
     }
 
     #[test]
