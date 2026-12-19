@@ -244,7 +244,7 @@ impl fmt::Display for BuildFailure {
             Self::Link(LinkFailure::Missing(requirements), places) => {
                 write!(
                     f,
-                    "{} message(s) have no selected definition; run `intlify sync` and `intlify import`:",
+                    "{} message(s) have no translation in a requested locale; run `intlify sync`, fill each candidate in .intlify/work-set.json, and run `intlify import`:",
                     requirements.len()
                 )?;
                 for requirement in requirements {
@@ -1023,6 +1023,7 @@ fn translations_agree(
                     "the {locale} translation formats ${name} with a numeric function, which the source leaves unannotated, so a call that gives it text fails in {locale} alone",
                     locale = definition.locale
                 ),
+                explained: None,
             }));
         }
     }
@@ -2688,7 +2689,9 @@ mod tests {
         ));
         // Each message is named by its declaration's place and text.
         let text = failure.to_string();
-        assert!(text.starts_with("3 message(s) have no selected definition; run `intlify sync`"));
+        assert!(text.starts_with(
+            "3 message(s) have no translation in a requested locale; run `intlify sync`, fill each candidate in .intlify/work-set.json, and run `intlify import`:\n"
+        ), "{text}");
         assert!(
             text.contains("\n  src/app.ts:10:22  'Save'  in ja"),
             "{text}"

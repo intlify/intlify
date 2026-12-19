@@ -13,8 +13,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use intlify_authoring::explanation;
 use intlify_authoring::test_context::TestContext;
-use intlify_authoring::{Detail, Diagnostic, Severity, SourceBytes, SourceSnapshot, Token};
+use intlify_authoring::{
+    Detail, Diagnostic, DiagnosticOrigin, Severity, SourceBytes, SourceSnapshot, Token,
+};
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
     derive_edit, read_state, DeriveFailure, RestoredGeneration, StateRead, StoredSource,
@@ -23,7 +26,7 @@ use intlify_local_host::host::{
 
 use crate::analysis::{self, Analysis, AnalysisFailure};
 use crate::config::ProjectConfig;
-use crate::identity::{Blocking, IdentityFailure, Warning};
+use crate::identity::{Blocking, Explained, IdentityFailure, Warning};
 use crate::limits::{identity_limits, CAPTURE_LIMITS, STATE_LIMITS};
 use crate::place::{Place, Places};
 use crate::sources::{capture_sources, snapshot_of, unit_of, CapturedUnit};
@@ -76,7 +79,11 @@ pub(crate) fn capture_and_analyze(
 /// Each blocking diagnostic, at the place in the captured units it is about.
 fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking> {
     located(units, diagnostics, Severity::Error)
-        .map(|(place, reason)| Blocking { place, reason })
+        .map(|(place, reason, explained)| Blocking {
+            place,
+            reason,
+            explained: Some(explained),
+        })
         .collect()
 }
 
@@ -84,17 +91,22 @@ fn blocking(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Blocking>
 /// captured units it is about.
 pub(crate) fn warnings(units: &[CapturedUnit], diagnostics: &[Diagnostic]) -> Vec<Warning> {
     located(units, diagnostics, Severity::Warning)
-        .map(|(place, reason)| Warning { place, reason })
+        .map(|(place, reason, explained)| Warning {
+            place,
+            reason,
+            explained: Some(explained),
+        })
         .collect()
 }
 
-/// The place and the reason of each diagnostic of `severity`, named by its
-/// detail when it has one and by its code otherwise.
+/// The place, the reason and its explanation of each diagnostic of
+/// `severity`: the reason is the diagnostic's detail when it has one and
+/// its code otherwise.
 fn located<'a>(
     units: &'a [CapturedUnit],
     diagnostics: &'a [Diagnostic],
     severity: Severity,
-) -> impl Iterator<Item = (Place, String)> + 'a {
+) -> impl Iterator<Item = (Place, String, Explained)> + 'a {
     let places = Places::new(units);
     diagnostics
         .iter()
@@ -107,8 +119,45 @@ fn located<'a>(
                     .detail()
                     .map_or(diagnostic.origin().code(), Detail::as_str)
                     .to_owned(),
+                explained(diagnostic),
             )
         })
+}
+
+/// What `diagnostic` means and how to fix it: the explanation of its detail
+/// by the producer that defines it or by the shared crate, else of its MF2
+/// code in the parser's words, else of its reason family; and the parameter
+/// or the bound it is about.
+pub(crate) fn explained(diagnostic: &Diagnostic) -> Explained {
+    let origin = diagnostic.origin();
+    let (meaning, fix) = match diagnostic.detail().and_then(|detail| {
+        intlify_authoring_js::explanation::of_detail(detail)
+            .or_else(|| explanation::of_detail(detail))
+    }) {
+        Some(found) => (found.meaning.to_owned(), found.fix.to_owned()),
+        None => match (explanation::of_mf2(origin), origin) {
+            (Some((message, fix)), _) => (
+                format!("The message is not valid MF2: {message}."),
+                fix.to_owned(),
+            ),
+            (None, DiagnosticOrigin::Authoring(family)) => {
+                let found = explanation::of_family(family);
+                (found.meaning.to_owned(), found.fix.to_owned())
+            }
+            (None, _) => (
+                "The message is not valid MF2.".to_owned(),
+                explanation::MF2_SYNTAX_FIX.to_owned(),
+            ),
+        },
+    };
+    Explained {
+        about: diagnostic
+            .parameter()
+            .map(|name| format!("${name}"))
+            .or_else(|| diagnostic.limit().map(|limit| limit.as_str().to_owned())),
+        meaning,
+        fix,
+    }
 }
 
 /// The edits since the kept sources, and the bytes of every snapshot they
@@ -279,6 +328,90 @@ mod tests {
             .map(|item| item.reason)
             .collect::<Vec<_>>();
         assert_eq!(reasons, ["parameter-missing", "unclosed-expression"]);
+    }
+
+    #[test]
+    fn a_diagnostic_is_explained_by_whoever_defines_its_reason() {
+        let (_dir, config) = project();
+        let context = analysis::context_for(&config).unwrap();
+        let (units, _) = capture_and_analyze(&config, &context, &BTreeMap::new()).unwrap();
+        let at = |origin| {
+            Diagnostic::new(
+                Stage::MessageAnalysis,
+                origin,
+                Severity::Error,
+                Location::Unit(units[0].snapshot.clone()),
+            )
+        };
+        let mismatch = DiagnosticOrigin::Authoring(ReasonFamily::AuthoringParameterMismatch);
+        let said = |diagnostic: Diagnostic| {
+            let explained = explained(&diagnostic);
+            (explained.about, explained.meaning, explained.fix)
+        };
+        // A detail of the shared crate, about one parameter.
+        let shared = explanation::of_detail(detail::parameter_missing()).unwrap();
+        assert_eq!(
+            said(
+                at(mismatch)
+                    .with_detail(detail::parameter_missing())
+                    .with_parameter("name")
+            ),
+            (
+                Some("$name".to_owned()),
+                shared.meaning.to_owned(),
+                shared.fix.to_owned()
+            )
+        );
+        // A detail the host producer defines.
+        let host = Detail::literal("sink-value-dynamic");
+        let found = intlify_authoring_js::explanation::of_detail(host).unwrap();
+        assert_eq!(
+            said(
+                at(DiagnosticOrigin::Authoring(
+                    ReasonFamily::AuthoringSourceDynamic
+                ))
+                .with_detail(host)
+            ),
+            (None, found.meaning.to_owned(), found.fix.to_owned())
+        );
+        // A bound, named after the code.
+        let limited = at(DiagnosticOrigin::Authoring(
+            ReasonFamily::AuthoringResourceLimit,
+        ))
+        .with_limit(intlify_authoring::AuthoringLimitKind::ParameterNames);
+        let family = explanation::of_family(ReasonFamily::AuthoringResourceLimit);
+        assert_eq!(
+            said(limited),
+            (
+                Some("parameter-names".to_owned()),
+                family.meaning.to_owned(),
+                family.fix.to_owned()
+            )
+        );
+        // MF2, in the parser's words.
+        assert_eq!(
+            said(at(DiagnosticOrigin::Mf2Syntax("unclosed-expression"))),
+            (
+                None,
+                "The message is not valid MF2: unclosed placeholder expression.".to_owned(),
+                explanation::MF2_SYNTAX_FIX.to_owned()
+            )
+        );
+        let (_, meaning, fix) = said(at(DiagnosticOrigin::Mf2Semantic("duplicate-declaration")));
+        assert!(
+            meaning.starts_with("The message is not valid MF2: "),
+            "{meaning}"
+        );
+        assert_eq!(fix, explanation::MF2_SEMANTIC_FIX);
+        // A code the parser does not define.
+        assert_eq!(
+            said(at(DiagnosticOrigin::Mf2Syntax("no-such-code"))),
+            (
+                None,
+                "The message is not valid MF2.".to_owned(),
+                explanation::MF2_SYNTAX_FIX.to_owned()
+            )
+        );
     }
 
     #[test]

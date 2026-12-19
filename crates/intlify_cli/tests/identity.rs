@@ -228,7 +228,9 @@ fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing(
         result.stderr,
         format!(
             "warning: the sources have 1 diagnostic(s) that stop nothing:\n  \
-             src/app.ts:{line}:{column}  name\n    attribute-value-dynamic\n"
+             src/app.ts:{line}:{column}  name\n    attribute-value-dynamic: \
+             A value computed at run time is written to an attribute Intlify follows, and is left as written.\n    \
+             fix: If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.\n"
         )
     );
 
