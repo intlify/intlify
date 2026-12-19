@@ -186,7 +186,7 @@ pub const DETAILS: [Explanation; 67] = [
     explained(
         "receiver-captured",
         "Text is written, in another function such as an event listener, to an element found in the function around it.",
-        "Write the text with `intent()`, such as `status.textContent = intent('Saving...')`, or find the element again in that function.",
+        "Write the text with `intent()`, such as `status.textContent = intent('Saved')`, or find the element again in that function.",
     ),
     explained(
         "origin-argument-unsupported",
@@ -201,7 +201,7 @@ pub const DETAILS: [Explanation; 67] = [
     explained(
         "sink-value-dynamic",
         "A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message.",
-        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, or keep the value as written with `noIntent(value, reason)`.",
+        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts; or keep the value as written with `noIntent(value, reason)`.",
     ),
     explained(
         "attribute-value-dynamic",
