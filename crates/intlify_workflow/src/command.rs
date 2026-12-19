@@ -24,7 +24,7 @@ use std::slice;
 
 use crate::config::read_config;
 use crate::identity::{
-    self, Choice, ChoiceKind, IdentityFailure, UpdateOutcome, UpdateReport, Warning,
+    self, intlify_line, Choice, ChoiceKind, IdentityFailure, UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
@@ -223,14 +223,7 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
         );
     }
     let options = suggested_options(config, None);
-    let command = |words: &str| {
-        let mut line = format!("intlify {words}");
-        for option in &options {
-            line.push(' ');
-            line.push_str(option);
-        }
-        line
-    };
+    let command = |words: &str| intlify_line(words, &options);
     let plugin = if config == Path::new(DEFAULT_CONFIG) {
         "intlify({ devUpdates: true })".to_owned()
     } else {
@@ -474,7 +467,8 @@ fn execute(
                 "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
             ),
             Ok(count) => CommandOutput::success(format!(
-                "Wrote {count} untranslated message(s) to {WORK_SET}.\nFill each candidate in MF2 and run `intlify import`.\n"
+                "Wrote {count} untranslated message(s) to {WORK_SET}.\nFill each candidate in MF2 and run `{}`.\n",
+                intlify_line("import", options)
             )),
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
@@ -1247,5 +1241,50 @@ mod tests {
             output.stderr
         );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_suggested_command_quotes_what_the_shell_would_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = |words: &str| {
+            let mut line = args(words);
+            line.extend(["--config".to_owned(), "web config.json".to_owned()]);
+            line
+        };
+        let init = run(
+            &line("init --project mail --locale ja --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(
+            init.stdout
+                .contains("run `intlify identity update --config 'web config.json'`"),
+            "{}",
+            init.stdout
+        );
+        assert!(
+            init.stdout
+                .contains("plugins: [intlify({ config: \"web config.json\", devUpdates: true })]"),
+            "{}",
+            init.stdout
+        );
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        let update = run(&line("identity update"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        let sync = run(&line("sync"), dir.path()).unwrap();
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        assert!(
+            sync.stdout.ends_with(
+                "Fill each candidate in MF2 and run `intlify import --config 'web config.json'`.\n"
+            ),
+            "{}",
+            sync.stdout
+        );
     }
 }

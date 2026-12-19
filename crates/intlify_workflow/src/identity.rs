@@ -295,11 +295,55 @@ pub enum IdentityFailure {
 }
 
 /// How to recover when the configuration's `members` changed after the
-/// registry was made from it.
-fn changed_since_init(members: &str) -> String {
+/// registry was made from it. The commands are given `options`, those of
+/// the command that failed; when they are not known, the commands are
+/// said to name the same configuration and profile.
+fn changed_since_init(members: &str, options: Option<&[String]>) -> String {
+    let same = if options.is_some() {
+        ""
+    } else {
+        " for the same configuration and profile"
+    };
+    let options = options.unwrap_or_default();
     format!(
-        "if {members} changed since the registry was made, put the old value back; otherwise remove {STATE_DIR}, then run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in {STORE_DIR} applies any more"
+        "if {members} changed since the registry was made, put the old value back; otherwise remove the {STATE_DIR} directory beside the configuration file, then run `{}` and `{}`{same}, which give every message a new ID, so no translation in {STORE_DIR} applies any more",
+        intlify_line("identity init", options),
+        intlify_line("identity update", options),
     )
+}
+
+/// Why the kept inventory is not admitted, and how to recover when the
+/// configuration changed since the registry was made.
+fn inventory_refused(failure: &AdmissionFailure, options: Option<&[String]>) -> String {
+    let mut out = format!(
+        "the kept inventory is not admitted: {}",
+        describe::admission(failure)
+    );
+    if matches!(failure, AdmissionFailure::BasisMismatch) {
+        let _ = write!(
+            out,
+            "; {}",
+            changed_since_init("`projectId` or `defaultSourceLocale`", options)
+        );
+    }
+    out
+}
+
+/// Why the kept registry does not fit the project, and how to recover when
+/// the configuration changed since the registry was made.
+fn registry_refused(failure: &RestoreFailure, options: Option<&[String]>) -> String {
+    let mut out = format!(
+        "the kept registry does not fit this project: {}",
+        describe::restore(failure)
+    );
+    if matches!(failure, RestoreFailure::OtherBinding) {
+        let _ = write!(
+            out,
+            "; {}",
+            changed_since_init("`projectId` or `selectionScope`", options)
+        );
+    }
+    out
 }
 
 impl fmt::Display for IdentityFailure {
@@ -330,41 +374,13 @@ impl fmt::Display for IdentityFailure {
                 "the kept update is not admitted: {}",
                 describe::identity_admission(failure)
             ),
-            Self::Inventory(failure) => {
-                write!(
-                    f,
-                    "the kept inventory is not admitted: {}",
-                    describe::admission(failure)
-                )?;
-                if matches!(failure, AdmissionFailure::BasisMismatch) {
-                    write!(
-                        f,
-                        "; {}",
-                        changed_since_init("`projectId` or `defaultSourceLocale`")
-                    )?;
-                }
-                Ok(())
-            }
+            Self::Inventory(failure) => f.write_str(&inventory_refused(failure, None)),
             Self::RetainedSources(failure) => write!(
                 f,
                 "the kept sources are not the ones the registry was updated from: {}",
                 describe::retained(*failure)
             ),
-            Self::Restore(failure) => {
-                write!(
-                    f,
-                    "the kept registry does not fit this project: {}",
-                    describe::restore(failure)
-                )?;
-                if matches!(failure, RestoreFailure::OtherBinding) {
-                    write!(
-                        f,
-                        "; {}",
-                        changed_since_init("`projectId` or `selectionScope`")
-                    )?;
-                }
-                Ok(())
-            }
+            Self::Restore(failure) => f.write_str(&registry_refused(failure, None)),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
             Self::Blocked(items) => {
@@ -394,7 +410,9 @@ impl fmt::Display for IdentityFailure {
 
 impl IdentityFailure {
     /// What to tell the developer: the failure, and when some identity is
-    /// not established, the commands that settle it, given `options` first.
+    /// not established, the commands that settle it, given `options` first;
+    /// when the registry no longer fits the configuration, the commands that
+    /// make it again are given `options` too.
     #[must_use]
     pub fn report(&self, options: &[String]) -> String {
         self.report_with(options, &[])
@@ -407,6 +425,8 @@ impl IdentityFailure {
     pub fn report_with(&self, options: &[String], choices: &[Choice]) -> String {
         match self {
             Self::Unresolved(items) => unresolved_report(items, options, choices),
+            Self::Inventory(failure) => inventory_refused(failure, Some(options)),
+            Self::Restore(failure) => registry_refused(failure, Some(options)),
             other => other.to_string(),
         }
     }
@@ -553,6 +573,17 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
     );
     out.push_str("Otherwise, undo the edit.");
     out
+}
+
+/// `intlify` followed by `words` and then `options`, as one shell command
+/// line: each option is quoted where it needs it.
+pub(crate) fn intlify_line(words: &str, options: &[String]) -> String {
+    let mut line = format!("intlify {words}");
+    for option in options {
+        line.push(' ');
+        line.push_str(&shell_word(option));
+    }
+    line
 }
 
 /// `word` as one shell word: as it is when that is safe, else quoted.
@@ -2398,34 +2429,60 @@ mod tests {
 
     #[test]
     fn a_registry_made_under_other_members_says_how_to_recover() {
-        let hint = |members: &str| {
+        let hint = |members: &str, commands: &str| {
             format!(
-                "; if {members} changed since the registry was made, put the old value back; otherwise remove .intlify/registry, then run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in .intlify/store applies any more"
+                "; if {members} changed since the registry was made, put the old value back; otherwise remove the .intlify/registry directory beside the configuration file, then run {commands}, which give every message a new ID, so no translation in .intlify/store applies any more"
             )
         };
-        let context = IdentityFailure::Inventory(AdmissionFailure::BasisMismatch).to_string();
+        let context = IdentityFailure::Inventory(AdmissionFailure::BasisMismatch);
+        let owner = IdentityFailure::Restore(RestoreFailure::OtherBinding);
+        let (context_members, owner_members) = (
+            "`projectId` or `defaultSourceLocale`",
+            "`projectId` or `selectionScope`",
+        );
+        let shown = context.to_string();
         assert!(
-            context.starts_with(
+            shown.starts_with(
                 "the kept inventory is not admitted: it was read under another analysis context"
             ),
-            "{context}"
+            "{shown}"
         );
-        assert!(
-            context.ends_with(&hint("`projectId` or `defaultSourceLocale`")),
-            "{context}"
-        );
-        let owner = IdentityFailure::Restore(RestoreFailure::OtherBinding).to_string();
-        assert!(owner.starts_with("the kept registry does not fit this project: the kept registry belongs to another owner or scope"), "{owner}");
-        assert!(
-            owner.ends_with(&hint("`projectId` or `selectionScope`")),
-            "{owner}"
-        );
+        // Shown alone, the failure cannot name the configuration.
+        let unnamed = "`intlify identity init` and `intlify identity update` for the same configuration and profile";
+        assert!(shown.ends_with(&hint(context_members, unnamed)), "{shown}");
+        let shown = owner.to_string();
+        assert!(shown.starts_with("the kept registry does not fit this project: the kept registry belongs to another owner or scope"), "{shown}");
+        assert!(shown.ends_with(&hint(owner_members, unnamed)), "{shown}");
+        // Reported for a command, the commands name its options, quoted.
+        let options = [
+            "--config".to_owned(),
+            "my app/intlify.config.json".to_owned(),
+            "--profile".to_owned(),
+            "web".to_owned(),
+        ];
+        let named = "`intlify identity init --config 'my app/intlify.config.json' --profile web` and `intlify identity update --config 'my app/intlify.config.json' --profile web`";
+        for (failure, members) in [(&context, context_members), (&owner, owner_members)] {
+            let report = failure.report(&options);
+            assert!(report.ends_with(&hint(members, named)), "{report}");
+            let report = failure.report(&[]);
+            assert!(
+                report.ends_with(&hint(
+                    members,
+                    "`intlify identity init` and `intlify identity update`"
+                )),
+                "{report}"
+            );
+        }
         for other in [
             IdentityFailure::Inventory(AdmissionFailure::Shape),
             IdentityFailure::Restore(RestoreFailure::Step),
         ] {
             assert!(
                 !other.to_string().contains("put the old value back"),
+                "{other}"
+            );
+            assert!(
+                !other.report(&options).contains("put the old value back"),
                 "{other}"
             );
         }
