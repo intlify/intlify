@@ -232,6 +232,20 @@ impl Store {
         ))
     }
 
+    /// Whether a translation of `requirement`'s Intent into its locale is
+    /// selected for another revision than `requirement`'s, as after the
+    /// source message changed.
+    #[must_use]
+    pub fn selects_another_revision(&self, requirement: &Requirement) -> bool {
+        self.by_requirement
+            .keys()
+            .any(|(intent_id, revision, locale)| {
+                *intent_id == requirement.intent_id
+                    && *locale == requirement.locale
+                    && *revision != requirement.revision
+            })
+    }
+
     /// Whether the translation selected for `requirement` passes, as
     /// [`validate_candidate`] checks it, what a build checks: against its
     /// `source` message, the source's parameter names and kinds, and whether
@@ -980,5 +994,15 @@ mod tests {
         let selection = store.selected(&requirement("g", "r1", "ja")).unwrap();
         assert_eq!(selection.parameters, ["name"]);
         assert_eq!(store.selected(&requirement("g", "r0", "ja")), None);
+    }
+
+    #[test]
+    fn another_revision_is_one_of_the_same_intent_and_locale() {
+        let mut store = Store::new(&owner());
+        store.select([translation("a", "r1", "ja", "訳")]);
+        assert!(store.selects_another_revision(&requirement("a", "r2", "ja")));
+        assert!(!store.selects_another_revision(&requirement("a", "r1", "ja")));
+        assert!(!store.selects_another_revision(&requirement("a", "r2", "fr")));
+        assert!(!store.selects_another_revision(&requirement("b", "r2", "ja")));
     }
 }
