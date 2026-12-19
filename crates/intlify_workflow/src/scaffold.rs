@@ -8,7 +8,11 @@
 //! other commands read; the registry starts empty; and the project's
 //! `AGENTS.md` gets a short section, between markers, that points coding
 //! agents at the guide the package ships. Everything is checked before
-//! anything is written, so a run that stops leaves the project as it was.
+//! anything is written, and a run that stops after that removes what it
+//! wrote, so the project is left as it was. The agents file is read again
+//! just before it is written, so an edit made in the meantime stays, and
+//! replaced in one step, so a write that fails leaves it as it was; one
+//! that is not a regular file, such as a symbolic link, is not written.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -103,6 +107,10 @@ pub enum ScaffoldFailure {
     Locale(String),
     /// The agents file holds a marker without its pair, or more than one.
     Markers(PathBuf),
+    /// The agents file is not a regular file, such as a symbolic link.
+    NotAFile(PathBuf),
+    /// The configuration file would be the agents file.
+    SameFile(PathBuf),
     /// A file could not be read or written.
     Io(PathBuf, io::ErrorKind),
     /// The written configuration could not be read back.
@@ -116,7 +124,7 @@ impl fmt::Display for ScaffoldFailure {
         match self {
             Self::ConfigExists(path) => write!(
                 f,
-                "{} already exists, so nothing was written; edit it, or remove it and {STATE_DIR} to start over",
+                "{} already exists, so nothing was written; edit it, or remove it and the {STATE_DIR} directory beside it to start over",
                 path.display()
             ),
             Self::RegistryExists(dir) => write!(
@@ -146,6 +154,16 @@ impl fmt::Display for ScaffoldFailure {
                 "{} holds an Intlify marker without its pair, or more than one section, so nothing was written; fix the markers {START} and {END}, or pass --no-agents",
                 path.display()
             ),
+            Self::NotAFile(path) => write!(
+                f,
+                "{} is not a regular file, such as a symbolic link, so nothing was written; pass --no-agents, and point coding agents at node_modules/intlify/AGENTS.md yourself",
+                path.display()
+            ),
+            Self::SameFile(path) => write!(
+                f,
+                "the configuration cannot be written to {}, which coding agents read their instructions from, so nothing was written; name another file with --config, or pass --no-agents",
+                path.display()
+            ),
             Self::Io(path, kind) => write!(f, "cannot read or write {}: {kind}", path.display()),
             Self::Config(failure) => write!(f, "the written configuration cannot be read back: {failure}"),
             Self::Identity(failure) => write!(f, "{failure}"),
@@ -153,12 +171,10 @@ impl fmt::Display for ScaffoldFailure {
     }
 }
 
-/// Write what `request` asks for, after checking every part of it.
+/// Write what `request` asks for, after checking every part of it. A run
+/// that stops once it has started writing removes what it wrote.
 pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
-    let root = request
-        .config
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let root = root_of(&request.config);
     if fs::symlink_metadata(&request.config).is_ok() {
         return Err(ScaffoldFailure::ConfigExists(request.config.clone()));
     }
@@ -176,32 +192,124 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
     };
     let locales = requested(&request.source_locale, &request.locales)?;
     let agents = if request.agents {
+        // Compared as a case-insensitive file system would.
+        let name = request.config.file_name().and_then(|name| name.to_str());
+        if name.is_some_and(|name| name.eq_ignore_ascii_case(AGENTS_FILE)) {
+            return Err(ScaffoldFailure::SameFile(request.config.clone()));
+        }
         let path = root.join(AGENTS_FILE);
-        let current = match fs::read_to_string(&path) {
-            Ok(text) => Some(text),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(ScaffoldFailure::Io(path, error.kind())),
-        };
-        let (text, change) = with_section(current.as_deref())
-            .ok_or_else(|| ScaffoldFailure::Markers(path.clone()))?;
-        Some((path, text, change))
+        sectioned(&path)?;
+        Some(path)
     } else {
         None
     };
+    // The directory that holds the registry stays if it was there before.
+    let holder = registry.parent().map(Path::to_path_buf);
+    let held = holder
+        .as_deref()
+        .is_some_and(|dir| fs::symlink_metadata(dir).is_ok());
     let text = config_text(&request.profile, &project, &locales, &request.source_locale);
     write_new(&request.config, &text)?;
-    let config = read_config(&request.config, None).map_err(ScaffoldFailure::Config)?;
-    identity::init(&config).map_err(ScaffoldFailure::Identity)?;
-    let agents = match agents {
-        Some((path, text, change)) => {
-            if change != AgentsChange::Unchanged {
-                fs::write(&path, text).map_err(|error| ScaffoldFailure::Io(path, error.kind()))?;
+    let undo = |registry_written: bool| {
+        if registry_written {
+            let _ = fs::remove_dir_all(&registry);
+            if let Some(dir) = holder.as_deref().filter(|_| !held) {
+                let _ = fs::remove_dir(dir);
             }
-            Some(change)
         }
-        None => None,
+        let _ = fs::remove_file(&request.config);
     };
+    let config = read_config(&request.config, None).map_err(|failure| {
+        undo(false);
+        ScaffoldFailure::Config(failure)
+    })?;
+    identity::init(&config).map_err(|failure| {
+        // A registry made by someone else since the check above is theirs.
+        undo(!matches!(failure, IdentityFailure::AlreadyInitialized(_)));
+        ScaffoldFailure::Identity(failure)
+    })?;
+    let agents = agents
+        .as_deref()
+        .map(keep_section)
+        .transpose()
+        .inspect_err(|_| undo(true))?;
     Ok(Report { config, agents })
+}
+
+/// The directory the configuration file `config` is in; a bare file name
+/// is in the current directory.
+fn root_of(config: &Path) -> PathBuf {
+    config
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// The agents file at `path` with the section in it, what that changes,
+/// and the file's permissions when it exists. Refused when the file is not
+/// a regular one, when its markers are not one pair, and when it has to
+/// change but cannot be written.
+fn sectioned(
+    path: &Path,
+) -> Result<(String, AgentsChange, Option<fs::Permissions>), ScaffoldFailure> {
+    let failed = |error: io::Error| ScaffoldFailure::Io(path.to_owned(), error.kind());
+    let (current, permissions) = match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (None, None),
+        Err(error) => return Err(failed(error)),
+        Ok(metadata) if !metadata.is_file() => {
+            return Err(ScaffoldFailure::NotAFile(path.to_owned()))
+        }
+        Ok(metadata) => (
+            Some(fs::read_to_string(path).map_err(failed)?),
+            Some(metadata.permissions()),
+        ),
+    };
+    let (text, change) = with_section(current.as_deref())
+        .ok_or_else(|| ScaffoldFailure::Markers(path.to_owned()))?;
+    if current.is_some() && change != AgentsChange::Unchanged {
+        // Replacing the file would succeed where writing it is not allowed.
+        fs::OpenOptions::new()
+            .append(true)
+            .open(path)
+            .map_err(failed)?;
+    }
+    Ok((text, change, permissions))
+}
+
+/// Keep the section in the agents file at `path`. The file is read again,
+/// so that an edit made since it was checked stays, and replaced in one
+/// step, so that a write that fails leaves it as it was.
+fn keep_section(path: &Path) -> Result<AgentsChange, ScaffoldFailure> {
+    let (text, change, permissions) = sectioned(path)?;
+    if change != AgentsChange::Unchanged {
+        replace_file(path, &text, permissions)
+            .map_err(|error| ScaffoldFailure::Io(path.to_owned(), error.kind()))?;
+    }
+    Ok(change)
+}
+
+/// Replace the file at `path` with `text`: written beside it, given
+/// `permissions` when there are any, and renamed over it.
+fn replace_file(path: &Path, text: &str, permissions: Option<fs::Permissions>) -> io::Result<()> {
+    use std::io::Write as _;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = path.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let written = file.write_all(text.as_bytes());
+    drop(file);
+    let written = written
+        .and_then(|()| match permissions {
+            Some(permissions) => fs::set_permissions(&temporary, permissions),
+            None => Ok(()),
+        })
+        .and_then(|()| fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
 }
 
 /// The project ID made from the `name` of the `package.json` in `root`,
@@ -437,12 +545,215 @@ mod tests {
             assert!(expected(&failure), "{failure:?}");
         }
         fs::write(dir.path().join(AGENTS_FILE), format!("{START}\n")).unwrap();
+        // The agents file is checked before anything is written, so a
+        // registry that could not be made is never reached.
+        fs::write(dir.path().join(".intlify"), "").unwrap();
         assert!(matches!(
             scaffold(&request(dir.path())),
             Err(ScaffoldFailure::Markers(_))
         ));
         assert!(!dir.path().join("intlify.config.json").exists());
         assert!(!dir.path().join(STATE_DIR).exists());
+    }
+
+    #[test]
+    fn a_bare_file_name_is_in_the_current_directory() {
+        assert_eq!(root_of(Path::new("intlify.config.json")), Path::new("."));
+        assert_eq!(
+            root_of(Path::new("web/intlify.config.json")),
+            Path::new("web")
+        );
+        assert_eq!(root_of(Path::new("/intlify.config.json")), Path::new("/"));
+    }
+
+    #[test]
+    fn the_configuration_is_not_written_to_the_agents_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [AGENTS_FILE, "agents.md"] {
+            let failure = scaffold(&Request {
+                config: dir.path().join(name),
+                ..request(dir.path())
+            })
+            .unwrap_err();
+            assert!(
+                matches!(failure, ScaffoldFailure::SameFile(_)),
+                "{failure:?}"
+            );
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        let report = scaffold(&Request {
+            config: dir.path().join(AGENTS_FILE),
+            agents: false,
+            ..request(dir.path())
+        })
+        .unwrap();
+        assert_eq!(report.agents, None);
+        assert!(fs::read_to_string(dir.path().join(AGENTS_FILE))
+            .unwrap()
+            .starts_with("{\n  \"schemaVersion\""));
+    }
+
+    #[test]
+    fn an_agents_file_that_is_not_a_regular_file_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(AGENTS_FILE)).unwrap();
+        let failure = scaffold(&request(dir.path())).unwrap_err();
+        assert!(
+            matches!(failure, ScaffoldFailure::NotAFile(_)),
+            "{failure:?}"
+        );
+        assert!(!dir.path().join("intlify.config.json").exists());
+        assert!(!dir.path().join(".intlify").exists());
+        #[cfg(unix)]
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let elsewhere = dir.path().join("elsewhere.md");
+            fs::write(&elsewhere, "# Rules\n").unwrap();
+            std::os::unix::fs::symlink(&elsewhere, dir.path().join(AGENTS_FILE)).unwrap();
+            let failure = scaffold(&request(dir.path())).unwrap_err();
+            assert!(
+                matches!(failure, ScaffoldFailure::NotAFile(_)),
+                "{failure:?}"
+            );
+            assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "# Rules\n");
+            assert!(!dir.path().join("intlify.config.json").exists());
+        }
+    }
+
+    #[test]
+    fn an_agents_file_that_cannot_be_written_stops_before_anything_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, "# Rules\n").unwrap();
+        let mut permissions = fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+        let failure = scaffold(&request(dir.path())).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Io(at, io::ErrorKind::PermissionDenied) if at == &path),
+            "{failure:?}"
+        );
+        assert!(!dir.path().join("intlify.config.json").exists());
+        assert!(!dir.path().join(".intlify").exists());
+        // A file that already has the section needs no writing.
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+        fs::write(&path, format!("# Rules\n\n{SECTION}\n")).unwrap();
+        permissions.set_readonly(true);
+        fs::set_permissions(&path, permissions.clone()).unwrap();
+        #[cfg(unix)]
+        let before = std::os::unix::fs::MetadataExt::ino(&fs::metadata(&path).unwrap());
+        let report = scaffold(&request(dir.path())).unwrap();
+        assert_eq!(report.agents, Some(AgentsChange::Unchanged));
+        #[cfg(unix)]
+        assert_eq!(
+            std::os::unix::fs::MetadataExt::ino(&fs::metadata(&path).unwrap()),
+            before
+        );
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions).unwrap();
+    }
+
+    #[test]
+    fn a_run_that_stops_after_writing_removes_what_it_wrote() {
+        // The agents file cannot be replaced: its replacement's name is taken.
+        let blocked = |root: &Path| {
+            fs::write(root.join(AGENTS_FILE), "# Rules\n").unwrap();
+            let taken = root.join(format!(".{AGENTS_FILE}.{}.tmp", std::process::id()));
+            fs::create_dir(&taken).unwrap();
+            taken
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let taken = blocked(dir.path());
+        let failure = scaffold(&request(dir.path())).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Io(at, _) if at == &dir.path().join(AGENTS_FILE)),
+            "{failure:?}"
+        );
+        assert!(!dir.path().join("intlify.config.json").exists());
+        assert!(!dir.path().join(".intlify").exists());
+        assert_eq!(
+            fs::read_to_string(dir.path().join(AGENTS_FILE)).unwrap(),
+            "# Rules\n"
+        );
+        assert!(taken.is_dir());
+        // What held the registry before the run stays.
+        let dir = tempfile::tempdir().unwrap();
+        blocked(dir.path());
+        fs::create_dir(dir.path().join(".intlify")).unwrap();
+        scaffold(&request(dir.path())).unwrap_err();
+        assert!(!dir.path().join(STATE_DIR).exists());
+        assert!(dir.path().join(".intlify").is_dir());
+        assert!(!dir.path().join("intlify.config.json").exists());
+        // A configuration that cannot be read back is removed.
+        let dir = tempfile::tempdir().unwrap();
+        let failure = scaffold(&Request {
+            locales: vec![format!("x-{}", "a".repeat(1 << 20))],
+            ..request(dir.path())
+        })
+        .unwrap_err();
+        assert!(
+            matches!(failure, ScaffoldFailure::Config(ConfigFailure::TooLarge(_))),
+            "{failure:?}"
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        // A registry that cannot be made takes the configuration with it.
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".intlify"), "").unwrap();
+        let failure = scaffold(&request(dir.path())).unwrap_err();
+        assert!(
+            matches!(failure, ScaffoldFailure::Identity(_)),
+            "{failure:?}"
+        );
+        assert!(!dir.path().join("intlify.config.json").exists());
+        assert!(dir.path().join(".intlify").is_file());
+    }
+
+    #[test]
+    fn a_replacement_that_fails_leaves_nothing_beside_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("taken");
+        fs::create_dir(&taken).unwrap();
+        fs::write(taken.join("inside"), "").unwrap();
+        assert!(replace_file(&taken, "text", None).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn the_agents_file_is_read_again_when_the_section_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(AGENTS_FILE);
+        fs::write(&path, "# Rules\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        sectioned(&path).unwrap();
+        fs::write(&path, "# Rules\nAnd one more.\n").unwrap();
+        assert_eq!(keep_section(&path).unwrap(), AgentsChange::Added);
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            format!("# Rules\nAnd one more.\n\n{SECTION}\n")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+        }
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        let created = dir.path().join("new").join(AGENTS_FILE);
+        fs::create_dir(dir.path().join("new")).unwrap();
+        assert_eq!(keep_section(&created).unwrap(), AgentsChange::Created);
+        assert_eq!(
+            fs::read_to_string(&created).unwrap(),
+            format!("{SECTION}\n")
+        );
     }
 
     #[test]
