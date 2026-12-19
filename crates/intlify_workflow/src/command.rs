@@ -1,8 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `init`, `identity`, `sync` and `import` commands, from
-//! command-line arguments to output text.
+//! The experimental `init`, `identity`, `sync`, `import` and `list`
+//! commands, from command-line arguments to output text.
 //!
 //! `intlify init` writes what a project needs before its first update: the
 //! configuration file, an empty registry, and a section of `AGENTS.md` for
@@ -79,6 +79,7 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
         "identity" => identity_help(),
         "sync" => sync_help(),
         "import" => import_help(),
+        "list" => list_help(),
         _ => return None,
     };
     let reporter = match reporter {
@@ -92,7 +93,8 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     let parsed = match first.as_str() {
         "identity" => parse(rest, None),
         "sync" => parse(rest, Some(Operation::Sync)),
-        _ => parse(rest, Some(Operation::Import)),
+        "import" => parse(rest, Some(Operation::Import)),
+        _ => parse(rest, Some(Operation::List)),
     };
     Some(match parsed {
         Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
@@ -410,6 +412,7 @@ enum Operation {
     Confirm,
     Sync,
     Import,
+    List,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -643,7 +646,56 @@ fn execute(
             }
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
+        Operation::List => match sync::list(&config) {
+            Ok((messages, warnings)) => CommandOutput {
+                exit_code: 0,
+                stdout: listed_text(&messages),
+                stderr: warned(&warnings),
+            },
+            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        },
     }
+}
+
+/// Each message with the state of its translations, and whether any lacks
+/// a current one.
+fn listed_text(messages: &[sync::Listed]) -> String {
+    if messages.is_empty() {
+        return "The sources declare no message.\n".to_owned();
+    }
+    let mut out = format!("{} message(s) in the sources:\n", messages.len());
+    let mut lacking = 0;
+    for listed in messages {
+        let message = &listed.message;
+        let states = listed
+            .locales
+            .iter()
+            .map(|(locale, state)| format!("{locale} {}", state.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            out,
+            "  {}  {}\n    {}  {states}",
+            message.place, message.text, message.intent_id
+        );
+        if listed.locales.iter().any(|(_, state)| {
+            !matches!(
+                state,
+                sync::LocaleState::Source | sync::LocaleState::Translated
+            )
+        }) {
+            lacking += 1;
+        }
+    }
+    if lacking == 0 {
+        out.push_str("Every message has a current translation in each requested locale.\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "{lacking} message(s) lack a current translation; run `intlify sync`, fill each candidate in {WORK_SET}, and run `intlify import`."
+        );
+    }
+    out
 }
 
 /// Run `operation` as `execute` does, reporting in one JSON document.
@@ -660,6 +712,7 @@ fn execute_json(
         Operation::Confirm => "identity confirm",
         Operation::Sync => "sync",
         Operation::Import => "import",
+        Operation::List => "list",
     };
     let mut report = Report::new(name, &root_of(config_path));
     let failed = |mut report: Report, error: serde_json::Value, diagnostics| {
@@ -756,7 +809,75 @@ fn execute_json(
                 failed(report, error, diagnostics)
             }
         },
+        Operation::List => match sync::list(&config) {
+            Ok((messages, warnings)) => {
+                report.summary = listed_summary(&messages);
+                report.results = messages.iter().map(listed_json).collect();
+                report.diagnostics = warnings
+                    .iter()
+                    .map(|warning| {
+                        report::diagnostic(
+                            "warning",
+                            &warning.place,
+                            &warning.reason,
+                            warning.explained.as_ref(),
+                        )
+                    })
+                    .collect();
+                reported_json(0, &report)
+            }
+            Err(failure) => {
+                let (error, diagnostics) = report::sync_error(&failure, options);
+                failed(report, error, diagnostics)
+            }
+        },
     }
+}
+
+/// How many messages there are, and how many of their translations are in
+/// each state, as a JSON summary.
+fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
+    let count = |wanted: sync::LocaleState| {
+        messages
+            .iter()
+            .flat_map(|listed| listed.locales.iter())
+            .filter(|(_, state)| *state == wanted)
+            .count()
+    };
+    json!({
+        "status": "ok",
+        "messages": messages.len(),
+        "translated": count(sync::LocaleState::Translated),
+        "missing": count(sync::LocaleState::Missing),
+        "stale": count(sync::LocaleState::Stale),
+        "invalid": count(sync::LocaleState::Invalid),
+    })
+}
+
+/// One message, its place, and the state of its translation into each
+/// requested locale, as a JSON result.
+fn listed_json(listed: &sync::Listed) -> serde_json::Value {
+    let message = &listed.message;
+    let mut parts = message.place.rsplitn(3, ':');
+    let (column, line, path) = (parts.next(), parts.next(), parts.next());
+    let number = |part: Option<&str>| part.and_then(|part| part.parse::<usize>().ok());
+    let mut locales = serde_json::Map::new();
+    for (locale, state) in &listed.locales {
+        locales.insert(locale.clone(), json!(state.as_str()));
+    }
+    json!({
+        "id": message.intent_id,
+        "revision": message.revision,
+        "place": {
+            "path": path,
+            "line": number(line),
+            "column": number(column),
+            "text": message.text,
+        },
+        "source": message.mf2_source,
+        "usage": message.usage,
+        "locales": locales,
+    })
 }
 
 /// What an update did, as a JSON summary: its status, and how many of each
@@ -972,6 +1093,23 @@ fn identity_help() -> String {
         "      --from <ID>            For confirm: the ID kept or given back, after its --continue\n",
         "                             or --restore.\n",
         "      --reason <text>        For confirm: why, kept in the registry, after its choice.\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn list_help() -> String {
+    concat!(
+        "Usage: intlify list [options]\n",
+        "\n",
+        "List each message the sources declare, where it is, its ID, and the state of its\n",
+        "translation into each requested locale: source, translated, missing, stale (only an\n",
+        "earlier revision is translated), or invalid. Nothing is written (experimental).\n",
+        "\n",
+        "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
         "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
@@ -1832,6 +1970,122 @@ mod tests {
             ]
         );
         assert!(changes(&UpdateReport::Unchanged).is_empty());
+    }
+
+    #[test]
+    fn list_shows_each_message_and_the_state_of_its_translations() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let unit = |text: &str| {
+            std::fs::write(
+                dir.path().join("src/app.ts"),
+                format!("export function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = {text}\n}}\n"),
+            )
+            .unwrap();
+        };
+        unit("'Team inbox'");
+        let quiet = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        };
+        quiet("init --project mail --target-locale ja --no-agents");
+        let before = run(&args("list"), dir.path()).unwrap();
+        assert_eq!(before.exit_code, 1);
+        assert!(
+            before.stderr.contains("run `intlify identity update`"),
+            "{}",
+            before.stderr
+        );
+        quiet("identity update");
+        let list = run(&args("list"), dir.path()).unwrap();
+        assert_eq!((list.exit_code, list.stderr.as_str()), (0, ""));
+        let lines: Vec<&str> = list.stdout.lines().collect();
+        assert_eq!(lines[0], "1 message(s) in the sources:");
+        assert_eq!(lines[1], "  src/app.ts:3:25  'Team inbox'");
+        assert!(
+            lines[2].ends_with("  en source, ja missing"),
+            "{}",
+            lines[2]
+        );
+        assert!(lines[3].starts_with("1 message(s) lack a current translation; run `intlify sync`"));
+
+        quiet("sync");
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        work["items"][0]["candidate"] = json!("受信トレイ");
+        std::fs::write(&path, work.to_string()).unwrap();
+        quiet("import");
+        let list = run(&args("list"), dir.path()).unwrap();
+        assert!(list.stdout.contains(", ja translated\n"), "{}", list.stdout);
+        assert!(list
+            .stdout
+            .ends_with("Every message has a current translation in each requested locale.\n"));
+
+        // A translation edited by hand that a build refuses is invalid.
+        let store = dir.path().join(".intlify/store/ja.json");
+        let text = std::fs::read_to_string(&store).unwrap();
+        std::fs::write(&store, text.replace("受信トレイ", "{$missing}")).unwrap();
+        let invalid = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        assert_eq!(
+            invalid["results"][0]["locales"],
+            json!({ "en": "source", "ja": "invalid" })
+        );
+        assert_eq!(
+            (
+                invalid["summary"]["invalid"].clone(),
+                invalid["summary"]["translated"].clone()
+            ),
+            (json!(1), json!(0))
+        );
+        std::fs::write(&store, text).unwrap();
+
+        unit("'Team inbox!'");
+        quiet("identity update");
+        let text = run(&args("list"), dir.path()).unwrap();
+        assert!(text.stdout.contains(", ja stale\n"), "{}", text.stdout);
+        assert!(
+            text.stdout
+                .contains("1 message(s) lack a current translation;"),
+            "{}",
+            text.stdout
+        );
+        let stale = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        assert_eq!(stale["command"], "list");
+        assert_eq!(
+            stale["summary"],
+            json!({ "status": "ok", "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
+        );
+        let result = &stale["results"][0];
+        assert_eq!(result["locales"], json!({ "en": "source", "ja": "stale" }));
+        assert_eq!(
+            result["place"],
+            json!({ "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox!'" })
+        );
+        assert_eq!(result["source"], "{{Team inbox!}}");
+        assert_eq!(result["usage"], "text-content");
+
+        // The list gives the warnings of the analysis too.
+        unit("'Team inbox!'\n  heading.innerHTML = 'Read the <b>docs</b>'");
+        quiet("identity update");
+        let warned = run(&args("list"), dir.path()).unwrap();
+        assert!(
+            warned.stderr.contains("text-unfollowed"),
+            "{}",
+            warned.stderr
+        );
+        let warned = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
+    }
+
+    #[test]
+    fn list_says_so_when_the_sources_declare_no_message() {
+        let messages: Vec<sync::Listed> = Vec::new();
+        assert_eq!(listed_text(&messages), "The sources declare no message.\n");
+        assert_eq!(
+            listed_summary(&messages),
+            json!({ "status": "ok", "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 })
+        );
     }
 
     #[test]
