@@ -18,7 +18,9 @@
 //! profile named by `--profile` when the file declares more than one.
 
 use std::fmt::Write as _;
+use std::iter::Peekable;
 use std::path::{Path, PathBuf};
+use std::slice;
 
 use crate::config::read_config;
 use crate::identity::{
@@ -142,7 +144,7 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
         agents: true,
     };
     let (mut config, mut profile, mut project, mut source) = (None, None, None, None);
-    let mut iter = args.iter();
+    let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
@@ -151,16 +153,7 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
         match name {
             "--no-agents" if inline.is_none() => request.agents = false,
             "--config" | "--profile" | "--project" | "--source-locale" | "--locale" => {
-                let value = match inline {
-                    Some(value) => value,
-                    None => iter
-                        .next()
-                        .cloned()
-                        .ok_or_else(|| format!("{name} needs a value"))?,
-                };
-                if value.is_empty() {
-                    return Err(format!("{name} needs a value"));
-                }
+                let value = value_of(name, inline, &mut iter)?;
                 let slot = match name {
                     "--config" => &mut config,
                     "--profile" => &mut profile,
@@ -306,20 +299,13 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
     // Help wins over anything else on the line, an error included. It is
     // the help of the `identity` operation the line names, if it names one.
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        return Ok(Parsed::Help(args.iter().find_map(
-            |arg| match arg.as_str() {
-                "init" => Some(Operation::Init),
-                "update" => Some(Operation::Update),
-                "confirm" => Some(Operation::Confirm),
-                _ => None,
-            },
-        )));
+        return Ok(Parsed::Help(named_operation(args)));
     }
     let mut operation = command;
     let mut config = None;
     let mut profile = None;
     let mut named: Vec<Named<'_>> = Vec::new();
-    let mut iter = args.iter();
+    let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
             Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
@@ -327,16 +313,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
         };
         match name {
             "--config" | "--profile" => {
-                let value = match inline {
-                    Some(value) => value,
-                    None => iter
-                        .next()
-                        .cloned()
-                        .ok_or_else(|| format!("{name} needs a value"))?,
-                };
-                if value.is_empty() {
-                    return Err(format!("{name} needs a value"));
-                }
+                let value = value_of(name, inline, &mut iter)?;
                 let slot = if name == "--config" {
                     &mut config
                 } else {
@@ -347,16 +324,7 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
                 }
             }
             "--continue" | "--allocate" | "--restore" | "--from" | "--reason" => {
-                let value = match inline {
-                    Some(value) => value,
-                    None => iter
-                        .next()
-                        .cloned()
-                        .ok_or_else(|| format!("{name} needs a value"))?,
-                };
-                if value.is_empty() {
-                    return Err(format!("{name} needs a value"));
-                }
+                let value = value_of(name, inline, &mut iter)?;
                 match name {
                     "--from" => {
                         match named
@@ -427,6 +395,56 @@ fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> 
             choices,
         }),
     }
+}
+
+/// The options that take a value, as `--name value` or `--name=value`.
+const VALUED: [&str; 10] = [
+    "--config",
+    "--profile",
+    "--project",
+    "--source-locale",
+    "--locale",
+    "--continue",
+    "--allocate",
+    "--restore",
+    "--from",
+    "--reason",
+];
+
+/// The value of the option `name`: what follows its `=`, or else the next
+/// argument unless that is an option too, so that a missing value is not
+/// taken from the option after it. A value that starts with `-` is written
+/// after `=`.
+fn value_of(
+    name: &str,
+    inline: Option<String>,
+    iter: &mut Peekable<slice::Iter<'_, String>>,
+) -> Result<String, String> {
+    let value = inline
+        .or_else(|| iter.next_if(|next| !next.starts_with('-')).cloned())
+        .unwrap_or_default();
+    if value.is_empty() {
+        return Err(format!("{name} needs a value"));
+    }
+    Ok(value)
+}
+
+/// The `identity` operation `args` name, if they name one. The value of an
+/// option is not an operation, though it may be spelled like one.
+fn named_operation(args: &[String]) -> Option<Operation> {
+    let mut iter = args.iter().peekable();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "init" => return Some(Operation::Init),
+            "update" => return Some(Operation::Update),
+            "confirm" => return Some(Operation::Confirm),
+            option if VALUED.contains(&option) => {
+                iter.next_if(|next| !next.starts_with('-'));
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn execute(
@@ -1007,6 +1025,18 @@ mod tests {
             ("sync --help", "Usage: intlify sync"),
             ("import --help", "Usage: intlify import"),
             ("init --help --nonsense", "Usage: intlify init"),
+            (
+                "identity --profile init update --help",
+                "Usage: intlify identity update",
+            ),
+            (
+                "identity --config init --help",
+                "Usage: intlify identity <command>",
+            ),
+            (
+                "identity --profile --config init --help",
+                "Usage: intlify identity <command>",
+            ),
         ] {
             let output = help(line);
             assert_eq!(output.exit_code, 0, "{line}");
@@ -1172,5 +1202,50 @@ mod tests {
         assert!(output
             .stderr
             .starts_with("error: unknown option --force\n\nUsage: intlify init"));
+    }
+
+    #[test]
+    fn an_option_is_not_read_as_the_value_of_another() {
+        for (line, message) in [
+            ("update --config --profile web", "--config needs a value"),
+            ("confirm --continue --from 0a1b", "--continue needs a value"),
+            (
+                "confirm --allocate src/a.ts:1:2 --reason --profile web",
+                "--reason needs a value",
+            ),
+        ] {
+            assert_eq!(
+                parse_identity(&args(line)),
+                Err(message.to_owned()),
+                "{line}"
+            );
+        }
+        for (line, message) in [
+            ("--config --no-agents", "--config needs a value"),
+            ("--project --locale ja", "--project needs a value"),
+            ("--profile -x", "--profile needs a value"),
+        ] {
+            assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
+        }
+        assert_eq!(
+            parse_init(&args("--config=-web.json"))
+                .unwrap()
+                .unwrap()
+                .config,
+            PathBuf::from("-web.json")
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let output = run(
+            &args("init --project mail --config --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(output.exit_code, 2);
+        assert!(
+            output.stderr.starts_with("error: --config needs a value\n"),
+            "{}",
+            output.stderr
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }
