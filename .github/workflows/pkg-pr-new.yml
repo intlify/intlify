@@ -26,29 +26,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both macOS targets build on one runner. macOS runners are scarce,
+          # and a job that waits too long for one is cancelled before it runs,
+          # so the workflow asks for as few of them as it can.
           - os: macos-latest
-            label: darwin-arm64
-            target: aarch64-apple-darwin
-            extra_args: ''
-          - os: macos-latest
-            label: darwin-x64
-            target: x86_64-apple-darwin
+            label: darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
             extra_args: ''
           - os: ubuntu-latest
             label: linux-x64-gnu
-            target: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
             extra_args: '--use-napi-cross'
           - os: ubuntu-latest
             label: linux-x64-musl
-            target: x86_64-unknown-linux-musl
+            targets: x86_64-unknown-linux-musl
             extra_args: '--use-napi-cross'
           - os: ubuntu-latest
             label: linux-arm64-gnu
-            target: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             extra_args: '--use-napi-cross'
           - os: windows-latest
             label: win32-x64-msvc
-            target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             extra_args: ''
     defaults:
       run:
@@ -82,38 +81,44 @@ jobs:
       - name: Setup cargo cache
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
 
-      - name: Add Rust target
+      - name: Add Rust targets
         env:
-          TARGET: ${{ matrix.target }}
-        run: rustup target add "$TARGET"
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # shellcheck disable=SC2086
+          rustup target add $TARGETS
 
       - name: Build native binding
         working-directory: packages/ox-mf2-napi
         env:
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
           EXTRA_ARGS: ${{ matrix.extra_args }}
         run: |
           # Run the package's napi shim by path: started by its bare name, as
           # npm exec does on Windows since Node 24.23.0, pnpm's sh shim looks
-          # for the CLI beside the working directory instead.
-          # shellcheck disable=SC2086
-          ./node_modules/.bin/napi build \
-            --manifest-path ../../crates/ox_mf2_napi/Cargo.toml \
-            --output-dir dist \
-            --platform \
-            --esm \
-            --no-dts-header \
-            --js native-binding.js \
-            --dts native-binding.d.ts \
-            --release \
-            --target "$TARGET" \
-            $EXTRA_ARGS
+          # for the CLI beside the working directory instead. Each target
+          # writes its own `.node` file into dist; the JavaScript and type
+          # files are the same for every target.
+          for target in $TARGETS; do
+            # shellcheck disable=SC2086
+            ./node_modules/.bin/napi build \
+              --manifest-path ../../crates/ox_mf2_napi/Cargo.toml \
+              --output-dir dist \
+              --platform \
+              --esm \
+              --no-dts-header \
+              --js native-binding.js \
+              --dts native-binding.d.ts \
+              --release \
+              --target "$target" \
+              $EXTRA_ARGS
+          done
 
       - name: Upload native binding
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: error
-          name: ox-mf2-napi-${{ matrix.target }}
+          name: ox-mf2-napi-${{ matrix.label }}
           path: |
             packages/ox-mf2-napi/dist/*.node
             packages/ox-mf2-napi/dist/native-binding.js
@@ -127,29 +132,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both macOS targets build on one runner. macOS runners are scarce,
+          # and a job that waits too long for one is cancelled before it runs,
+          # so the workflow asks for as few of them as it can.
           - os: macos-latest
-            label: darwin-arm64
-            target: aarch64-apple-darwin
-            extra_args: ''
-          - os: macos-latest
-            label: darwin-x64
-            target: x86_64-apple-darwin
+            label: darwin
+            targets: aarch64-apple-darwin x86_64-apple-darwin
             extra_args: ''
           - os: ubuntu-latest
             label: linux-x64-gnu
-            target: x86_64-unknown-linux-gnu
+            targets: x86_64-unknown-linux-gnu
             extra_args: '--use-napi-cross'
           - os: ubuntu-latest
             label: linux-x64-musl
-            target: x86_64-unknown-linux-musl
+            targets: x86_64-unknown-linux-musl
             extra_args: '--use-napi-cross'
           - os: ubuntu-latest
             label: linux-arm64-gnu
-            target: aarch64-unknown-linux-gnu
+            targets: aarch64-unknown-linux-gnu
             extra_args: '--use-napi-cross'
           - os: windows-latest
             label: win32-x64-msvc
-            target: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
             extra_args: ''
     defaults:
       run:
@@ -183,38 +187,44 @@ jobs:
       - name: Setup cargo cache
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
 
-      - name: Add Rust target
+      - name: Add Rust targets
         env:
-          TARGET: ${{ matrix.target }}
-        run: rustup target add "$TARGET"
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          # shellcheck disable=SC2086
+          rustup target add $TARGETS
 
       - name: Build formatter native binding
         working-directory: packages/format-napi
         env:
-          TARGET: ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
           EXTRA_ARGS: ${{ matrix.extra_args }}
         run: |
           # Run the package's napi shim by path: started by its bare name, as
           # npm exec does on Windows since Node 24.23.0, pnpm's sh shim looks
-          # for the CLI beside the working directory instead.
-          # shellcheck disable=SC2086
-          ./node_modules/.bin/napi build \
-            --manifest-path ../../crates/intlify_format_napi/Cargo.toml \
-            --output-dir dist \
-            --platform \
-            --esm \
-            --no-dts-header \
-            --js native-binding.js \
-            --dts native-binding.d.ts \
-            --release \
-            --target "$TARGET" \
-            $EXTRA_ARGS
+          # for the CLI beside the working directory instead. Each target
+          # writes its own `.node` file into dist; the JavaScript and type
+          # files are the same for every target.
+          for target in $TARGETS; do
+            # shellcheck disable=SC2086
+            ./node_modules/.bin/napi build \
+              --manifest-path ../../crates/intlify_format_napi/Cargo.toml \
+              --output-dir dist \
+              --platform \
+              --esm \
+              --no-dts-header \
+              --js native-binding.js \
+              --dts native-binding.d.ts \
+              --release \
+              --target "$target" \
+              $EXTRA_ARGS
+          done
 
       - name: Upload formatter native binding
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           if-no-files-found: error
-          name: format-napi-${{ matrix.target }}
+          name: format-napi-${{ matrix.label }}
           path: |
             packages/format-napi/dist/*.node
             packages/format-napi/dist/native-binding.js
