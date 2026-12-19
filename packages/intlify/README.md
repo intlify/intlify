@@ -29,7 +29,7 @@ The commands below are experimental: they exist only in a build of the command l
    })
    ```
 
-   `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
+   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
 
 3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Text shown in a way Intlify does not follow, such as through an element reached through an object, an array, or a parameter, is left as written with a warning, as [What Intlify follows](#what-intlify-follows) lists. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
 
@@ -216,6 +216,21 @@ const back = await createLocalizer({ locale: 'en' }) // loads nothing
 ```
 
 Switching to a locale for the first time waits for its module; formatting never loads anything. A load that fails is not kept, so creating the Localizer again loads again, and a locale the build did not request is refused before anything loads.
+
+The application chooses the locale. Nothing exports the requested locales at run time yet, so the application lists them, falls back to the default one, and sets the document's language too:
+
+```ts
+import { createLocalizer } from 'intlify/runtime'
+import * as page from './page'
+
+const requested = ['en', 'ja']
+const asked = new URLSearchParams(location.search).get('locale')
+const locale = asked !== null && requested.includes(asked) ? asked : 'en'
+document.documentElement.lang = locale
+
+const localizer = await createLocalizer({ locale })
+localizer.instantiate(page).render()
+```
 
 ## Files and Localizers
 
