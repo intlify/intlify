@@ -39,6 +39,10 @@ The commands below are experimental: they exist only in a build of the command l
 
 6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
 
+### Machine-readable output
+
+Every command above takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+
 ### The configuration file
 
 ```json
