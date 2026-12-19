@@ -54,9 +54,10 @@ use crate::limits::CONFIRMATIONS;
 use crate::limits::{host_limits, STATE_LIMITS};
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
+    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings, STATE_DIR,
 };
 use crate::sources::{CaptureFailure, CapturedUnit};
+use crate::sync::STORE_DIR;
 
 /// The host's identity for the project's registry destination.
 const BINDING: &str = "intlify-local-registry";
@@ -293,6 +294,14 @@ pub enum IdentityFailure {
     Unresolved(Vec<Unestablished>),
 }
 
+/// How to recover when the configuration's `members` changed after the
+/// registry was made from it.
+fn changed_since_init(members: &str) -> String {
+    format!(
+        "if {members} changed since the registry was made, put the old value back; otherwise remove {STATE_DIR}, then run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in {STORE_DIR} applies any more"
+    )
+}
+
 impl fmt::Display for IdentityFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -321,21 +330,41 @@ impl fmt::Display for IdentityFailure {
                 "the kept update is not admitted: {}",
                 describe::identity_admission(failure)
             ),
-            Self::Inventory(failure) => write!(
-                f,
-                "the kept inventory is not admitted: {}",
-                describe::admission(failure)
-            ),
+            Self::Inventory(failure) => {
+                write!(
+                    f,
+                    "the kept inventory is not admitted: {}",
+                    describe::admission(failure)
+                )?;
+                if matches!(failure, AdmissionFailure::BasisMismatch) {
+                    write!(
+                        f,
+                        "; {}",
+                        changed_since_init("`projectId` or `defaultSourceLocale`")
+                    )?;
+                }
+                Ok(())
+            }
             Self::RetainedSources(failure) => write!(
                 f,
                 "the kept sources are not the ones the registry was updated from: {}",
                 describe::retained(*failure)
             ),
-            Self::Restore(failure) => write!(
-                f,
-                "the kept registry does not fit this project: {}",
-                describe::restore(failure)
-            ),
+            Self::Restore(failure) => {
+                write!(
+                    f,
+                    "the kept registry does not fit this project: {}",
+                    describe::restore(failure)
+                )?;
+                if matches!(failure, RestoreFailure::OtherBinding) {
+                    write!(
+                        f,
+                        "; {}",
+                        changed_since_init("`projectId` or `selectionScope`")
+                    )?;
+                }
+                Ok(())
+            }
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
             Self::Blocked(items) => {
@@ -2365,5 +2394,40 @@ mod tests {
             confirm(&config, &choices),
             Err(IdentityFailure::Choice(ChoiceFailure::Repeated(save)))
         );
+    }
+
+    #[test]
+    fn a_registry_made_under_other_members_says_how_to_recover() {
+        let hint = |members: &str| {
+            format!(
+                "; if {members} changed since the registry was made, put the old value back; otherwise remove .intlify/registry, then run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in .intlify/store applies any more"
+            )
+        };
+        let context = IdentityFailure::Inventory(AdmissionFailure::BasisMismatch).to_string();
+        assert!(
+            context.starts_with(
+                "the kept inventory is not admitted: it was read under another analysis context"
+            ),
+            "{context}"
+        );
+        assert!(
+            context.ends_with(&hint("`projectId` or `defaultSourceLocale`")),
+            "{context}"
+        );
+        let owner = IdentityFailure::Restore(RestoreFailure::OtherBinding).to_string();
+        assert!(owner.starts_with("the kept registry does not fit this project: the kept registry belongs to another owner or scope"), "{owner}");
+        assert!(
+            owner.ends_with(&hint("`projectId` or `selectionScope`")),
+            "{owner}"
+        );
+        for other in [
+            IdentityFailure::Inventory(AdmissionFailure::Shape),
+            IdentityFailure::Restore(RestoreFailure::Step),
+        ] {
+            assert!(
+                !other.to_string().contains("put the old value back"),
+                "{other}"
+            );
+        }
     }
 }
