@@ -31,17 +31,31 @@ The commands below are experimental: they exist only in a build of the command l
 
    `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
 
-3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()` or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is. Write anything else with `intent()`: an element reached through an object, an array, or a parameter is not followed, and nothing reports it. Write text that stays as written with `noIntent()`. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
+3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Text shown in a way Intlify does not follow, such as through an element reached through an object, an array, or a parameter, is left as written with a warning, as [What Intlify follows](#what-intlify-follows) lists. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
 
 4. After editing UI text, run `intlify identity update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify identity confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem.
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify list` shows each message, its ID, and whether each requested locale has a current translation of it.
 
 6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
 
 ### Machine-readable output
 
-Every command above takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+Every command above, `intlify list` among them, takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+
+### What Intlify follows
+
+| Written | What happens |
+| --- | --- |
+| A string literal written to `textContent` or `innerText` of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, directly or through a `const`, in the function that found or made it | Localized as it is |
+| A string literal written to `ariaLabel`, `title`, `placeholder`, or `alt` of such an element, or set with `setAttribute()` as `aria-label`, `title`, `placeholder`, or `alt` | Localized as it is |
+| `intent()`, an `mf2` declaration, and `intentNodes()` | Localized wherever they are |
+| A value computed at run time written to `textContent` or `innerText` of such an element | Stops the update and the build (`sink-value-dynamic`) |
+| A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
+| A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document | Left as written, with a warning (`text-unfollowed`) |
+| Text in an HTML file, a `data-` attribute, or a field's `value` | Not read |
+
+A warning stops nothing. `noIntent(value, reason)` keeps text as written without one, and an empty string, which clears text, is never warned of.
 
 ### The configuration file
 
