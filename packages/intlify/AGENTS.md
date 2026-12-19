@@ -19,7 +19,7 @@ Run them from the directory of `intlify.config.json`.
 
 1. `intlify init`, once, writes the configuration and an empty registry. Name the locale UI text is written in with `--source-locale` (`en` by default), and each locale to translate it into with its own `--target-locale`. To translate into another locale later, add it to `requestedLocales` in the configuration and go on from step 3.
 2. After editing UI text, run `intlify identity update`.
-   - When it stops at blocking diagnostics, fix each at the place it names.
+   - When it stops at blocking diagnostics, fix each at the place it names, as its `fix:` line says. The Diagnostics section of the README lists every code.
    - When it stops because an edit may have moved a message, run one of the `intlify identity confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.
 3. To translate, run `intlify sync`, then edit `.intlify/work-set.json`: fill each item's `candidate` with the translation in MF2, using the parameters of its `source`. A translation may choose its own plural forms. Change no other field. Then run `intlify import`. When it refuses, fix each item it names and run it again; it imports nothing until every item is right.
 4. Build for production. The build stops while a requested locale lacks a translation, and names each message and locale.
