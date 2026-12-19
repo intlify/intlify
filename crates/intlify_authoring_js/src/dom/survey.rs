@@ -7,11 +7,16 @@
 //! control flow: which calls are admitted origins, which `const` bindings
 //! hold them and through how many aliases, which functions capture them,
 //! which functions are dynamically scoped, and every write to a sink, an
-//! assignment to `textContent` or to one of the four attribute properties
-//! or a `setAttribute` call naming one of the four attributes, with what its
-//! receiver and value are. Whether a receiver's evidence still holds where
-//! it is written is the flow analysis's question, asked only of the
-//! functions that need it.
+//! assignment to `textContent`, `innerText` or one of the four attribute
+//! properties or a `setAttribute` call naming one of the four attributes,
+//! with what its receiver and value are. Whether a receiver's evidence still
+//! holds where it is written is the flow analysis's question, asked only of
+//! the functions that need it.
+//!
+//! Text shown in a way the profile does not follow is left as written, and
+//! the survey records where, so that a report says so: a value written to a
+//! sink of a receiver with no known origin, and a literal shown through a
+//! DOM API outside the profile, such as `innerHTML` or `append()`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,7 +35,7 @@ use crate::binding::{Intrinsic, IntrinsicSymbols};
 use crate::cooked::{cook_static, CookFailure, Cooked};
 use crate::detail;
 use crate::limits::JsAuthoringLimits;
-use crate::profile::{sink_attribute, sink_property};
+use crate::profile::{sink_attribute, sink_property, TEXT_CONTENT_USAGE};
 use crate::syntax::{static_literal, static_string, transparent};
 
 use super::traced::Traces;
@@ -162,6 +167,19 @@ pub(super) struct Survey {
     pub(super) candidates: Vec<Candidate>,
     /// Literals written to a sink of a receiver with no known origin.
     pub(super) outside_profile: u64,
+    /// Text shown in a way the profile does not follow, in source order.
+    pub(super) unfollowed: Vec<Unfollowed>,
+}
+
+/// Text shown in a way the profile does not follow, which is left as
+/// written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Unfollowed {
+    /// The text, or the value written.
+    pub(super) span: Span,
+    /// Whether it is written to a sink of a receiver the analysis does not
+    /// follow, rather than shown through an API outside the profile.
+    pub(super) receiver: bool,
 }
 
 impl Survey {
@@ -270,9 +288,10 @@ impl Surveyor<'_> {
 
     /// Return what `expression` is as an admitted origin call, if it is one.
     ///
-    /// Only `document.querySelector()` and `document.createElement()` on the
-    /// standard `document` are origins: a local, imported or declared
-    /// `document` resolves to a symbol and is not the global.
+    /// Only `document.querySelector()`, `document.getElementById()` and
+    /// `document.createElement()` on the standard `document` are origins: a
+    /// local, imported or declared `document` resolves to a symbol and is not
+    /// the global.
     fn origin_call(&self, expression: &Expression<'_>) -> Option<OriginCall> {
         let Expression::CallExpression(call) = transparent(expression) else {
             return None;
@@ -290,7 +309,7 @@ impl Surveyor<'_> {
         if member.optional
             || !matches!(
                 member.property.name.as_str(),
-                "querySelector" | "createElement"
+                "querySelector" | "getElementById" | "createElement"
             )
         {
             return None;
@@ -502,7 +521,16 @@ impl Surveyor<'_> {
         let AssignmentTarget::StaticMemberExpression(member) = &assignment.left else {
             return;
         };
-        let Some(sink) = sink_property(&member.property.name) else {
+        // The document's title, and markup, show text the profile does not
+        // follow.
+        let name = member.property.name.as_str();
+        if matches!(name, "innerHTML" | "outerHTML")
+            || (name == "title" && self.is_global(&member.object, "document"))
+        {
+            self.literal_shown(&assignment.right);
+            return;
+        }
+        let Some(sink) = sink_property(name) else {
             return;
         };
         let compound = assignment.operator != AssignmentOperator::Assign;
@@ -542,6 +570,95 @@ impl Surveyor<'_> {
         self.write(call.span, &member.object, value, false, sink.usage);
     }
 
+    /// Whether `identifier` names no binding of the unit, so a global.
+    fn unresolved(&self, identifier: &IdentifierReference<'_>) -> bool {
+        identifier
+            .reference_id
+            .get()
+            .is_some_and(|reference| self.scoping.get_reference(reference).symbol_id().is_none())
+    }
+
+    /// Whether `expression` is the global `name`.
+    fn is_global(&self, expression: &Expression<'_>, name: &str) -> bool {
+        matches!(
+            transparent(expression),
+            Expression::Identifier(identifier)
+                if identifier.name == name && self.unresolved(identifier)
+        )
+    }
+
+    /// Whether `expression` is found through the document: the standard
+    /// `document`, a member of or a call on something found through it, or a
+    /// binding with a known DOM origin.
+    fn found_in_dom(&self, expression: &Expression<'_>) -> bool {
+        match transparent(expression) {
+            Expression::Identifier(identifier) => {
+                (identifier.name == "document" && self.unresolved(identifier))
+                    || self
+                        .symbol(identifier)
+                        .is_some_and(|symbol| self.found.bindings.contains_key(&symbol))
+            }
+            Expression::StaticMemberExpression(member) => self.found_in_dom(&member.object),
+            Expression::ComputedMemberExpression(member) => self.found_in_dom(&member.object),
+            Expression::CallExpression(call) => self.found_in_dom(&call.callee),
+            _ => false,
+        }
+    }
+
+    /// Record `expression` as text shown in a way the profile does not
+    /// follow, when it is a literal with some text.
+    fn literal_shown(&mut self, expression: &Expression<'_>) {
+        if static_literal(expression).is_some() && !is_empty(expression) {
+            self.found.unfollowed.push(Unfollowed {
+                span: expression.span(),
+                receiver: false,
+            });
+        }
+    }
+
+    /// Record the first literal `call` shows through a DOM API outside the
+    /// profile: a dialog, a text node, an insertion, an `aria-` attribute
+    /// other than `aria-label`, or one of the node methods named the same on
+    /// other objects, when what it is called on is found through the
+    /// document.
+    fn shown(&mut self, call: &CallExpression<'_>) {
+        let argument = |index: usize| call.arguments.get(index).and_then(Argument::as_expression);
+        let shown = match &call.callee {
+            Expression::Identifier(callee)
+                if matches!(callee.name.as_str(), "alert" | "confirm" | "prompt")
+                    && self.unresolved(callee) =>
+            {
+                argument(0)
+            }
+            Expression::StaticMemberExpression(member) => match member.property.name.as_str() {
+                "alert" | "confirm" | "prompt" if self.is_global(&member.object, "window") => {
+                    argument(0)
+                }
+                "createTextNode" if self.is_global(&member.object, "document") => argument(0),
+                "insertAdjacentText" | "insertAdjacentHTML" => argument(1),
+                "setAttribute" => match argument(0).and_then(static_string) {
+                    Some(name) if name.starts_with("aria-") && sink_attribute(name).is_none() => {
+                        argument(1)
+                    }
+                    _ => None,
+                },
+                "append" | "prepend" | "before" | "after" | "replaceWith" | "replaceChildren"
+                    if self.found_in_dom(&member.object) =>
+                {
+                    call.arguments
+                        .iter()
+                        .filter_map(Argument::as_expression)
+                        .find(|argument| static_literal(argument).is_some())
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(shown) = shown {
+            self.literal_shown(shown);
+        }
+    }
+
     /// Whether `expression` gives a value traced to explicit authoring,
     /// which was localized, or excluded, where it was authored.
     fn is_traced(&self, expression: &Expression<'_>) -> bool {
@@ -564,8 +681,22 @@ impl Surveyor<'_> {
             return;
         }
         let Some(receiver) = self.receiver(object) else {
-            if static_literal(value).is_some() && !compound {
+            let literal = static_literal(value).is_some();
+            if literal && !compound {
                 self.found.outside_profile += 1;
+            }
+            // Text written to a receiver the analysis does not follow is left
+            // as written. An attribute property is named the same on objects
+            // that are no elements, so only a literal written to one found
+            // through the document is reported. An empty literal clears the
+            // text, and no text escapes through it.
+            if !is_empty(value)
+                && (usage == TEXT_CONTENT_USAGE || (literal && self.found_in_dom(object)))
+            {
+                self.found.unfollowed.push(Unfollowed {
+                    span: value.span(),
+                    receiver: true,
+                });
             }
             return;
         };
@@ -577,6 +708,12 @@ impl Surveyor<'_> {
             usage,
         });
     }
+}
+
+/// Whether `expression` is an empty literal, which clears text rather than
+/// showing any.
+fn is_empty(expression: &Expression<'_>) -> bool {
+    static_string(expression).is_some_and(str::is_empty)
 }
 
 impl<'a> Visit<'a> for Surveyor<'_> {
@@ -636,6 +773,7 @@ impl<'a> Visit<'a> for Surveyor<'_> {
         }
         if !self.declaring {
             self.set_attribute(call);
+            self.shown(call);
         }
         walk::walk_call_expression(self, call);
     }

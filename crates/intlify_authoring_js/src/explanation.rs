@@ -17,7 +17,7 @@ const SPLIT: &str = "Split the code into smaller functions or files.";
 
 /// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
 /// included.
-pub const DETAILS: [Explanation; 65] = [
+pub const DETAILS: [Explanation; 67] = [
     explained(
         "unit-not-text",
         "The file is not UTF-8 text.",
@@ -200,7 +200,7 @@ pub const DETAILS: [Explanation; 65] = [
     ),
     explained(
         "sink-value-dynamic",
-        "A value computed at run time is written to `textContent`, so it cannot be translated as one message.",
+        "A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message.",
         "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, or keep the value as written with `noIntent(value, reason)`.",
     ),
     explained(
@@ -210,13 +210,23 @@ pub const DETAILS: [Explanation; 65] = [
     ),
     explained(
         "sink-compound-assignment",
-        "`textContent` is updated with an operator such as `+=`, which builds text from pieces.",
+        "`textContent` or `innerText` is updated with an operator such as `+=`, which builds text from pieces.",
         "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`.",
     ),
     explained(
         "sink-descriptor",
         "An `mf2` declaration is written to `textContent`, but a declaration is not text.",
         "Write `intent(declaration)` instead.",
+    ),
+    explained(
+        "receiver-unproven",
+        "Text is written to an element Intlify does not follow, so it is left as written and not localized.",
+        "Write UI text with `intent()`, keep other text with `noIntent(value, reason)`, or find the element with `document.querySelector()` or `document.getElementById()` in the function that writes to it.",
+    ),
+    explained(
+        "text-unfollowed",
+        "A string is shown in a way Intlify does not follow, such as `innerHTML`, `append()` or `document.title`, so it is not localized.",
+        "Write UI text with `intent()`, or with `intentNodes()` from `intlify/dom` when it holds markup; keep other text with `noIntent(text, reason)`.",
     ),
     explained(
         "units",

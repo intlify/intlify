@@ -88,7 +88,7 @@ The first nineteen families follow 016's Conformance and Fixtures table in its o
 | Displayed text keeps its braces as characters | `displayed_text_keeps_its_braces_as_characters` |
 | An empty literal clears the text: it is no declaration, and it is not reported where the receiver is not proven | `an_empty_literal_clears_the_text_and_is_no_message`, `an_empty_literal_clears_the_text_and_declares_nothing`, `an_empty_literal_is_not_reported_where_its_receiver_is_not_proven` |
 | An origin call as the receiver itself | `an_origin_call_can_be_the_receiver_itself` |
-| A shadowed or declared `document`, `window.document`, a computed member, another DOM API, and a non-DOM `textContent` | `only_the_standard_document_and_its_two_calls_are_origins`, `a_declared_document_is_not_the_global`, `only_a_direct_call_on_the_global_is_an_origin` |
+| `document.getElementById()` is an origin; a shadowed or declared `document`, `window.document`, a computed member, and a non-DOM `textContent` are none, and their text is left as written with a warning | `only_the_standard_document_and_its_three_calls_are_origins`, `a_declared_document_is_not_the_global`, `only_a_direct_call_on_the_global_is_an_origin` |
 | A type assertion keeps a proof but makes none | `a_type_assertion_keeps_a_proof_but_makes_none` |
 | An immutable alias, a null guard, and the design's own examples | `the_design_examples_read_as_their_comments_say` |
 | The four attribute sinks, by property and by `setAttribute` with a static name, with the attribute as usage | `each_attribute_property_is_a_sink_with_the_attribute_as_usage`, `a_set_attribute_call_naming_an_attribute_sink_is_a_sink`, `an_attribute_sink_gives_its_text_the_attribute_as_usage` |

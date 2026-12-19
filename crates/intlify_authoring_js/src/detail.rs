@@ -262,7 +262,8 @@ pub fn origin_scope_dynamic() -> Detail {
     Detail::literal("origin-scope-dynamic")
 }
 
-/// A proven `textContent` sink assigned a value computed at run time.
+/// A proven text sink, `textContent` or `innerText`, assigned a value
+/// computed at run time.
 #[must_use]
 pub fn sink_value_dynamic() -> Detail {
     Detail::literal("sink-value-dynamic")
@@ -286,6 +287,27 @@ pub fn sink_compound_assignment() -> Detail {
 #[must_use]
 pub fn sink_descriptor() -> Detail {
     Detail::literal("sink-descriptor")
+}
+
+/// A value written to a sink of a receiver the analysis does not follow,
+/// which is left as written: anything but explicit authoring written to
+/// `textContent` or `innerText` of such a receiver, or a literal written to
+/// an attribute sink of one found through the document.
+#[must_use]
+pub fn receiver_unproven() -> Detail {
+    Detail::literal("receiver-unproven")
+}
+
+/// A literal shown through a DOM API the profile does not follow, which is
+/// left as written: markup (`innerHTML`, `outerHTML`,
+/// `insertAdjacentHTML()`), a text node or an insertion
+/// (`document.createTextNode()`, `insertAdjacentText()`, and `append()` and
+/// its kin on what is found through the document), the document's title,
+/// an `aria-` attribute other than `aria-label`, or a dialog (`alert()`,
+/// `confirm()`, `prompt()`).
+#[must_use]
+pub fn text_unfollowed() -> Detail {
+    Detail::literal("text-unfollowed")
 }
 
 /// A host bound on one literal or one use site was exhausted.
@@ -445,6 +467,8 @@ mod tests {
             (attribute_value_dynamic(), "attribute-value-dynamic"),
             (sink_compound_assignment(), "sink-compound-assignment"),
             (sink_descriptor(), "sink-descriptor"),
+            (receiver_unproven(), "receiver-unproven"),
+            (text_unfollowed(), "text-unfollowed"),
             (limit(JsLimitKind::InputSegments), "input-segments"),
             (limit(JsLimitKind::AliasChain), "alias-chain"),
             (limit(JsLimitKind::TrackedOrigins), "tracked-origins"),
