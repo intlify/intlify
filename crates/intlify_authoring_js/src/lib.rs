@@ -39,6 +39,7 @@ mod binding;
 mod cooked;
 pub mod detail;
 mod dom;
+pub mod explanation;
 mod explicit;
 mod grammar;
 mod limits;
