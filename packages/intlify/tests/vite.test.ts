@@ -529,14 +529,27 @@ describe('transform', () => {
     expect(error.loc).toBeUndefined()
   })
 
-  test('a build leaves a failure as it is', () => {
+  test('a build shows a failure by its message, without the frames that threw it', () => {
     const { native, hook } = plugin()
+    const thrownByBinding = failure(declared)
     native.transformUnit.mockImplementation(() => {
-      throw failure(declared)
+      throw thrownByBinding
     })
     const error = thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))
+    expect(error).toBe(thrownByBinding)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
     expect(error.id).toBeUndefined()
     expect(error.loc).toBeUndefined()
+  })
+
+  test('a build leaves a thrown value other than an error as it is', () => {
+    const { native, hook } = plugin()
+    const value = { place: declared }
+    native.transformUnit.mockImplementation(() => {
+      throw value
+    })
+    expect(thrown(() => hook('transform')('code', resolve(root, 'src/main.ts')))).toBe(value)
+    expect(value).not.toHaveProperty('stack')
   })
 })
 
