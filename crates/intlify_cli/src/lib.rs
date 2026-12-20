@@ -27,7 +27,7 @@ use std::env;
 use std::io;
 use std::path::Path;
 
-use args::{parse_args, MessagesCommand, ParsedCommand};
+use args::{parse_args, MessagesCommand, ParsedArgs, ParsedCommand};
 use command::{reserved_command, top_level_help};
 use error::CliError;
 use output::{render_error, render_reserved_command};
@@ -109,7 +109,7 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
     }
 
     if parsed.version {
-        return CliRunResult::success(version_output(raw_args));
+        return CliRunResult::success(version_output(raw_args, &parsed));
     }
 
     if raw_args.is_empty() {
@@ -186,14 +186,26 @@ fn root_help(_args: &[String]) -> String {
 }
 
 /// The version of the command line: as `{"version": …}` when `--json` asks
-/// for it in a build with the experimental commands, and else as it is.
-fn version_output(args: &[String]) -> String {
+/// for it in a build with the experimental commands, unless `args` name one
+/// of the other commands, and else as it is.
+fn version_output(args: &[String], parsed: &ParsedArgs) -> String {
     #[cfg(feature = "experimental")]
-    if intlify_workflow::command::wants_json(args) {
+    if intlify_workflow::command::wants_json(args) && !names_other_command(args, parsed) {
         return format!("{}\n", serde_json::json!({ "version": version::VERSION }));
     }
-    let _ = args;
+    let _ = (args, parsed);
     format!("{}\n", version::VERSION)
+}
+
+/// Whether `args` name one of the other commands (`fmt`, `messages`,
+/// `lint`, `check`), which print the version as text in every build.
+#[cfg(feature = "experimental")]
+fn names_other_command(args: &[String], parsed: &ParsedArgs) -> bool {
+    fmt::is_fmt_invocation(args)
+        || matches!(
+            parsed.command,
+            Some(ParsedCommand::Reserved(_) | ParsedCommand::Messages(_))
+        )
 }
 
 /// Whether `args` ask for the version before `--`, after which every

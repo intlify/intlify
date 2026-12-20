@@ -128,6 +128,15 @@ fn the_version_is_json_when_json_is_asked_for() {
             format!("{}\n", intlify_cli::version::VERSION)
         );
     }
+    // The other commands print it as text, as a build without the
+    // experimental commands does.
+    for command in ["fmt", "messages", "lint", "check"] {
+        assert_eq!(
+            intlify(dir.path(), &[command, "--version", "--json"]).stdout,
+            format!("{}\n", intlify_cli::version::VERSION),
+            "{command}"
+        );
+    }
 }
 
 /// After `--`, `--version` is an argument of the command, not a request for
