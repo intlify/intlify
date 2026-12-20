@@ -230,7 +230,7 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
     };
     let _ = write!(
         out,
-        "\nNext:\n  1. Add the plugin to the Vite configuration:\n       import intlify from 'intlify/vite'\n       plugins: [{plugin}]\n  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n  3. After editing UI text, run `{update}`.\n  4. To translate, run `{sync}`, fill each candidate in {WORK_SET}, and run `{import}`.\n  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
+        "\nNext:\n  1. Add the plugin to the Vite configuration (Intlify builds only with Vite for now, Vite+ included):\n       import intlify from 'intlify/vite'\n       plugins: [{plugin}]\n  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n  3. After editing UI text, run `{update}`.\n  4. To translate, run `{sync}`, fill each candidate in {WORK_SET}, and run `{import}`.\n  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
         update = command("identity update"),
         sync = command("sync"),
         import = command("import"),
@@ -1100,7 +1100,7 @@ mod tests {
                 "Created AGENTS.md with the Intlify section for coding agents.\n",
                 "\n",
                 "Next:\n",
-                "  1. Add the plugin to the Vite configuration:\n",
+                "  1. Add the plugin to the Vite configuration (Intlify builds only with Vite for now, Vite+ included):\n",
                 "       import intlify from 'intlify/vite'\n",
                 "       plugins: [intlify({ devUpdates: true })]\n",
                 "  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n",

@@ -1,6 +1,6 @@
 # Intlify for coding agents
 
-Intlify localizes an application's UI text when it builds. The UI text is written in the source, in the source locale, and the build compiles each message into every requested locale. There are no translation keys or catalogs to keep. This guide is the short form of [README.md](./README.md); read the README for any detail.
+Intlify localizes an application's UI text when it builds, through its Vite plugin `intlify/vite`; for now it builds only with Vite, Vite+ included. The UI text is written in the source, in the source locale, and the build compiles each message into every requested locale. There are no translation keys or catalogs to keep. This guide is the short form of [README.md](./README.md); read the README for any detail.
 
 ## Writing UI text
 

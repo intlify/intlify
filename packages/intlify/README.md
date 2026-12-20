@@ -8,7 +8,7 @@ Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI 
 
 ## Getting started
 
-The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned.
+The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`.
 
 1. Create the configuration file and an empty identity registry:
 
