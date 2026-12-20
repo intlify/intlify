@@ -25,14 +25,19 @@
 //!   a filled one into the Store.
 //! - [`scaffold`] writes what a project needs before its first update: the
 //!   configuration file, an empty registry, and a section of `AGENTS.md`.
-//! - [`command`] runs the experimental `init`, `identity`, `sync` and
-//!   `import` commands from command-line arguments.
+//! - [`command`] runs the experimental `init`, `identity`, `sync`, `import`
+//!   and `status` commands from command-line arguments, read from one table
+//!   of the commands and their options.
+//! - [`help`] makes the help of those commands, as text and as JSON, from
+//!   the same table.
 
 pub mod analysis;
+mod args;
 pub mod build;
 pub mod command;
 pub mod config;
 mod describe;
+pub mod help;
 pub mod identity;
 pub mod imports;
 mod limits;
@@ -42,5 +47,6 @@ mod report;
 pub mod scaffold;
 pub mod sources;
 pub mod sync;
+mod table;
 #[cfg(test)]
 mod test_support;

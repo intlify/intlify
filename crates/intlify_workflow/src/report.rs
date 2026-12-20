@@ -3,7 +3,7 @@
 
 //! The experimental commands' JSON reports.
 //!
-//! With `--reporter json`, a command writes one JSON document on standard
+//! With `--json`, a command writes one JSON document on standard
 //! output, on one line, in the envelope the command line's other JSON
 //! reports use: `schemaVersion`, `command`, `version`, `projectRoot`,
 //! `summary`, `results`, `diagnostics` and `errors`, in that order. A

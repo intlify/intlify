@@ -134,15 +134,12 @@ fn the_help_shows_init_and_the_order_of_the_commands() {
 #[test]
 fn a_json_report_carries_the_version_of_the_command_line() {
     let dir = plain_project();
-    let result = intlify(
-        dir.path(),
-        &["--reporter", "json", "init", "--target-locale", "ja"],
-    );
+    let result = intlify(dir.path(), &["--json", "init", "--target-locale", "ja"]);
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let report: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
     assert_eq!(report["version"], intlify_cli::version::VERSION);
     assert_eq!(report["command"], "init");
-    let update = intlify(dir.path(), &["identity", "update", "--reporter=json"]);
+    let update = intlify(dir.path(), &["identity", "update", "--json=true"]);
     let report: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
     assert_eq!(report["summary"]["allocated"], 1);
 }
