@@ -38,6 +38,7 @@ pub mod imports;
 mod limits;
 pub mod place;
 mod project;
+mod report;
 pub mod scaffold;
 pub mod sources;
 pub mod sync;

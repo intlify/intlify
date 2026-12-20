@@ -523,6 +523,103 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
     for item in items {
         let _ = writeln!(out, "  {item}");
     }
+    let Some(steps) = settlement(items, options, choices) else {
+        out.push_str("Undo the edit, or remove the declaration and update.");
+        return out;
+    };
+    for step in &steps {
+        let _ = match step {
+            Settle::Refused(place) => writeln!(
+                out,
+                "The choice for {place} was not taken, so the commands below leave it out."
+            ),
+            Settle::Update(command) => {
+                writeln!(out, "To update without it, run:\n  {}", shell_line(command))
+            }
+            Settle::ConfirmOthers(command) => writeln!(
+                out,
+                "To confirm the other choices, run:\n  {}",
+                shell_line(command)
+            ),
+            Settle::TooMany(count) => writeln!(
+                out,
+                "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each."
+            ),
+            Settle::Keep { command, allocates } => {
+                let rest = if *allocates {
+                    " and give the other declarations new IDs"
+                } else {
+                    ""
+                };
+                writeln!(
+                    out,
+                    "To keep the candidate ID(s){rest}, run:\n  {}",
+                    shell_line(command)
+                )
+                .and_then(|()| out.write_str(KEPT_TRANSLATIONS))
+            }
+            Settle::Choose(command) => writeln!(
+                out,
+                "To keep a candidate ID, choose one for each declaration and run:\n  {} --continue <place> --from <ID> ...",
+                shell_line(command)
+            )
+            .and_then(|()| out.write_str(KEPT_TRANSLATIONS)),
+            Settle::Allocate { command, instead } => {
+                let instead = if *instead { " instead" } else { "" };
+                writeln!(
+                    out,
+                    "To give each declaration a new ID{instead}, run:\n  {}",
+                    shell_line(command)
+                )
+                .and_then(|()| out.write_str("A new ID starts without translations.\n"))
+            }
+        };
+    }
+    out.push_str("Otherwise, undo the edit.");
+    out
+}
+
+/// One way a report offers to settle an update that stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Settle {
+    /// A named choice did not settle its declaration, so the commands that
+    /// follow leave it out: the choice's place.
+    Refused(String),
+    /// Update again without the refused choices: the command.
+    Update(Vec<String>),
+    /// Confirm the choices that were taken: the command.
+    ConfirmOthers(Vec<String>),
+    /// More choices than one confirmation takes: how many.
+    TooMany(usize),
+    /// Keep each declaration's one candidate ID, and give a new ID to each
+    /// declaration without a candidate when `allocates`.
+    Keep {
+        /// The command.
+        command: Vec<String>,
+        /// Whether it gives some declaration a new ID too.
+        allocates: bool,
+    },
+    /// Keep a candidate ID where a declaration has several: the command
+    /// that each `--continue <place> --from <ID>` choice follows.
+    Choose(Vec<String>),
+    /// Give each declaration a new ID.
+    Allocate {
+        /// The command.
+        command: Vec<String>,
+        /// Whether keeping an ID is offered too.
+        instead: bool,
+    },
+}
+
+/// How to settle an update that stopped at `items`, each command its words
+/// with `options` first and then each of `choices` that was not refused;
+/// `None` when no declaration stopped, so no command settles it.
+#[must_use]
+pub fn settlement(
+    items: &[Unestablished],
+    options: &[String],
+    choices: &[Choice],
+) -> Option<Vec<Settle>> {
     let stopped: Vec<(&Place, &[Candidate])> = items
         .iter()
         .filter_map(|item| match item {
@@ -533,8 +630,7 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
         })
         .collect();
     if stopped.is_empty() {
-        out.push_str("Undo the edit, or remove the declaration and update.");
-        return out;
+        return None;
     }
     // A choice for a declaration that still stopped was refused, and naming
     // it again, or another choice for the same place, settles nothing.
@@ -543,13 +639,10 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
             .iter()
             .any(|(place, _)| place.location() == choice.place)
     });
-    for choice in &refused {
-        let _ = writeln!(
-            out,
-            "The choice for {} was not taken, so the commands below leave it out.",
-            choice.place
-        );
-    }
+    let mut steps: Vec<Settle> = refused
+        .iter()
+        .map(|choice| Settle::Refused(choice.place.clone()))
+        .collect();
     let open: Vec<&(&Place, &[Candidate])> = stopped
         .iter()
         .filter(|(place, _)| {
@@ -558,36 +651,29 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
                 .all(|choice| choice.place != place.location())
         })
         .collect();
-    let mut command = String::from("intlify identity confirm");
-    for option in options
-        .iter()
-        .cloned()
-        .chain(taken.iter().flat_map(|choice| choice.options()))
-    {
-        let _ = write!(command, " {}", shell_word(&option));
-    }
+    let words = |command: &str| -> Vec<String> {
+        let mut words: Vec<String> = ["intlify", "identity", command]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        words.extend(options.iter().cloned());
+        words
+    };
+    let mut command = words("confirm");
+    command.extend(taken.iter().flat_map(|choice| choice.options()));
     if open.is_empty() {
-        if taken.is_empty() {
-            let mut update = String::from("intlify identity update");
-            for option in options {
-                let _ = write!(update, " {}", shell_word(option));
-            }
-            let _ = writeln!(out, "To update without it, run:\n  {update}");
+        steps.push(if taken.is_empty() {
+            Settle::Update(words("update"))
         } else {
-            let _ = writeln!(out, "To confirm the other choices, run:\n  {command}");
-        }
-        out.push_str("Otherwise, undo the edit.");
-        return out;
+            Settle::ConfirmOthers(command)
+        });
+        return Some(steps);
     }
     // One confirmation takes only so many choices.
     let count = taken.len() + open.len();
     if count > CONFIRMATIONS {
-        let _ = writeln!(
-            out,
-            "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each."
-        );
-        out.push_str("Otherwise, undo the edit.");
-        return out;
+        steps.push(Settle::TooMany(count));
+        return Some(steps);
     }
     let offered = open
         .iter()
@@ -608,38 +694,37 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
             let place = place.location();
             match candidates.first() {
                 Some(candidate) => {
-                    push_option(&mut keep, "--continue", &place);
-                    push_option(&mut keep, "--from", &candidate.id);
+                    keep.extend(option_words("--continue", &place));
+                    keep.extend(option_words("--from", &candidate.id));
                 }
-                None => push_option(&mut keep, "--allocate", &place),
+                None => keep.extend(option_words("--allocate", &place)),
             }
         }
-        let rest = if offered == open.len() {
-            ""
-        } else {
-            " and give the other declarations new IDs"
-        };
-        let _ = writeln!(out, "To keep the candidate ID(s){rest}, run:\n  {keep}");
-        out.push_str(KEPT_TRANSLATIONS);
+        steps.push(Settle::Keep {
+            command: keep,
+            allocates: offered != open.len(),
+        });
     } else if offered > 0 {
-        let _ = writeln!(
-            out,
-            "To keep a candidate ID, choose one for each declaration and run:\n  {command} --continue <place> --from <ID> ..."
-        );
-        out.push_str(KEPT_TRANSLATIONS);
+        steps.push(Settle::Choose(command.clone()));
     }
     let mut allocate = command;
     for (place, _) in &open {
-        push_option(&mut allocate, "--allocate", &place.location());
+        allocate.extend(option_words("--allocate", &place.location()));
     }
-    let instead = if offered == 0 { "" } else { " instead" };
-    let _ = writeln!(
-        out,
-        "To give each declaration a new ID{instead}, run:\n  {allocate}"
-    );
-    out.push_str("A new ID starts without translations.\n");
-    out.push_str("Otherwise, undo the edit.");
-    out
+    steps.push(Settle::Allocate {
+        command: allocate,
+        instead: offered != 0,
+    });
+    Some(steps)
+}
+
+/// `words` as one shell command line, each word quoted where it needs it.
+fn shell_line(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| shell_word(word))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `intlify` followed by `words` and then `options`, as one shell command
@@ -661,15 +746,6 @@ pub(crate) fn option_words(name: &str, value: &str) -> Vec<String> {
         vec![format!("{name}={value}")]
     } else {
         vec![name.to_owned(), value.to_owned()]
-    }
-}
-
-/// Add `name` and `value` to the command `line`, as [`option_words`] gives
-/// them, each quoted where it needs it.
-fn push_option(line: &mut String, name: &str, value: &str) {
-    for word in option_words(name, value) {
-        line.push(' ');
-        line.push_str(&shell_word(&word));
     }
 }
 
@@ -2746,5 +2822,23 @@ mod tests {
                 "{other}"
             );
         }
+    }
+
+    #[test]
+    fn a_suggested_command_quotes_each_word_that_needs_it() {
+        let report = unresolved_report(
+            &[stopped(place(3, 7, "'a'"), vec![candidate("0a1b", "'a'")])],
+            &[
+                "--config".to_owned(),
+                "/tmp/my project/intlify.config.json".to_owned(),
+            ],
+            &[],
+        );
+        assert!(
+            report.contains(
+                "  intlify identity confirm --config '/tmp/my project/intlify.config.json' --continue src/app.ts:3:7 --from 0a1b\n"
+            ),
+            "{report}"
+        );
     }
 }
