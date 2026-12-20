@@ -43,17 +43,35 @@ pub(crate) struct Context<'a> {
     pub(crate) options: &'a [String],
     /// `--cwd` and `--config` as they were given, without `--profile`.
     pub(crate) located: &'a [String],
+    /// The options only the command takes, as they were given, such as the
+    /// choices of `identity confirm`, which running it again repeats.
+    pub(crate) own: &'a [String],
 }
 
 impl Context<'_> {
     /// `path` relative to the directory of the configuration file, with `/`
     /// between its parts.
     pub(crate) fn path(&self, path: &Path) -> String {
-        path.strip_prefix(self.root)
-            .unwrap_or(path)
-            .display()
-            .to_string()
-            .replace('\\', "/")
+        slashed(path.strip_prefix(self.root).unwrap_or(path))
+    }
+
+    /// The command again, with its own options and then `options`, run
+    /// `when`.
+    fn again(&self, options: &[String], when: &str) -> Next {
+        let mut words = self.own.to_vec();
+        words.extend(options.iter().cloned());
+        Next::of(self.words, &words, when)
+    }
+}
+
+/// `path` with `/` between its parts. Only Windows separates them with
+/// `\`; elsewhere a `\` belongs to the name.
+pub(crate) fn slashed(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) {
+        shown.replace('\\', "/")
+    } else {
+        shown
     }
 }
 
@@ -270,11 +288,7 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
         for id in ids {
             let mut options = context.located.to_vec();
             options.extend(option_words("--profile", id));
-            failure = failure.then(Next::of(
-                context.words,
-                &options,
-                &format!("To read the profile `{id}`"),
-            ));
+            failure = failure.then(context.again(&options, &format!("To use the profile `{id}`")));
         }
         failure.with("profiles", ids)
     };
@@ -384,11 +398,8 @@ pub(crate) fn identity_failure(
         IdentityFailure::Capture(_) => Failure::new(&reason::SOURCES_NOT_CAPTURED, &text),
         IdentityFailure::Analysis(_) => Failure::new(&reason::ANALYSIS_FAILED, &text),
         IdentityFailure::Blocked(items, warnings) => {
-            let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, &text).then(Next::of(
-                context.words,
-                context.options,
-                "After fixing each issue",
-            ));
+            let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, &text)
+                .then(context.again(context.options, "After fixing each issue"));
             failure.issues = items.iter().map(blocking).collect();
             failure.warnings = warnings.iter().map(warning).collect();
             failure
@@ -622,10 +633,17 @@ pub(crate) fn import_warning(
     subject: &intlify_sync::Subject,
     warning: &intlify_store::CandidateWarning,
 ) -> Value {
-    let reason = match warning {
-        intlify_store::CandidateWarning::NumberFunction(_) => reason::NUMBER_FUNCTION_ON_TEXT,
+    let (reason, fix) = match warning {
+        intlify_store::CandidateWarning::NumberFunction(name) => (
+            reason::NUMBER_FUNCTION_ON_TEXT,
+            format!(
+                "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
+            ),
+        ),
     };
-    item(subject, reason, &warning.to_string())
+    let mut warned = item(subject, reason, &warning.to_string());
+    warned["fix"] = Value::from(fix);
+    warned
 }
 
 #[cfg(test)]
@@ -669,6 +687,7 @@ mod tests {
             root: &root,
             options: &options,
             located: &located,
+            own: &[],
         })
     }
 
@@ -908,7 +927,7 @@ mod tests {
                     "intlify identity update --cwd app --config web.json --profile=-web",
                 ]
             );
-            assert_eq!(required.next[0].when, "To read the profile `app`");
+            assert_eq!(required.next[0].when, "To use the profile `app`");
             let unknown =
                 config_failure(&ConfigFailure::UnknownProfile("x".to_owned(), ids), context);
             assert_eq!(
@@ -1066,6 +1085,74 @@ mod tests {
         );
         assert_eq!(failure.next[0].when, "After fixing each issue");
         assert_eq!(failure.exit_code(), 1);
+        // A confirmation runs again with its choices.
+        let (root, options) = (root(), options());
+        let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let confirm = identity_failure(
+            &IdentityFailure::Blocked(Vec::new(), Vec::new()),
+            &Context {
+                words: "identity confirm",
+                root: &root,
+                options: &options,
+                located: &[],
+                own: &own,
+            },
+            &[],
+        );
+        assert_eq!(
+            commands(&confirm),
+            ["intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web"]
+        );
+    }
+
+    #[test]
+    fn a_profile_to_choose_keeps_the_choices_of_a_confirmation() {
+        let (root, located) = (root(), located());
+        let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let failure = config_failure(
+            &ConfigFailure::ProfileRequired(vec!["app".to_owned(), "web".to_owned()]),
+            &Context {
+                words: "identity confirm",
+                root: &root,
+                options: &[],
+                located: &located,
+                own: &own,
+            },
+        );
+        assert_eq!(
+            commands(&failure),
+            [
+                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile app",
+                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_has_slashes_between_its_parts() {
+        let root = root();
+        let context = Context {
+            words: "sync",
+            root: &root,
+            options: &[],
+            located: &[],
+            own: &[],
+        };
+        assert_eq!(
+            context.path(&root.join(".intlify").join("work-set.json")),
+            ".intlify/work-set.json"
+        );
+        // Elsewhere than on Windows, a backslash belongs to the name.
+        #[cfg(not(windows))]
+        assert_eq!(
+            context.path(&root.join("web\\config.json")),
+            "web\\config.json"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            context.path(&root.join("web\\config.json")),
+            "web/config.json"
+        );
     }
 
     #[test]
@@ -1090,6 +1177,7 @@ mod tests {
                 root: &root(),
                 options: &[],
                 located: &[],
+                own: &[],
             },
             &[],
         );
@@ -1134,6 +1222,7 @@ mod tests {
                     root: &root(),
                     options: &options,
                     located: &[],
+                    own: &[],
                 },
                 choices,
             )
@@ -1188,6 +1277,7 @@ mod tests {
                 root: &root(),
                 options: &[],
                 located: &[],
+                own: &[],
             },
             &[],
         );
@@ -1391,6 +1481,10 @@ mod tests {
         assert_eq!(
             (warned["reason"].clone(), warned["field"].clone()),
             (json!("number_function_on_text"), json!("0a1b/ja"))
+        );
+        assert_eq!(
+            warned["fix"],
+            "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
         );
     }
 }

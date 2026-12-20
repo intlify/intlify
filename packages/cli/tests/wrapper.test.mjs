@@ -293,7 +293,7 @@ test('wrapper reports a startup failure with --json as one error document on std
     arch: 'x64'
   })
 
-  expect(output.exitCode).toBe(2)
+  expect(output.exitCode).toBe(1)
   expect(output.stdout).toBe('')
   expect(output.stderr.endsWith('\n')).toBe(true)
   expect(output.stderr.trim().split('\n')).toHaveLength(1)
@@ -302,6 +302,67 @@ test('wrapper reports a startup failure with --json as one error document on std
     reason: 'native_platform_unsupported',
     retryable: false
   })
+})
+
+test('wrapper exits with 1 when the native binary fails to start with --json', () => {
+  const thrown = captureWrapperRun({
+    argv: ['sync', '--json'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    spawn() {
+      throw new Error('permission denied')
+    }
+  })
+  expect(thrown.exitCode).toBe(1)
+  expect(JSON.parse(thrown.stderr)).toMatchObject({
+    status: 'error',
+    reason: 'native_binary_failed'
+  })
+
+  const child = new EventEmitter()
+  child.kill = () => true
+  let exitCode
+  let stderr = ''
+  runWrapper({
+    argv: ['sync', '--json'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    stdout: { write() {} },
+    stderr: {
+      write(chunk) {
+        stderr += chunk
+      }
+    },
+    spawn() {
+      return child
+    },
+    exit(code) {
+      exitCode = code
+    },
+    forwardSignals: false
+  })
+  child.emit('error', new Error('exec format error'))
+  expect(exitCode).toBe(1)
+  expect(JSON.parse(stderr).reason).toBe('native_binary_failed')
+})
+
+test('wrapper still exits with 2 when the native binary fails to start without --json', () => {
+  const output = captureWrapperRun({
+    argv: ['sync'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    spawn() {
+      throw new Error('permission denied')
+    }
+  })
+  expect(output.exitCode).toBe(2)
+  expect(output.stderr).toContain('error: ')
 })
 
 test('linux libc detection uses runtime report instead of guessing without one', () => {

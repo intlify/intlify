@@ -232,6 +232,41 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
 
 /// Fill every item of the work set in `dir` with the candidate `fill` gives
 /// for its source and locale.
+/// A sync with nothing left to translate removes the work set that was
+/// there, and says so; run again, it changes nothing.
+#[test]
+fn a_sync_with_nothing_to_translate_removes_the_work_set_that_was_there() {
+    let dir = example_project();
+    let path = dir.path().join("src/app.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    let added =
+        "  const footer = document.querySelector('#footer')!\n  footer.textContent = 'Saved'\n";
+    fs::write(
+        &path,
+        text.replacen(
+            "  brand.textContent",
+            &format!("{added}  brand.textContent"),
+            1,
+        ),
+    )
+    .unwrap();
+    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
+    assert!(dir.path().join(WORK_SET).exists());
+    // The new string goes again, so nothing is left to translate.
+    fs::write(&path, &text).unwrap();
+    let update = intlify(dir.path(), &["identity", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    let outcome = |dir: &Path| {
+        let sync = intlify(dir, &["sync", "--json"]);
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        serde_json::from_str::<Value>(&sync.stdout).unwrap()["outcome"].clone()
+    };
+    assert_eq!(outcome(dir.path()), "removed");
+    assert!(!dir.path().join(WORK_SET).exists());
+    assert_eq!(outcome(dir.path()), "unchanged");
+}
+
 fn fill_work_set(dir: &Path, fill: impl Fn(&str, &str) -> String) {
     let mut set = work_set(dir);
     for item in set["items"].as_array_mut().unwrap() {

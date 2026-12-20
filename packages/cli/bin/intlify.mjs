@@ -87,8 +87,7 @@ export function runWrapper(options = {}) {
   const resolution = resolveNativeBinary(options)
 
   if (!resolution.ok) {
-    writeWrapperError(resolution.error, { argv, cwd, stdout, stderr })
-    exit(2)
+    exit(writeWrapperError(resolution.error, { argv, cwd, stdout, stderr }))
     return undefined
   }
 
@@ -99,28 +98,30 @@ export function runWrapper(options = {}) {
       stdio: options.stdio ?? 'inherit'
     })
   } catch (cause) {
-    writeWrapperError(
-      nativeBinaryFailedError({
-        target: resolution.target,
-        binaryPath: resolution.binaryPath,
-        cause
-      }),
-      { argv, cwd, stdout, stderr }
+    exit(
+      writeWrapperError(
+        nativeBinaryFailedError({
+          target: resolution.target,
+          binaryPath: resolution.binaryPath,
+          cause
+        }),
+        { argv, cwd, stdout, stderr }
+      )
     )
-    exit(2)
     return undefined
   }
 
   child.once('error', cause => {
-    writeWrapperError(
-      nativeBinaryFailedError({
-        target: resolution.target,
-        binaryPath: resolution.binaryPath,
-        cause
-      }),
-      { argv, cwd, stdout, stderr }
+    exit(
+      writeWrapperError(
+        nativeBinaryFailedError({
+          target: resolution.target,
+          binaryPath: resolution.binaryPath,
+          cause
+        }),
+        { argv, cwd, stdout, stderr }
+      )
     )
-    exit(2)
   })
 
   child.once('exit', (code, signal) => {
@@ -350,14 +351,26 @@ export function buildErrorDocument(error) {
   }
 }
 
+/**
+ * Write a wrapper-level startup failure as the command line asks, and give
+ * the exit code: `1` with `--json`, whose document says `error`, as the
+ * native commands do, and `2` otherwise, as before.
+ *
+ * @param error - Operational error payload.
+ * @param io - The arguments, the directory, and the output streams.
+ * @returns The exit code.
+ */
 function writeWrapperError(error, { argv, cwd, stdout, stderr }) {
   if (usesJsonOption(argv)) {
     stderr.write(`${JSON.stringify(buildErrorDocument(error))}\n`)
-  } else if (usesJsonReporter(argv)) {
+    return 1
+  }
+  if (usesJsonReporter(argv)) {
     stdout.write(`${JSON.stringify(buildErrorEnvelope(error, { cwd }))}\n`)
   } else {
     stderr.write(`error: ${error.message}\n`)
   }
+  return 2
 }
 
 function wrapperError({ code, message, details }) {

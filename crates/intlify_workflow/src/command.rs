@@ -193,11 +193,13 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
     let config_path = root.join(&config);
     let project = root_of(&config_path);
     let words = command.path.join(" ");
+    let own = own_words(given);
     let context = Context {
         words: &words,
         root: &project,
         options: &options,
         located: &located,
+        own: &own,
     };
     let operation = match command.path {
         ["init"] => return init(given, &config_path, &config, &context, reporter),
@@ -307,7 +309,7 @@ fn initialized_json(
     let project = &done.config;
     json!({
         "config": {
-            "path": config.display().to_string().replace('\\', "/"),
+            "path": report::slashed(config),
             "profile": project.profile,
             "projectId": project.owner.identity().as_str(),
             "selectionScope": project.scope.as_str(),
@@ -400,6 +402,27 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
         import = command("import"),
     );
     out
+}
+
+/// The options `given` names that only its command takes, as words in the
+/// order given, for a command that runs it again: the choices of
+/// `identity confirm`, for one.
+fn own_words(given: &Given) -> Vec<String> {
+    let mut words = Vec::new();
+    for (opt, value) in &given.options {
+        if table::GLOBALS.iter().any(|global| global.name == opt.name) {
+            continue;
+        }
+        let name = format!("--{}", opt.name);
+        match opt.takes {
+            table::Takes::Switch if value == "false" => words.push(format!("--no-{}", opt.name)),
+            table::Takes::Nothing | table::Takes::Switch => words.push(name),
+            table::Takes::Value | table::Takes::List | table::Takes::Each => {
+                words.extend(option_words(&name, value));
+            }
+        }
+    }
+    words
 }
 
 /// The options a command the output suggests is given, so that it runs in
@@ -742,7 +765,13 @@ fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
             "kept": synced.kept,
             "dropped": synced.dropped,
         },
-        "outcome": if written { "written" } else { "unchanged" },
+        "outcome": if written {
+            "written"
+        } else if synced.removed {
+            "removed"
+        } else {
+            "unchanged"
+        },
         "warnings": [],
         "next": next_json(&next),
     })
@@ -982,7 +1011,76 @@ mod tests {
             root: Path::new("."),
             options: &[],
             located: &[],
+            own: &[],
         })
+    }
+
+    #[test]
+    fn the_options_only_a_command_takes_are_repeated_as_given() {
+        let given = |line: &str| match args::read(&args(line)) {
+            Some(Ok(Asked::Run(given))) => given,
+            other => panic!("{line}: {other:?}"),
+        };
+        assert_eq!(
+            own_words(&given(
+                "identity confirm --json --allocate src/a.ts:1:1 --reason=-why --profile web"
+            )),
+            ["--allocate", "src/a.ts:1:1", "--reason=-why"]
+        );
+        assert_eq!(
+            own_words(&given("init --no-agents --target-locale ja,fr --cwd app")),
+            [
+                "--no-agents",
+                "--target-locale",
+                "ja",
+                "--target-locale",
+                "fr"
+            ]
+        );
+        assert_eq!(own_words(&given("init --agents")), ["--agents"]);
+    }
+
+    #[test]
+    fn a_confirmation_that_needs_a_profile_is_suggested_with_its_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEFAULT_CONFIG),
+            r#"{ "schemaVersion": "0", "profiles": { "a": {}, "b": {} } }"#,
+        )
+        .unwrap();
+        let output = run(
+            &args("identity confirm --allocate src/a.ts:1:1 --json"),
+            dir.path(),
+        )
+        .unwrap();
+        let error = error_of(&output);
+        assert_eq!(error["reason"], "profile_required");
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!([
+                "intlify",
+                "identity",
+                "confirm",
+                "--allocate",
+                "src/a.ts:1:1",
+                "--profile",
+                "a"
+            ])
+        );
+    }
+
+    #[test]
+    fn a_sync_that_removed_the_work_set_says_so() {
+        let synced = |items, removed| sync::Synced {
+            items,
+            kept: 0,
+            dropped: 0,
+            removed,
+        };
+        let outcome = |synced: &sync::Synced| synced_json(synced, &[])["outcome"].clone();
+        assert_eq!(outcome(&synced(0, true)), "removed");
+        assert_eq!(outcome(&synced(0, false)), "unchanged");
+        assert_eq!(outcome(&synced(2, false)), "written");
     }
 
     fn args(text: &str) -> Vec<String> {
@@ -2230,6 +2328,7 @@ mod tests {
             items,
             kept,
             dropped,
+            removed: false,
         };
         assert_eq!(
             synced_text(&synced(2, 1, 1), &args("--config web.json")),
