@@ -68,10 +68,10 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
 
     // The experimental commands are compiled only with the `experimental`
     // feature, which releases do not enable, and take their arguments whole,
-    // help included. A version request without help is answered below, as
-    // for every other command.
+    // help included. A version request without help, before `--`, is
+    // answered below, as for every other command.
     #[cfg(feature = "experimental")]
-    if parsed.help || !parsed.version {
+    if parsed.help || !asks_version(raw_args) {
         if let Some(output) = intlify_workflow::command::run(raw_args, cwd) {
             return CliRunResult {
                 exit_code: output.exit_code,
@@ -194,6 +194,15 @@ fn version_output(args: &[String]) -> String {
     }
     let _ = args;
     format!("{}\n", version::VERSION)
+}
+
+/// Whether `args` ask for the version before `--`, after which every
+/// argument is an operand of the command.
+#[cfg(feature = "experimental")]
+fn asks_version(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|arg| *arg != "--")
+        .any(|arg| arg == "--version" || arg == "-V")
 }
 
 fn argv_has_help_or_version(args: &[String]) -> bool {

@@ -130,6 +130,35 @@ fn the_version_is_json_when_json_is_asked_for() {
     }
 }
 
+/// After `--`, `--version` is an argument of the command, not a request for
+/// the version; before it, the version is printed, as for every command.
+#[test]
+fn a_version_flag_after_the_end_of_options_is_an_argument() {
+    let dir = tempfile::tempdir().unwrap();
+    for (line, flag) in [
+        (&["sync", "--", "--version"][..], "--version"),
+        (&["sync", "--", "-V"], "-V"),
+    ] {
+        let result = intlify(dir.path(), line);
+        assert_eq!(
+            (result.exit_code, result.stdout.as_str()),
+            (2, ""),
+            "{line:?}"
+        );
+        assert!(
+            result
+                .stderr
+                .contains(&format!("Unexpected argument {flag} for intlify sync.")),
+            "{}",
+            result.stderr
+        );
+    }
+    assert_eq!(
+        intlify(dir.path(), &["sync", "--version"]).stdout,
+        format!("{}\n", intlify_cli::version::VERSION)
+    );
+}
+
 #[test]
 fn global_options_go_before_or_after_the_command() {
     let dir = tempfile::tempdir().unwrap();
