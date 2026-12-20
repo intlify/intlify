@@ -20,8 +20,8 @@ use intlify_authoring::{
 };
 use intlify_authoring_identity::{admit_registry, admit_update, SourceEdit};
 use intlify_local_host::host::{
-    derive_edit, read_state, DeriveFailure, RestoredGeneration, StateRead, StoredSource,
-    StoredState,
+    derive_edit, read_state, DeriveFailure, RestoreFailure, RestoredGeneration, StateRead,
+    StoredSource, StoredState,
 };
 
 use crate::analysis::{self, Analysis, AnalysisFailure};
@@ -234,6 +234,22 @@ pub(crate) fn restored(
         }
     };
     Ok(RestoredGeneration { registry, step })
+}
+
+/// Check that `generation` is this project's: its registry is the owner's
+/// and the scope's the configuration makes, as a host checks when it
+/// resumes from one. A build compiles without a host, so it checks this
+/// first, and a changed configuration is reported as an identity update
+/// reports it, with how to recover.
+pub(crate) fn fits(
+    config: &ProjectConfig,
+    generation: &RestoredGeneration,
+) -> Result<(), IdentityFailure> {
+    let snapshot = generation.registry.snapshot();
+    if snapshot.owner() != &config.owner || snapshot.scope().as_str() != config.scope.as_str() {
+        return Err(IdentityFailure::Restore(RestoreFailure::OtherBinding));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

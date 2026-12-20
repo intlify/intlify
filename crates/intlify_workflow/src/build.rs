@@ -45,7 +45,7 @@ use crate::imports::resolve_unit;
 use crate::limits::identity_limits;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, read_kept, restored, state_dir, warnings,
+    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warnings,
 };
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::read_store;
@@ -344,6 +344,7 @@ pub(crate) fn compile_project(
     let context = analysis::context_for(config)
         .map_err(|failure| BuildFailure::Identity(IdentityFailure::Analysis(failure)))?;
     let generation = restored(&context, &kept).map_err(BuildFailure::Identity)?;
+    fits(config, &generation).map_err(BuildFailure::Identity)?;
     let (units, analysis) =
         capture_and_analyze(config, &context, overrides).map_err(BuildFailure::Identity)?;
     let (edits, retained) = edits_from_kept(&kept, &units).map_err(BuildFailure::Identity)?;
