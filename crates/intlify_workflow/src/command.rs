@@ -649,7 +649,7 @@ fn execute(
         Operation::List => match sync::list(&config) {
             Ok((messages, warnings)) => CommandOutput {
                 exit_code: 0,
-                stdout: listed_text(&messages),
+                stdout: listed_text(&messages, options),
                 stderr: warned(&warnings),
             },
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
@@ -658,8 +658,9 @@ fn execute(
 }
 
 /// Each message with the state of its translations, and whether any lacks
-/// a current one.
-fn listed_text(messages: &[sync::Listed]) -> String {
+/// a current one; the commands it suggests carry `options`, so they read the
+/// same configuration and profile.
+fn listed_text(messages: &[sync::Listed], options: &[String]) -> String {
     if messages.is_empty() {
         return "The sources declare no message.\n".to_owned();
     }
@@ -692,7 +693,9 @@ fn listed_text(messages: &[sync::Listed]) -> String {
     } else {
         let _ = writeln!(
             out,
-            "{lacking} message(s) lack a current translation; run `intlify sync`, fill each candidate in {WORK_SET}, and run `intlify import`."
+            "{lacking} message(s) lack a current translation; run `{}`, fill each candidate in {WORK_SET}, and run `{}`.",
+            intlify_line("sync", options),
+            intlify_line("import", options)
         );
     }
     out
@@ -2008,6 +2011,16 @@ mod tests {
             lines[2]
         );
         assert!(lines[3].starts_with("1 message(s) lack a current translation; run `intlify sync`"));
+        // The commands it suggests read the same configuration.
+        std::fs::copy(dir.path().join(DEFAULT_CONFIG), dir.path().join("web.json")).unwrap();
+        let configured = run(&args("list --config web.json"), dir.path()).unwrap();
+        assert!(
+            configured.stdout.ends_with(
+                "run `intlify sync --config web.json`, fill each candidate in .intlify/work-set.json, and run `intlify import --config web.json`.\n"
+            ),
+            "{}",
+            configured.stdout
+        );
 
         quiet("sync");
         let path = dir.path().join(WORK_SET);
@@ -2081,7 +2094,10 @@ mod tests {
     #[test]
     fn list_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
-        assert_eq!(listed_text(&messages), "The sources declare no message.\n");
+        assert_eq!(
+            listed_text(&messages, &[]),
+            "The sources declare no message.\n"
+        );
         assert_eq!(
             listed_summary(&messages),
             json!({ "status": "ok", "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 })
