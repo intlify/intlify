@@ -775,7 +775,7 @@ pub(crate) fn option_words(name: &str, value: &str) -> Vec<String> {
 const KEPT_TRANSLATIONS: &str = "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n";
 
 /// `word` as one shell word: as it is when that is safe, else quoted.
-fn shell_word(word: &str) -> Cow<'_, str> {
+pub(crate) fn shell_word(word: &str) -> Cow<'_, str> {
     let plain = !word.is_empty()
         && word
             .chars()

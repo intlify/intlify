@@ -27,7 +27,7 @@ use std::env;
 use std::io;
 use std::path::Path;
 
-use args::{parse_args, MessagesCommand, ParsedCommand};
+use args::{parse_args, MessagesCommand, ParsedArgs, ParsedCommand};
 use command::{reserved_command, top_level_help};
 use error::CliError;
 use output::{render_error, render_reserved_command};
@@ -68,10 +68,10 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
 
     // The experimental commands are compiled only with the `experimental`
     // feature, which releases do not enable, and take their arguments whole,
-    // help included. A version request without help is answered below, as
-    // for every other command.
+    // help included. A version request without help, before `--`, is
+    // answered below, as for every other command.
     #[cfg(feature = "experimental")]
-    if parsed.help || !parsed.version {
+    if parsed.help || !asks_version(raw_args) {
         if let Some(output) = intlify_workflow::command::run(raw_args, cwd) {
             return CliRunResult {
                 exit_code: output.exit_code,
@@ -101,13 +101,15 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
                 Some(ParsedCommand::Messages(MessagesCommand::Prune)) => {
                     CliRunResult::success(command::reserved_help("messages prune"))
                 }
-                Some(ParsedCommand::Unknown(_)) | None => CliRunResult::success(top_level_help()),
+                Some(ParsedCommand::Unknown(_)) | None => {
+                    CliRunResult::success(root_help(raw_args))
+                }
             }
         };
     }
 
     if parsed.version {
-        return CliRunResult::success(format!("{}\n", version::VERSION));
+        return CliRunResult::success(version_output(raw_args, &parsed));
     }
 
     if raw_args.is_empty() {
@@ -164,6 +166,55 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
         ),
         None => CliRunResult::success(top_level_help()),
     }
+}
+
+/// The help of the command line: as one JSON document when `--json` asks
+/// for it in a build with the experimental commands, and else as text.
+#[cfg(feature = "experimental")]
+fn root_help(args: &[String]) -> String {
+    if intlify_workflow::command::wants_json(args) {
+        format!("{}\n", intlify_workflow::help::root_json(command::OTHERS))
+    } else {
+        top_level_help()
+    }
+}
+
+/// The help of the command line.
+#[cfg(not(feature = "experimental"))]
+fn root_help(_args: &[String]) -> String {
+    top_level_help()
+}
+
+/// The version of the command line: as `{"version": …}` when `--json` asks
+/// for it in a build with the experimental commands, unless `args` name one
+/// of the other commands, and else as it is.
+fn version_output(args: &[String], parsed: &ParsedArgs) -> String {
+    #[cfg(feature = "experimental")]
+    if intlify_workflow::command::wants_json(args) && !names_other_command(args, parsed) {
+        return format!("{}\n", serde_json::json!({ "version": version::VERSION }));
+    }
+    let _ = (args, parsed);
+    format!("{}\n", version::VERSION)
+}
+
+/// Whether `args` name one of the other commands (`fmt`, `messages`,
+/// `lint`, `check`), which print the version as text in every build.
+#[cfg(feature = "experimental")]
+fn names_other_command(args: &[String], parsed: &ParsedArgs) -> bool {
+    fmt::is_fmt_invocation(args)
+        || matches!(
+            parsed.command,
+            Some(ParsedCommand::Reserved(_) | ParsedCommand::Messages(_))
+        )
+}
+
+/// Whether `args` ask for the version before `--`, after which every
+/// argument is an operand of the command.
+#[cfg(feature = "experimental")]
+fn asks_version(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|arg| *arg != "--")
+        .any(|arg| arg == "--version" || arg == "-V")
 }
 
 fn argv_has_help_or_version(args: &[String]) -> bool {

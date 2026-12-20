@@ -267,15 +267,28 @@ export function detectLinuxLibc(options = {}) {
 }
 
 /**
- * Check whether argv explicitly requests the JSON reporter.
+ * Check whether argv explicitly requests JSON output: `--reporter json` for
+ * the commands that take a reporter, or `--json` for the experimental
+ * commands, where the last of `--json`, `--json=true`, `--json=false` and
+ * `--no-json` before `--` decides.
  *
  * @param argv - Command line arguments forwarded to the native CLI.
  * @returns Whether wrapper-level failures should use JSON output.
  */
 export function usesJsonReporter(argv) {
-  return argv.some((arg, index) => {
+  const reporter = argv.some((arg, index) => {
     return arg === '--reporter=json' || (arg === '--reporter' && argv[index + 1] === 'json')
   })
+  const end = argv.indexOf('--')
+  let json = false
+  for (const arg of end === -1 ? argv : argv.slice(0, end)) {
+    if (arg === '--json' || arg === '--json=true') {
+      json = true
+    } else if (arg === '--json=false' || arg === '--no-json') {
+      json = false
+    }
+  }
+  return reporter || json
 }
 
 /**

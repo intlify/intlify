@@ -57,6 +57,10 @@ tempfile = { workspace = true }
 
 # The experimental commands exist only with the experimental feature.
 [[test]]
+name = "help"
+required-features = ["experimental"]
+
+[[test]]
 name = "identity"
 required-features = ["experimental"]
 

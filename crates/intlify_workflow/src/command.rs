@@ -14,25 +14,28 @@
 //! active ID through its edit, `--allocate <place>` gives the declaration a
 //! new ID, and `--restore <place> --from <ID>` gives a retired ID back to
 //! it. Each reads the configuration file named by
-//! `--config`, or `intlify.config.json` in the working directory, and the
-//! profile named by `--profile` when the file declares more than one.
+//! `--config`, or `intlify.config.json` in the working directory or the one
+//! `--cwd` names, and the profile named by `--profile` when the file
+//! declares more than one. The commands, their options and their help come
+//! from one table.
 
 use std::fmt::Write as _;
-use std::iter::Peekable;
 use std::path::{Path, PathBuf};
-use std::slice;
 
 use serde_json::json;
 
+use crate::args::{self, Asked, Given, Misuse};
 use crate::config::read_config;
+use crate::help;
 use crate::identity::{
-    self, intlify_line, option_words, Choice, ChoiceKind, IdentityFailure, UpdateOutcome,
-    UpdateReport, Warning,
+    self, intlify_line, option_words, shell_word, Choice, ChoiceKind, IdentityFailure,
+    UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
 use crate::report::{self, Report};
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, STORE_DIR, WORK_SET};
+use crate::table::{self, Command};
 
 /// The name of the configuration file read when none is named.
 pub const DEFAULT_CONFIG: &str = "intlify.config.json";
@@ -69,58 +72,26 @@ impl CommandOutput {
 
 /// Run the command `args` names, from `cwd`, when it is one of the
 /// experimental commands. Any other command is not this module's, and gives
-/// `None`. `--reporter json`, before or after the command, makes it report
-/// in one JSON document on standard output.
+/// `None`. `--json`, before or after the command, makes it report in one
+/// JSON document on standard output.
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
-    let (reporter, args) = reporter_of(args);
-    let (first, rest) = args.split_first()?;
-    let help = match first.as_str() {
-        "init" => init_help(),
-        "identity" => identity_help(),
-        "sync" => sync_help(),
-        "import" => import_help(),
-        "status" => status_help(),
-        _ => return None,
+    let asked = args::read(args)?;
+    let reporter = if args::wants_json(args) {
+        Reporter::Json
+    } else {
+        Reporter::Text
     };
-    let reporter = match reporter {
-        Ok(reporter) => reporter,
-        // The reporter is what is wrong, so the error is reported as text.
-        Err(message) => return Some(usage(Reporter::Text, first, cwd, &message, &help)),
-    };
-    if first == "init" {
-        return Some(init(rest, cwd, reporter));
-    }
-    let parsed = match first.as_str() {
-        "identity" => parse(rest, None),
-        "sync" => parse(rest, Some(Operation::Sync)),
-        "import" => parse(rest, Some(Operation::Import)),
-        _ => parse(rest, Some(Operation::Status)),
-    };
-    Some(match parsed {
-        Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
-            ("identity", Some(Operation::Init)) => identity_init_help(),
-            ("identity", Some(Operation::Update)) => identity_update_help(),
-            ("identity", Some(Operation::Confirm)) => identity_confirm_help(),
-            _ => help,
-        }),
-        Ok(Parsed::Run {
-            operation,
-            config,
-            profile,
-            choices,
-        }) => {
-            let options = suggested_options(&config, profile.as_deref());
-            execute(
-                operation,
-                &cwd.join(config),
-                profile.as_deref(),
-                &choices,
-                &options,
-                reporter,
-            )
-        }
-        Err(message) => usage(reporter, first, cwd, &message, &help),
+    Some(match asked {
+        Ok(Asked::Help(command)) => helped(command, reporter),
+        Ok(Asked::Run(given)) => run_given(&given, cwd, reporter),
+        Err(misuse) => misused(&misuse, cwd, reporter),
     })
+}
+
+/// Whether `args` ask for JSON with `--json`, before `--`; the last of
+/// `--json`, `--json=true`, `--json=false` and `--no-json` says.
+pub fn wants_json(args: &[String]) -> bool {
+    args::wants_json(args)
 }
 
 /// How a command reports.
@@ -132,61 +103,83 @@ enum Reporter {
     Json,
 }
 
-/// The reporter `--reporter` names, wherever it is on the line, and the
-/// arguments without it.
-fn reporter_of(args: &[String]) -> (Result<Reporter, String>, Vec<String>) {
-    let mut rest = Vec::with_capacity(args.len());
-    let mut named = None;
-    let (mut twice, mut missing) = (false, false);
-    let mut iter = args.iter().peekable();
-    while let Some(arg) = iter.next() {
-        if arg == "--reporter" {
-            match iter.next_if(|next| !next.starts_with('-')) {
-                Some(value) => twice |= named.replace(value.clone()).is_some(),
-                None => missing = true,
-            }
-        } else if let Some(value) = arg.strip_prefix("--reporter=") {
-            twice |= named.replace(value.to_owned()).is_some();
-        } else {
-            rest.push(arg.clone());
-        }
-    }
-    let reporter = if missing {
-        Err("--reporter needs a value".to_owned())
-    } else if twice {
-        Err("--reporter is given twice".to_owned())
-    } else {
-        match named.as_deref() {
-            None | Some("text") => Ok(Reporter::Text),
-            Some("json") => Ok(Reporter::Json),
-            Some(other) => Err(format!("--reporter takes text or json, not `{other}`")),
-        }
-    };
-    (reporter, rest)
+/// The help of `command`, as text or as one JSON document.
+fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
+    CommandOutput::success(match reporter {
+        Reporter::Text => help::text(command),
+        Reporter::Json => format!("{}\n", help::json(command)),
+    })
 }
 
-/// A usage error of `command`, run from `cwd`: with its help as text, or as
-/// a JSON report.
-fn usage(
-    reporter: Reporter,
-    command: &str,
-    cwd: &Path,
-    message: &str,
-    help: &str,
-) -> CommandOutput {
+/// A usage error, run from `cwd`: what is wrong, and the command that shows
+/// the help to read; or the same as a JSON report.
+fn misused(misuse: &Misuse, cwd: &Path, reporter: Reporter) -> CommandOutput {
     match reporter {
         Reporter::Text => CommandOutput {
             exit_code: 2,
             stdout: String::new(),
-            stderr: format!("error: {message}\n\n{help}"),
+            stderr: format!(
+                "error: {}\n\nFor help, run:\n    {} --help\n",
+                misuse.message,
+                misuse.command.name()
+            ),
         },
         Reporter::Json => {
-            let mut report = Report::new(command, cwd);
+            let mut report = Report::new(&misuse.command.path.join(" "), cwd);
             report.summary = json!({ "status": "error" });
-            report.errors.push(report::usage_error(message));
+            report.errors.push(report::usage_error(&misuse.message));
             reported_json(2, &report)
         }
     }
+}
+
+/// Run the command `given` names, with its options, from `cwd`. A group
+/// named without a command below it shows its help.
+fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
+    let command = given.command;
+    if command.children().next().is_some() {
+        return helped(command, reporter);
+    }
+    let dir = given.value(&table::CWD);
+    let root = match dir {
+        Some(dir) if !cwd.join(dir).is_dir() => {
+            let message = format!(
+                "Can't use --cwd {}: it is not a directory.",
+                shell_word(dir)
+            );
+            return misused(&Misuse::new(command, message), cwd, reporter);
+        }
+        Some(dir) => cwd.join(dir),
+        None => cwd.to_path_buf(),
+    };
+    let config = PathBuf::from(given.value_or_default(&table::CONFIG).unwrap_or_default());
+    let profile = given.value(&table::PROFILE);
+    let options = suggested_options(dir, &config, profile);
+    let operation = match command.path {
+        ["init"] => return init(given, &root, &config, &options, reporter),
+        ["identity", "init"] => Operation::Init,
+        ["identity", "update"] => Operation::Update,
+        ["identity", "confirm"] => Operation::Confirm,
+        ["sync"] => Operation::Sync,
+        ["import"] => Operation::Import,
+        _ => Operation::Status,
+    };
+    let choices = if operation == Operation::Confirm {
+        match choices(given) {
+            Ok(choices) => choices,
+            Err(message) => return misused(&Misuse::new(command, message), &root, reporter),
+        }
+    } else {
+        Vec::new()
+    };
+    execute(
+        operation,
+        &root.join(&config),
+        profile,
+        &choices,
+        &options,
+        reporter,
+    )
 }
 
 /// `report` as the output of a command that ended with `exit_code`.
@@ -206,30 +199,30 @@ fn root_of(config: &Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-/// Run `intlify init` with `args`, the arguments after the command, from
-/// `cwd`.
-fn init(args: &[String], cwd: &Path, reporter: Reporter) -> CommandOutput {
-    let request = match parse_init(args) {
-        Ok(Some(request)) => request,
-        Ok(None) => return CommandOutput::success(init_help()),
-        Err(message) => return usage(reporter, "init", cwd, &message, &init_help()),
-    };
-    let config = request.config.clone();
-    let written = Request {
-        config: cwd.join(&request.config),
-        ..request
-    };
-    let outcome = scaffold::scaffold(&written);
+/// Run `intlify init` with the options `given`, in `root`. `config` is the
+/// configuration file as it is named, and `options` what each command it
+/// suggests is given.
+fn init(
+    given: &Given,
+    root: &Path,
+    config: &Path,
+    options: &[String],
+    reporter: Reporter,
+) -> CommandOutput {
+    let request = init_request(given, root.join(config));
+    let outcome = scaffold::scaffold(&request);
     if reporter == Reporter::Text {
         return match outcome {
-            Ok(report) => CommandOutput::success(initialized(&config, &report)),
+            Ok(report) => CommandOutput::success(initialized(config, &report, options)),
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         };
     }
-    let mut report = Report::new("init", &root_of(&written.config));
+    let mut report = Report::new("init", &root_of(&request.config));
     match outcome {
         Ok(done) => {
-            report.results.push(initialized_json(&config, &done));
+            report
+                .results
+                .push(initialized_json(config, &done, options));
             reported_json(0, &report)
         }
         Err(failure) => {
@@ -242,10 +235,28 @@ fn init(args: &[String], cwd: &Path, reporter: Reporter) -> CommandOutput {
     }
 }
 
+/// What the options `given` to `intlify init` ask it to write, with the
+/// configuration file at `config`.
+fn init_request(given: &Given, config: PathBuf) -> Request {
+    Request {
+        config,
+        project: given.value(&table::PROJECT).map(str::to_owned),
+        source_locale: given
+            .value_or_default(&table::SOURCE_LOCALE)
+            .unwrap_or_default()
+            .to_owned(),
+        target_locales: given.list(&table::TARGET_LOCALE),
+        agents: given.switch(&table::AGENTS),
+    }
+}
+
 /// What `intlify init` wrote, and what to do next, as a JSON result.
-fn initialized_json(config: &Path, done: &scaffold::Report) -> serde_json::Value {
+fn initialized_json(
+    config: &Path,
+    done: &scaffold::Report,
+    options: &[String],
+) -> serde_json::Value {
     let project = &done.config;
-    let options = suggested_options(config, None);
     let command = |words: &[&str]| -> Vec<String> {
         let mut command: Vec<String> = std::iter::once("intlify")
             .chain(words.iter().copied())
@@ -292,59 +303,10 @@ fn plugin_call(config: &Path) -> String {
     }
 }
 
-/// The request the arguments of `intlify init` make, or `None` for help.
-fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        return Ok(None);
-    }
-    let mut request = Request {
-        config: PathBuf::from(DEFAULT_CONFIG),
-        project: None,
-        source_locale: "en".to_owned(),
-        target_locales: Vec::new(),
-        agents: true,
-    };
-    let (mut config, mut project, mut source) = (None, None, None);
-    let mut iter = args.iter().peekable();
-    while let Some(arg) = iter.next() {
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
-            _ => (arg.as_str(), None),
-        };
-        match name {
-            "--no-agents" if inline.is_none() => request.agents = false,
-            "--config" | "--project" | "--source-locale" | "--target-locale" => {
-                let value = value_of(name, inline, &mut iter)?;
-                let slot = match name {
-                    "--config" => &mut config,
-                    "--project" => &mut project,
-                    "--source-locale" => &mut source,
-                    _ => {
-                        request.target_locales.push(value);
-                        continue;
-                    }
-                };
-                if slot.replace(value).is_some() {
-                    return Err(format!("{name} is given twice"));
-                }
-            }
-            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
-            other => return Err(format!("unexpected argument `{other}`")),
-        }
-    }
-    if let Some(config) = config {
-        request.config = PathBuf::from(config);
-    }
-    request.project = project;
-    if let Some(source) = source {
-        request.source_locale = source;
-    }
-    Ok(Some(request))
-}
-
 /// What `intlify init` wrote, and what to do next, for a configuration
-/// named `config` on the command line.
-fn initialized(config: &Path, report: &scaffold::Report) -> String {
+/// named `config` on the command line; each command it suggests is given
+/// `options`.
+fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> String {
     let project = &report.config;
     let mut out = format!(
         "Created {} with the profile `{}`:\n",
@@ -379,8 +341,7 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
             }
         );
     }
-    let options = suggested_options(config, None);
-    let command = |words: &str| intlify_line(words, &options);
+    let command = |words: &str| intlify_line(words, options);
     let plugin = plugin_call(config);
     let _ = write!(
         out,
@@ -392,10 +353,13 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
     out
 }
 
-/// The options a command the output suggests is given, so that it reads
-/// the same configuration and profile.
-fn suggested_options(config: &Path, profile: Option<&str>) -> Vec<String> {
+/// The options a command the output suggests is given, so that it runs in
+/// the same directory and reads the same configuration and profile.
+fn suggested_options(dir: Option<&str>, config: &Path, profile: Option<&str>) -> Vec<String> {
     let mut options = Vec::new();
+    if let Some(dir) = dir {
+        options.extend(option_words("--cwd", dir));
+    }
     if config != Path::new(DEFAULT_CONFIG) {
         options.extend(option_words("--config", &config.display().to_string()));
     }
@@ -415,180 +379,89 @@ enum Operation {
     Status,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Parsed {
-    /// Help, for the operation the line names if it names one.
-    Help(Option<Operation>),
-    Run {
-        operation: Operation,
-        config: PathBuf,
-        profile: Option<String>,
-        choices: Vec<Choice>,
-    },
-}
-
 /// One choice as the command line names it, before its parts are checked.
-struct Named<'a> {
-    flag: &'a str,
+struct Named {
+    /// `continue`, `allocate` or `restore`.
+    flag: &'static str,
     place: String,
     from: Option<String>,
     reason: Option<String>,
 }
 
-/// Parse the arguments after the command. A top-level command is its own
-/// operation; `identity` takes `init`, `update` or `confirm`. Each
-/// `--continue` or `--restore` of a confirmation is followed by its `--from`,
-/// and each choice, an `--allocate` included, by its `--reason` if any.
-fn parse(args: &[String], command: Option<Operation>) -> Result<Parsed, String> {
-    // Help wins over anything else on the line, an error included. It is
-    // the help of the `identity` operation the line names, if it names one.
-    if args.iter().any(|arg| arg == "-h" || arg == "--help") {
-        return Ok(Parsed::Help(named_operation(args)));
-    }
-    let mut operation = command;
-    let mut config = None;
-    let mut profile = None;
-    let mut named: Vec<Named<'_>> = Vec::new();
-    let mut iter = args.iter().peekable();
-    while let Some(arg) = iter.next() {
-        let (name, inline) = match arg.split_once('=') {
-            Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
-            _ => (arg.as_str(), None),
-        };
-        match name {
-            "--config" | "--profile" => {
-                let value = value_of(name, inline, &mut iter)?;
-                let slot = if name == "--config" {
-                    &mut config
-                } else {
-                    &mut profile
-                };
-                if slot.replace(value).is_some() {
-                    return Err(format!("{name} is given twice"));
-                }
+/// The choices of `identity confirm`, in the order `given` names them: each
+/// `--continue` or `--restore` takes the `--from` after it, and each choice
+/// the `--reason` after it, if any.
+fn choices(given: &Given) -> Result<Vec<Choice>, String> {
+    let mut named: Vec<Named> = Vec::new();
+    for (opt, value) in &given.options {
+        let last = named.last_mut();
+        match (opt.name, last) {
+            ("continue" | "allocate" | "restore", _) => named.push(Named {
+                flag: opt.name,
+                place: value.clone(),
+                from: None,
+                reason: None,
+            }),
+            ("from", None) => {
+                return Err(
+                    "Can't use --from without a --continue or --restore before it.".to_owned(),
+                )
             }
-            "--continue" | "--allocate" | "--restore" | "--from" | "--reason" => {
-                let value = value_of(name, inline, &mut iter)?;
-                match name {
-                    "--from" => {
-                        match named
-                            .last_mut()
-                            .filter(|choice| choice.flag != "--allocate" && choice.from.is_none())
-                        {
-                            Some(choice) => choice.from = Some(value),
-                            None => return Err(
-                                "--from belongs after a --continue <place> or a --restore <place>"
-                                    .to_owned(),
-                            ),
-                        }
-                    }
-                    "--reason" => match named.last_mut().filter(|choice| choice.reason.is_none()) {
-                        Some(choice) => choice.reason = Some(value),
-                        None => return Err(
-                            "--reason belongs after a --continue, --allocate or --restore <place>"
-                                .to_owned(),
-                        ),
-                    },
-                    flag => named.push(Named {
-                        flag,
-                        place: value,
-                        from: None,
-                        reason: None,
-                    }),
-                }
+            ("from", Some(choice)) if choice.flag == "allocate" => {
+                return Err(format!(
+                    "Can't use --from with --allocate {}.",
+                    shell_word(&choice.place)
+                ))
             }
-            "init" | "update" | "confirm" if operation.is_none() && command.is_none() => {
-                operation = Some(match name {
-                    "init" => Operation::Init,
-                    "update" => Operation::Update,
-                    _ => Operation::Confirm,
-                });
+            ("from", Some(choice)) if choice.from.is_some() => {
+                return Err(format!(
+                    "Can't use --from twice with --{} {}.",
+                    choice.flag,
+                    shell_word(&choice.place)
+                ))
             }
-            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
-            other => return Err(format!("unexpected argument `{other}`")),
-        }
-    }
-    let first = named.first().map(|choice| choice.flag);
-    let mut choices = Vec::with_capacity(named.len());
-    for choice in named {
-        let kind = match (choice.flag, choice.from) {
-            ("--allocate", _) => ChoiceKind::Allocate,
-            (flag, None) => return Err(format!("{flag} {} needs a --from <ID>", choice.place)),
-            ("--continue", Some(from)) => ChoiceKind::Continue(from),
-            (_, Some(from)) => ChoiceKind::Restore(from),
-        };
-        choices.push(Choice {
-            place: choice.place,
-            kind,
-            reason: choice.reason,
-        });
-    }
-    match (operation, first) {
-        (Some(Operation::Confirm), None) => {
-            Err("confirm needs a --continue, --allocate or --restore <place>".to_owned())
-        }
-        (Some(Operation::Confirm), Some(_)) | (_, None) => Ok(()),
-        (_, Some(flag)) => Err(format!("{flag} is only for `identity confirm`")),
-    }?;
-    match operation {
-        None => Ok(Parsed::Help(None)),
-        Some(operation) => Ok(Parsed::Run {
-            operation,
-            config: PathBuf::from(config.unwrap_or_else(|| DEFAULT_CONFIG.to_owned())),
-            profile,
-            choices,
-        }),
-    }
-}
-
-/// The options that take a value, as `--name value` or `--name=value`.
-const VALUED: [&str; 10] = [
-    "--config",
-    "--profile",
-    "--project",
-    "--source-locale",
-    "--target-locale",
-    "--continue",
-    "--allocate",
-    "--restore",
-    "--from",
-    "--reason",
-];
-
-/// The value of the option `name`: what follows its `=`, or else the next
-/// argument unless that is an option too, so that a missing value is not
-/// taken from the option after it. A value that starts with `-` is written
-/// after `=`.
-fn value_of(
-    name: &str,
-    inline: Option<String>,
-    iter: &mut Peekable<slice::Iter<'_, String>>,
-) -> Result<String, String> {
-    let value = inline
-        .or_else(|| iter.next_if(|next| !next.starts_with('-')).cloned())
-        .unwrap_or_default();
-    if value.is_empty() {
-        return Err(format!("{name} needs a value"));
-    }
-    Ok(value)
-}
-
-/// The `identity` operation `args` name, if they name one. The value of an
-/// option is not an operation, though it may be spelled like one.
-fn named_operation(args: &[String]) -> Option<Operation> {
-    let mut iter = args.iter().peekable();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "init" => return Some(Operation::Init),
-            "update" => return Some(Operation::Update),
-            "confirm" => return Some(Operation::Confirm),
-            option if VALUED.contains(&option) => {
-                iter.next_if(|next| !next.starts_with('-'));
+            ("from", Some(choice)) => choice.from = Some(value.clone()),
+            ("reason", None) => {
+                return Err("Can't use --reason without a choice before it.".to_owned())
             }
+            ("reason", Some(choice)) if choice.reason.is_some() => {
+                return Err(format!(
+                    "Can't use --reason twice with --{} {}.",
+                    choice.flag,
+                    shell_word(&choice.place)
+                ))
+            }
+            ("reason", Some(choice)) => choice.reason = Some(value.clone()),
             _ => {}
         }
     }
-    None
+    if named.is_empty() {
+        return Err(
+            "Can't confirm without a choice: give a --continue, --allocate or --restore."
+                .to_owned(),
+        );
+    }
+    named
+        .into_iter()
+        .map(|choice| {
+            let kind = match (choice.flag, choice.from) {
+                ("allocate", _) => ChoiceKind::Allocate,
+                (flag, None) => {
+                    return Err(format!(
+                        "Can't use --{flag} {} without a --from.",
+                        shell_word(&choice.place)
+                    ))
+                }
+                ("continue", Some(from)) => ChoiceKind::Continue(from),
+                (_, Some(from)) => ChoiceKind::Restore(from),
+            };
+            Ok(Choice {
+                place: choice.place,
+                kind,
+                reason: choice.reason,
+            })
+        })
+        .collect()
 }
 
 fn execute(
@@ -1026,169 +899,30 @@ fn warned(warnings: &[Warning]) -> String {
     out
 }
 
-fn init_help() -> String {
-    concat!(
-        "Usage: intlify init [options]\n",
-        "\n",
-        "Create the configuration file and an empty identity registry, and add a section for\n",
-        "coding agents to AGENTS.md, without asking anything (experimental). Nothing is\n",
-        "written over an existing configuration file or registry.\n",
-        "\n",
-        "Options:\n",
-        "      --source-locale <locale>\n",
-        "                             The locale UI text is written in (default: en).\n",
-        "      --target-locale <locale>\n",
-        "                             A locale to translate UI text into; repeat it for each.\n",
-        "      --project <id>         The project's ID (default: the package.json name, else\n",
-        "                             the directory's name).\n",
-        "      --config <path>        The configuration file to create (default:\n",
-        "                             intlify.config.json).\n",
-        "      --no-agents            Leave AGENTS.md alone.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn identity_init_help() -> String {
-    concat!(
-        "Usage: intlify identity init [options]\n",
-        "\n",
-        "Create an empty identity registry in .intlify/registry (experimental). `intlify init`\n",
-        "does this too, after it writes the configuration file.\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn identity_update_help() -> String {
-    concat!(
-        "Usage: intlify identity update [options]\n",
-        "\n",
-        "Read the sources under src and give each new message an ID in .intlify/registry\n",
-        "(experimental). Run it after editing UI text. It stops on blocking diagnostics, and\n",
-        "where an edit may have moved a message it prints the `intlify identity confirm`\n",
-        "commands to choose with. Warnings go to standard error.\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn identity_confirm_help() -> String {
-    concat!(
-        "Usage: intlify identity confirm <choice>... [options]\n",
-        "\n",
-        "Choose IDs for the declarations `intlify identity update` stopped at, and update in\n",
-        "the same run (experimental). A place is path:line:column, as the update printed it.\n",
-        "\n",
-        "Choices:\n",
-        "      --continue <place> --from <ID>\n",
-        "                             Keep the ID through the edit to the declaration there.\n",
-        "      --allocate <place>     Give the declaration there a new ID.\n",
-        "      --restore <place> --from <ID>\n",
-        "                             Give a retired ID back to the declaration there.\n",
-        "      --reason <text>        Why, kept in the registry, after its choice.\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn identity_help() -> String {
-    concat!(
-        "Usage: intlify identity <command> [options]\n",
-        "\n",
-        "Keep the project's identity registry in .intlify/registry (experimental).\n",
-        "\n",
-        "Commands:\n",
-        "  init                        Create an empty identity registry.\n",
-        "  update                      Update the registry from the current sources.\n",
-        "  confirm                     Choose IDs for declarations, as your choice, and update.\n",
-        "\n",
-        "Options:\n",
-        "      --continue <place>     For confirm: keep an ID through the edit to the declaration\n",
-        "                             at path:line:column.\n",
-        "      --allocate <place>     For confirm: give the declaration there a new ID.\n",
-        "      --restore <place>      For confirm: give a retired ID back to the declaration there.\n",
-        "      --from <ID>            For confirm: the ID kept or given back, after its --continue\n",
-        "                             or --restore.\n",
-        "      --reason <text>        For confirm: why, kept in the registry, after its choice.\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn status_help() -> String {
-    concat!(
-        "Usage: intlify status [options]\n",
-        "\n",
-        "Show each message the sources declare, where it is, its ID, and the state of its\n",
-        "translation into each requested locale: source, translated, missing, stale (only an\n",
-        "earlier revision is translated), or invalid. Nothing is written (experimental).\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn sync_help() -> String {
-    concat!(
-        "Usage: intlify sync [options]\n",
-        "\n",
-        "Write the untranslated messages to .intlify/work-set.json (experimental).\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
-fn import_help() -> String {
-    concat!(
-        "Usage: intlify import [options]\n",
-        "\n",
-        "Validate the filled .intlify/work-set.json into .intlify/store (experimental).\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
-        "      --profile <id>         Use this profile when the file declares several.\n",
-        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
-        "  -h, --help                 Show help.\n"
-    )
-    .to_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::place::Place;
 
-    fn parse_identity(args: &[String]) -> Result<Parsed, String> {
-        parse(args, None)
+    /// What `line` asks of `intlify identity confirm`: its choices, or the
+    /// usage error it makes.
+    fn confirmed(line: &str) -> Result<Vec<Choice>, String> {
+        match args::read(&args(&format!("identity confirm {line}"))) {
+            Some(Ok(Asked::Run(given))) => choices(&given),
+            Some(Err(misuse)) => Err(misuse.message),
+            other => panic!("{line}: {other:?}"),
+        }
+    }
+
+    /// The usage error `line` makes.
+    fn misuse(line: &str) -> String {
+        match args::read(&args(line)) {
+            Some(Err(misuse)) => misuse.message,
+            Some(Ok(Asked::Run(given))) if given.command.path == ["identity", "confirm"] => {
+                choices(&given).unwrap_err()
+            }
+            other => panic!("{line}: {other:?}"),
+        }
     }
 
     fn args(text: &str) -> Vec<String> {
@@ -1264,108 +998,81 @@ mod tests {
     }
 
     #[test]
-    fn options_are_read_in_both_spellings() {
-        assert_eq!(
-            parse_identity(&args(
-                "update --config conf/intlify.config.json --profile web-app"
-            )),
-            Ok(Parsed::Run {
-                operation: Operation::Update,
-                config: PathBuf::from("conf/intlify.config.json"),
-                profile: Some("web-app".to_owned()),
-                choices: vec![],
-            })
-        );
-        assert_eq!(
-            parse_identity(&args("--profile=web-app init")),
-            Ok(Parsed::Run {
-                operation: Operation::Init,
-                config: PathBuf::from(DEFAULT_CONFIG),
-                profile: Some("web-app".to_owned()),
-                choices: vec![],
-            })
-        );
-        assert_eq!(parse_identity(&args("")), Ok(Parsed::Help(None)));
-        assert_eq!(
-            parse_identity(&args("update --help")),
-            Ok(Parsed::Help(Some(Operation::Update)))
-        );
-        assert_eq!(
-            parse_identity(&args("update --force -h")),
-            Ok(Parsed::Help(Some(Operation::Update)))
-        );
-    }
-
-    #[test]
     fn a_usage_error_names_what_is_wrong() {
         for (line, message) in [
-            ("update --config", "--config needs a value"),
-            ("update --config=", "--config needs a value"),
-            ("update --profile a --profile b", "--profile is given twice"),
-            ("update --force", "unknown option --force"),
-            ("update init", "unexpected argument `init`"),
-            ("sync", "unexpected argument `sync`"),
+            ("identity update --config", "Can't use --config without a value."),
+            ("identity update --config=", "Can't use --config without a value."),
+            ("identity update --profile a --profile b", "Can't use --profile twice."),
+            ("identity update --force", "Unknown option --force for intlify identity update."),
+            ("identity update init", "Unexpected argument init for intlify identity update."),
+            ("identity sync", "Unknown command sync for intlify identity."),
             (
-                "confirm",
-                "confirm needs a --continue, --allocate or --restore <place>",
+                "identity confirm",
+                "Can't confirm without a choice: give a --continue, --allocate or --restore.",
             ),
             (
-                "confirm --from 0a1b",
-                "--from belongs after a --continue <place> or a --restore <place>",
+                "identity confirm --from 0a1b",
+                "Can't use --from without a --continue or --restore before it.",
             ),
             (
-                "confirm --reason why",
-                "--reason belongs after a --continue, --allocate or --restore <place>",
+                "identity confirm --reason why",
+                "Can't use --reason without a choice before it.",
             ),
             (
-                "confirm --continue src/a.ts:1:2",
-                "--continue src/a.ts:1:2 needs a --from <ID>",
+                "identity confirm --continue src/a.ts:1:2",
+                "Can't use --continue src/a.ts:1:2 without a --from.",
             ),
             (
-                "confirm --restore src/a.ts:1:2",
-                "--restore src/a.ts:1:2 needs a --from <ID>",
+                "identity confirm --restore src/a.ts:1:2",
+                "Can't use --restore src/a.ts:1:2 without a --from.",
             ),
             (
-                "confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
-                "--from belongs after a --continue <place> or a --restore <place>",
+                "identity confirm --continue src/a.ts:1:2 --from 0a1b --from 2c3d",
+                "Can't use --from twice with --continue src/a.ts:1:2.",
             ),
             (
-                "confirm --allocate src/a.ts:1:2 --from 0a1b",
-                "--from belongs after a --continue <place> or a --restore <place>",
+                "identity confirm --allocate src/a.ts:1:2 --from 0a1b",
+                "Can't use --from with --allocate src/a.ts:1:2.",
             ),
             (
-                "confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
-                "--reason belongs after a --continue, --allocate or --restore <place>",
+                "identity confirm --continue src/a.ts:1:2 --from 0a1b --reason a --reason b",
+                "Can't use --reason twice with --continue src/a.ts:1:2.",
             ),
-            ("confirm --allocate", "--allocate needs a value"),
-            ("confirm --restore=", "--restore needs a value"),
-            ("confirm --continue", "--continue needs a value"),
+            ("identity confirm --allocate", "Can't use --allocate without a value."),
+            ("identity confirm --restore=", "Can't use --restore without a value."),
+            ("identity confirm --continue", "Can't use --continue without a value."),
             (
-                "confirm --continue= --from 0a1b",
-                "--continue needs a value",
-            ),
-            (
-                "update --continue src/a.ts:1:2 --from 0a1b",
-                "--continue is only for `identity confirm`",
+                "identity confirm --continue= --from 0a1b",
+                "Can't use --continue without a value.",
             ),
             (
-                "update --allocate src/a.ts:1:2",
-                "--allocate is only for `identity confirm`",
+                "identity update --continue src/a.ts:1:2 --from 0a1b",
+                "Unknown option --continue for intlify identity update. It is an option of intlify identity confirm.",
             ),
             (
-                "--continue src/a.ts:1:2 --from 0a1b",
-                "--continue is only for `identity confirm`",
+                "identity update --allocate src/a.ts:1:2",
+                "Unknown option --allocate for intlify identity update. It is an option of intlify identity confirm.",
+            ),
+            (
+                "identity --continue src/a.ts:1:2 --from 0a1b",
+                "Unknown option --continue for intlify identity. It is an option of intlify identity confirm.",
             ),
         ] {
-            assert_eq!(
-                parse_identity(&args(line)),
-                Err(message.to_owned()),
-                "{line}"
-            );
+            assert_eq!(misuse(line), message, "{line}");
         }
         let output = run(&args("identity update --force"), Path::new(".")).unwrap();
         assert_eq!(output.exit_code, 2);
-        assert!(output.stderr.starts_with("error: unknown option --force\n"));
+        assert_eq!(output.stdout, "");
+        assert_eq!(
+            output.stderr,
+            "error: Unknown option --force for intlify identity update.\n\nFor help, run:\n    intlify identity update --help\n"
+        );
+        // A choice the confirmation cannot read is a usage error too.
+        let output = run(&args("identity confirm --from 0a1b"), Path::new(".")).unwrap();
+        assert_eq!(
+            output.stderr,
+            "error: Can't use --from without a --continue or --restore before it.\n\nFor help, run:\n    intlify identity confirm --help\n"
+        );
     }
 
     #[test]
@@ -1376,49 +1083,44 @@ mod tests {
             reason: reason.map(str::to_owned),
         };
         assert_eq!(
-            parse_identity(&args(
-                "confirm --continue src/a.ts:1:2 --from 0a1b --reason=moved --continue=src/b.ts:3:4 --from=2c3d"
-            )),
-            Ok(Parsed::Run {
-                operation: Operation::Confirm,
-                config: PathBuf::from(DEFAULT_CONFIG),
-                profile: None,
-                choices: vec![
-                    choice("src/a.ts:1:2", "0a1b", Some("moved")),
-                    choice("src/b.ts:3:4", "2c3d", None),
-                ],
-            })
+            confirmed(
+                "--continue src/a.ts:1:2 --from 0a1b --reason=moved --continue=src/b.ts:3:4 --from=2c3d"
+            ),
+            Ok(vec![
+                choice("src/a.ts:1:2", "0a1b", Some("moved")),
+                choice("src/b.ts:3:4", "2c3d", None),
+            ])
+        );
+        // A reason may come before the --from of its choice.
+        assert_eq!(
+            confirmed("--continue src/a.ts:1:2 --reason moved --from 0a1b"),
+            Ok(vec![choice("src/a.ts:1:2", "0a1b", Some("moved"))])
         );
     }
 
     #[test]
     fn a_confirmation_reads_allocations_and_restores_with_their_reasons() {
         assert_eq!(
-            parse_identity(&args(
-                "confirm --allocate src/a.ts:1:2 --reason new --restore=src/b.ts:3:4 --from 0a1b --allocate=src/c.ts:5:6"
-            )),
-            Ok(Parsed::Run {
-                operation: Operation::Confirm,
-                config: PathBuf::from(DEFAULT_CONFIG),
-                profile: None,
-                choices: vec![
-                    Choice {
-                        place: "src/a.ts:1:2".to_owned(),
-                        kind: ChoiceKind::Allocate,
-                        reason: Some("new".to_owned()),
-                    },
-                    Choice {
-                        place: "src/b.ts:3:4".to_owned(),
-                        kind: ChoiceKind::Restore("0a1b".to_owned()),
-                        reason: None,
-                    },
-                    Choice {
-                        place: "src/c.ts:5:6".to_owned(),
-                        kind: ChoiceKind::Allocate,
-                        reason: None,
-                    },
-                ],
-            })
+            confirmed(
+                "--allocate src/a.ts:1:2 --reason new --restore=src/b.ts:3:4 --from 0a1b --allocate=src/c.ts:5:6"
+            ),
+            Ok(vec![
+                Choice {
+                    place: "src/a.ts:1:2".to_owned(),
+                    kind: ChoiceKind::Allocate,
+                    reason: Some("new".to_owned()),
+                },
+                Choice {
+                    place: "src/b.ts:3:4".to_owned(),
+                    kind: ChoiceKind::Restore("0a1b".to_owned()),
+                    reason: None,
+                },
+                Choice {
+                    place: "src/c.ts:5:6".to_owned(),
+                    kind: ChoiceKind::Allocate,
+                    reason: None,
+                },
+            ])
         );
     }
 
@@ -1461,26 +1163,28 @@ mod tests {
                 kind: ChoiceKind::Allocate,
                 reason: Some(reason.to_owned()),
             };
-            let mut line = vec!["confirm".to_owned()];
+            let mut line = args("identity confirm");
             line.extend(choice.options());
-            assert_eq!(
-                parse_identity(&line),
-                Ok(Parsed::Run {
-                    operation: Operation::Confirm,
-                    config: PathBuf::from(DEFAULT_CONFIG),
-                    profile: None,
-                    choices: vec![choice],
-                }),
-                "{reason}"
-            );
+            match args::read(&line) {
+                Some(Ok(Asked::Run(given))) => {
+                    assert_eq!(choices(&given), Ok(vec![choice]), "{reason}");
+                }
+                other => panic!("{reason}: {other:?}"),
+            }
         }
     }
 
     #[test]
     fn a_suggested_command_reads_the_same_configuration_and_profile() {
         assert_eq!(
-            suggested_options(Path::new("conf/intlify.config.json"), Some("web-app")),
+            suggested_options(
+                Some("apps/web"),
+                Path::new("conf/intlify.config.json"),
+                Some("web-app")
+            ),
             [
+                "--cwd",
+                "apps/web",
                 "--config",
                 "conf/intlify.config.json",
                 "--profile",
@@ -1491,7 +1195,7 @@ mod tests {
 
     #[test]
     fn the_default_configuration_is_not_named_again() {
-        assert!(suggested_options(Path::new(DEFAULT_CONFIG), None).is_empty());
+        assert!(suggested_options(None, Path::new(DEFAULT_CONFIG), None).is_empty());
     }
 
     #[test]
@@ -1540,10 +1244,21 @@ mod tests {
         }
     }
 
+    /// What `line`, the arguments after `intlify init`, ask it to write.
+    fn init_request_of(line: &str) -> Request {
+        match args::read(&args(&format!("init {line}"))) {
+            Some(Ok(Asked::Run(given))) => {
+                let config = given.value_or_default(&table::CONFIG).unwrap();
+                init_request(&given, PathBuf::from(config))
+            }
+            other => panic!("{line}: {other:?}"),
+        }
+    }
+
     #[test]
     fn init_reads_its_options_in_both_spellings() {
         assert_eq!(
-            parse_init(&args("")).unwrap().unwrap(),
+            init_request_of(""),
             Request {
                 config: PathBuf::from(DEFAULT_CONFIG),
                 project: None,
@@ -1553,34 +1268,42 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_init(&args(
-                "--source-locale ja --target-locale en --target-locale=fr --project=storefront --config conf/intlify.json --no-agents"
-            ))
-            .unwrap()
-            .unwrap(),
+            init_request_of(
+                "--source-locale ja --target-locale en --target-locale=fr,de --project=storefront --config conf/intlify.json --no-agents"
+            ),
             Request {
                 config: PathBuf::from("conf/intlify.json"),
                 project: Some("storefront".to_owned()),
                 source_locale: "ja".to_owned(),
-                target_locales: vec!["en".to_owned(), "fr".to_owned()],
+                target_locales: vec!["en".to_owned(), "fr".to_owned(), "de".to_owned()],
                 agents: false,
             }
         );
-        assert_eq!(parse_init(&args("--target-locale ja --help")), Ok(None));
+        assert!(init_request_of("--agents=true").agents);
+        assert!(!init_request_of("--agents=false").agents);
         for (line, message) in [
-            ("--target-locale", "--target-locale needs a value"),
-            ("--project=", "--project needs a value"),
             (
-                "--source-locale en --source-locale ja",
-                "--source-locale is given twice",
+                "init --target-locale",
+                "Can't use --target-locale without a value.",
             ),
-            ("--no-agents=yes", "unknown option --no-agents"),
-            ("--force", "unknown option --force"),
-            // The one profile is `app`; it is renamed in the file.
-            ("--profile web", "unknown option --profile"),
-            ("now", "unexpected argument `now`"),
+            ("init --project=", "Can't use --project without a value."),
+            (
+                "init --source-locale en --source-locale ja",
+                "Can't use --source-locale twice.",
+            ),
+            (
+                "init --no-agents=yes",
+                "Can't use --no-agents=yes. --no-agents takes no value.",
+            ),
+            ("init --force", "Unknown option --force for intlify init."),
+            // The one profile it writes is renamed in the file.
+            (
+                "init --profile web",
+                "Unknown option --profile for intlify init.",
+            ),
+            ("init now", "Unexpected argument now for intlify init."),
         ] {
-            assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
+            assert_eq!(misuse(line), message, "{line}");
         }
     }
 
@@ -1682,18 +1405,25 @@ mod tests {
                     config,
                     agents: Some(change),
                 },
+                &[],
             );
             assert!(text.contains(line), "{text}");
         }
     }
 
     #[test]
-    fn a_usage_error_of_init_shows_its_help() {
+    fn a_usage_error_points_to_the_help_of_its_command() {
         let output = run(&args("init --force"), Path::new(".")).unwrap();
         assert_eq!(output.exit_code, 2);
-        assert!(output
-            .stderr
-            .starts_with("error: unknown option --force\n\nUsage: intlify init"));
+        assert_eq!(
+            output.stderr,
+            "error: Unknown option --force for intlify init.\n\nFor help, run:\n    intlify init --help\n"
+        );
+        let output = run(&args("identity uptade"), Path::new(".")).unwrap();
+        assert_eq!(
+            output.stderr,
+            "error: Unknown command uptade for intlify identity. Did you mean update?\n\nFor help, run:\n    intlify identity --help\n"
+        );
     }
 
     /// The one JSON document `output` holds on standard output.
@@ -1704,76 +1434,60 @@ mod tests {
     }
 
     #[test]
-    fn the_reporter_is_read_before_or_after_the_command() {
-        assert_eq!(
-            reporter_of(&args("--reporter json sync")),
-            (Ok(Reporter::Json), args("sync"))
-        );
-        assert_eq!(
-            reporter_of(&args("sync --reporter=json --profile web")),
-            (Ok(Reporter::Json), args("sync --profile web"))
-        );
-        assert_eq!(
-            reporter_of(&args("sync")),
-            (Ok(Reporter::Text), args("sync"))
-        );
-        assert_eq!(
-            reporter_of(&args("sync --reporter text")).0,
-            Ok(Reporter::Text)
-        );
-        // The value of another option is never read as an option, and an
-        // option is never read as the value of another.
-        let line = "identity confirm --allocate src/a.ts:1:1 --reason=--reporter";
-        assert_eq!(reporter_of(&args(line)), (Ok(Reporter::Text), args(line)));
-        assert_eq!(
-            reporter_of(&args("sync --profile --reporter json")),
-            (Ok(Reporter::Json), args("sync --profile"))
-        );
-        for (line, message) in [
-            ("sync --reporter", "--reporter needs a value"),
-            ("sync --reporter --profile web", "--reporter needs a value"),
-            (
-                "--reporter json sync --reporter json",
-                "--reporter is given twice",
-            ),
-            (
-                "sync --reporter xml",
-                "--reporter takes text or json, not `xml`",
-            ),
-        ] {
-            assert_eq!(
-                reporter_of(&args(line)).0,
-                Err(message.to_owned()),
-                "{line}"
-            );
+    fn json_is_asked_for_before_or_after_the_command() {
+        let dir = tempfile::tempdir().unwrap();
+        for line in ["--json identity init", "identity init --json=true"] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(json_of(&output)["command"], "identity init", "{line}");
         }
+        for line in [
+            "identity init",
+            "identity init --json --no-json",
+            "identity init --json=false",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert!(output.stderr.starts_with("error: "), "{line}");
+            assert_eq!(output.stdout, "", "{line}");
+        }
+        // The command line's other commands report with --reporter; these
+        // name --json instead.
+        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 2);
+        assert!(output.stderr.starts_with(
+            "error: Unknown option --reporter for intlify sync. Did you mean --json?\n"
+        ));
+        // A reason that reads like the switch is still a reason.
+        let line = "identity confirm --allocate src/a.ts:1:1 --reason=--json";
+        assert!(!args::wants_json(&args(line)));
     }
 
     #[test]
-    fn a_usage_error_is_reported_by_the_reporter_unless_the_reporter_is_wrong() {
+    fn a_usage_error_is_reported_as_json_when_json_is_asked_for() {
         let dir = tempfile::tempdir().unwrap();
-        let output = run(&args("--reporter json sync --force"), dir.path()).unwrap();
+        let output = run(&args("--json sync --force"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
         let report = json_of(&output);
         assert_eq!(report["command"], "sync");
         assert_eq!(report["summary"], json!({ "status": "error" }));
         assert_eq!(
             report["errors"],
-            json!([{ "kind": "usage", "code": "invalid_arguments", "message": "unknown option --force" }])
+            json!([{ "kind": "usage", "code": "invalid_arguments", "message": "Unknown option --force for intlify sync." }])
         );
-        let output = run(&args("init --force --reporter json"), dir.path()).unwrap();
+        let output = run(&args("identity confirm --from 0a1b --json"), dir.path()).unwrap();
         assert_eq!(
             (output.exit_code, json_of(&output)["command"].clone()),
-            (2, json!("init"))
+            (2, json!("identity confirm"))
         );
-        let output = run(&args("sync --reporter xml"), dir.path()).unwrap();
+        let output = run(&args("sync --json=yes"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
         assert!(output
             .stderr
-            .starts_with("error: --reporter takes text or json, not `xml`\n\nUsage: intlify sync"));
-        // Help stays text.
-        let output = run(&args("--reporter json identity update --help"), dir.path()).unwrap();
-        assert!(output.stdout.starts_with("Usage: intlify identity update"));
+            .starts_with("error: Can't use --json=yes. Use --json or --no-json.\n"));
+        // Help is JSON too.
+        let output = run(&args("--json identity update --help"), dir.path()).unwrap();
+        let help = json_of(&output);
+        assert_eq!(help["path"], "intlify identity update");
+        assert_eq!(help["options"], json!([]));
     }
 
     #[test]
@@ -1790,7 +1504,7 @@ mod tests {
         unit("'Team inbox'");
         let json = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
 
-        let init = json("init --project mail --target-locale ja --no-agents --reporter json");
+        let init = json("init --project mail --target-locale ja --no-agents --json");
         let root = std::path::absolute(dir.path())
             .unwrap()
             .display()
@@ -1814,18 +1528,18 @@ mod tests {
                 ["intlify", "import"]
             ])
         );
-        let again = run(&args("init --reporter json"), dir.path()).unwrap();
+        let again = run(&args("init --json"), dir.path()).unwrap();
         assert_eq!(again.exit_code, 1);
         let again = json_of(&again);
         assert_eq!(again["summary"], json!({ "status": "error" }));
         assert_eq!(again["errors"][0]["code"], "config_exists");
 
-        let early = run(&args("sync --reporter json"), dir.path()).unwrap();
+        let early = run(&args("sync --json"), dir.path()).unwrap();
         assert_eq!(
             json_of(&early)["errors"][0]["code"],
             "identity_update_required"
         );
-        let update = json("--reporter json identity update");
+        let update = json("--json identity update");
         assert_eq!(update["command"], "identity update");
         assert_eq!(
             update["summary"],
@@ -1834,15 +1548,15 @@ mod tests {
         assert_eq!(update["results"][0]["change"], "allocated");
         assert_eq!(update["results"][0]["place"]["path"], "src/app.ts");
         assert_eq!(
-            json("identity update --reporter json")["summary"],
+            json("identity update --json")["summary"],
             json!({ "status": "unchanged" })
         );
 
         assert_eq!(
-            json("sync --reporter json")["summary"],
+            json("sync --json")["summary"],
             json!({ "status": "ok", "items": 1, "kept": 0, "dropped": 0, "workSet": ".intlify/work-set.json" })
         );
-        let import = run(&args("import --reporter json"), dir.path()).unwrap();
+        let import = run(&args("import --json"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 1);
         let import = json_of(&import);
         assert_eq!(import["errors"][0]["kind"], "import");
@@ -1861,7 +1575,7 @@ mod tests {
         stray["items"][0]["intentId"] = json!("0".repeat(32));
         stray["items"][0]["candidate"] = json!("受信トレイ");
         std::fs::write(&path, stray.to_string()).unwrap();
-        let refused = json_of(&run(&args("import --reporter json"), dir.path()).unwrap());
+        let refused = json_of(&run(&args("import --json"), dir.path()).unwrap());
         let problems: Vec<serde_json::Value> = refused["errors"][0]["details"]["problems"]
             .as_array()
             .unwrap()
@@ -1873,17 +1587,17 @@ mod tests {
         work["items"][0]["candidate"] = json!("受信トレイ");
         std::fs::write(&path, work.to_string()).unwrap();
         assert_eq!(
-            json("import --reporter json")["summary"],
+            json("import --json")["summary"],
             json!({ "status": "ok", "imported": 1 })
         );
         assert_eq!(
-            json("sync --reporter json")["summary"],
+            json("sync --json")["summary"],
             json!({ "status": "ok", "items": 0, "kept": 0, "dropped": 0, "workSet": null })
         );
-        let missing = run(&args("import --reporter json"), dir.path()).unwrap();
+        let missing = run(&args("import --json"), dir.path()).unwrap();
         assert_eq!(json_of(&missing)["errors"][0]["code"], "io_failed");
         std::fs::write(&path, "{").unwrap();
-        let unreadable = run(&args("import --reporter json"), dir.path()).unwrap();
+        let unreadable = run(&args("import --json"), dir.path()).unwrap();
         assert_eq!(
             json_of(&unreadable)["errors"][0]["code"],
             "work_set_unreadable"
@@ -1892,13 +1606,13 @@ mod tests {
 
         // A warning is a diagnostic of its own severity.
         unit("'Team inbox'\n  heading.title = name");
-        let warned = json("identity update --reporter json");
+        let warned = json("identity update --json");
         assert_eq!(warned["summary"]["status"], "updated");
         assert_eq!(warned["diagnostics"][0]["severity"], "warning");
         assert_eq!(warned["diagnostics"][0]["code"], "attribute-value-dynamic");
 
         unit("'Hello, ' + name");
-        let blocked = run(&args("identity update --reporter json"), dir.path()).unwrap();
+        let blocked = run(&args("identity update --json"), dir.path()).unwrap();
         assert_eq!(blocked.exit_code, 1);
         let blocked = json_of(&blocked);
         assert_eq!(blocked["errors"][0]["code"], "blocking_diagnostics");
@@ -1915,7 +1629,7 @@ mod tests {
     fn a_configuration_problem_is_reported_in_json_with_its_problems() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(DEFAULT_CONFIG), "{}").unwrap();
-        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        let output = run(&args("sync --json"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 1);
         let report = json_of(&output);
         assert_eq!(report["summary"], json!({ "status": "error" }));
@@ -1926,14 +1640,14 @@ mod tests {
                 .map(Vec::len),
             Some(2)
         );
-        let output = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        let output = run(&args("identity init --json"), dir.path()).unwrap();
         assert_eq!(json_of(&output)["command"], "identity init");
     }
 
     #[test]
     fn init_names_what_it_did_to_the_agents_file_in_json() {
         let dir = tempfile::tempdir().unwrap();
-        let output = run(&args("init --project mail --reporter json"), dir.path()).unwrap();
+        let output = run(&args("init --project mail --json"), dir.path()).unwrap();
         assert_eq!(json_of(&output)["results"][0]["agents"], "created");
         let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
         for (change, name) in [
@@ -1947,6 +1661,7 @@ mod tests {
                     config: config.clone(),
                     agents: Some(change),
                 },
+                &[],
             );
             assert_eq!(result["agents"], name);
         }
@@ -1960,15 +1675,15 @@ mod tests {
             r#"{ "schemaVersion": "0", "profiles": { "app": { "projectId": "mail", "selectionScope": "mail.web", "requestedLocales": ["en"], "defaultRequestedLocale": "en", "defaultSourceLocale": "en" } } }"#,
         )
         .unwrap();
-        let before = run(&args("sync --reporter json"), dir.path()).unwrap();
+        let before = run(&args("sync --json"), dir.path()).unwrap();
         assert_eq!(json_of(&before)["errors"][0]["code"], "registry_absent");
-        let made = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        let made = run(&args("identity init --json"), dir.path()).unwrap();
         assert_eq!(made.exit_code, 0);
         assert_eq!(
             json_of(&made)["summary"],
             json!({ "status": "ok", "registry": ".intlify/registry" })
         );
-        let again = run(&args("identity init --reporter json"), dir.path()).unwrap();
+        let again = run(&args("identity init --json"), dir.path()).unwrap();
         assert_eq!(again.exit_code, 1);
         assert_eq!(json_of(&again)["errors"][0]["code"], "registry_exists");
     }
@@ -2074,7 +1789,7 @@ mod tests {
         let store = dir.path().join(".intlify/store/ja.json");
         let text = std::fs::read_to_string(&store).unwrap();
         std::fs::write(&store, text.replace("受信トレイ", "{$missing}")).unwrap();
-        let invalid = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        let invalid = json_of(&run(&args("status --json"), dir.path()).unwrap());
         assert_eq!(
             invalid["results"][0]["locales"],
             json!({ "en": "source", "ja": "invalid" })
@@ -2098,7 +1813,7 @@ mod tests {
             "{}",
             text.stdout
         );
-        let stale = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        let stale = json_of(&run(&args("status --json"), dir.path()).unwrap());
         assert_eq!(stale["command"], "status");
         assert_eq!(
             stale["summary"],
@@ -2122,7 +1837,7 @@ mod tests {
             "{}",
             warned.stderr
         );
-        let warned = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        let warned = json_of(&run(&args("status --json"), dir.path()).unwrap());
         assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
     }
 
@@ -2194,7 +1909,7 @@ mod tests {
         // for its earlier text is dropped, and the sync says so.
         unit("'Save draft'");
         quiet("identity update");
-        let changed = json_of(&run(&args("sync --reporter json"), dir.path()).unwrap());
+        let changed = json_of(&run(&args("sync --json"), dir.path()).unwrap());
         assert_eq!(
             (
                 changed["summary"]["items"].clone(),
@@ -2248,7 +1963,7 @@ mod tests {
         if std::fs::read(&path).is_ok() {
             return;
         }
-        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        let output = run(&args("sync --json"), dir.path()).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(output.exit_code, 1);
         assert_eq!(json_of(&output)["errors"][0]["code"], "io_failed");
@@ -2323,7 +2038,7 @@ mod tests {
         std::fs::write(&path, work.to_string()).unwrap();
         let import = run(&args("import"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 0, "{}", import.stderr);
-        let listed = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
         let states: std::collections::BTreeMap<String, serde_json::Value> = listed["results"]
             .as_array()
             .unwrap()
@@ -2426,8 +2141,8 @@ mod tests {
             );
         }
         for line in [
-            "sync --config web.json --reporter json",
-            "status --config web.json --reporter json",
+            "sync --config web.json --json",
+            "status --config web.json --json",
         ] {
             let report = json_of(&output(line));
             assert_eq!(
@@ -2499,7 +2214,7 @@ mod tests {
             "{}",
             text.stderr
         );
-        let report = json_of(&run(&args("identity update --reporter json"), dir.path()).unwrap());
+        let report = json_of(&run(&args("identity update --json"), dir.path()).unwrap());
         let found: Vec<(serde_json::Value, serde_json::Value)> = report["diagnostics"]
             .as_array()
             .unwrap()
@@ -2518,30 +2233,31 @@ mod tests {
     #[test]
     fn an_option_is_not_read_as_the_value_of_another() {
         for (line, message) in [
-            ("update --config --profile web", "--config needs a value"),
-            ("confirm --continue --from 0a1b", "--continue needs a value"),
             (
-                "confirm --allocate src/a.ts:1:2 --reason --profile web",
-                "--reason needs a value",
+                "identity update --config --profile web",
+                "Can't use --config without a value.",
+            ),
+            (
+                "identity confirm --continue --from 0a1b",
+                "Can't use --continue without a value.",
+            ),
+            (
+                "identity confirm --allocate src/a.ts:1:2 --reason --profile web",
+                "Can't use --reason without a value.",
+            ),
+            (
+                "init --config --no-agents",
+                "Can't use --config without a value.",
+            ),
+            (
+                "init --project --target-locale ja",
+                "Can't use --project without a value.",
             ),
         ] {
-            assert_eq!(
-                parse_identity(&args(line)),
-                Err(message.to_owned()),
-                "{line}"
-            );
-        }
-        for (line, message) in [
-            ("--config --no-agents", "--config needs a value"),
-            ("--project --target-locale ja", "--project needs a value"),
-        ] {
-            assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
+            assert_eq!(misuse(line), message, "{line}");
         }
         assert_eq!(
-            parse_init(&args("--config=-web.json"))
-                .unwrap()
-                .unwrap()
-                .config,
+            init_request_of("--config=-web.json").config,
             PathBuf::from("-web.json")
         );
         let dir = tempfile::tempdir().unwrap();
@@ -2552,10 +2268,92 @@ mod tests {
         .unwrap();
         assert_eq!(output.exit_code, 2);
         assert!(
-            output.stderr.starts_with("error: --config needs a value\n"),
+            output
+                .stderr
+                .starts_with("error: Can't use --config without a value.\n"),
             "{}",
             output.stderr
         );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn cwd_names_the_directory_a_command_runs_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("apps/web");
+        std::fs::create_dir_all(app.join("src")).unwrap();
+        std::fs::write(
+            app.join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        let init = run(
+            &args("--cwd apps/web init --project mail --target-locale ja --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert!(app.join(DEFAULT_CONFIG).is_file());
+        assert!(!dir.path().join(DEFAULT_CONFIG).exists());
+        // What it suggests runs in the same directory.
+        assert!(
+            init.stdout
+                .contains("run `intlify identity update --cwd apps/web`"),
+            "{}",
+            init.stdout
+        );
+        let update = run(&args("identity update --cwd apps/web"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        let sync = run(&args("sync --cwd=apps/web"), dir.path()).unwrap();
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        assert!(app.join(WORK_SET).is_file());
+        assert!(
+            sync.stdout
+                .ends_with("run `intlify import --cwd apps/web`.\n"),
+            "{}",
+            sync.stdout
+        );
+        // A usage error after the directory is chosen is reported for it.
+        let output = run(
+            &args("identity confirm --cwd apps/web --from 0a1b --json"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(output.exit_code, 2);
+        let root = json_of(&output)["projectRoot"].as_str().unwrap().to_owned();
+        assert!(Path::new(&root).ends_with("apps/web"), "{root}");
+        // A directory that is not there, or a file, is a usage error.
+        for target in ["apps/none", "apps/web/src/app.ts"] {
+            let output = run(&args(&format!("sync --cwd {target}")), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 2, "{target}");
+            assert_eq!(
+                output.stderr,
+                format!("error: Can't use --cwd {target}: it is not a directory.\n\nFor help, run:\n    intlify sync --help\n")
+            );
+        }
+    }
+
+    #[test]
+    fn a_group_without_a_command_below_it_shows_its_help() {
+        let dir = tempfile::tempdir().unwrap();
+        for line in [
+            "identity",
+            "identity --config web.json",
+            "--profile web identity",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}");
+            assert!(
+                output
+                    .stdout
+                    .starts_with("Usage: intlify identity <command> [options]\n"),
+                "{line}: {}",
+                output.stdout
+            );
+        }
+        let output = run(&args("identity --json"), dir.path()).unwrap();
+        assert_eq!(json_of(&output)["path"], "intlify identity");
+        // Nothing is read: no configuration is there.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 

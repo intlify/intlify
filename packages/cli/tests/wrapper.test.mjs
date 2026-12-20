@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { expect, test } from 'vite-plus/test'
+import { describe, expect, test } from 'vite-plus/test'
 
 import {
   buildErrorEnvelope,
@@ -231,6 +231,27 @@ test('wrapper json reporter parser only recognizes json forms', () => {
   expect(usesJsonReporter(['fmt', '--reporter=json'])).toBe(true)
   expect(usesJsonReporter(['--reporter', 'xml'])).toBe(false)
   expect(usesJsonReporter(['--reporter'])).toBe(false)
+})
+
+describe('usesJsonReporter', () => {
+  test('--json before or after the command asks for JSON', () => {
+    expect(usesJsonReporter(['--json', 'sync'])).toBe(true)
+    expect(usesJsonReporter(['identity', 'update', '--json=true'])).toBe(true)
+  })
+
+  test('the last of the switch and its negation decides', () => {
+    expect(usesJsonReporter(['sync', '--json', '--no-json'])).toBe(false)
+    expect(usesJsonReporter(['sync', '--json=false'])).toBe(false)
+    expect(usesJsonReporter(['sync', '--no-json', '--json'])).toBe(true)
+  })
+
+  test('--json after -- is an argument, not the switch', () => {
+    expect(usesJsonReporter(['sync', '--', '--json'])).toBe(false)
+  })
+
+  test('a value other than true or false asks for nothing', () => {
+    expect(usesJsonReporter(['sync', '--json=yes'])).toBe(false)
+  })
 })
 
 test('linux libc detection uses runtime report instead of guessing without one', () => {

@@ -1,0 +1,616 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The experimental commands and their options, as one table.
+//!
+//! The argument parser, the help and the help as JSON, and the suggestion
+//! for a mistyped name all read this table, so a command takes exactly the
+//! options its help shows.
+
+/// What an option takes after its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// Nothing; the option is its own meaning.
+    Nothing,
+    /// A switch: `--name` turns it on and `--no-name` off, and
+    /// `--name=true` or `--name=false` says which.
+    Switch,
+    /// One value, as `--name VALUE` or `--name=VALUE`.
+    Value,
+    /// Values separated by commas, in one occurrence or more.
+    List,
+    /// One value each time it is given, read in order with the other
+    /// options of its command that are given each time.
+    Each,
+}
+
+/// One option.
+#[derive(Debug)]
+pub(crate) struct Opt {
+    /// The long name, without its `--`.
+    pub(crate) name: &'static str,
+    /// The short name, without its `-`.
+    pub(crate) short: Option<char>,
+    /// What it takes.
+    pub(crate) takes: Takes,
+    /// What its value is, shown as `<HINT>`; empty when it takes none.
+    pub(crate) hint: &'static str,
+    /// What it is when it is not given. A switch that is on unless it is
+    /// turned off says `true`, and its help shows its `--no-` form.
+    pub(crate) default: Option<&'static str>,
+    /// What it does, in one line, as its help shows it.
+    pub(crate) summary: &'static str,
+    /// Whether the command line's other commands take it too.
+    pub(crate) shared: bool,
+}
+
+impl Opt {
+    /// Whether help shows the option as its `--no-` form.
+    pub(crate) fn shown_negated(&self) -> bool {
+        self.takes == Takes::Switch && self.default == Some("true")
+    }
+
+    /// The long name help shows, without its `--`.
+    pub(crate) fn shown_name(&self) -> String {
+        if self.shown_negated() {
+            format!("no-{}", self.name)
+        } else {
+            self.name.to_owned()
+        }
+    }
+}
+
+/// One command.
+#[derive(Debug)]
+pub(crate) struct Command {
+    /// The words after `intlify` that name it.
+    pub(crate) path: &'static [&'static str],
+    /// What it does, in one imperative line.
+    pub(crate) summary: &'static str,
+    /// What follows its words in its usage line.
+    pub(crate) usage: &'static str,
+    /// Its own options; every command also takes the global ones.
+    pub(crate) options: &'static [&'static Opt],
+    /// The global options it does not take, by name.
+    pub(crate) without: &'static [&'static str],
+    /// Commands its help shows, as they are typed.
+    pub(crate) examples: &'static [&'static str],
+    /// What else its help says, one paragraph each.
+    pub(crate) notes: &'static [&'static str],
+}
+
+/// Two commands are the same when their words are.
+impl PartialEq for Command {
+    fn eq(&self, other: &Self) -> bool {
+        self.path == other.path
+    }
+}
+
+impl Eq for Command {}
+
+impl Command {
+    /// The command as it is typed: `intlify identity update`.
+    pub(crate) fn name(&self) -> String {
+        format!("intlify {}", self.path.join(" "))
+    }
+
+    /// The global options it takes.
+    pub(crate) fn globals(&self) -> impl Iterator<Item = &'static Opt> + '_ {
+        GLOBALS
+            .iter()
+            .copied()
+            .filter(|opt| !self.without.contains(&opt.name))
+    }
+
+    /// The option it takes by this long name, its own or a global one.
+    pub(crate) fn option(&self, name: &str) -> Option<&'static Opt> {
+        self.options
+            .iter()
+            .copied()
+            .chain(self.globals())
+            .find(|opt| opt.name == name)
+    }
+
+    /// The option it takes by this short name.
+    pub(crate) fn short(&self, short: char) -> Option<&'static Opt> {
+        self.options
+            .iter()
+            .copied()
+            .chain(self.globals())
+            .find(|opt| opt.short == Some(short))
+    }
+
+    /// The commands one word below it.
+    pub(crate) fn children(&self) -> impl Iterator<Item = &'static Command> + '_ {
+        COMMANDS.iter().filter(|command| {
+            command.path.len() == self.path.len() + 1 && command.path.starts_with(self.path)
+        })
+    }
+
+    /// Whether its help carries the experimental label: only a command on
+    /// the top level does, and the commands below it do not repeat it.
+    pub(crate) fn labeled(&self) -> bool {
+        self.path.len() == 1
+    }
+}
+
+/// The command these words name.
+pub(crate) fn find(path: &[&str]) -> Option<&'static Command> {
+    COMMANDS.iter().find(|command| command.path == path)
+}
+
+/// The commands on the top level, in the order of the table.
+pub(crate) fn top() -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().filter(|command| command.path.len() == 1)
+}
+
+/// Whether some command takes an option by this long name and reads a
+/// value after it, so that the word after it is its value and not a
+/// command's.
+pub(crate) fn takes_a_value(name: &str) -> bool {
+    REPLACED.iter().any(|(old, _)| *old == name)
+        || GLOBALS
+            .iter()
+            .copied()
+            .chain(
+                COMMANDS
+                    .iter()
+                    .flat_map(|command| command.options.iter().copied()),
+            )
+            .any(|opt| {
+                opt.name == name && matches!(opt.takes, Takes::Value | Takes::List | Takes::Each)
+            })
+}
+
+/// The commands that take an option by this long name as their own.
+pub(crate) fn owners(name: &str) -> impl Iterator<Item = &'static Command> + '_ {
+    COMMANDS
+        .iter()
+        .filter(move |command| command.options.iter().any(|opt| opt.name == name))
+}
+
+/// Options of other commands of the command line that these commands
+/// replace, by long name, with the option to use instead.
+pub(crate) const REPLACED: [(&str, &str); 1] = [("reporter", "json")];
+
+pub(crate) const CONFIG: Opt = Opt {
+    name: "config",
+    short: None,
+    takes: Takes::Value,
+    hint: "FILE",
+    default: Some("intlify.config.json"),
+    summary: "The configuration file",
+    shared: true,
+};
+
+pub(crate) const CWD: Opt = Opt {
+    name: "cwd",
+    short: None,
+    takes: Takes::Value,
+    hint: "DIR",
+    default: None,
+    summary: "Run as if started in this directory",
+    shared: false,
+};
+
+pub(crate) const HELP: Opt = Opt {
+    name: "help",
+    short: Some('h'),
+    takes: Takes::Nothing,
+    hint: "",
+    default: None,
+    summary: "Show help",
+    shared: true,
+};
+
+pub(crate) const JSON: Opt = Opt {
+    name: "json",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "Print the result as one JSON document",
+    shared: false,
+};
+
+pub(crate) const PROFILE: Opt = Opt {
+    name: "profile",
+    short: None,
+    takes: Takes::Value,
+    hint: "PROFILE",
+    default: None,
+    summary: "The profile to use when the configuration declares several",
+    shared: false,
+};
+
+pub(crate) const VERSION: Opt = Opt {
+    name: "version",
+    short: Some('V'),
+    takes: Takes::Nothing,
+    hint: "",
+    default: None,
+    summary: "Show the version",
+    shared: true,
+};
+
+/// The options every command takes, but those it names as `without`.
+pub(crate) const GLOBALS: [&Opt; 6] = [&CONFIG, &CWD, &HELP, &JSON, &PROFILE, &VERSION];
+
+pub(crate) const AGENTS: Opt = Opt {
+    name: "agents",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: Some("true"),
+    summary: "Leave AGENTS.md alone",
+    shared: false,
+};
+
+pub(crate) const PROJECT: Opt = Opt {
+    name: "project",
+    short: None,
+    takes: Takes::Value,
+    hint: "PROJECT",
+    default: None,
+    summary: "The project's ID (default: the package.json name, else the directory's name)",
+    shared: false,
+};
+
+pub(crate) const SOURCE_LOCALE: Opt = Opt {
+    name: "source-locale",
+    short: None,
+    takes: Takes::Value,
+    hint: "LOCALE",
+    default: Some("en"),
+    summary: "The locale UI text is written in",
+    shared: false,
+};
+
+pub(crate) const TARGET_LOCALE: Opt = Opt {
+    name: "target-locale",
+    short: None,
+    takes: Takes::List,
+    hint: "LOCALE",
+    default: None,
+    summary: "Locales to translate UI text into, separated by commas",
+    shared: false,
+};
+
+pub(crate) const ALLOCATE: Opt = Opt {
+    name: "allocate",
+    short: None,
+    takes: Takes::Each,
+    hint: "PLACE",
+    default: None,
+    summary: "Give the declaration at this place a new ID",
+    shared: false,
+};
+
+pub(crate) const CONTINUE: Opt = Opt {
+    name: "continue",
+    short: None,
+    takes: Takes::Each,
+    hint: "PLACE",
+    default: None,
+    summary: "Keep an ID through the edit to the declaration at this place",
+    shared: false,
+};
+
+pub(crate) const FROM: Opt = Opt {
+    name: "from",
+    short: None,
+    takes: Takes::Each,
+    hint: "ID",
+    default: None,
+    summary: "The ID to keep or give back, after its --continue or --restore",
+    shared: false,
+};
+
+pub(crate) const REASON: Opt = Opt {
+    name: "reason",
+    short: None,
+    takes: Takes::Each,
+    hint: "TEXT",
+    default: None,
+    summary: "Why, kept in the registry, after its choice",
+    shared: false,
+};
+
+pub(crate) const RESTORE: Opt = Opt {
+    name: "restore",
+    short: None,
+    takes: Takes::Each,
+    hint: "PLACE",
+    default: None,
+    summary: "Give a retired ID back to the declaration at this place",
+    shared: false,
+};
+
+/// Every command, each group before the commands below it.
+pub(crate) const COMMANDS: [Command; 8] = [
+    Command {
+        path: &["init"],
+        summary: "Create the configuration file and an empty identity registry",
+        usage: "[options]",
+        options: &[&AGENTS, &PROJECT, &SOURCE_LOCALE, &TARGET_LOCALE],
+        without: &["profile"],
+        examples: &[
+            "intlify init --target-locale ja",
+            "intlify init --source-locale en --target-locale ja,fr --no-agents",
+        ],
+        notes: &[
+            "Writes the configuration file, an empty identity registry in \
+             .intlify/registry, and a section for coding agents in AGENTS.md. Nothing is \
+             written over an existing configuration file or registry. --config names the \
+             file to create.",
+            "Then, after editing UI text, run intlify identity update. To translate, run \
+             intlify sync, fill each candidate in .intlify/work-set.json, and run intlify \
+             import; intlify status shows what is left to translate. Then build.",
+        ],
+    },
+    Command {
+        path: &["identity"],
+        summary: "Keep the project's identity registry",
+        usage: "<command> [options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify identity update"],
+        notes: &[],
+    },
+    Command {
+        path: &["identity", "init"],
+        summary: "Create an empty identity registry",
+        usage: "[options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify identity init"],
+        notes: &["intlify init does this too, after it writes the configuration file."],
+    },
+    Command {
+        path: &["identity", "update"],
+        summary: "Update the identity registry from the sources",
+        usage: "[options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify identity update", "intlify identity update --json"],
+        notes: &[
+            "Reads the sources under src and gives each new message an ID. It stops on \
+             blocking diagnostics, writing nothing, and where an edit may have moved a \
+             message, it prints the intlify identity confirm commands to choose with. \
+             Warnings go to standard error.",
+        ],
+    },
+    Command {
+        path: &["identity", "confirm"],
+        summary: "Choose IDs for the declarations an update stopped at, and update",
+        usage: "<choice>... [options]",
+        options: &[&ALLOCATE, &CONTINUE, &FROM, &REASON, &RESTORE],
+        without: &[],
+        examples: &[
+            "intlify identity confirm --continue <PLACE> --from <ID>",
+            "intlify identity confirm --allocate <PLACE> --reason <TEXT>",
+        ],
+        notes: &[
+            "A choice is --continue <PLACE> --from <ID>, --allocate <PLACE>, or --restore \
+             <PLACE> --from <ID>, and its --reason, if any, comes right after it. A place is \
+             path:line:column, as the update printed it. The choices and the update are one \
+             run: nothing is kept when it stops.",
+        ],
+    },
+    Command {
+        path: &["sync"],
+        summary: "Write the untranslated messages to a work set",
+        usage: "[options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify sync"],
+        notes: &[
+            "Writes .intlify/work-set.json, one item for each message and locale without a \
+             translation, and removes it when there is none. Running it again keeps each \
+             candidate already filled for a message whose text has not changed.",
+        ],
+    },
+    Command {
+        path: &["import"],
+        summary: "Import the filled work set into the Store",
+        usage: "[options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify import"],
+        notes: &[
+            "Every item of .intlify/work-set.json needs a valid candidate; otherwise nothing \
+             is imported, and every problem is listed. An import that succeeds removes the \
+             work set.",
+        ],
+    },
+    Command {
+        path: &["status"],
+        summary: "Show each message and the state of its translations",
+        usage: "[options]",
+        options: &[],
+        without: &[],
+        examples: &["intlify status", "intlify status --json"],
+        notes: &[
+            "A translation is source, translated, missing, stale (only an earlier revision \
+             is translated), or invalid. Nothing is written.",
+        ],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn every_option() -> impl Iterator<Item = &'static Opt> {
+        GLOBALS.iter().copied().chain(
+            COMMANDS
+                .iter()
+                .flat_map(|command| command.options.iter().copied()),
+        )
+    }
+
+    #[test]
+    fn names_are_lowercase_kebab_case() {
+        let kebab = |name: &str| {
+            !name.is_empty()
+                && !name.starts_with('-')
+                && !name.ends_with('-')
+                && !name.contains("--")
+                && name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+        };
+        for opt in every_option() {
+            assert!(kebab(opt.name), "{}", opt.name);
+            assert!(!opt.name.starts_with("no-"), "{}", opt.name);
+        }
+        for command in &COMMANDS {
+            for word in command.path {
+                assert!(kebab(word), "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_command_takes_two_options_by_one_name() {
+        for command in &COMMANDS {
+            let mut names: Vec<&str> = command
+                .options
+                .iter()
+                .copied()
+                .chain(command.globals())
+                .map(|opt| opt.name)
+                .collect();
+            let count = names.len();
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), count, "{}", command.name());
+            let mut shorts: Vec<char> = command
+                .options
+                .iter()
+                .copied()
+                .chain(command.globals())
+                .filter_map(|opt| opt.short)
+                .collect();
+            let count = shorts.len();
+            shorts.dedup();
+            assert_eq!(shorts.len(), count, "{}", command.name());
+        }
+    }
+
+    #[test]
+    fn a_hint_names_what_a_value_is_and_only_a_value() {
+        for opt in every_option() {
+            let takes_value = matches!(opt.takes, Takes::Value | Takes::List | Takes::Each);
+            assert_eq!(!opt.hint.is_empty(), takes_value, "{}", opt.name);
+            assert!(
+                opt.hint.chars().all(|c| c.is_ascii_uppercase() || c == '_'),
+                "{}",
+                opt.hint
+            );
+        }
+    }
+
+    #[test]
+    fn a_summary_is_one_line_without_a_period() {
+        for summary in every_option()
+            .map(|opt| opt.summary)
+            .chain(COMMANDS.iter().map(|command| command.summary))
+        {
+            assert!(!summary.is_empty() && !summary.contains('\n'), "{summary}");
+            assert!(!summary.ends_with('.'), "{summary}");
+            assert!(
+                summary.starts_with(|c: char| c.is_ascii_uppercase()),
+                "{summary}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_command_below_the_top_has_its_group() {
+        for command in &COMMANDS {
+            if let Some((_, group)) = command.path.split_last() {
+                if !group.is_empty() {
+                    let group = find(group).unwrap();
+                    assert!(group.children().any(|child| child.path == command.path));
+                }
+            }
+        }
+        assert_eq!(
+            top().map(|command| command.path[0]).collect::<Vec<_>>(),
+            ["init", "identity", "sync", "import", "status"]
+        );
+        assert_eq!(
+            find(&["identity"])
+                .unwrap()
+                .children()
+                .map(|child| child.path[1])
+                .collect::<Vec<_>>(),
+            ["init", "update", "confirm"]
+        );
+        assert!(find(&["identity", "init"])
+            .unwrap()
+            .children()
+            .next()
+            .is_none());
+        assert!(find(&["fmt"]).is_none());
+    }
+
+    #[test]
+    fn a_command_takes_its_own_options_and_the_global_ones_it_does_not_leave_out() {
+        let init = find(&["init"]).unwrap();
+        assert_eq!(init.option("target-locale").unwrap().name, "target-locale");
+        assert_eq!(init.option("json").unwrap().name, "json");
+        assert!(init.option("profile").is_none());
+        assert!(init.option("continue").is_none());
+        assert_eq!(init.short('h').unwrap().name, "help");
+        assert!(init.short('x').is_none());
+        let confirm = find(&["identity", "confirm"]).unwrap();
+        assert_eq!(confirm.option("profile").unwrap().name, "profile");
+        assert!(confirm.option("target-locale").is_none());
+    }
+
+    #[test]
+    fn the_options_that_read_a_value_are_known_to_every_command() {
+        for name in [
+            "config",
+            "cwd",
+            "profile",
+            "target-locale",
+            "from",
+            "reporter",
+        ] {
+            assert!(takes_a_value(name), "{name}");
+        }
+        for name in ["json", "agents", "help", "bogus"] {
+            assert!(!takes_a_value(name), "{name}");
+        }
+        assert_eq!(
+            owners("from").map(Command::name).collect::<Vec<_>>(),
+            ["intlify identity confirm"]
+        );
+        assert_eq!(owners("config").count(), 0);
+    }
+
+    #[test]
+    fn the_configuration_read_by_default_is_the_one_help_names() {
+        assert_eq!(CONFIG.default, Some(crate::command::DEFAULT_CONFIG));
+    }
+
+    #[test]
+    fn a_switch_on_unless_turned_off_is_shown_as_its_negation() {
+        assert!(AGENTS.shown_negated());
+        assert_eq!(AGENTS.shown_name(), "no-agents");
+        assert!(!JSON.shown_negated());
+        assert_eq!(JSON.shown_name(), "json");
+        assert!(!CONFIG.shown_negated());
+    }
+
+    #[test]
+    fn only_a_top_level_command_carries_the_label() {
+        assert!(find(&["identity"]).unwrap().labeled());
+        assert!(!find(&["identity", "update"]).unwrap().labeled());
+        assert_eq!(
+            find(&["identity", "update"]).unwrap().name(),
+            "intlify identity update"
+        );
+    }
+}

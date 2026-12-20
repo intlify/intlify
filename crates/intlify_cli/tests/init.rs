@@ -122,27 +122,29 @@ fn every_configuration_problem_is_reported_in_one_run() {
 fn the_help_shows_init_and_the_order_of_the_commands() {
     let dir = tempfile::tempdir().unwrap();
     let help = intlify(dir.path(), &["--help"]);
-    let commands = &help.stdout[help.stdout.find("Experimental commands:").unwrap()..];
+    let commands = &help.stdout[help.stdout.find("Translate (experimental):").unwrap()..];
     assert!(commands.contains("\n  init "), "{commands}");
     assert!(commands.contains("\n  status "), "{commands}");
-    assert!(commands.contains("Run `init` once."), "{commands}");
     let init = intlify(dir.path(), &["init", "--help"]);
     assert_eq!(init.exit_code, 0);
     assert!(init.stdout.starts_with("Usage: intlify init [options]"));
+    // The order of the commands is in the notes of its help.
+    assert!(
+        init.stdout.contains("\n  Then, after editing UI text, run intlify identity update. To translate, run\n  intlify sync, fill each candidate in .intlify/work-set.json, and run intlify\n  import;"),
+        "{}",
+        init.stdout
+    );
 }
 
 #[test]
 fn a_json_report_carries_the_version_of_the_command_line() {
     let dir = plain_project();
-    let result = intlify(
-        dir.path(),
-        &["--reporter", "json", "init", "--target-locale", "ja"],
-    );
+    let result = intlify(dir.path(), &["--json", "init", "--target-locale", "ja"]);
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let report: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
     assert_eq!(report["version"], intlify_cli::version::VERSION);
     assert_eq!(report["command"], "init");
-    let update = intlify(dir.path(), &["identity", "update", "--reporter=json"]);
+    let update = intlify(dir.path(), &["identity", "update", "--json=true"]);
     let report: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
     assert_eq!(report["summary"]["allocated"], 1);
 }

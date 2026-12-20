@@ -27,7 +27,7 @@ fn the_help_lists_the_experimental_commands() {
     let dir = tempfile::tempdir().unwrap();
     let help = intlify(dir.path(), &["--help"]);
     assert_eq!(help.exit_code, 0);
-    let commands = &help.stdout[help.stdout.find("Experimental commands:").unwrap()..];
+    let commands = &help.stdout[help.stdout.find("Translate (experimental):").unwrap()..];
     for name in ["identity", "sync", "import"] {
         assert!(
             commands.contains(&format!("\n  {name} ")),
