@@ -9,10 +9,14 @@
 //! `AGENTS.md` gets a short section, between markers, that points coding
 //! agents at the guide the package ships. Everything is checked before
 //! anything is written, and a run that stops after that removes what it
-//! wrote, so the project is left as it was. The agents file is read again
-//! just before it is written, so an edit made in the meantime stays, and
-//! replaced in one step, so a write that fails leaves it as it was; one
-//! that is not a regular file, such as a symbolic link, is not written.
+//! wrote, so the project is left as it was. Making the registry directory
+//! is the last check and the first write, so a registry another run made,
+//! before or since, stops this one and stays, and the run removes only
+//! the one it made; a configuration file written only in part goes at
+//! once. The agents file is read again just before it is written, so an
+//! edit made in the meantime stays, and replaced in one step, so a write
+//! that fails leaves it as it was; one that is not a regular file, such
+//! as a symbolic link, is not written.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -179,9 +183,6 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         return Err(ScaffoldFailure::ConfigExists(request.config.clone()));
     }
     let registry = state_dir(&root);
-    if fs::symlink_metadata(&registry).is_ok() {
-        return Err(ScaffoldFailure::RegistryExists(registry));
-    }
     if Token::new(&request.profile).is_err() {
         return Err(ScaffoldFailure::Profile(request.profile.clone()));
     }
@@ -203,28 +204,38 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
     } else {
         None
     };
-    // The directory that holds the registry stays if it was there before.
+    // The directory that holds the registry stays if it was there before,
+    // and otherwise goes with the registry once it is empty.
     let holder = registry.parent().map(Path::to_path_buf);
     let held = holder
         .as_deref()
         .is_some_and(|dir| fs::symlink_metadata(dir).is_ok());
-    let text = config_text(&request.profile, &project, &locales, &request.source_locale);
-    write_new(&request.config, &text)?;
-    let undo = |registry_written: bool| {
-        if registry_written {
+    // `claimed`: this run made the registry directory, so what is in it is
+    // the run's own.
+    let release = |claimed: bool| {
+        if claimed {
             let _ = fs::remove_dir_all(&registry);
-            if let Some(dir) = holder.as_deref().filter(|_| !held) {
-                let _ = fs::remove_dir(dir);
-            }
         }
+        if let Some(dir) = holder.as_deref().filter(|_| !held) {
+            let _ = fs::remove_dir(dir);
+        }
+    };
+    // The last check and the first write: a registry that is there, made
+    // by another run before or since the checks above, is that run's.
+    claim(&registry).inspect_err(|_| release(false))?;
+    let text = config_text(&request.profile, &project, &locales, &request.source_locale);
+    write_new(&request.config, &text).inspect_err(|_| release(true))?;
+    let undo = |claimed: bool| {
+        release(claimed);
         let _ = fs::remove_file(&request.config);
     };
     let config = read_config(&request.config, None).map_err(|failure| {
-        undo(false);
+        undo(true);
         ScaffoldFailure::Config(failure)
     })?;
     identity::init(&config).map_err(|failure| {
-        // A registry made by someone else since the check above is theirs.
+        // The directory holds a registry already only when someone else
+        // wrote one in it; that one is theirs.
         undo(!matches!(failure, IdentityFailure::AlreadyInitialized(_)));
         ScaffoldFailure::Identity(failure)
     })?;
@@ -391,15 +402,40 @@ fn config_text(profile: &str, project: &str, locales: &[String], source: &str) -
     )
 }
 
-/// Create the file at `path` with `text`; an existing one is not replaced.
+/// Create the file at `path` with `text`; an existing one is not replaced,
+/// and one written only in part is removed.
 fn write_new(path: &Path, text: &str) -> Result<(), ScaffoldFailure> {
     use std::io::Write as _;
-    fs::OpenOptions::new()
+    let failed = |error: io::Error| ScaffoldFailure::Io(path.to_owned(), error.kind());
+    let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
-        .and_then(|mut file| file.write_all(text.as_bytes()))
-        .map_err(|error| ScaffoldFailure::Io(path.to_owned(), error.kind()))
+        .map_err(failed)?;
+    let written = file.write_all(text.as_bytes());
+    drop(file);
+    written.map_err(|error| {
+        let _ = fs::remove_file(path);
+        failed(error)
+    })
+}
+
+/// Make the registry directory, empty, as this run's own, and the
+/// directory holding it when that is missing. A registry that is there
+/// already is another run's. The directory of the configuration file is
+/// not made.
+fn claim(registry: &Path) -> Result<(), ScaffoldFailure> {
+    if let Some(holder) = registry.parent() {
+        match fs::create_dir(holder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && holder.is_dir() => {}
+            Err(error) => return Err(ScaffoldFailure::Io(holder.to_owned(), error.kind())),
+        }
+    }
+    fs::create_dir(registry).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => ScaffoldFailure::RegistryExists(registry.to_owned()),
+        kind => ScaffoldFailure::Io(registry.to_owned(), kind),
+    })
 }
 
 /// `current`, the agents file's text if it exists, with the section in it:
@@ -497,14 +533,20 @@ mod tests {
             fs::read_to_string(dir.path().join("intlify.config.json")).unwrap(),
             "{}"
         );
+        // A registry that is there, with what is in it, is another run's.
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join(STATE_DIR)).unwrap();
+        fs::write(dir.path().join(STATE_DIR).join("current.json"), "{}").unwrap();
         assert!(matches!(
             scaffold(&request(dir.path())),
             Err(ScaffoldFailure::RegistryExists(_))
         ));
         assert!(!dir.path().join("intlify.config.json").exists());
         assert!(!dir.path().join(AGENTS_FILE).exists());
+        assert_eq!(
+            fs::read_to_string(dir.path().join(STATE_DIR).join("current.json")).unwrap(),
+            "{}"
+        );
     }
 
     #[test]
@@ -699,16 +741,71 @@ mod tests {
             "{failure:?}"
         );
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
-        // A registry that cannot be made takes the configuration with it.
+        // A registry that cannot be made stops the run before the
+        // configuration is written.
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(".intlify"), "").unwrap();
         let failure = scaffold(&request(dir.path())).unwrap_err();
         assert!(
-            matches!(failure, ScaffoldFailure::Identity(_)),
+            matches!(&failure, ScaffoldFailure::Io(at, _) if at == &dir.path().join(".intlify")),
             "{failure:?}"
         );
         assert!(!dir.path().join("intlify.config.json").exists());
         assert!(dir.path().join(".intlify").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_configuration_that_cannot_be_written_takes_the_registry_with_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("app");
+        fs::create_dir_all(root.join(".intlify")).unwrap();
+        // The registry can be made, the configuration beside it cannot.
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        let failure = scaffold(&Request {
+            agents: false,
+            ..request(&root)
+        })
+        .unwrap_err();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Io(at, io::ErrorKind::PermissionDenied) if at == &root.join("intlify.config.json")),
+            "{failure:?}"
+        );
+        assert!(!root.join(STATE_DIR).exists());
+        assert!(root.join(".intlify").is_dir());
+    }
+
+    #[test]
+    fn the_registry_directory_is_made_empty_for_this_run_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = dir.path().join(STATE_DIR);
+        claim(&registry).unwrap();
+        assert_eq!(fs::read_dir(&registry).unwrap().count(), 0);
+        fs::write(registry.join("current.json"), "{}").unwrap();
+        let failure = claim(&registry).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::RegistryExists(at) if at == &registry),
+            "{failure:?}"
+        );
+        assert!(registry.join("current.json").is_file());
+        // A holder that is not a directory is the one named.
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(".intlify"), "").unwrap();
+        let failure = claim(&dir.path().join(STATE_DIR)).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Io(at, _) if at == &dir.path().join(".intlify")),
+            "{failure:?}"
+        );
+        // The directory of the configuration file is not made.
+        let missing = dir.path().join("conf");
+        let failure = claim(&missing.join(STATE_DIR)).unwrap_err();
+        assert!(
+            matches!(&failure, ScaffoldFailure::Io(at, io::ErrorKind::NotFound) if at == &missing.join(".intlify")),
+            "{failure:?}"
+        );
+        assert!(!missing.exists());
     }
 
     #[test]
