@@ -35,7 +35,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. After editing UI text, run `intlify identity update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify identity confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it.
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it.
 
 6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
 

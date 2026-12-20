@@ -618,13 +618,7 @@ fn execute(
         // suggests name these choices again, but for any it refused.
         Operation::Confirm => updated(identity::confirm(&config, choices), options, choices),
         Operation::Sync => match sync::sync(&config) {
-            Ok(0) => CommandOutput::success(
-                "Every requested locale is translated; there is no work set to fill.\n".to_owned(),
-            ),
-            Ok(count) => CommandOutput::success(format!(
-                "Wrote {count} untranslated message(s) to {WORK_SET}.\nFill each candidate in MF2 and run `{}`.\n",
-                intlify_line("import", options)
-            )),
+            Ok(synced) => CommandOutput::success(synced_text(&synced, options)),
             Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
         },
         Operation::Import => match sync::import(&config) {
@@ -655,6 +649,41 @@ fn execute(
             Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
         },
     }
+}
+
+/// What a sync wrote, what it kept of the filled candidates before it, and
+/// what to do next; the command it suggests carries `options`.
+fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
+    let mut out = if synced.items == 0 {
+        "Every requested locale is translated; there is no work set to fill.\n".to_owned()
+    } else {
+        format!(
+            "Wrote {} untranslated message(s) to {WORK_SET}.\n",
+            synced.items
+        )
+    };
+    if synced.kept > 0 {
+        let _ = writeln!(
+            out,
+            "Kept {} filled candidate(s) from the work set that was there.",
+            synced.kept
+        );
+    }
+    if synced.dropped > 0 {
+        let _ = writeln!(
+            out,
+            "Dropped {} filled candidate(s) whose message changed or needs no translation now.",
+            synced.dropped
+        );
+    }
+    if synced.items > 0 {
+        let _ = writeln!(
+            out,
+            "Fill each candidate in MF2 and run `{}`.",
+            intlify_line("import", options)
+        );
+    }
+    out
 }
 
 /// Each message with the state of its translations, and whether any lacks
@@ -775,11 +804,13 @@ fn execute_json(
             }
         }
         Operation::Sync => match sync::sync(&config) {
-            Ok(count) => {
+            Ok(synced) => {
                 report.summary = json!({
                     "status": "ok",
-                    "items": count,
-                    "workSet": (count > 0).then_some(WORK_SET),
+                    "items": synced.items,
+                    "kept": synced.kept,
+                    "dropped": synced.dropped,
+                    "workSet": (synced.items > 0).then_some(WORK_SET),
                 });
                 reported_json(0, &report)
             }
@@ -1809,7 +1840,7 @@ mod tests {
 
         assert_eq!(
             json("sync --reporter json")["summary"],
-            json!({ "status": "ok", "items": 1, "workSet": ".intlify/work-set.json" })
+            json!({ "status": "ok", "items": 1, "kept": 0, "dropped": 0, "workSet": ".intlify/work-set.json" })
         );
         let import = run(&args("import --reporter json"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 1);
@@ -1847,7 +1878,7 @@ mod tests {
         );
         assert_eq!(
             json("sync --reporter json")["summary"],
-            json!({ "status": "ok", "items": 0, "workSet": null })
+            json!({ "status": "ok", "items": 0, "kept": 0, "dropped": 0, "workSet": null })
         );
         let missing = run(&args("import --reporter json"), dir.path()).unwrap();
         assert_eq!(json_of(&missing)["errors"][0]["code"], "io_failed");
@@ -2093,6 +2124,156 @@ mod tests {
         );
         let warned = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
         assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
+    }
+
+    #[test]
+    fn sync_keeps_each_filled_candidate_whose_message_did_not_change() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let unit = |save: &str| {
+            std::fs::write(
+                dir.path().join("src/app.ts"),
+                format!("export function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n  const save = document.querySelector('#save')!\n  save.textContent = {save}\n}}\n"),
+            )
+            .unwrap();
+        };
+        unit("'Save'");
+        let quiet = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+            output
+        };
+        quiet("init --project mail --target-locale ja --no-agents");
+        quiet("identity update");
+        quiet("sync");
+        let path = dir.path().join(WORK_SET);
+        let work = || -> serde_json::Value {
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap()
+        };
+        let candidates = || -> std::collections::BTreeMap<String, String> {
+            work()["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| {
+                    (
+                        item["source"].as_str().unwrap().to_owned(),
+                        item["candidate"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+        let mut filled = work();
+        for item in filled["items"].as_array_mut().unwrap() {
+            let candidate = if item["source"] == "Team inbox" {
+                "受信トレイ"
+            } else {
+                "保存"
+            };
+            item["candidate"] = json!(candidate);
+        }
+        std::fs::write(&path, filled.to_string()).unwrap();
+
+        let again = quiet("sync");
+        assert!(
+            again
+                .stdout
+                .contains("\nKept 2 filled candidate(s) from the work set that was there.\n"),
+            "{}",
+            again.stdout
+        );
+        assert_eq!(
+            candidates(),
+            std::collections::BTreeMap::from([
+                ("Save".to_owned(), "保存".to_owned()),
+                ("Team inbox".to_owned(), "受信トレイ".to_owned()),
+            ])
+        );
+
+        // A message whose text changed is to translate again; what was filled
+        // for its earlier text is dropped, and the sync says so.
+        unit("'Save draft'");
+        quiet("identity update");
+        let changed = json_of(&run(&args("sync --reporter json"), dir.path()).unwrap());
+        assert_eq!(
+            (
+                changed["summary"]["items"].clone(),
+                changed["summary"]["kept"].clone(),
+                changed["summary"]["dropped"].clone()
+            ),
+            (json!(2), json!(1), json!(1))
+        );
+        assert_eq!(
+            candidates(),
+            std::collections::BTreeMap::from([
+                ("Save draft".to_owned(), String::new()),
+                ("Team inbox".to_owned(), "受信トレイ".to_owned()),
+            ])
+        );
+
+        // A work set that cannot be read is not replaced.
+        std::fs::write(&path, "{ not json").unwrap();
+        let broken = run(&args("sync"), dir.path()).unwrap();
+        assert_eq!(broken.exit_code, 1, "{}", broken.stderr);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+    }
+
+    // Windows has no read permission to take away.
+    #[cfg(unix)]
+    #[test]
+    fn sync_does_not_replace_a_work_set_it_may_not_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "identity update",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let written = std::fs::read_to_string(&path).unwrap();
+        let filled = written.replace("\"candidate\": \"\"", "\"candidate\": \"保存\"");
+        assert_ne!(filled, written);
+        std::fs::write(&path, &filled).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+        // A user who may read any file reads it anyway.
+        if std::fs::read(&path).is_ok() {
+            return;
+        }
+        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(output.exit_code, 1);
+        assert_eq!(json_of(&output)["errors"][0]["code"], "io_failed");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), filled);
+    }
+
+    #[test]
+    fn a_sync_says_what_it_kept_and_dropped_of_what_was_filled() {
+        let synced = |items, kept, dropped| sync::Synced {
+            items,
+            kept,
+            dropped,
+        };
+        assert_eq!(
+            synced_text(&synced(2, 1, 1), &args("--config web.json")),
+            "Wrote 2 untranslated message(s) to .intlify/work-set.json.\nKept 1 filled candidate(s) from the work set that was there.\nDropped 1 filled candidate(s) whose message changed or needs no translation now.\nFill each candidate in MF2 and run `intlify import --config web.json`.\n"
+        );
+        assert_eq!(
+            synced_text(&synced(0, 0, 2), &[]),
+            "Every requested locale is translated; there is no work set to fill.\nDropped 2 filled candidate(s) whose message changed or needs no translation now.\n"
+        );
+        assert_eq!(
+            synced_text(&synced(3, 0, 0), &[]),
+            "Wrote 3 untranslated message(s) to .intlify/work-set.json.\nFill each candidate in MF2 and run `intlify import`.\n"
+        );
     }
 
     #[test]

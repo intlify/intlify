@@ -212,6 +212,8 @@ pub enum SyncFailure {
     Io(PathBuf, io::ErrorKind),
     /// The request file is not one.
     Unreadable(PathBuf, String),
+    /// The work set would be larger than a request file may be read.
+    TooLarge(PathBuf),
     /// Some answers are missing, unsolicited, or invalid; nothing was
     /// selected.
     Rejected(Vec<Rejection>),
@@ -289,6 +291,11 @@ impl fmt::Display for SyncFailure {
         match self {
             Self::Io(path, kind) => write!(f, "cannot read or write {}: {kind}", path.display()),
             Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
+            Self::TooLarge(path) => write!(
+                f,
+                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a work set may hold",
+                path.display()
+            ),
             Self::Rejected(rejections) => {
                 write!(
                     f,
@@ -375,6 +382,42 @@ pub fn derive_work_set(
     items
 }
 
+/// What writing a work set again kept of the filled candidates of the one
+/// before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// Filled candidates copied onto the item with exactly their key.
+    pub kept: usize,
+    /// Filled candidates whose key no item has any more: the message
+    /// changed, was removed, or has a translation now.
+    pub dropped: usize,
+}
+
+/// Copy onto each of `items` the candidate that the filled entry of
+/// `previous` with exactly its key (Intent ID, revision, and locale) holds,
+/// so that writing the work set again keeps what was filled. The first
+/// filled entry of a key counts, as when the work set is answered; an empty
+/// candidate is not filled.
+pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
+    let mut filled: BTreeMap<Requirement, &str> = BTreeMap::new();
+    for entry in previous.iter().filter(|entry| !entry.candidate.is_empty()) {
+        filled
+            .entry(entry.requirement())
+            .or_insert(entry.candidate.as_str());
+    }
+    let mut kept = 0;
+    for item in items.iter_mut() {
+        if let Some(candidate) = filled.remove(&item.requirement()) {
+            candidate.clone_into(&mut item.candidate);
+            kept += 1;
+        }
+    }
+    Kept {
+        kept,
+        dropped: filled.len(),
+    }
+}
+
 /// The simplest MF2 that means the same as `mf2`, a valid message: a quoted
 /// pattern alone is written as the simple message it quotes, unless that
 /// starts with whitespace, a bidirectional mark, or `.`, which a simple
@@ -401,7 +444,8 @@ const fn is_bidi_mark(c: char) -> bool {
 }
 
 /// Write the work set as a request file; an empty work set removes it. The
-/// file is replaced whole, so an import reading it never sees part of it.
+/// file is replaced whole, so an import reading it never sees part of it,
+/// and a work set larger than a request file may be read is not written.
 pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     if items.is_empty() {
         return match fs::remove_file(path) {
@@ -418,6 +462,9 @@ pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     };
     let mut bytes = serde_json::to_vec_pretty(&file).expect("a work set serializes");
     bytes.push(b'\n');
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(SyncFailure::TooLarge(path.to_owned()));
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| SyncFailure::Io(parent.to_owned(), error.kind()))?;
@@ -789,6 +836,59 @@ mod tests {
     }
 
     #[test]
+    fn writing_the_work_set_again_keeps_each_filled_candidate_of_its_key() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut previous = items.clone();
+        previous[0].candidate = "受信トレイ".to_owned();
+        assert_eq!(
+            keep_filled(&mut items, &previous),
+            Kept {
+                kept: 1,
+                dropped: 0
+            }
+        );
+        assert_eq!(items[0].candidate, "受信トレイ");
+        assert!(items[1..].iter().all(|item| item.candidate.is_empty()));
+    }
+
+    #[test]
+    fn a_filled_candidate_of_another_revision_or_locale_is_dropped() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut revised = items[0].clone();
+        revised.intent_revision = "sha256:another".to_owned();
+        revised.candidate = "古い訳".to_owned();
+        let mut other_locale = items[0].clone();
+        other_locale.locale = "fr".to_owned();
+        other_locale.candidate = "Boîte".to_owned();
+        let unfilled = items[1].clone();
+        assert_eq!(
+            keep_filled(&mut items, &[revised, other_locale, unfilled]),
+            Kept {
+                kept: 0,
+                dropped: 2
+            }
+        );
+        assert!(items.iter().all(|item| item.candidate.is_empty()));
+    }
+
+    #[test]
+    fn the_first_filled_entry_of_a_key_is_kept() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut first = items[0].clone();
+        first.candidate = "一つめ".to_owned();
+        let mut second = items[0].clone();
+        second.candidate = "二つめ".to_owned();
+        assert_eq!(
+            keep_filled(&mut items, &[first, second]),
+            Kept {
+                kept: 1,
+                dropped: 0
+            }
+        );
+        assert_eq!(items[0].candidate, "一つめ");
+    }
+
+    #[test]
     fn the_request_file_reads_back_and_an_empty_work_set_removes_it() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".intlify/work-set.json");
@@ -798,6 +898,35 @@ mod tests {
         export(&path, &[]).unwrap();
         assert!(!path.exists());
         export(&path, &[]).unwrap();
+    }
+
+    #[test]
+    fn a_work_set_larger_than_a_request_file_may_be_read_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".intlify/work-set.json");
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        export(&path, &items).unwrap();
+        let before = fs::read(&path).unwrap();
+        // Filled candidates kept by a sync make the work set larger.
+        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize);
+        assert_eq!(
+            export(&path, &items),
+            Err(SyncFailure::TooLarge(path.clone()))
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        // The bound is the size a request file may be read at.
+        items[0].candidate.clear();
+        let mut bytes = serde_json::to_vec_pretty(&WorkSetFile {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            items: items.clone(),
+        })
+        .unwrap();
+        bytes.push(b'\n');
+        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize - bytes.len());
+        export(&path, &items).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_FILE_BYTES);
+        assert_eq!(read_filled(&path).unwrap(), items);
     }
 
     #[test]
