@@ -741,7 +741,7 @@ pub fn settlement(
 }
 
 /// `words` as one shell command line, each word quoted where it needs it.
-fn shell_line(words: &[String]) -> String {
+pub(crate) fn shell_line(words: &[String]) -> String {
     words
         .iter()
         .map(|word| shell_word(word))

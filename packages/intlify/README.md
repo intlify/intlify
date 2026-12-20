@@ -45,7 +45,31 @@ Every command above takes `--config <FILE>` (the configuration file, `intlify.co
 
 ### Machine-readable output
 
-Every command above, `intlify status` among them, takes `--json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+Every command above, `intlify status` among them, takes `--json`, before or after the command.
+
+When the command succeeds, it writes one JSON document on standard output, indented when standard output is a terminal and on one line otherwise, and nothing on standard error. The document is keyed by what the command is about: `config`, `registry`, and `agents` for `intlify init`; `registry` for `intlify identity init`, `update`, and `confirm`, with each change and how many of each; `workSet` for `intlify sync`; `store` for `intlify import`; and `messages` with a `summary` for `intlify status`. A command that changes something says how in `outcome` (`created`, `updated`, `written`, `imported`, or `unchanged`). Every document has `warnings`, each with its `reason` (a diagnostic's code, or a reason below), `message`, `fix`, and `place`, and `next`, the commands to run next, each as a line for a shell (`command`), as its words (`argv`), and with `when` to run it.
+
+When the command fails, it writes nothing on standard output and one JSON document, on one line, on standard error: `status` (`action_required` or `error`), `reason`, `message` (the first line of what the text says), `next` (the commands that recover), `data` (what the command found, such as the profiles to choose from, or the declarations and IDs of an update that stopped at a choice), `issues` (each problem that stopped it, with its `field`, `reason`, and `message`, and for a diagnostic its `fix` and `place`), and `retryable`, which is `false`. A path is relative to the directory of the configuration file.
+
+The exit code says the same as `status`, with `--json` and without it: `0` when the command did what it was asked, `2` with `action_required`, when the command line names what the command does not take or something it needs is not there, and `1` with `error`, when it found what stops it.
+
+| `reason` | Exit code | When |
+| --- | --- | --- |
+| `unknown_option`, `unknown_command`, `invalid_arguments` | 2 | The command line names an option or command the command does not take, or holds what it cannot read |
+| `config_missing` | 2 | No configuration file is there; run `intlify init` |
+| `profile_required`, `unknown_profile` | 2 | The file declares several profiles, or not the one named; `next` reads each |
+| `missing_project`, `invalid_project`, `invalid_locale` | 2 | `intlify init` cannot name the project, or a value it was given is not one |
+| `registry_missing` | 2 | No identity registry is kept; run `intlify identity init` |
+| `identity_update_required` | 2 | A message has no ID yet; run `intlify identity update` |
+| `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
+| `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
+| `invalid_config` | 1 | The configuration file is not one; `issues` names each member |
+| `blocking_diagnostics` | 1 | The sources cannot be read as they are; `issues` names each place |
+| `candidates_rejected` | 1 | A candidate of the work set is missing or not valid; `issues` names each item |
+| `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify identity init` finds what it would write |
+| Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
+
+An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), or `build_warning` or `build_error` (what the build says in a sentence).
 
 ### What Intlify follows
 

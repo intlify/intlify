@@ -137,14 +137,26 @@ fn the_help_shows_init_and_the_order_of_the_commands() {
 }
 
 #[test]
-fn a_json_report_carries_the_version_of_the_command_line() {
+fn a_json_document_names_what_was_made_and_what_to_run_next() {
     let dir = plain_project();
     let result = intlify(dir.path(), &["--json", "init", "--target-locale", "ja"]);
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
+    assert_eq!(result.stderr, "");
     let report: serde_json::Value = serde_json::from_str(&result.stdout).unwrap();
-    assert_eq!(report["version"], intlify_cli::version::VERSION);
-    assert_eq!(report["command"], "init");
+    assert_eq!(report["outcome"], "created");
+    assert_eq!(report["config"]["path"], "intlify.config.json");
+    assert_eq!(
+        report["next"][0]["argv"],
+        serde_json::json!(["intlify", "identity", "update"])
+    );
+    // The document names no version: the command line's own says it.
+    assert!(report.get("version").is_none());
     let update = intlify(dir.path(), &["identity", "update", "--json=true"]);
     let report: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
-    assert_eq!(report["summary"]["allocated"], 1);
+    assert_eq!(report["registry"]["counts"]["allocated"], 1);
+    // A failure writes its document on standard error, on one line.
+    let again = intlify(dir.path(), &["init", "--json"]);
+    assert_eq!((again.exit_code, again.stdout.as_str()), (1, ""));
+    let error: serde_json::Value = serde_json::from_str(&again.stderr).unwrap();
+    assert_eq!(error["reason"], "config_exists");
 }

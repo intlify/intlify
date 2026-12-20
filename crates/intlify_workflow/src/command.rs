@@ -32,9 +32,9 @@ use crate::identity::{
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
-use crate::report::{self, Report};
+use crate::report::{self, next_json, Context, Failure, Next};
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
-use crate::sync::{self, STORE_DIR, WORK_SET};
+use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
 
 /// The name of the configuration file read when none is named.
@@ -70,22 +70,45 @@ impl CommandOutput {
     }
 }
 
+/// What a command's standard output is connected to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Terminal {
+    /// Whether standard output is a terminal, where a JSON document is
+    /// indented for a reader.
+    pub stdout: bool,
+}
+
 /// Run the command `args` names, from `cwd`, when it is one of the
-/// experimental commands. Any other command is not this module's, and gives
-/// `None`. `--json`, before or after the command, makes it report in one
-/// JSON document on standard output.
+/// experimental commands, as [`run_on`] does with standard output that is
+/// not a terminal.
 pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
+    run_on(args, cwd, Terminal::default())
+}
+
+/// Run the command `args` names, from `cwd`, when it is one of the
+/// experimental commands, writing to `terminal`. Any other command is not
+/// this module's, and gives `None`. `--json`, before or after the command,
+/// makes it report in one JSON document: on standard output when it
+/// succeeds, indented when that is a terminal, and on one line on standard
+/// error when it fails.
+pub fn run_on(args: &[String], cwd: &Path, terminal: Terminal) -> Option<CommandOutput> {
     let asked = args::read(args)?;
     let reporter = if args::wants_json(args) {
         Reporter::Json
     } else {
         Reporter::Text
     };
-    Some(match asked {
+    let mut output = match asked {
         Ok(Asked::Help(command)) => helped(command, reporter),
         Ok(Asked::Run(given)) => run_given(&given, cwd, reporter),
-        Err(misuse) => misused(&misuse, cwd, reporter),
-    })
+        Err(misuse) => misused(&misuse, reporter),
+    };
+    if reporter == Reporter::Json && terminal.stdout {
+        if let Ok(document) = serde_json::from_str::<serde_json::Value>(&output.stdout) {
+            output.stdout = format!("{document:#}\n");
+        }
+    }
+    Some(output)
 }
 
 /// Whether `args` ask for JSON with `--json`, before `--`; the last of
@@ -111,9 +134,9 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
     })
 }
 
-/// A usage error, run from `cwd`: what is wrong, and the command that shows
-/// the help to read; or the same as a JSON report.
-fn misused(misuse: &Misuse, cwd: &Path, reporter: Reporter) -> CommandOutput {
+/// A usage error: what is wrong, and the command that shows the help to
+/// read; or the same as an error document.
+fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
     match reporter {
         Reporter::Text => CommandOutput {
             exit_code: 2,
@@ -124,13 +147,24 @@ fn misused(misuse: &Misuse, cwd: &Path, reporter: Reporter) -> CommandOutput {
                 misuse.command.name()
             ),
         },
-        Reporter::Json => {
-            let mut report = Report::new(&misuse.command.path.join(" "), cwd);
-            report.summary = json!({ "status": "error" });
-            report.errors.push(report::usage_error(&misuse.message));
-            reported_json(2, &report)
-        }
+        Reporter::Json => failed(&report::usage_failure(misuse)),
     }
+}
+
+/// The output of a command that failed as `failure` says, with `--json`:
+/// nothing on standard output, and the error document on standard error.
+fn failed(failure: &Failure) -> CommandOutput {
+    CommandOutput {
+        exit_code: failure.exit_code(),
+        stdout: String::new(),
+        stderr: failure.line(),
+    }
+}
+
+/// The output of a command that succeeded, with `--json`: `document` on
+/// standard output.
+fn succeeded(document: &serde_json::Value) -> CommandOutput {
+    CommandOutput::success(format!("{document}\n"))
 }
 
 /// Run the command `given` names, with its options, from `cwd`. A group
@@ -147,7 +181,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
                 "Can't use --cwd {}: it is not a directory.",
                 shell_word(dir)
             );
-            return misused(&Misuse::new(command, message), cwd, reporter);
+            return misused(&Misuse::new(command, message), reporter);
         }
         Some(dir) => cwd.join(dir),
         None => cwd.to_path_buf(),
@@ -155,8 +189,18 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
     let config = PathBuf::from(given.value_or_default(&table::CONFIG).unwrap_or_default());
     let profile = given.value(&table::PROFILE);
     let options = suggested_options(dir, &config, profile);
+    let located = suggested_options(dir, &config, None);
+    let config_path = root.join(&config);
+    let project = root_of(&config_path);
+    let words = command.path.join(" ");
+    let context = Context {
+        words: &words,
+        root: &project,
+        options: &options,
+        located: &located,
+    };
     let operation = match command.path {
-        ["init"] => return init(given, &root, &config, &options, reporter),
+        ["init"] => return init(given, &config_path, &config, &context, reporter),
         ["identity", "init"] => Operation::Init,
         ["identity", "update"] => Operation::Update,
         ["identity", "confirm"] => Operation::Confirm,
@@ -167,72 +211,75 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
     let choices = if operation == Operation::Confirm {
         match choices(given) {
             Ok(choices) => choices,
-            Err(message) => return misused(&Misuse::new(command, message), &root, reporter),
+            Err(message) => return misused(&Misuse::new(command, message), reporter),
         }
     } else {
         Vec::new()
     };
     execute(
         operation,
-        &root.join(&config),
+        &config_path,
         profile,
         &choices,
-        &options,
+        &context,
         reporter,
     )
 }
 
-/// `report` as the output of a command that ended with `exit_code`.
-fn reported_json(exit_code: i32, report: &Report) -> CommandOutput {
-    CommandOutput {
-        exit_code,
-        stdout: report.line(),
-        stderr: String::new(),
-    }
-}
-
-/// The directory of the configuration file at `config`, which a JSON report
-/// names as the project root.
+/// The directory of the configuration file at `config`, which the paths of
+/// a JSON document are relative to.
 fn root_of(config: &Path) -> PathBuf {
     config
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-/// Run `intlify init` with the options `given`, in `root`. `config` is the
-/// configuration file as it is named, and `options` what each command it
-/// suggests is given.
+/// Run `intlify init` with the options `given`, writing the configuration
+/// file to `config_path`. `config` is the file as it is named, and
+/// `context` where the command runs.
 fn init(
     given: &Given,
-    root: &Path,
+    config_path: &Path,
     config: &Path,
-    options: &[String],
+    context: &Context<'_>,
     reporter: Reporter,
 ) -> CommandOutput {
-    let request = init_request(given, root.join(config));
+    let request = init_request(given, config_path.to_path_buf());
     let outcome = scaffold::scaffold(&request);
-    if reporter == Reporter::Text {
-        return match outcome {
-            Ok(report) => CommandOutput::success(initialized(config, &report, options)),
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
-        };
-    }
-    let mut report = Report::new("init", &root_of(&request.config));
-    match outcome {
-        Ok(done) => {
-            report
-                .results
-                .push(initialized_json(config, &done, options));
-            reported_json(0, &report)
+    match (outcome, reporter) {
+        (Ok(report), Reporter::Text) => {
+            CommandOutput::success(initialized(config, &report, context.located))
         }
-        Err(failure) => {
-            let (error, diagnostics) = report::scaffold_error(&failure);
-            report.summary = json!({ "status": "error" });
-            report.errors.push(error);
-            report.diagnostics = diagnostics;
-            reported_json(1, &report)
+        (Ok(report), Reporter::Json) => {
+            succeeded(&initialized_json(config, &report, context.located))
+        }
+        (Err(failure), reporter) => {
+            let refused = report::scaffold_failure(&failure, context, &init_again(given, context));
+            match reporter {
+                Reporter::Text => CommandOutput::failure(refused.exit_code(), &failure.to_string()),
+                Reporter::Json => failed(&refused),
+            }
         }
     }
+}
+
+/// `intlify init` as `given`, in the same directory and with the same
+/// configuration file, for running it again with a project's ID, which it
+/// leaves for the recovery to name.
+fn init_again(given: &Given, context: &Context<'_>) -> Vec<String> {
+    let mut argv: Vec<String> = ["intlify", "init"].map(str::to_owned).to_vec();
+    argv.extend(context.located.iter().cloned());
+    if let Some(source) = given.value(&table::SOURCE_LOCALE) {
+        argv.extend(option_words("--source-locale", source));
+    }
+    let targets = given.list(&table::TARGET_LOCALE);
+    if !targets.is_empty() {
+        argv.extend(option_words("--target-locale", &targets.join(",")));
+    }
+    if !given.switch(&table::AGENTS) {
+        argv.push("--no-agents".to_owned());
+    }
+    argv
 }
 
 /// What the options `given` to `intlify init` ask it to write, with the
@@ -250,44 +297,46 @@ fn init_request(given: &Given, config: PathBuf) -> Request {
     }
 }
 
-/// What `intlify init` wrote, and what to do next, as a JSON result.
+/// What `intlify init` wrote, and what to do next, as a JSON document; each
+/// command it suggests is given `options`.
 fn initialized_json(
     config: &Path,
     done: &scaffold::Report,
     options: &[String],
 ) -> serde_json::Value {
     let project = &done.config;
-    let command = |words: &[&str]| -> Vec<String> {
-        let mut command: Vec<String> = std::iter::once("intlify")
-            .chain(words.iter().copied())
-            .map(str::to_owned)
-            .collect();
-        command.extend(options.iter().cloned());
-        command
-    };
     json!({
-        "config": config.display().to_string(),
-        "profile": project.profile,
-        "projectId": project.owner.identity().as_str(),
-        "selectionScope": project.scope.as_str(),
-        "requestedLocales": project.requested_locales,
-        "defaultRequestedLocale": project.default_requested_locale,
-        "defaultSourceLocale": project.default_source_locale,
-        "registry": STATE_DIR,
-        "agents": done.agents.map(|change| match change {
-            AgentsChange::Created => "created",
-            AgentsChange::Added => "added",
-            AgentsChange::Updated => "updated",
-            AgentsChange::Unchanged => "unchanged",
-        }),
-        "next": {
-            "plugin": plugin_call(config),
-            "commands": [
-                command(&["identity", "update"]),
-                command(&["sync"]),
-                command(&["import"]),
-            ],
+        "config": {
+            "path": config.display().to_string().replace('\\', "/"),
+            "profile": project.profile,
+            "projectId": project.owner.identity().as_str(),
+            "selectionScope": project.scope.as_str(),
+            "requestedLocales": project.requested_locales,
+            "defaultRequestedLocale": project.default_requested_locale,
+            "defaultSourceLocale": project.default_source_locale,
         },
+        "registry": { "path": STATE_DIR },
+        "agents": done.agents.map(|change| json!({
+            "path": AGENTS_FILE,
+            "outcome": match change {
+                AgentsChange::Created => "created",
+                AgentsChange::Added => "added",
+                AgentsChange::Updated => "updated",
+                AgentsChange::Unchanged => "unchanged",
+            },
+        })),
+        "plugin": plugin_call(config),
+        "outcome": "created",
+        "warnings": [],
+        "next": next_json(&[
+            Next::of(
+                "identity update",
+                options,
+                "After adding the plugin to the Vite configuration, and after each edit of UI text",
+            ),
+            Next::of("sync", options, "To translate"),
+            Next::of("import", options, "After filling each candidate in .intlify/work-set.json"),
+        ]),
     })
 }
 
@@ -464,35 +513,48 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
         .collect()
 }
 
+/// Run `operation` with the configuration at `config_path`, read for
+/// `profile`, and the `choices` of a confirmation, where `context` says.
 fn execute(
     operation: Operation,
     config_path: &Path,
     profile: Option<&str>,
     choices: &[Choice],
-    options: &[String],
+    context: &Context<'_>,
     reporter: Reporter,
 ) -> CommandOutput {
     if reporter == Reporter::Json {
-        return execute_json(operation, config_path, profile, choices, options);
+        return execute_json(operation, config_path, profile, choices, context);
     }
+    let options = context.options;
     let config = match read_config(config_path, profile) {
         Ok(config) => config,
-        Err(failure) => return CommandOutput::failure(1, &failure.to_string()),
+        Err(failure) => {
+            let code = report::config_failure(&failure, context).exit_code();
+            return CommandOutput::failure(code, &failure.to_string());
+        }
+    };
+    let sync_failed = |failure: &SyncError| {
+        let code = report::sync_failure(failure, context).exit_code();
+        CommandOutput::failure(code, &failure.report_with(options))
     };
     match operation {
         Operation::Init => match identity::init(&config) {
             Ok(_) => CommandOutput::success(format!(
                 "Created an empty identity registry in {STATE_DIR}.\n"
             )),
-            Err(failure) => CommandOutput::failure(1, &failure.report_with(options, &[])),
+            Err(failure) => {
+                let code = report::identity_failure(&failure, context, &[]).exit_code();
+                CommandOutput::failure(code, &failure.report_with(options, &[]))
+            }
         },
-        Operation::Update => updated(identity::update(&config), options, &[]),
+        Operation::Update => updated(identity::update(&config), context, &[]),
         // Nothing of a stopped confirmation is kept, so the commands it
         // suggests name these choices again, but for any it refused.
-        Operation::Confirm => updated(identity::confirm(&config, choices), options, choices),
+        Operation::Confirm => updated(identity::confirm(&config, choices), context, choices),
         Operation::Sync => match sync::sync(&config) {
             Ok(synced) => CommandOutput::success(synced_text(&synced, options)),
-            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
+            Err(failure) => sync_failed(&failure),
         },
         Operation::Import => match sync::import(&config) {
             Ok(imported) => {
@@ -505,13 +567,13 @@ fn execute(
                         "warning: {} translation(s) ask something of a call that the source does not:\n",
                         imported.warnings.len()
                     );
-                    for warning in &imported.warnings {
-                        let _ = writeln!(output.stderr, "  {warning}");
+                    for (subject, warning) in &imported.warnings {
+                        let _ = writeln!(output.stderr, "  {subject}: {warning}");
                     }
                 }
                 output
             }
-            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
+            Err(failure) => sync_failed(&failure),
         },
         Operation::Status => match sync::list(&config) {
             Ok((messages, warnings)) => CommandOutput {
@@ -519,7 +581,7 @@ fn execute(
                 stdout: listed_text(&messages, options),
                 stderr: warned(&warnings),
             },
-            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
+            Err(failure) => sync_failed(&failure),
         },
     }
 }
@@ -567,7 +629,7 @@ fn listed_text(messages: &[sync::Listed], options: &[String]) -> String {
         return "The sources declare no message.\n".to_owned();
     }
     let mut out = format!("{} message(s) in the sources:\n", messages.len());
-    let mut lacking = 0;
+    let mut missing = 0;
     for listed in messages {
         let message = &listed.message;
         let states = listed
@@ -581,21 +643,16 @@ fn listed_text(messages: &[sync::Listed], options: &[String]) -> String {
             "  {}  {}\n    {}  {states}",
             message.place, message.text, message.intent_id
         );
-        if listed.locales.iter().any(|(_, state)| {
-            !matches!(
-                state,
-                sync::LocaleState::Source | sync::LocaleState::Translated
-            )
-        }) {
-            lacking += 1;
+        if lacking(listed) {
+            missing += 1;
         }
     }
-    if lacking == 0 {
+    if missing == 0 {
         out.push_str("Every message has a current translation in each requested locale.\n");
     } else {
         let _ = writeln!(
             out,
-            "{lacking} message(s) lack a current translation; run `{}`, fill each candidate in {WORK_SET}, and run `{}`.",
+            "{missing} message(s) lack a current translation; run `{}`, fill each candidate in {WORK_SET}, and run `{}`.",
             intlify_line("sync", options),
             intlify_line("import", options)
         );
@@ -609,136 +666,86 @@ fn execute_json(
     config_path: &Path,
     profile: Option<&str>,
     choices: &[Choice],
-    options: &[String],
+    context: &Context<'_>,
 ) -> CommandOutput {
-    let name = match operation {
-        Operation::Init => "identity init",
-        Operation::Update => "identity update",
-        Operation::Confirm => "identity confirm",
-        Operation::Sync => "sync",
-        Operation::Import => "import",
-        Operation::Status => "status",
-    };
-    let mut report = Report::new(name, &root_of(config_path));
-    let failed = |mut report: Report, error: serde_json::Value, diagnostics| {
-        report.summary = json!({ "status": "error" });
-        report.errors.push(error);
-        report.diagnostics = diagnostics;
-        reported_json(1, &report)
-    };
+    let options = context.options;
     let config = match read_config(config_path, profile) {
         Ok(config) => config,
-        Err(failure) => return failed(report, report::config_error(&failure), Vec::new()),
+        Err(failure) => return failed(&report::config_failure(&failure, context)),
     };
     match operation {
         Operation::Init => match identity::init(&config) {
-            Ok(_) => {
-                report.summary = json!({ "status": "ok", "registry": STATE_DIR });
-                reported_json(0, &report)
-            }
-            Err(failure) => {
-                let (error, diagnostics) = report::identity_error(&failure, options, &[]);
-                failed(report, error, diagnostics)
-            }
+            Ok(_) => succeeded(&json!({
+                "registry": { "path": STATE_DIR },
+                "outcome": "created",
+                "warnings": [],
+                "next": next_json(&[Next::of(
+                    "identity update",
+                    options,
+                    "To give each message in the sources an ID",
+                )]),
+            })),
+            Err(failure) => failed(&report::identity_failure(&failure, context, &[])),
         },
         Operation::Update | Operation::Confirm => {
-            let taken = if operation == Operation::Confirm {
-                choices
+            let (result, taken) = if operation == Operation::Confirm {
+                (identity::confirm(&config, choices), choices)
             } else {
-                &[]
-            };
-            let result = if operation == Operation::Confirm {
-                identity::confirm(&config, choices)
-            } else {
-                identity::update(&config)
+                (identity::update(&config), &[][..])
             };
             match result {
-                Ok(outcome) => {
-                    report.summary = updated_summary(&outcome.report);
-                    report.results = changes(&outcome.report);
-                    report.diagnostics = outcome
-                        .warnings
-                        .iter()
-                        .map(|warning| {
-                            report::diagnostic(
-                                "warning",
-                                &warning.place,
-                                &warning.reason,
-                                warning.explained.as_ref(),
-                            )
-                        })
-                        .collect();
-                    reported_json(0, &report)
-                }
-                Err(failure) => {
-                    let (error, diagnostics) = report::identity_error(&failure, options, taken);
-                    failed(report, error, diagnostics)
-                }
+                Ok(outcome) => succeeded(&updated_json(&outcome)),
+                Err(failure) => failed(&report::identity_failure(&failure, context, taken)),
             }
         }
         Operation::Sync => match sync::sync(&config) {
-            Ok(synced) => {
-                report.summary = json!({
-                    "status": "ok",
-                    "items": synced.items,
-                    "kept": synced.kept,
-                    "dropped": synced.dropped,
-                    "workSet": (synced.items > 0).then_some(WORK_SET),
-                });
-                reported_json(0, &report)
-            }
-            Err(failure) => {
-                let (error, diagnostics) = report::sync_error(&failure, options);
-                failed(report, error, diagnostics)
-            }
+            Ok(synced) => succeeded(&synced_json(&synced, options)),
+            Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
         Operation::Import => match sync::import(&config) {
-            Ok(imported) => {
-                report.summary = json!({ "status": "ok", "imported": imported.count });
-                report.diagnostics = imported
+            Ok(imported) => succeeded(&json!({
+                "store": { "path": STORE_DIR, "imported": imported.count },
+                "outcome": "imported",
+                "warnings": imported
                     .warnings
                     .iter()
-                    .map(|warning| {
-                        json!({
-                            "severity": "warning",
-                            "code": null,
-                            "about": null,
-                            "message": warning,
-                            "fix": null,
-                            "place": null,
-                        })
-                    })
-                    .collect();
-                reported_json(0, &report)
-            }
-            Err(failure) => {
-                let (error, diagnostics) = report::sync_error(&failure, options);
-                failed(report, error, diagnostics)
-            }
+                    .map(|(subject, warning)| report::import_warning(subject, warning))
+                    .collect::<Vec<_>>(),
+                "next": [],
+            })),
+            Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
         Operation::Status => match sync::list(&config) {
-            Ok((messages, warnings)) => {
-                report.summary = listed_summary(&messages);
-                report.results = messages.iter().map(listed_json).collect();
-                report.diagnostics = warnings
-                    .iter()
-                    .map(|warning| {
-                        report::diagnostic(
-                            "warning",
-                            &warning.place,
-                            &warning.reason,
-                            warning.explained.as_ref(),
-                        )
-                    })
-                    .collect();
-                reported_json(0, &report)
-            }
-            Err(failure) => {
-                let (error, diagnostics) = report::sync_error(&failure, options);
-                failed(report, error, diagnostics)
-            }
+            Ok((messages, warnings)) => succeeded(&listed_json(&messages, &warnings, options)),
+            Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
     }
+}
+
+/// What a sync wrote, and the import to run after filling it, as a JSON
+/// document; the import is given `options`.
+fn synced_json(synced: &sync::Synced, options: &[String]) -> serde_json::Value {
+    let written = synced.items > 0;
+    let next = if written {
+        vec![Next::of(
+            "import",
+            options,
+            "After filling each candidate in .intlify/work-set.json",
+        )]
+    } else {
+        Vec::new()
+    };
+    json!({
+        "workSet": {
+            "path": written.then_some(WORK_SET),
+            "items": synced.items,
+            "kept": synced.kept,
+            "dropped": synced.dropped,
+        },
+        "outcome": if written { "written" } else { "unchanged" },
+        "warnings": [],
+        "next": next_json(&next),
+    })
 }
 
 /// How many messages there are, and how many of their translations are in
@@ -752,7 +759,6 @@ fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
             .count()
     };
     json!({
-        "status": "ok",
         "messages": messages.len(),
         "translated": count(sync::LocaleState::Translated),
         "missing": count(sync::LocaleState::Missing),
@@ -761,13 +767,45 @@ fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
     })
 }
 
+/// Whether `listed` lacks a current translation in some requested locale.
+fn lacking(listed: &sync::Listed) -> bool {
+    listed.locales.iter().any(|(_, state)| {
+        !matches!(
+            state,
+            sync::LocaleState::Source | sync::LocaleState::Translated
+        )
+    })
+}
+
+/// Each message with the state of its translations, the warnings of the
+/// analysis, and the sync to run when a message lacks a current
+/// translation, as a JSON document; the sync is given `options`.
+fn listed_json(
+    messages: &[sync::Listed],
+    warnings: &[Warning],
+    options: &[String],
+) -> serde_json::Value {
+    let next = if messages.iter().any(lacking) {
+        vec![Next::of(
+            "sync",
+            options,
+            "To translate each message that lacks a current translation",
+        )]
+    } else {
+        Vec::new()
+    };
+    json!({
+        "messages": messages.iter().map(message_json).collect::<Vec<_>>(),
+        "summary": listed_summary(messages),
+        "warnings": warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "next": next_json(&next),
+    })
+}
+
 /// One message, its place, and the state of its translation into each
-/// requested locale, as a JSON result.
-fn listed_json(listed: &sync::Listed) -> serde_json::Value {
+/// requested locale.
+fn message_json(listed: &sync::Listed) -> serde_json::Value {
     let message = &listed.message;
-    let mut parts = message.place.rsplitn(3, ':');
-    let (column, line, path) = (parts.next(), parts.next(), parts.next());
-    let number = |part: Option<&str>| part.and_then(|part| part.parse::<usize>().ok());
     let mut locales = serde_json::Map::new();
     for (locale, state) in &listed.locales {
         locales.insert(locale.clone(), json!(state.as_str()));
@@ -775,32 +813,39 @@ fn listed_json(listed: &sync::Listed) -> serde_json::Value {
     json!({
         "id": message.intent_id,
         "revision": message.revision,
-        "place": {
-            "path": path,
-            "line": number(line),
-            "column": number(column),
-            "text": message.text,
-        },
+        "place": report::place_of(&message.place, &message.text),
         "source": message.mf2_source,
         "usage": message.usage,
         "locales": locales,
     })
 }
 
-/// What an update did, as a JSON summary: its status, and how many of each
-/// change it made.
-fn updated_summary(report: &UpdateReport) -> serde_json::Value {
-    match report {
-        UpdateReport::Unchanged => json!({ "status": "unchanged" }),
-        UpdateReport::Updated(changes) => json!({
-            "status": "updated",
-            "kept": changes.kept,
-            "continued": changes.continued.len(),
-            "allocated": changes.allocated.len(),
-            "restored": changes.restored.len(),
-            "retired": changes.retired.len(),
-        }),
-    }
+/// What an update did, as a JSON document: each change with its place, how
+/// many of each it made, and the warnings of the analysis.
+fn updated_json(outcome: &UpdateOutcome) -> serde_json::Value {
+    let (name, counts) = match &outcome.report {
+        UpdateReport::Unchanged => ("unchanged", serde_json::Value::Null),
+        UpdateReport::Updated(changes) => (
+            "updated",
+            json!({
+                "kept": changes.kept,
+                "continued": changes.continued.len(),
+                "allocated": changes.allocated.len(),
+                "restored": changes.restored.len(),
+                "retired": changes.retired.len(),
+            }),
+        ),
+    };
+    json!({
+        "registry": {
+            "path": STATE_DIR,
+            "changes": changes(&outcome.report),
+            "counts": counts,
+        },
+        "outcome": name,
+        "warnings": outcome.warnings.iter().map(report::warning).collect::<Vec<_>>(),
+        "next": [],
+    })
 }
 
 /// Each ID an update continued, allocated, restored or retired, with the
@@ -828,10 +873,11 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
 
 /// What an update or a confirmation of `choices` printed: what it did on
 /// standard output, and the warnings its analysis gave on standard error. A
-/// command the report of a stopped one suggests is given `options` first.
+/// command the report of a stopped one suggests is given the context's
+/// options first.
 fn updated(
     result: Result<UpdateOutcome, IdentityFailure>,
-    options: &[String],
+    context: &Context<'_>,
     choices: &[Choice],
 ) -> CommandOutput {
     match result {
@@ -840,7 +886,10 @@ fn updated(
             stdout: reported(&outcome.report),
             stderr: warned(&outcome.warnings),
         },
-        Err(failure) => CommandOutput::failure(1, &failure.report_with(options, choices)),
+        Err(failure) => CommandOutput::failure(
+            report::identity_failure(&failure, context, choices).exit_code(),
+            &failure.report_with(context.options, choices),
+        ),
     }
 }
 
@@ -925,6 +974,17 @@ mod tests {
         }
     }
 
+    /// What `test` gives in the context of `identity update`, run where the
+    /// configuration file is, with no options.
+    fn in_context<T>(test: impl FnOnce(&Context<'_>) -> T) -> T {
+        test(&Context {
+            words: "identity update",
+            root: Path::new("."),
+            options: &[],
+            located: &[],
+        })
+    }
+
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(str::to_owned).collect()
     }
@@ -945,26 +1005,28 @@ mod tests {
                 fix: fix.to_owned(),
             }),
         };
-        let output = updated(
-            Ok(UpdateOutcome {
-                report: UpdateReport::Unchanged,
-                warnings: vec![
-                    warning(
-                        4,
-                        "attribute-value-dynamic",
-                        Some((None, "It is kept.", "Wrap it.")),
-                    ),
-                    warning(
-                        9,
-                        "parameter-extra",
-                        Some((Some("$size"), "It is extra.", "Remove it.")),
-                    ),
-                    warning(12, "the ja translation formats $count differently", None),
-                ],
-            }),
-            &[],
-            &[],
-        );
+        let output = in_context(|context| {
+            updated(
+                Ok(UpdateOutcome {
+                    report: UpdateReport::Unchanged,
+                    warnings: vec![
+                        warning(
+                            4,
+                            "attribute-value-dynamic",
+                            Some((None, "It is kept.", "Wrap it.")),
+                        ),
+                        warning(
+                            9,
+                            "parameter-extra",
+                            Some((Some("$size"), "It is extra.", "Remove it.")),
+                        ),
+                        warning(12, "the ja translation formats $count differently", None),
+                    ],
+                }),
+                context,
+                &[],
+            )
+        });
         assert_eq!(output.exit_code, 0);
         assert_eq!(output.stdout, "The identity registry is up to date.\n");
         assert_eq!(
@@ -980,14 +1042,16 @@ mod tests {
 
     #[test]
     fn an_update_without_warnings_prints_nothing_on_standard_error() {
-        let output = updated(
-            Ok(UpdateOutcome {
-                report: UpdateReport::Unchanged,
-                warnings: vec![],
-            }),
-            &[],
-            &[],
-        );
+        let output = in_context(|context| {
+            updated(
+                Ok(UpdateOutcome {
+                    report: UpdateReport::Unchanged,
+                    warnings: vec![],
+                }),
+                context,
+                &[],
+            )
+        });
         assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
     }
 
@@ -1202,9 +1266,60 @@ mod tests {
     fn a_missing_configuration_fails_without_writing() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(&args("identity init"), dir.path()).unwrap();
-        assert_eq!(output.exit_code, 1);
+        assert_eq!(output.exit_code, 2);
         assert!(output.stderr.contains("intlify.config.json"));
+        let error = error_of(&run(&args("identity init --json"), dir.path()).unwrap());
+        assert_eq!(
+            (error["status"].clone(), error["reason"].clone()),
+            (json!("action_required"), json!("config_missing"))
+        );
+        assert_eq!(error["data"]["path"], "intlify.config.json");
+        assert_eq!(error["next"][0]["argv"], json!(["intlify", "init"]));
+        // The file `init` writes has one profile, which it does not name;
+        // a path is relative to the configuration file's directory.
+        let error = error_of(
+            &run(
+                &args("sync --json --profile web --config conf/intlify.json"),
+                dir.path(),
+            )
+            .unwrap(),
+        );
+        assert_eq!(error["data"]["path"], "intlify.json");
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!(["intlify", "init", "--config", "conf/intlify.json"])
+        );
         assert!(!dir.path().join(".intlify").exists());
+    }
+
+    #[test]
+    fn init_names_how_to_run_it_again_when_it_needs_the_projects_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = "init --project Acme! --source-locale en --target-locale ja,fr --no-agents";
+        let text = run(&args(line), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 2, "{}", text.stderr);
+        let error = error_of(&run(&args(&format!("{line} --json")), dir.path()).unwrap());
+        assert_eq!(error["reason"], "invalid_project");
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!([
+                "intlify",
+                "init",
+                "--source-locale",
+                "en",
+                "--target-locale",
+                "ja,fr",
+                "--no-agents",
+                "--project",
+                "<PROJECT>"
+            ])
+        );
+        let error = error_of(&run(&args("init --project Acme! --json"), dir.path()).unwrap());
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!(["intlify", "init", "--project", "<PROJECT>"])
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
@@ -1426,11 +1541,30 @@ mod tests {
         );
     }
 
-    /// The one JSON document `output` holds on standard output.
+    /// The one JSON document a command that succeeded wrote on standard
+    /// output, with nothing on standard error.
     fn json_of(output: &CommandOutput) -> serde_json::Value {
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
         assert!(output.stderr.is_empty(), "{}", output.stderr);
         assert_eq!(output.stdout.matches('\n').count(), 1, "{}", output.stdout);
         serde_json::from_str(&output.stdout).unwrap()
+    }
+
+    /// The one error document a command that failed wrote on standard
+    /// error, on one line, with nothing on standard output.
+    fn error_of(output: &CommandOutput) -> serde_json::Value {
+        assert_ne!(output.exit_code, 0, "{}", output.stdout);
+        assert!(output.stdout.is_empty(), "{}", output.stdout);
+        assert_eq!(output.stderr.matches('\n').count(), 1, "{}", output.stderr);
+        let error: serde_json::Value = serde_json::from_str(&output.stderr).unwrap();
+        assert_eq!(error["retryable"], false);
+        let status = if output.exit_code == 2 {
+            "action_required"
+        } else {
+            "error"
+        };
+        assert_eq!(error["status"], status, "{error}");
+        error
     }
 
     #[test]
@@ -1438,7 +1572,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for line in ["--json identity init", "identity init --json=true"] {
             let output = run(&args(line), dir.path()).unwrap();
-            assert_eq!(json_of(&output)["command"], "identity init", "{line}");
+            assert_eq!(error_of(&output)["reason"], "config_missing", "{line}");
         }
         for line in [
             "identity init",
@@ -1462,21 +1596,73 @@ mod tests {
     }
 
     #[test]
+    fn a_document_on_a_terminal_is_indented_and_an_error_stays_one_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let terminal = Terminal { stdout: true };
+        let help = run_on(&args("sync --help --json"), dir.path(), terminal).unwrap();
+        assert!(
+            help.stdout.starts_with("{\n  \"path\": \"intlify sync\","),
+            "{}",
+            help.stdout
+        );
+        assert!(help.stdout.ends_with("}\n"));
+        let piped = run(&args("sync --help --json"), dir.path()).unwrap();
+        assert_eq!(piped.stdout.matches('\n').count(), 1);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&help.stdout).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&piped.stdout).unwrap()
+        );
+        let failed = run_on(&args("sync --json"), dir.path(), terminal).unwrap();
+        assert_eq!(failed.stderr.matches('\n').count(), 1);
+        // Text is text on a terminal too.
+        let text = run_on(&args("sync --help"), dir.path(), terminal).unwrap();
+        assert!(text.stdout.starts_with("Usage: intlify sync"));
+    }
+
+    #[test]
     fn a_usage_error_is_reported_as_json_when_json_is_asked_for() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(&args("--json sync --force"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
-        let report = json_of(&output);
-        assert_eq!(report["command"], "sync");
-        assert_eq!(report["summary"], json!({ "status": "error" }));
         assert_eq!(
-            report["errors"],
-            json!([{ "kind": "usage", "code": "invalid_arguments", "message": "Unknown option --force for intlify sync." }])
+            error_of(&output),
+            json!({
+                "status": "action_required",
+                "reason": "unknown_option",
+                "message": "Unknown option --force for intlify sync.",
+                "next": [{
+                    "command": "intlify sync --help",
+                    "argv": ["intlify", "sync", "--help"],
+                    "when": "To see what the command takes",
+                }],
+                "data": { "option": "--force" },
+                "issues": [],
+                "retryable": false,
+            })
         );
-        let output = run(&args("identity confirm --from 0a1b --json"), dir.path()).unwrap();
+        let error = error_of(&run(&args("sync --reporter json --json"), dir.path()).unwrap());
         assert_eq!(
-            (output.exit_code, json_of(&output)["command"].clone()),
-            (2, json!("identity confirm"))
+            error["data"],
+            json!({ "option": "--reporter", "suggestion": "--json" })
+        );
+        let error = error_of(&run(&args("sync --jsn --json"), dir.path()).unwrap());
+        assert_eq!(
+            error["data"],
+            json!({ "option": "--jsn", "suggestion": "--json" })
+        );
+        let error = error_of(&run(&args("identity uptade --json"), dir.path()).unwrap());
+        assert_eq!(
+            (error["reason"].clone(), error["data"]["suggestion"].clone()),
+            (json!("unknown_command"), json!("update"))
+        );
+        let error =
+            error_of(&run(&args("identity confirm --from 0a1b --json"), dir.path()).unwrap());
+        assert_eq!(
+            (error["reason"].clone(), error["next"][0]["command"].clone()),
+            (
+                json!("invalid_arguments"),
+                json!("intlify identity confirm --help")
+            )
         );
         let output = run(&args("sync --json=yes"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
@@ -1503,70 +1689,80 @@ mod tests {
         };
         unit("'Team inbox'");
         let json = |line: &str| json_of(&run(&args(line), dir.path()).unwrap());
+        let error = |line: &str| error_of(&run(&args(line), dir.path()).unwrap());
+        let commands = |document: &serde_json::Value| -> Vec<String> {
+            document["next"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|next| next["command"].as_str().unwrap().to_owned())
+                .collect()
+        };
 
         let init = json("init --project mail --target-locale ja --no-agents --json");
-        let root = std::path::absolute(dir.path())
-            .unwrap()
-            .display()
-            .to_string()
-            .replace('\\', "/");
-        assert_eq!(init["projectRoot"], root);
+        assert_eq!(init["outcome"], "created");
+        assert_eq!(init["config"]["path"], "intlify.config.json");
+        assert_eq!(init["config"]["projectId"], "mail");
+        assert_eq!(init["config"]["requestedLocales"], json!(["en", "ja"]));
+        assert_eq!(init["agents"], serde_json::Value::Null);
+        assert_eq!(init["registry"], json!({ "path": ".intlify/registry" }));
+        assert_eq!(init["plugin"], "intlify({ devUpdates: true })");
         assert_eq!(
-            (init["command"].clone(), init["summary"].clone()),
-            (json!("init"), json!({ "status": "ok" }))
+            commands(&init),
+            ["intlify identity update", "intlify sync", "intlify import"]
         );
-        let result = &init["results"][0];
-        assert_eq!(result["projectId"], "mail");
-        assert_eq!(result["requestedLocales"], json!(["en", "ja"]));
-        assert_eq!(result["agents"], serde_json::Value::Null);
-        assert_eq!(result["registry"], ".intlify/registry");
+        assert_eq!(init["warnings"], json!([]));
+        let again = error("init --json");
         assert_eq!(
-            result["next"]["commands"],
-            json!([
-                ["intlify", "identity", "update"],
-                ["intlify", "sync"],
-                ["intlify", "import"]
-            ])
+            (again["reason"].clone(), again["data"]["path"].clone()),
+            (json!("config_exists"), json!("intlify.config.json"))
         );
-        let again = run(&args("init --json"), dir.path()).unwrap();
-        assert_eq!(again.exit_code, 1);
-        let again = json_of(&again);
-        assert_eq!(again["summary"], json!({ "status": "error" }));
-        assert_eq!(again["errors"][0]["code"], "config_exists");
 
         let early = run(&args("sync --json"), dir.path()).unwrap();
-        assert_eq!(
-            json_of(&early)["errors"][0]["code"],
-            "identity_update_required"
-        );
+        assert_eq!(early.exit_code, 2);
+        let early = error_of(&early);
+        assert_eq!(early["reason"], "identity_update_required");
+        assert_eq!(commands(&early), ["intlify identity update"]);
         let update = json("--json identity update");
-        assert_eq!(update["command"], "identity update");
+        assert_eq!(update["outcome"], "updated");
         assert_eq!(
-            update["summary"],
-            json!({ "status": "updated", "kept": 0, "continued": 0, "allocated": 1, "restored": 0, "retired": 0 })
+            update["registry"]["counts"],
+            json!({ "kept": 0, "continued": 0, "allocated": 1, "restored": 0, "retired": 0 })
         );
-        assert_eq!(update["results"][0]["change"], "allocated");
-        assert_eq!(update["results"][0]["place"]["path"], "src/app.ts");
+        assert_eq!(update["registry"]["changes"][0]["change"], "allocated");
         assert_eq!(
-            json("identity update --json")["summary"],
-            json!({ "status": "unchanged" })
+            update["registry"]["changes"][0]["place"]["path"],
+            "src/app.ts"
+        );
+        let unchanged = json("identity update --json");
+        assert_eq!(
+            (
+                unchanged["outcome"].clone(),
+                unchanged["registry"]["counts"].clone()
+            ),
+            (json!("unchanged"), serde_json::Value::Null)
         );
 
+        let sync = json("sync --json");
         assert_eq!(
-            json("sync --json")["summary"],
-            json!({ "status": "ok", "items": 1, "kept": 0, "dropped": 0, "workSet": ".intlify/work-set.json" })
+            (sync["workSet"].clone(), sync["outcome"].clone()),
+            (
+                json!({ "path": ".intlify/work-set.json", "items": 1, "kept": 0, "dropped": 0 }),
+                json!("written")
+            )
         );
+        assert_eq!(commands(&sync), ["intlify import"]);
         let import = run(&args("import --json"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 1);
-        let import = json_of(&import);
-        assert_eq!(import["errors"][0]["kind"], "import");
-        assert_eq!(import["errors"][0]["code"], "candidates_rejected");
-        let problem = &import["errors"][0]["details"]["problems"][0];
+        let import = error_of(&import);
+        assert_eq!(import["reason"], "candidates_rejected");
+        let issue = &import["issues"][0];
         assert_eq!(
-            (problem["problem"].clone(), problem["locale"].clone()),
-            (json!("invalid"), json!("ja"))
+            (issue["reason"].clone(), issue["locale"].clone()),
+            (json!("candidate_invalid"), json!("ja"))
         );
-        assert_eq!(problem["reason"], "the candidate is empty");
+        assert_eq!(issue["message"], "the candidate is empty");
+        assert_eq!(commands(&import), ["intlify import"]);
         // An item left out, and one no message asks for, are named too.
         let path = dir.path().join(WORK_SET);
         let mut work: serde_json::Value =
@@ -1575,51 +1771,66 @@ mod tests {
         stray["items"][0]["intentId"] = json!("0".repeat(32));
         stray["items"][0]["candidate"] = json!("受信トレイ");
         std::fs::write(&path, stray.to_string()).unwrap();
-        let refused = json_of(&run(&args("import --json"), dir.path()).unwrap());
-        let problems: Vec<serde_json::Value> = refused["errors"][0]["details"]["problems"]
+        let refused = error("import --json");
+        let reasons: Vec<serde_json::Value> = refused["issues"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|problem| problem["problem"].clone())
+            .map(|issue| issue["reason"].clone())
             .collect();
-        assert_eq!(problems, [json!("missing"), json!("unsolicited")]);
+        assert_eq!(
+            reasons,
+            [json!("candidate_missing"), json!("entry_unsolicited")]
+        );
         // Fill the work set, and the import takes it.
         work["items"][0]["candidate"] = json!("受信トレイ");
         std::fs::write(&path, work.to_string()).unwrap();
+        let imported = json("import --json");
         assert_eq!(
-            json("import --json")["summary"],
-            json!({ "status": "ok", "imported": 1 })
+            (imported["store"].clone(), imported["outcome"].clone()),
+            (
+                json!({ "path": ".intlify/store", "imported": 1 }),
+                json!("imported")
+            )
         );
+        let nothing = json("sync --json");
         assert_eq!(
-            json("sync --json")["summary"],
-            json!({ "status": "ok", "items": 0, "kept": 0, "dropped": 0, "workSet": null })
+            (
+                nothing["workSet"].clone(),
+                nothing["outcome"].clone(),
+                nothing["next"].clone()
+            ),
+            (
+                json!({ "path": null, "items": 0, "kept": 0, "dropped": 0 }),
+                json!("unchanged"),
+                json!([])
+            )
         );
         let missing = run(&args("import --json"), dir.path()).unwrap();
-        assert_eq!(json_of(&missing)["errors"][0]["code"], "io_failed");
+        assert_eq!(missing.exit_code, 2);
+        let missing = error_of(&missing);
+        assert_eq!(missing["reason"], "work_set_missing");
+        assert_eq!(commands(&missing), ["intlify sync"]);
         std::fs::write(&path, "{").unwrap();
-        let unreadable = run(&args("import --json"), dir.path()).unwrap();
-        assert_eq!(
-            json_of(&unreadable)["errors"][0]["code"],
-            "work_set_unreadable"
-        );
+        assert_eq!(error("import --json")["reason"], "work_set_unreadable");
         std::fs::remove_file(&path).unwrap();
 
-        // A warning is a diagnostic of its own severity.
+        // A warning names its reason and place.
         unit("'Team inbox'\n  heading.title = name");
         let warned = json("identity update --json");
-        assert_eq!(warned["summary"]["status"], "updated");
-        assert_eq!(warned["diagnostics"][0]["severity"], "warning");
-        assert_eq!(warned["diagnostics"][0]["code"], "attribute-value-dynamic");
+        assert_eq!(warned["outcome"], "updated");
+        assert_eq!(warned["warnings"][0]["reason"], "attribute-value-dynamic");
+        assert_eq!(warned["warnings"][0]["place"]["line"], 4);
 
         unit("'Hello, ' + name");
         let blocked = run(&args("identity update --json"), dir.path()).unwrap();
         assert_eq!(blocked.exit_code, 1);
-        let blocked = json_of(&blocked);
-        assert_eq!(blocked["errors"][0]["code"], "blocking_diagnostics");
-        assert_eq!(blocked["diagnostics"][0]["severity"], "error");
-        assert_eq!(blocked["diagnostics"][0]["code"], "sink-value-dynamic");
-        assert_eq!(blocked["diagnostics"][0]["place"]["line"], 3);
-        assert!(blocked["diagnostics"][0]["fix"]
+        let blocked = error_of(&blocked);
+        assert_eq!(blocked["reason"], "blocking_diagnostics");
+        assert_eq!(blocked["issues"][0]["reason"], "sink-value-dynamic");
+        assert_eq!(blocked["issues"][0]["field"], "src/app.ts:3:25");
+        assert_eq!(blocked["issues"][0]["place"]["line"], 3);
+        assert!(blocked["issues"][0]["fix"]
             .as_str()
             .unwrap()
             .contains("`intent("));
@@ -1631,24 +1842,32 @@ mod tests {
         std::fs::write(dir.path().join(DEFAULT_CONFIG), "{}").unwrap();
         let output = run(&args("sync --json"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 1);
-        let report = json_of(&output);
-        assert_eq!(report["summary"], json!({ "status": "error" }));
-        assert_eq!(report["errors"][0]["code"], "config_invalid");
+        let error = error_of(&output);
         assert_eq!(
-            report["errors"][0]["details"]["problems"]
-                .as_array()
-                .map(Vec::len),
-            Some(2)
+            (error["status"].clone(), error["reason"].clone()),
+            (json!("error"), json!("invalid_config"))
         );
+        assert_eq!(error["message"], "the configuration has 2 problems");
+        let fields: Vec<&str> = error["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| issue["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields, ["schemaVersion", "profiles"]);
+        assert_eq!(error["issues"][0]["reason"], "invalid_value");
         let output = run(&args("identity init --json"), dir.path()).unwrap();
-        assert_eq!(json_of(&output)["command"], "identity init");
+        assert_eq!(error_of(&output)["reason"], "invalid_config");
     }
 
     #[test]
     fn init_names_what_it_did_to_the_agents_file_in_json() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(&args("init --project mail --json"), dir.path()).unwrap();
-        assert_eq!(json_of(&output)["results"][0]["agents"], "created");
+        assert_eq!(
+            json_of(&output)["agents"],
+            json!({ "path": "AGENTS.md", "outcome": "created" })
+        );
         let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
         for (change, name) in [
             (AgentsChange::Added, "added"),
@@ -1663,8 +1882,14 @@ mod tests {
                 },
                 &[],
             );
-            assert_eq!(result["agents"], name);
+            assert_eq!(result["agents"]["outcome"], name);
         }
+        let output = run(
+            &args("init --project mail --no-agents --json"),
+            tempfile::tempdir().unwrap().path(),
+        )
+        .unwrap();
+        assert_eq!(json_of(&output)["agents"], serde_json::Value::Null);
     }
 
     #[test]
@@ -1676,16 +1901,33 @@ mod tests {
         )
         .unwrap();
         let before = run(&args("sync --json"), dir.path()).unwrap();
-        assert_eq!(json_of(&before)["errors"][0]["code"], "registry_absent");
-        let made = run(&args("identity init --json"), dir.path()).unwrap();
-        assert_eq!(made.exit_code, 0);
+        assert_eq!(before.exit_code, 2);
+        let error = error_of(&before);
+        assert_eq!(error["reason"], "registry_missing");
+        assert_eq!(error["data"]["path"], ".intlify/registry");
         assert_eq!(
-            json_of(&made)["summary"],
-            json!({ "status": "ok", "registry": ".intlify/registry" })
+            error["next"][0]["argv"],
+            json!(["intlify", "identity", "init"])
+        );
+        let made = run(&args("identity init --json"), dir.path()).unwrap();
+        assert_eq!(
+            json_of(&made),
+            json!({
+                "registry": { "path": ".intlify/registry" },
+                "outcome": "created",
+                "warnings": [],
+                "next": [{
+                    "command": "intlify identity update",
+                    "argv": ["intlify", "identity", "update"],
+                    "when": "To give each message in the sources an ID",
+                }],
+            })
         );
         let again = run(&args("identity init --json"), dir.path()).unwrap();
         assert_eq!(again.exit_code, 1);
-        assert_eq!(json_of(&again)["errors"][0]["code"], "registry_exists");
+        let error = error_of(&again);
+        assert_eq!(error["reason"], "registry_exists");
+        assert_eq!(error["next"][0]["command"], "intlify identity update");
     }
 
     #[test]
@@ -1703,9 +1945,21 @@ mod tests {
             restored: vec![("r".to_owned(), at(3))],
             retired: vec!["x".to_owned()],
         });
+        let outcome = |report: &UpdateReport| UpdateOutcome {
+            report: report.clone(),
+            warnings: vec![],
+        };
         assert_eq!(
-            updated_summary(&report),
-            json!({ "status": "updated", "kept": 4, "continued": 1, "allocated": 1, "restored": 1, "retired": 1 })
+            updated_json(&outcome(&report))["registry"]["counts"],
+            json!({ "kept": 4, "continued": 1, "allocated": 1, "restored": 1, "retired": 1 })
+        );
+        let unchanged = updated_json(&outcome(&UpdateReport::Unchanged));
+        assert_eq!(
+            (
+                unchanged["outcome"].clone(),
+                unchanged["registry"]["counts"].clone()
+            ),
+            (json!("unchanged"), serde_json::Value::Null)
         );
         let place =
             |line| json!({ "path": "src/app.ts", "line": line, "column": 3, "text": "'a'" });
@@ -1738,8 +1992,9 @@ mod tests {
             assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
         };
         quiet("init --project mail --target-locale ja --no-agents");
+        // Before an update, the registry gives no message an ID yet.
         let before = run(&args("status"), dir.path()).unwrap();
-        assert_eq!(before.exit_code, 1);
+        assert_eq!(before.exit_code, 2);
         assert!(
             before.stderr.contains("run `intlify identity update`"),
             "{}",
@@ -1791,7 +2046,7 @@ mod tests {
         std::fs::write(&store, text.replace("受信トレイ", "{$missing}")).unwrap();
         let invalid = json_of(&run(&args("status --json"), dir.path()).unwrap());
         assert_eq!(
-            invalid["results"][0]["locales"],
+            invalid["messages"][0]["locales"],
             json!({ "en": "source", "ja": "invalid" })
         );
         assert_eq!(
@@ -1814,12 +2069,14 @@ mod tests {
             text.stdout
         );
         let stale = json_of(&run(&args("status --json"), dir.path()).unwrap());
-        assert_eq!(stale["command"], "status");
+        // A read names no outcome.
+        assert!(stale.get("outcome").is_none());
         assert_eq!(
             stale["summary"],
-            json!({ "status": "ok", "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
+            json!({ "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
         );
-        let result = &stale["results"][0];
+        assert_eq!(stale["next"][0]["argv"], json!(["intlify", "sync"]));
+        let result = &stale["messages"][0];
         assert_eq!(result["locales"], json!({ "en": "source", "ja": "stale" }));
         assert_eq!(
             result["place"],
@@ -1838,7 +2095,7 @@ mod tests {
             warned.stderr
         );
         let warned = json_of(&run(&args("status --json"), dir.path()).unwrap());
-        assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
+        assert_eq!(warned["warnings"][0]["reason"], "text-unfollowed");
     }
 
     #[test]
@@ -1911,13 +2168,10 @@ mod tests {
         quiet("identity update");
         let changed = json_of(&run(&args("sync --json"), dir.path()).unwrap());
         assert_eq!(
-            (
-                changed["summary"]["items"].clone(),
-                changed["summary"]["kept"].clone(),
-                changed["summary"]["dropped"].clone()
-            ),
-            (json!(2), json!(1), json!(1))
+            changed["workSet"],
+            json!({ "path": ".intlify/work-set.json", "items": 2, "kept": 1, "dropped": 1 })
         );
+        assert_eq!(changed["outcome"], "written");
         assert_eq!(
             candidates(),
             std::collections::BTreeMap::from([
@@ -1966,7 +2220,7 @@ mod tests {
         let output = run(&args("sync --json"), dir.path()).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(output.exit_code, 1);
-        assert_eq!(json_of(&output)["errors"][0]["code"], "io_failed");
+        assert_eq!(error_of(&output)["reason"], "io_failed");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), filled);
     }
 
@@ -1999,8 +2253,13 @@ mod tests {
             "The sources declare no message.\n"
         );
         assert_eq!(
-            listed_summary(&messages),
-            json!({ "status": "ok", "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 })
+            listed_json(&messages, &[], &[]),
+            json!({
+                "messages": [],
+                "summary": { "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 },
+                "warnings": [],
+                "next": [],
+            })
         );
     }
 
@@ -2039,7 +2298,7 @@ mod tests {
         let import = run(&args("import"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 0, "{}", import.stderr);
         let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
-        let states: std::collections::BTreeMap<String, serde_json::Value> = listed["results"]
+        let states: std::collections::BTreeMap<String, serde_json::Value> = listed["messages"]
             .as_array()
             .unwrap()
             .iter()
@@ -2084,7 +2343,7 @@ mod tests {
             "status --config web.json",
         ] {
             let stopped = output(line);
-            assert_eq!(stopped.exit_code, 1, "{line}");
+            assert_eq!(stopped.exit_code, 2, "{line}");
             assert!(
                 stopped
                     .stderr
@@ -2144,18 +2403,21 @@ mod tests {
             "sync --config web.json --json",
             "status --config web.json --json",
         ] {
-            let report = json_of(&output(line));
+            let error = error_of(&output(line));
+            assert_eq!(error["reason"], "registry_does_not_fit", "{line}");
+            let commands: Vec<&str> = error["next"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|next| next["command"].as_str().unwrap())
+                .collect();
             assert_eq!(
-                report["errors"][0]["code"], "registry_does_not_fit",
+                commands,
+                [
+                    "intlify identity init --config web.json",
+                    "intlify identity update --config web.json"
+                ],
                 "{line}"
-            );
-            assert!(
-                report["errors"][0]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("run `intlify identity init --config web.json`"),
-                "{line}: {}",
-                report["errors"][0]["message"]
             );
         }
 
@@ -2214,19 +2476,21 @@ mod tests {
             "{}",
             text.stderr
         );
-        let report = json_of(&run(&args("identity update --json"), dir.path()).unwrap());
-        let found: Vec<(serde_json::Value, serde_json::Value)> = report["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|diagnostic| (diagnostic["severity"].clone(), diagnostic["code"].clone()))
-            .collect();
+        let error = error_of(&run(&args("identity update --json"), dir.path()).unwrap());
+        assert_eq!(error["reason"], "blocking_diagnostics");
+        let reasons = |key: &str| -> Vec<serde_json::Value> {
+            error[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["reason"].clone())
+                .collect()
+        };
+        assert_eq!(reasons("issues"), [json!("sink-value-dynamic")]);
+        assert_eq!(reasons("warnings"), [json!("text-unfollowed")]);
         assert_eq!(
-            found,
-            [
-                (json!("error"), json!("sink-value-dynamic")),
-                (json!("warning"), json!("text-unfollowed")),
-            ]
+            error["next"][0]["argv"],
+            json!(["intlify", "identity", "update"])
         );
     }
 
@@ -2313,15 +2577,20 @@ mod tests {
             "{}",
             sync.stdout
         );
-        // A usage error after the directory is chosen is reported for it.
+        // A usage error after the directory is chosen is one too, and names
+        // no directory.
         let output = run(
             &args("identity confirm --cwd apps/web --from 0a1b --json"),
             dir.path(),
         )
         .unwrap();
-        assert_eq!(output.exit_code, 2);
-        let root = json_of(&output)["projectRoot"].as_str().unwrap().to_owned();
-        assert!(Path::new(&root).ends_with("apps/web"), "{root}");
+        assert_eq!((output.exit_code, output.stdout.as_str()), (2, ""));
+        let error = error_of(&output);
+        assert_eq!(error["status"], "action_required");
+        assert_eq!(
+            error["next"][0]["argv"],
+            json!(["intlify", "identity", "confirm", "--help"])
+        );
         // A directory that is not there, or a file, is a usage error.
         for target in ["apps/none", "apps/web/src/app.ts"] {
             let output = run(&args(&format!("sync --cwd {target}")), dir.path()).unwrap();
@@ -2355,6 +2624,39 @@ mod tests {
         assert_eq!(json_of(&output)["path"], "intlify identity");
         // Nothing is read: no configuration is there.
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn an_import_names_each_warning_with_its_item() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport function used(name: string): string {\n  return intent('Used by {$name}', { name })\n}\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "identity update",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let filled = std::fs::read_to_string(&path).unwrap().replace(
+            "\"candidate\": \"\"",
+            "\"candidate\": \"{$name :number} が使用中\"",
+        );
+        std::fs::write(&path, filled).unwrap();
+        let imported = json_of(&run(&args("import --json"), dir.path()).unwrap());
+        assert_eq!(imported["store"]["imported"], 1);
+        let warning = &imported["warnings"][0];
+        assert_eq!(
+            (warning["reason"].clone(), warning["locale"].clone()),
+            (json!("number_function_on_text"), json!("ja"))
+        );
+        assert_eq!(warning["place"]["path"], "src/app.ts");
     }
 
     #[test]

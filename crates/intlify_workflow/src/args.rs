@@ -16,6 +16,7 @@ use std::iter::Peekable;
 use std::slice;
 
 use crate::identity::shell_word;
+use crate::reason::{self, Reason};
 use crate::table::{self, Command, Opt, Takes, REPLACED};
 
 /// What the arguments ask for.
@@ -73,13 +74,27 @@ impl Given {
 pub(crate) struct Misuse {
     /// The command; its help is the one to read.
     pub(crate) command: &'static Command,
+    /// The reason: an unknown option or command, or else invalid
+    /// arguments.
+    pub(crate) reason: &'static Reason,
     /// What is wrong, as sentences.
     pub(crate) message: String,
+    /// The option it is about, as it was written.
+    pub(crate) option: Option<String>,
+    /// The name it suggests in its place.
+    pub(crate) suggestion: Option<String>,
 }
 
 impl Misuse {
+    /// Invalid arguments of `command`, as `message` says.
     pub(crate) fn new(command: &'static Command, message: String) -> Self {
-        Self { command, message }
+        Self {
+            command,
+            reason: &reason::INVALID_ARGUMENTS,
+            message,
+            option: None,
+            suggestion: None,
+        }
     }
 }
 
@@ -318,24 +333,36 @@ fn unexpected(command: &'static Command, word: &str) -> Misuse {
             format!("Unexpected argument {word} for {}.", command.name()),
         );
     }
-    let mut message = format!("Unknown command {word} for {}.", command.name());
+    let mut misuse = Misuse::new(
+        command,
+        format!("Unknown command {word} for {}.", command.name()),
+    );
+    misuse.reason = &reason::UNKNOWN_COMMAND;
     let names = command.children().map(|child| *child.path.last().unwrap());
     if let Some(close) = closest(&word, names) {
-        let _ = write!(message, " Did you mean {close}?");
+        let _ = write!(misuse.message, " Did you mean {close}?");
+        misuse.suggestion = Some(close);
     }
-    Misuse::new(command, message)
+    misuse
 }
 
 /// An option `command` does not take, with one suggestion when there is
 /// one to make: the option that replaces it, the command that takes it,
 /// or the option whose name is closest to it.
 fn unknown(command: &'static Command, option: &str) -> Misuse {
-    let mut message = format!("Unknown option {option} for {}.", command.name());
+    let mut misuse = Misuse::new(
+        command,
+        format!("Unknown option {option} for {}.", command.name()),
+    );
+    misuse.reason = &reason::UNKNOWN_OPTION;
+    misuse.option = Some(option.to_owned());
     if let Some(name) = option.strip_prefix("--") {
         if let Some((_, new)) = REPLACED.iter().find(|(old, _)| *old == name) {
-            let _ = write!(message, " Did you mean --{new}?");
+            let _ = write!(misuse.message, " Did you mean --{new}?");
+            misuse.suggestion = Some(format!("--{new}"));
         } else if let Some(owner) = table::owners(name).next() {
-            let _ = write!(message, " It is an option of {}.", owner.name());
+            let _ = write!(misuse.message, " It is an option of {}.", owner.name());
+            misuse.suggestion = Some(format!("{} {option}", owner.name()));
         } else {
             let names = command
                 .options
@@ -347,11 +374,12 @@ fn unknown(command: &'static Command, option: &str) -> Misuse {
                     std::iter::once(opt.name.to_owned()).chain(negated)
                 });
             if let Some(close) = closest(name, names) {
-                let _ = write!(message, " Did you mean --{close}?");
+                let _ = write!(misuse.message, " Did you mean --{close}?");
+                misuse.suggestion = Some(format!("--{close}"));
             }
         }
     }
-    Misuse::new(command, message)
+    misuse
 }
 
 /// The name among `names` closest to `typed`, when it is close enough to

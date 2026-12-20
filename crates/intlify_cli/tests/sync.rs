@@ -221,7 +221,7 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
     )
     .unwrap();
     let sync = intlify(dir.path(), &["sync"]);
-    assert_eq!(sync.exit_code, 1);
+    assert_eq!(sync.exit_code, 2);
     assert!(
         sync.stderr.contains("run `intlify identity update`"),
         "{}",
