@@ -2218,6 +2218,43 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
     }
 
+    // Windows has no read permission to take away.
+    #[cfg(unix)]
+    #[test]
+    fn sync_does_not_replace_a_work_set_it_may_not_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "identity update",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let written = std::fs::read_to_string(&path).unwrap();
+        let filled = written.replace("\"candidate\": \"\"", "\"candidate\": \"保存\"");
+        assert_ne!(filled, written);
+        std::fs::write(&path, &filled).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o200)).unwrap();
+        // A user who may read any file reads it anyway.
+        if std::fs::read(&path).is_ok() {
+            return;
+        }
+        let output = run(&args("sync --reporter json"), dir.path()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(output.exit_code, 1);
+        assert_eq!(json_of(&output)["errors"][0]["code"], "io_failed");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), filled);
+    }
+
     #[test]
     fn a_sync_says_what_it_kept_and_dropped_of_what_was_filled() {
         let synced = |items, kept, dropped| sync::Synced {

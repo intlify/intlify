@@ -283,6 +283,9 @@ pub(crate) fn sync_error(failure: &SyncError, options: &[String]) -> (Value, Vec
         SyncError::Sync(intlify_sync::SyncFailure::Unreadable(..)) => {
             error("sync", "work_set_unreadable", &message, None)
         }
+        SyncError::Sync(intlify_sync::SyncFailure::TooLarge(..)) => {
+            error("sync", "work_set_too_large", &message, None)
+        }
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
             let problems: Vec<Value> = rejections
                 .iter()
@@ -683,5 +686,31 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("run `intlify identity init --config web.json` and `intlify identity update --config web.json`"));
+    }
+
+    #[test]
+    fn a_failed_work_set_is_named_by_why_it_failed() {
+        let path = std::path::PathBuf::from(".intlify/work-set.json");
+        for (failure, code) in [
+            (
+                intlify_sync::SyncFailure::Io(path.clone(), std::io::ErrorKind::PermissionDenied),
+                "io_failed",
+            ),
+            (
+                intlify_sync::SyncFailure::Unreadable(path.clone(), "not JSON".to_owned()),
+                "work_set_unreadable",
+            ),
+            (
+                intlify_sync::SyncFailure::TooLarge(path.clone()),
+                "work_set_too_large",
+            ),
+        ] {
+            let (error, diagnostics) = sync_error(&SyncError::Sync(failure), &[]);
+            assert_eq!(
+                (error["kind"].clone(), error["code"].clone()),
+                (json!("sync"), json!(code))
+            );
+            assert!(diagnostics.is_empty());
+        }
     }
 }

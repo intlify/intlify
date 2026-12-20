@@ -212,6 +212,8 @@ pub enum SyncFailure {
     Io(PathBuf, io::ErrorKind),
     /// The request file is not one.
     Unreadable(PathBuf, String),
+    /// The work set would be larger than a request file may be read.
+    TooLarge(PathBuf),
     /// Some answers are missing, unsolicited, or invalid; nothing was
     /// selected.
     Rejected(Vec<Rejection>),
@@ -289,6 +291,11 @@ impl fmt::Display for SyncFailure {
         match self {
             Self::Io(path, kind) => write!(f, "cannot read or write {}: {kind}", path.display()),
             Self::Unreadable(path, reason) => write!(f, "{}: {reason}", path.display()),
+            Self::TooLarge(path) => write!(
+                f,
+                "{}: the file would be larger than the {MAX_FILE_BYTES} bytes a work set may hold",
+                path.display()
+            ),
             Self::Rejected(rejections) => {
                 write!(
                     f,
@@ -437,7 +444,8 @@ const fn is_bidi_mark(c: char) -> bool {
 }
 
 /// Write the work set as a request file; an empty work set removes it. The
-/// file is replaced whole, so an import reading it never sees part of it.
+/// file is replaced whole, so an import reading it never sees part of it,
+/// and a work set larger than a request file may be read is not written.
 pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     if items.is_empty() {
         return match fs::remove_file(path) {
@@ -454,6 +462,9 @@ pub fn export(path: &Path, items: &[WorkItem]) -> Result<(), SyncFailure> {
     };
     let mut bytes = serde_json::to_vec_pretty(&file).expect("a work set serializes");
     bytes.push(b'\n');
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(SyncFailure::TooLarge(path.to_owned()));
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| SyncFailure::Io(parent.to_owned(), error.kind()))?;
@@ -887,6 +898,35 @@ mod tests {
         export(&path, &[]).unwrap();
         assert!(!path.exists());
         export(&path, &[]).unwrap();
+    }
+
+    #[test]
+    fn a_work_set_larger_than_a_request_file_may_be_read_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".intlify/work-set.json");
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::new(&owner()));
+        export(&path, &items).unwrap();
+        let before = fs::read(&path).unwrap();
+        // Filled candidates kept by a sync make the work set larger.
+        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize);
+        assert_eq!(
+            export(&path, &items),
+            Err(SyncFailure::TooLarge(path.clone()))
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        // The bound is the size a request file may be read at.
+        items[0].candidate.clear();
+        let mut bytes = serde_json::to_vec_pretty(&WorkSetFile {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            items: items.clone(),
+        })
+        .unwrap();
+        bytes.push(b'\n');
+        items[0].candidate = "x".repeat(MAX_FILE_BYTES as usize - bytes.len());
+        export(&path, &items).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), MAX_FILE_BYTES);
+        assert_eq!(read_filled(&path).unwrap(), items);
     }
 
     #[test]
