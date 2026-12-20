@@ -55,9 +55,13 @@ intlify_authoring = { path = "../intlify_authoring" }
 intlify_workflow = { path = "../intlify_workflow" }
 tempfile = { workspace = true }
 
-# The identity commands exist only with the experimental feature.
+# The experimental commands exist only with the experimental feature.
 [[test]]
 name = "identity"
+required-features = ["experimental"]
+
+[[test]]
+name = "init"
 required-features = ["experimental"]
 
 [[test]]

@@ -4,6 +4,83 @@ Write the UI text of an application in its source, and let Intlify localize it.
 
 This package stays private while Intlify is experimental. Its root entry exports only the authoring intrinsics `intent`, `mf2`, and `noIntent`, and its `intlify/dom` entry only `intentNodes`. A build integration replaces every call to them and removes the import, so none of them runs in an application; calling one that was not replaced throws.
 
+Coding agents: read [AGENTS.md](./AGENTS.md) in this package before changing UI text, the configuration, or anything under `.intlify/`.
+
+## Getting started
+
+The commands below are experimental: they exist only in a build of the command line with its `experimental` feature, and what they write is marked as test-owned. Intlify builds an application only with Vite for now, Vite+ included, through its plugin `intlify/vite`.
+
+1. Create the configuration file and an empty identity registry:
+
+   ```sh
+   intlify init --target-locale ja
+   ```
+
+   `intlify init` writes `intlify.config.json` with one profile, `app`, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
+
+2. Add the plugin to the Vite configuration:
+
+   ```ts
+   import intlify from 'intlify/vite'
+   import { defineConfig } from 'vite'
+
+   export default defineConfig({
+     plugins: [intlify({ devUpdates: true })]
+   })
+   ```
+
+   `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
+
+3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()` or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is. Write anything else with `intent()`: an element reached through an object, an array, or a parameter is not followed, and nothing reports it. Write text that stays as written with `noIntent()`. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
+
+4. After editing UI text, run `intlify identity update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify identity confirm` commands to choose with.
+
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem.
+
+6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
+
+### The configuration file
+
+```json
+{
+  "schemaVersion": "0",
+  "profiles": {
+    "app": {
+      "projectId": "mail",
+      "selectionScope": "mail.web",
+      "requestedLocales": ["en", "ja"],
+      "defaultRequestedLocale": "en",
+      "defaultSourceLocale": "en"
+    }
+  }
+}
+```
+
+| Member | What it holds |
+| --- | --- |
+| `schemaVersion` | The string `"0"`. |
+| `profiles` | One profile under each ID. A command reads the only one, or the one `--profile` names. |
+| `projectId` | The project's ID, an identity: lowercase letters, digits, `.`, `_`, and `-`, starting and ending with a letter or a digit. The registry belongs to it. |
+| `selectionScope` | The part of the project the registry covers, an identity such as `mail.web`. |
+| `requestedLocales` | The locales the application is built for, the source locale among them. |
+| `defaultRequestedLocale` | One of `requestedLocales`. Nothing else reads it yet. |
+| `defaultSourceLocale` | The locale UI text is written in. |
+
+A profile needs all five. It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `coverage`, `delivery`, `localeNegotiation`, and `messageFallback`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
+
+The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify identity update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify identity init` and then `intlify identity update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
+
+### What a project keeps
+
+| Path | What it is | Commit it |
+| --- | --- | --- |
+| `intlify.config.json` | The configuration | Yes |
+| `.intlify/registry/` | The identity registry: each message's ID, and copies of the sources it was updated from | Yes |
+| `.intlify/store/` | The imported translations, one file for each locale | Yes |
+| `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
+
+Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. Write such text from code, or keep it the same in every locale.
+
 ## Numbers and plural forms
 
 A message formats a number when its placeholder is annotated with `:number` or `:integer`, and chooses a form by count with `.match`:

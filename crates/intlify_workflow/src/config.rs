@@ -6,8 +6,13 @@
 //! The file has the project-profile shape: a root with `schemaVersion` and
 //! `profiles`, and one declaration per Profile ID. Only the identity and
 //! locale members of the selected profile are read, and their values are used
-//! as written, after a shape check. Nothing resolves the rest of the profile,
-//! and nothing here searches parent directories for the file.
+//! as written, after a shape check. The other members a project profile
+//! declares are accepted and not read; any other member is refused. Nothing
+//! resolves the rest of the profile, and nothing here searches parent
+//! directories for the file.
+//!
+//! Every problem the file has is reported at once, each naming its member
+//! and what to write there, so that it can be fixed in one edit.
 
 use std::fmt;
 use std::fs;
@@ -51,8 +56,9 @@ pub enum ConfigFailure {
     TooLarge(PathBuf),
     /// The file is not JSON.
     NotJson(PathBuf),
-    /// A member is missing or has the wrong shape.
-    Shape(String),
+    /// Members are missing or have the wrong shape: one sentence per
+    /// problem, each naming its member and what to write there.
+    Shape(Vec<String>),
     /// Several profiles are declared and none was selected.
     ProfileRequired(Vec<String>),
     /// The selected profile is not declared.
@@ -66,7 +72,16 @@ impl fmt::Display for ConfigFailure {
             Self::NotAFile(path) => write!(f, "{} is not a regular file", path.display()),
             Self::TooLarge(path) => write!(f, "{} is larger than 1 MiB", path.display()),
             Self::NotJson(path) => write!(f, "{} is not JSON", path.display()),
-            Self::Shape(message) => f.write_str(message),
+            Self::Shape(problems) => match problems.as_slice() {
+                [problem] => f.write_str(problem),
+                problems => {
+                    write!(f, "the configuration has {} problems:", problems.len())?;
+                    for problem in problems {
+                        write!(f, "\n  {problem}")?;
+                    }
+                    Ok(())
+                }
+            },
             Self::ProfileRequired(ids) => write!(
                 f,
                 "the configuration declares several profiles ({}); select one with --profile",
@@ -94,7 +109,7 @@ pub fn read_config(path: &Path, profile: Option<&str>) -> Result<ProjectConfig, 
     parse(&value, profile, root)
 }
 
-fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
+pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
     let metadata =
         fs::metadata(path).map_err(|error| ConfigFailure::Read(path.to_owned(), error.kind()))?;
     if !metadata.is_file() {
@@ -113,112 +128,260 @@ fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
     Ok(bytes)
 }
 
+/// The members a profile may declare: the five read here, then the ones a
+/// project profile declares that nothing reads yet.
+const PROFILE_MEMBERS: [&str; 12] = [
+    "projectId",
+    "selectionScope",
+    "requestedLocales",
+    "defaultRequestedLocale",
+    "defaultSourceLocale",
+    "policies",
+    "targetProfiles",
+    "deploymentGroups",
+    "coverage",
+    "delivery",
+    "localeNegotiation",
+    "messageFallback",
+];
+
+/// How an identity is spelled.
+const IDENTITY: &str =
+    "lowercase letters, digits, `.`, `_` and `-`, starting and ending with a letter or a digit";
+
+/// How a locale is spelled.
+const LOCALE: &str = "subtags of ASCII letters and digits joined by `-`";
+
 fn parse(
     value: &Value,
     selected: Option<&str>,
     root: PathBuf,
 ) -> Result<ProjectConfig, ConfigFailure> {
-    let object = value
-        .as_object()
-        .ok_or_else(|| shape("the configuration is not a JSON object"))?;
-    if let Some(member) = object
+    let Some(object) = value.as_object() else {
+        return Err(shape(vec![
+            "the configuration is not a JSON object".to_owned()
+        ]));
+    };
+    let mut problems = Vec::new();
+    for member in object
         .keys()
-        .find(|key| !matches!(key.as_str(), "$schema" | "schemaVersion" | "profiles"))
+        .filter(|key| !matches!(key.as_str(), "$schema" | "schemaVersion" | "profiles"))
     {
-        return Err(shape(&format!(
-            "the configuration root has an unknown member `{member}`"
-        )));
+        problems.push(format!(
+            "the configuration root has an unknown member `{member}`: it holds only `$schema`, `schemaVersion` and `profiles`"
+        ));
     }
     match object.get("schemaVersion") {
         Some(Value::String(version)) if version == "0" => {}
-        Some(_) => return Err(shape("`schemaVersion` is not \"0\"")),
-        None => return Err(shape("the configuration has no `schemaVersion`")),
+        Some(_) => problems.push("`schemaVersion` is not \"0\": write the string \"0\"".to_owned()),
+        None => problems.push(
+            "the configuration has no `schemaVersion`: write \"schemaVersion\": \"0\"".to_owned(),
+        ),
     }
-    let profiles = object
+    let Some(profiles) = object
         .get("profiles")
         .and_then(Value::as_object)
         .filter(|profiles| !profiles.is_empty())
-        .ok_or_else(|| shape("`profiles` is not a non-empty object"))?;
+    else {
+        problems.push(
+            "`profiles` is not a non-empty object: declare each profile under its ID, such as \"app\""
+                .to_owned(),
+        );
+        return Err(shape(problems));
+    };
     let mut ids: Vec<String> = profiles.keys().cloned().collect();
     ids.sort_unstable();
-    let id = match selected {
-        Some(id) if profiles.contains_key(id) => id.to_owned(),
-        Some(id) => return Err(ConfigFailure::UnknownProfile(id.to_owned(), ids)),
-        None if ids.len() == 1 => ids[0].clone(),
-        None => return Err(ConfigFailure::ProfileRequired(ids)),
-    };
-    let declaration = profiles[&id]
-        .as_object()
-        .ok_or_else(|| shape(&format!("profile `{id}` is not a JSON object")))?;
-    let text = |member: &str| string_member(declaration, &id, member);
-    let project_id = text("projectId")?;
-    let owner = OwnerIdentity::new(OwnerKind::Application, &project_id)
-        .map_err(|_| shape(&format!("profile `{id}`: `projectId` is not an identity")))?;
-    let scope = Token::new(&text("selectionScope")?).map_err(|_| {
-        shape(&format!(
-            "profile `{id}`: `selectionScope` is not an identity"
-        ))
-    })?;
-    let requested_locales = match declaration.get("requestedLocales") {
-        Some(Value::Array(items)) if !items.is_empty() => items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .filter(|locale| is_locale(locale))
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        shape(&format!(
-                            "profile `{id}`: `requestedLocales` holds a non-locale"
-                        ))
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-        _ => {
-            return Err(shape(&format!(
-                "profile `{id}`: `requestedLocales` is not a non-empty array"
-            )))
+    let id = match (selected, ids.as_slice()) {
+        (Some(id), _) if profiles.contains_key(id) => id.to_owned(),
+        (None, [only]) => only.clone(),
+        (Some(id), _) => {
+            return Err(or_problems(
+                problems,
+                ConfigFailure::UnknownProfile(id.to_owned(), ids),
+            ))
         }
+        (None, _) => return Err(or_problems(problems, ConfigFailure::ProfileRequired(ids))),
     };
-    let default_requested_locale = text("defaultRequestedLocale")?;
-    if !requested_locales.contains(&default_requested_locale) {
-        return Err(shape(&format!(
-            "profile `{id}`: `defaultRequestedLocale` is not one of `requestedLocales`"
-        )));
+    let Some(declaration) = profiles[&id].as_object() else {
+        problems.push(format!("profile `{id}` is not a JSON object"));
+        return Err(shape(problems));
+    };
+    let profile = Profile {
+        id: &id,
+        declaration,
+    };
+    for member in declaration
+        .keys()
+        .filter(|key| !PROFILE_MEMBERS.contains(&key.as_str()))
+    {
+        problems.push(format!(
+            "profile `{id}` has an unknown member `{member}`: the members read are {}",
+            PROFILE_MEMBERS[..5]
+                .iter()
+                .map(|name| format!("`{name}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
-    let default_source_locale = text("defaultSourceLocale")?;
-    for (member, locale) in [
-        ("defaultRequestedLocale", &default_requested_locale),
-        ("defaultSourceLocale", &default_source_locale),
-    ] {
-        if !is_locale(locale) {
-            return Err(shape(&format!(
-                "profile `{id}`: `{member}` is not a locale"
-            )));
+    let owner = profile
+        .text("projectId", &format!("an identity such as \"my-app\" ({IDENTITY})"), &mut problems)
+        .and_then(|text| {
+            OwnerIdentity::new(OwnerKind::Application, &text)
+                .map_err(|_| {
+                    problems.push(format!(
+                        "profile `{id}`: `projectId` is not an identity: write {IDENTITY}, such as \"my-app\""
+                    ));
+                })
+                .ok()
+        });
+    let scope = profile
+        .text(
+            "selectionScope",
+            &format!("an identity such as \"my-app.web\" ({IDENTITY})"),
+            &mut problems,
+        )
+        .and_then(|text| {
+            Token::new(&text)
+                .map_err(|_| {
+                    problems.push(format!(
+                        "profile `{id}`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""
+                    ));
+                })
+                .ok()
+        });
+    let requested_locales = profile.locales(&mut problems);
+    let default_requested_locale = profile.locale(
+        "defaultRequestedLocale",
+        "the locale shown when none is chosen, one of `requestedLocales`, such as \"en\"",
+        &mut problems,
+    );
+    if let (Some(locales), Some(locale)) = (&requested_locales, &default_requested_locale) {
+        if !locales.contains(locale) {
+            problems.push(format!(
+                "profile `{id}`: `defaultRequestedLocale` is not one of `requestedLocales`: write one of {}",
+                quoted(locales)
+            ));
         }
     }
-    Ok(ProjectConfig {
-        root,
-        profile: id,
+    let default_source_locale = profile.locale(
+        "defaultSourceLocale",
+        "the locale the UI text is written in, such as \"en\"",
+        &mut problems,
+    );
+    match (
         owner,
         scope,
         requested_locales,
         default_requested_locale,
         default_source_locale,
-    })
+    ) {
+        (
+            Some(owner),
+            Some(scope),
+            Some(requested_locales),
+            Some(default_requested_locale),
+            Some(default_source_locale),
+        ) if problems.is_empty() => Ok(ProjectConfig {
+            root,
+            profile: id,
+            owner,
+            scope,
+            requested_locales,
+            default_requested_locale,
+            default_source_locale,
+        }),
+        _ => Err(shape(problems)),
+    }
 }
 
-fn string_member(
-    object: &Map<String, Value>,
-    id: &str,
-    member: &str,
-) -> Result<String, ConfigFailure> {
-    match object.get(member) {
-        Some(Value::String(text)) => Ok(text.clone()),
-        Some(_) => Err(shape(&format!(
-            "profile `{id}`: `{member}` is not a string"
-        ))),
-        None => Err(shape(&format!("profile `{id}` has no `{member}`"))),
+/// The selected profile's declaration, read member by member.
+struct Profile<'a> {
+    id: &'a str,
+    declaration: &'a Map<String, Value>,
+}
+
+impl Profile<'_> {
+    /// The text of `member`, or `None` after the problem is added to
+    /// `problems`, which says to write `what`.
+    fn text(&self, member: &str, what: &str, problems: &mut Vec<String>) -> Option<String> {
+        let id = self.id;
+        match self.declaration.get(member) {
+            Some(Value::String(text)) => Some(text.clone()),
+            Some(_) => {
+                problems.push(format!(
+                    "profile `{id}`: `{member}` is not a string: write {what}"
+                ));
+                None
+            }
+            None => {
+                problems.push(format!("profile `{id}` has no `{member}`: write {what}"));
+                None
+            }
+        }
     }
+
+    /// The locale `member` holds, or `None` after its problem is added.
+    fn locale(&self, member: &str, what: &str, problems: &mut Vec<String>) -> Option<String> {
+        let text = self.text(member, what, problems)?;
+        if is_locale(&text) {
+            return Some(text);
+        }
+        problems.push(format!(
+            "profile `{}`: `{member}` is not a locale: write {what}, as {LOCALE}",
+            self.id
+        ));
+        None
+    }
+
+    /// The requested locales, as written, or `None` after their problem is
+    /// added.
+    fn locales(&self, problems: &mut Vec<String>) -> Option<Vec<String>> {
+        let id = self.id;
+        let Some(Value::Array(items)) = self
+            .declaration
+            .get("requestedLocales")
+            .filter(|value| value.as_array().is_some_and(|items| !items.is_empty()))
+        else {
+            problems.push(format!(
+                "profile `{id}`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]"
+            ));
+            return None;
+        };
+        let (locales, others): (Vec<&Value>, Vec<&Value>) = items
+            .iter()
+            .partition(|item| item.as_str().is_some_and(is_locale));
+        if let Some(other) = others.first() {
+            problems.push(format!(
+                "profile `{id}`: `requestedLocales` holds {other}, which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""
+            ));
+            return None;
+        }
+        Some(
+            locales
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect(),
+        )
+    }
+}
+
+/// `problems` when there are any, else `failure`: a problem of the file
+/// comes before which profile to read.
+fn or_problems(problems: Vec<String>, failure: ConfigFailure) -> ConfigFailure {
+    if problems.is_empty() {
+        failure
+    } else {
+        ConfigFailure::Shape(problems)
+    }
+}
+
+/// `items` quoted as JSON strings and joined by commas.
+fn quoted(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|item| format!("\"{item}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Whether `text` has the shape of a locale identifier: subtags of ASCII
@@ -230,8 +393,8 @@ fn is_locale(text: &str) -> bool {
             .all(|subtag| !subtag.is_empty() && subtag.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
-fn shape(message: &str) -> ConfigFailure {
-    ConfigFailure::Shape(message.to_owned())
+fn shape(problems: Vec<String>) -> ConfigFailure {
+    ConfigFailure::Shape(problems)
 }
 
 #[cfg(test)]
@@ -358,6 +521,121 @@ mod tests {
         assert_eq!(
             read_config(dir.path(), None),
             Err(ConfigFailure::NotAFile(dir.path().to_owned()))
+        );
+    }
+
+    /// The problems `value` has, read without a selected profile.
+    fn problems(value: &Value) -> Vec<String> {
+        match parsed(value, None) {
+            Err(ConfigFailure::Shape(problems)) => problems,
+            other => panic!("not a shape failure: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_problem_is_reported_at_once() {
+        let mut declaration = profile();
+        let object = declaration.as_object_mut().unwrap();
+        object.remove("projectId");
+        object.insert("selectionScope".to_owned(), json!("My Scope"));
+        object.insert("requestedLocales".to_owned(), json!(["en", "ja_JP"]));
+        object.insert("locales".to_owned(), json!(["fr"]));
+        let value = json!({ "fmt": {}, "profiles": { "web-app": declaration } });
+        assert_eq!(
+            problems(&value),
+            [
+                "the configuration root has an unknown member `fmt`: it holds only `$schema`, `schemaVersion` and `profiles`".to_owned(),
+                "the configuration has no `schemaVersion`: write \"schemaVersion\": \"0\"".to_owned(),
+                "profile `web-app` has an unknown member `locales`: the members read are `projectId`, `selectionScope`, `requestedLocales`, `defaultRequestedLocale`, `defaultSourceLocale`".to_owned(),
+                format!("profile `web-app` has no `projectId`: write an identity such as \"my-app\" ({IDENTITY})"),
+                format!("profile `web-app`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""),
+                format!("profile `web-app`: `requestedLocales` holds \"ja_JP\", which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_member_says_what_to_write_there() {
+        for (member, value, problem) in [
+            ("projectId", json!(7), format!("profile `web-app`: `projectId` is not a string: write an identity such as \"my-app\" ({IDENTITY})")),
+            ("projectId", json!("Store Front"), format!("profile `web-app`: `projectId` is not an identity: write {IDENTITY}, such as \"my-app\"")),
+            ("selectionScope", json!(null), format!("profile `web-app`: `selectionScope` is not a string: write an identity such as \"my-app.web\" ({IDENTITY})")),
+            ("requestedLocales", json!([]), "profile `web-app`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]".to_owned()),
+            ("requestedLocales", json!("en"), "profile `web-app`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]".to_owned()),
+            ("requestedLocales", json!(["en", 7]), format!("profile `web-app`: `requestedLocales` holds 7, which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\"")),
+            ("requestedLocales", json!(["e n", "en", "ja_JP"]), format!("profile `web-app`: `requestedLocales` holds \"e n\", which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\"")),
+            ("defaultRequestedLocale", json!("fr"), "profile `web-app`: `defaultRequestedLocale` is not one of `requestedLocales`: write one of \"en\", \"ja\"".to_owned()),
+            ("defaultRequestedLocale", json!("e n"), format!("profile `web-app`: `defaultRequestedLocale` is not a locale: write the locale shown when none is chosen, one of `requestedLocales`, such as \"en\", as {LOCALE}")),
+            ("defaultSourceLocale", json!(["en"]), "profile `web-app`: `defaultSourceLocale` is not a string: write the locale the UI text is written in, such as \"en\"".to_owned()),
+            ("defaultSourceLocale", json!("e n"), format!("profile `web-app`: `defaultSourceLocale` is not a locale: write the locale the UI text is written in, such as \"en\", as {LOCALE}")),
+        ] {
+            let mut declaration = profile();
+            declaration[member] = value;
+            assert_eq!(problems(&config(&json!({ "web-app": declaration }))), [problem], "{member}");
+        }
+        let mut declaration = profile();
+        declaration
+            .as_object_mut()
+            .unwrap()
+            .remove("defaultRequestedLocale");
+        assert_eq!(
+            problems(&config(&json!({ "web-app": declaration }))),
+            ["profile `web-app` has no `defaultRequestedLocale`: write the locale shown when none is chosen, one of `requestedLocales`, such as \"en\"".to_owned()]
+        );
+        assert_eq!(
+            problems(&json!({ "schemaVersion": 0, "profiles": [] })),
+            [
+                "`schemaVersion` is not \"0\": write the string \"0\"".to_owned(),
+                "`profiles` is not a non-empty object: declare each profile under its ID, such as \"app\"".to_owned(),
+            ]
+        );
+        assert_eq!(
+            problems(&config(&json!({ "web-app": [] }))),
+            ["profile `web-app` is not a JSON object".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_profile_holds_only_the_members_a_project_profile_declares() {
+        let mut declaration = profile();
+        for member in [
+            "coverage",
+            "delivery",
+            "localeNegotiation",
+            "messageFallback",
+        ] {
+            declaration[member] = json!({});
+        }
+        assert!(parsed(&config(&json!({ "web-app": declaration.clone() })), None).is_ok());
+        declaration["requestedLocale"] = json!(["en"]);
+        let found = problems(&config(&json!({ "web-app": declaration })));
+        assert_eq!(found.len(), 1);
+        assert!(
+            found[0].starts_with("profile `web-app` has an unknown member `requestedLocale`: the members read are `projectId`"),
+            "{}",
+            found[0]
+        );
+    }
+
+    #[test]
+    fn a_problem_of_the_file_comes_before_which_profile_to_read() {
+        let value = json!({ "schemaVersion": "1", "profiles": { "a": profile(), "b": profile() } });
+        assert_eq!(
+            problems(&value),
+            ["`schemaVersion` is not \"0\": write the string \"0\"".to_owned()]
+        );
+        assert!(matches!(
+            parsed(&value, Some("c")),
+            Err(ConfigFailure::Shape(found)) if found.len() == 1
+        ));
+    }
+
+    #[test]
+    fn one_problem_reads_as_itself_and_several_as_a_list() {
+        assert_eq!(ConfigFailure::Shape(vec!["a".to_owned()]).to_string(), "a");
+        assert_eq!(
+            ConfigFailure::Shape(vec!["a".to_owned(), "b".to_owned()]).to_string(),
+            "the configuration has 2 problems:\n  a\n  b"
         );
     }
 }

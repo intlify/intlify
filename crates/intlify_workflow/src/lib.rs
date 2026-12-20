@@ -23,8 +23,10 @@
 //!   modules and each locale's generated module.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
 //!   a filled one into the Store.
-//! - [`command`] runs the experimental `identity`, `sync` and `import`
-//!   commands from command-line arguments.
+//! - [`scaffold`] writes what a project needs before its first update: the
+//!   configuration file, an empty registry, and a section of `AGENTS.md`.
+//! - [`command`] runs the experimental `init`, `identity`, `sync` and
+//!   `import` commands from command-line arguments.
 
 pub mod analysis;
 pub mod build;
@@ -36,6 +38,7 @@ pub mod imports;
 mod limits;
 pub mod place;
 mod project;
+pub mod scaffold;
 pub mod sources;
 pub mod sync;
 #[cfg(test)]
