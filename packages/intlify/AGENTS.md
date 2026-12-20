@@ -23,7 +23,7 @@ Run them from the directory of `intlify.config.json`. Each takes `--reporter jso
    - When it stops because an edit may have moved a message, run one of the `intlify identity confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.
 3. To translate, run `intlify sync`, then edit `.intlify/work-set.json`: fill each item's `candidate` with the translation in MF2, using the parameters of its `source`. A translation may choose its own plural forms. Change no other field. Then run `intlify import`. When it refuses, fix each item it names and run it again; it imports nothing until every item is right.
 4. Build for production. The build stops while a requested locale lacks a translation, and names each message and locale.
-5. `intlify list` shows each message, its ID, and the state of its translation into each requested locale, whenever you need to know what is left.
+5. `intlify status` shows each message, its ID, and the state of its translation into each requested locale, whenever you need to know what is left.
 
 ## Checking the result
 

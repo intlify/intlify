@@ -391,7 +391,7 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
 
 /// Every message the sources declare, as [`source_messages`] gives them,
 /// and the warnings their analysis gave, from one compilation: what
-/// `intlify list` shows. Nothing is written.
+/// `intlify status` shows. Nothing is written.
 pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning>), BuildFailure> {
     let compiled = compile_project(config, &BTreeMap::new())?;
     let found = warnings(&compiled.units, &compiled.analysis.diagnostics);

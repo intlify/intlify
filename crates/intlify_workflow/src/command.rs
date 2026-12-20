@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `init`, `identity`, `sync`, `import` and `list`
+//! The experimental `init`, `identity`, `sync`, `import` and `status`
 //! commands, from command-line arguments to output text.
 //!
 //! `intlify init` writes what a project needs before its first update: the
@@ -79,7 +79,7 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
         "identity" => identity_help(),
         "sync" => sync_help(),
         "import" => import_help(),
-        "list" => list_help(),
+        "status" => status_help(),
         _ => return None,
     };
     let reporter = match reporter {
@@ -94,7 +94,7 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
         "identity" => parse(rest, None),
         "sync" => parse(rest, Some(Operation::Sync)),
         "import" => parse(rest, Some(Operation::Import)),
-        _ => parse(rest, Some(Operation::List)),
+        _ => parse(rest, Some(Operation::Status)),
     };
     Some(match parsed {
         Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
@@ -412,7 +412,7 @@ enum Operation {
     Confirm,
     Sync,
     Import,
-    List,
+    Status,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -646,7 +646,7 @@ fn execute(
             }
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
-        Operation::List => match sync::list(&config) {
+        Operation::Status => match sync::list(&config) {
             Ok((messages, warnings)) => CommandOutput {
                 exit_code: 0,
                 stdout: listed_text(&messages, options),
@@ -715,7 +715,7 @@ fn execute_json(
         Operation::Confirm => "identity confirm",
         Operation::Sync => "sync",
         Operation::Import => "import",
-        Operation::List => "list",
+        Operation::Status => "status",
     };
     let mut report = Report::new(name, &root_of(config_path));
     let failed = |mut report: Report, error: serde_json::Value, diagnostics| {
@@ -812,7 +812,7 @@ fn execute_json(
                 failed(report, error, diagnostics)
             }
         },
-        Operation::List => match sync::list(&config) {
+        Operation::Status => match sync::list(&config) {
             Ok((messages, warnings)) => {
                 report.summary = listed_summary(&messages);
                 report.results = messages.iter().map(listed_json).collect();
@@ -1104,11 +1104,11 @@ fn identity_help() -> String {
     .to_owned()
 }
 
-fn list_help() -> String {
+fn status_help() -> String {
     concat!(
-        "Usage: intlify list [options]\n",
+        "Usage: intlify status [options]\n",
         "\n",
-        "List each message the sources declare, where it is, its ID, and the state of its\n",
+        "Show each message the sources declare, where it is, its ID, and the state of its\n",
         "translation into each requested locale: source, translated, missing, stale (only an\n",
         "earlier revision is translated), or invalid. Nothing is written (experimental).\n",
         "\n",
@@ -1976,7 +1976,7 @@ mod tests {
     }
 
     #[test]
-    fn list_shows_each_message_and_the_state_of_its_translations() {
+    fn status_shows_each_message_and_the_state_of_its_translations() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
         let unit = |text: &str| {
@@ -1992,7 +1992,7 @@ mod tests {
             assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
         };
         quiet("init --project mail --target-locale ja --no-agents");
-        let before = run(&args("list"), dir.path()).unwrap();
+        let before = run(&args("status"), dir.path()).unwrap();
         assert_eq!(before.exit_code, 1);
         assert!(
             before.stderr.contains("run `intlify identity update`"),
@@ -2000,9 +2000,9 @@ mod tests {
             before.stderr
         );
         quiet("identity update");
-        let list = run(&args("list"), dir.path()).unwrap();
-        assert_eq!((list.exit_code, list.stderr.as_str()), (0, ""));
-        let lines: Vec<&str> = list.stdout.lines().collect();
+        let status = run(&args("status"), dir.path()).unwrap();
+        assert_eq!((status.exit_code, status.stderr.as_str()), (0, ""));
+        let lines: Vec<&str> = status.stdout.lines().collect();
         assert_eq!(lines[0], "1 message(s) in the sources:");
         assert_eq!(lines[1], "  src/app.ts:3:25  'Team inbox'");
         assert!(
@@ -2013,7 +2013,7 @@ mod tests {
         assert!(lines[3].starts_with("1 message(s) lack a current translation; run `intlify sync`"));
         // The commands it suggests read the same configuration.
         std::fs::copy(dir.path().join(DEFAULT_CONFIG), dir.path().join("web.json")).unwrap();
-        let configured = run(&args("list --config web.json"), dir.path()).unwrap();
+        let configured = run(&args("status --config web.json"), dir.path()).unwrap();
         assert!(
             configured.stdout.ends_with(
                 "run `intlify sync --config web.json`, fill each candidate in .intlify/work-set.json, and run `intlify import --config web.json`.\n"
@@ -2029,9 +2029,13 @@ mod tests {
         work["items"][0]["candidate"] = json!("受信トレイ");
         std::fs::write(&path, work.to_string()).unwrap();
         quiet("import");
-        let list = run(&args("list"), dir.path()).unwrap();
-        assert!(list.stdout.contains(", ja translated\n"), "{}", list.stdout);
-        assert!(list
+        let status = run(&args("status"), dir.path()).unwrap();
+        assert!(
+            status.stdout.contains(", ja translated\n"),
+            "{}",
+            status.stdout
+        );
+        assert!(status
             .stdout
             .ends_with("Every message has a current translation in each requested locale.\n"));
 
@@ -2039,7 +2043,7 @@ mod tests {
         let store = dir.path().join(".intlify/store/ja.json");
         let text = std::fs::read_to_string(&store).unwrap();
         std::fs::write(&store, text.replace("受信トレイ", "{$missing}")).unwrap();
-        let invalid = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        let invalid = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
         assert_eq!(
             invalid["results"][0]["locales"],
             json!({ "en": "source", "ja": "invalid" })
@@ -2055,7 +2059,7 @@ mod tests {
 
         unit("'Team inbox!'");
         quiet("identity update");
-        let text = run(&args("list"), dir.path()).unwrap();
+        let text = run(&args("status"), dir.path()).unwrap();
         assert!(text.stdout.contains(", ja stale\n"), "{}", text.stdout);
         assert!(
             text.stdout
@@ -2063,8 +2067,8 @@ mod tests {
             "{}",
             text.stdout
         );
-        let stale = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
-        assert_eq!(stale["command"], "list");
+        let stale = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        assert_eq!(stale["command"], "status");
         assert_eq!(
             stale["summary"],
             json!({ "status": "ok", "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
@@ -2078,21 +2082,21 @@ mod tests {
         assert_eq!(result["source"], "{{Team inbox!}}");
         assert_eq!(result["usage"], "text-content");
 
-        // The list gives the warnings of the analysis too.
+        // It gives the warnings of the analysis too.
         unit("'Team inbox!'\n  heading.innerHTML = 'Read the <b>docs</b>'");
         quiet("identity update");
-        let warned = run(&args("list"), dir.path()).unwrap();
+        let warned = run(&args("status"), dir.path()).unwrap();
         assert!(
             warned.stderr.contains("text-unfollowed"),
             "{}",
             warned.stderr
         );
-        let warned = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        let warned = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
         assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
     }
 
     #[test]
-    fn list_says_so_when_the_sources_declare_no_message() {
+    fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         assert_eq!(
             listed_text(&messages, &[]),
@@ -2105,7 +2109,7 @@ mod tests {
     }
 
     #[test]
-    fn list_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
+    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
         // The engine's `Intl` takes no private use tag as a locale, so a
         // build refuses a translation into one that formats a number; a text
         // alone constructs no locale service and is taken.
@@ -2138,7 +2142,7 @@ mod tests {
         std::fs::write(&path, work.to_string()).unwrap();
         let import = run(&args("import"), dir.path()).unwrap();
         assert_eq!(import.exit_code, 0, "{}", import.stderr);
-        let listed = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        let listed = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
         let states: std::collections::BTreeMap<String, serde_json::Value> = listed["results"]
             .as_array()
             .unwrap()

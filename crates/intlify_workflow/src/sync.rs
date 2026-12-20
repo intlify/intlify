@@ -3,7 +3,7 @@
 
 //! `intlify sync` and `intlify import`: the untranslated messages written as
 //! a work set to fill, and a filled work set validated into the Store; and
-//! `intlify list`: each message with the state of its translations.
+//! `intlify status`: each message with the state of its translations.
 //!
 //! Each compiles the project against its kept registry first, so it refuses
 //! a source the registry does not cover. None runs a build.
