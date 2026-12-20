@@ -223,7 +223,7 @@ fn an_option_of_the_other_commands_names_the_one_to_use() {
         assert_eq!(result.stdout, "");
         assert_eq!(
             result.stderr,
-            "error: Unknown option --reporter for intlify sync. Did you mean --json?\n\nFor help, run:\n    intlify sync --help\n"
+            "Error: Unknown option --reporter for intlify sync. Did you mean --json?\n\nTo see what the command takes, run:\n    intlify sync --help\n"
         );
     }
 }

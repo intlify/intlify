@@ -126,7 +126,7 @@ fn the_example_keeps_a_current_registry() {
     let before = kept(dir.path());
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert_eq!(result.stdout, "The identity registry is up to date.\n");
+    assert_eq!(result.stderr, "The identity registry is up to date\n");
     assert_eq!(kept(dir.path()), before);
     // In messages.ts the greeting's mf2 declaration, which app.ts and
     // page.ts use, in app.ts its two UI strings, in inbox.ts its
@@ -168,11 +168,15 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
     let end = mapping[strong..].find("\n}").unwrap() + strong;
     let missing = format!("{}{}", &mapping[..strong], &mapping[end..]);
     let (update, build) = blocked(&elements, &missing);
+    assert!(
+        update.starts_with("Error: Couldn't read the sources. 2 diagnostics stop the command.\n"),
+        "{update}"
+    );
+    assert!(
+        build.contains("the sources have 2 blocking diagnostic(s):"),
+        "{build}"
+    );
     for text in [&update, &build] {
-        assert!(
-            text.contains("the sources have 2 blocking diagnostic(s):"),
-            "{text}"
-        );
         for site in [
             "intentNodes(help, elements)",
             "intentNodes(reply, elements)",
@@ -193,11 +197,15 @@ fn a_shared_mapping_that_misses_a_name_or_is_written_stops_the_build() {
         1,
     );
     let (update, build) = blocked(&help, &written);
+    assert!(
+        update.starts_with("Error: Couldn't read the sources. 1 diagnostic stops the command.\n"),
+        "{update}"
+    );
+    assert!(
+        build.contains("the sources have 1 blocking diagnostic(s):"),
+        "{build}"
+    );
     for text in [&update, &build] {
-        assert!(
-            text.contains("the sources have 1 blocking diagnostic(s):"),
-            "{text}"
-        );
         assert!(
             text.contains("src/help.ts") && text.contains("  elements.link\n    elements-written"),
             "{text}"
@@ -219,19 +227,21 @@ fn a_value_computed_at_run_time_in_an_attribute_is_a_warning_that_stops_nothing(
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     assert!(
-        result.stdout.starts_with("Updated the identity registry"),
+        result.stderr.starts_with("Updated the identity registry"),
         "{}",
-        result.stdout
+        result.stderr
     );
     let (line, column) = place(dir.path(), "name\n");
-    assert_eq!(
-        result.stderr,
-        format!(
-            "warning: the sources have 1 diagnostic(s) that stop nothing:\n  \
+    // The warning follows what the update did.
+    assert!(
+        result.stderr.ends_with(&format!(
+            "\n\nWarning: The sources have 1 diagnostic that stops nothing\n  \
              src/app.ts:{line}:{column}  name\n    attribute-value-dynamic: \
              A value computed at run time is written to an attribute Intlify follows, and is left as written.\n    \
              fix: If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.\n"
-        )
+        )),
+        "{}",
+        result.stderr
     );
 
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
@@ -266,19 +276,19 @@ fn an_edited_string_keeps_its_id_and_changes_its_revision() {
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let (line, column) = place(dir.path(), "'Save changes'");
-    assert!(result.stdout.contains(&format!(
+    assert!(result.stderr.contains(&format!(
         "continued  {id}  src/app.ts:{line}:{column}  'Save changes'"
     )));
     // The other declarations were not edited.
     let others = ids(&registry, "active").len() - 1;
     assert!(
         result
-            .stdout
+            .stderr
             .contains(&format!("  kept       {others}\n  continued  1\n")),
         "{}",
         result.stdout
     );
-    assert!(result.stdout.contains("allocated  0") && result.stdout.contains("retired    0"));
+    assert!(result.stderr.contains("allocated  0") && result.stderr.contains("retired    0"));
 
     let updated = artifact(dir.path(), "registry.json");
     assert_eq!(ids(&updated, "active"), ids(&registry, "active"));
@@ -288,8 +298,8 @@ fn an_edited_string_keeps_its_id_and_changes_its_revision() {
     assert_ne!(after, before);
     // The registry now names the new snapshot, so the next update is quiet.
     assert_eq!(
-        identity(dir.path(), "update").stdout,
-        "The identity registry is up to date.\n"
+        identity(dir.path(), "update").stderr,
+        "The identity registry is up to date\n"
     );
 }
 
@@ -306,7 +316,7 @@ fn a_new_string_gets_a_new_id_and_a_removed_one_is_retired() {
     );
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains("allocated  1"));
+    assert!(result.stderr.contains("allocated  1"));
     let registry = artifact(dir.path(), "registry.json");
     let new = entry_for(dir.path(), &registry, "'Saved'")["intentId"]["value"]
         .as_str()
@@ -318,7 +328,7 @@ fn a_new_string_gets_a_new_id_and_a_removed_one_is_retired() {
     edit(dir.path(), added, "");
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains(&format!("retired    {new}")));
+    assert!(result.stderr.contains(&format!("retired    {new}")));
     let registry = artifact(dir.path(), "registry.json");
     assert_eq!(ids(&registry, "active"), before);
     assert_eq!(ids(&registry, "retired"), BTreeSet::from([new]));
@@ -336,7 +346,7 @@ fn the_same_text_in_another_place_is_another_intent() {
     );
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains("allocated  1"));
+    assert!(result.stderr.contains("allocated  1"));
     let updated = artifact(dir.path(), "registry.json");
     let active = ids(&updated, "active");
     assert_eq!(active.len(), ids(&registry, "active").len() + 1);
@@ -353,7 +363,9 @@ fn an_edit_across_a_literal_end_stops_the_update_and_writes_nothing() {
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 2);
     assert!(result.stdout.is_empty());
-    assert!(result.stderr.contains("so nothing was updated"));
+    assert!(result.stderr.starts_with(
+        "Error: Couldn't update the identity registry. 1 declaration needs an ID chosen.\n"
+    ));
     let (line, column) = place(dir.path(), "'Welcome {$name}'");
     assert!(result
         .stderr
@@ -436,7 +448,7 @@ fn a_line_moved_to_another_unit_stops_the_update() {
 fn suggested(stderr: &str) -> Vec<String> {
     stderr
         .lines()
-        .find_map(|line| line.strip_prefix("  intlify "))
+        .find_map(|line| line.strip_prefix("    intlify "))
         .expect("a suggested command")
         .split_whitespace()
         .map(str::to_owned)
@@ -497,7 +509,7 @@ fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let (line, column) = place(dir.path(), "'Save'");
     assert!(
-        result.stdout.contains(&format!(
+        result.stderr.contains(&format!(
             "continued  {id}  src/app.ts:{line}:{column}  'Save'"
         )),
         "{}",
@@ -506,8 +518,8 @@ fn running_the_suggested_confirmation_keeps_the_id_and_updates() {
     let updated = artifact(dir.path(), "registry.json");
     assert_eq!(ids(&updated, "active"), ids(&registry, "active"));
     assert_eq!(
-        identity(dir.path(), "update").stdout,
-        "The identity registry is up to date.\n"
+        identity(dir.path(), "update").stderr,
+        "The identity registry is up to date\n"
     );
 }
 
@@ -531,7 +543,7 @@ fn suggested_after(stderr: &str, header: &str) -> Vec<String> {
     lines.next().expect("the header");
     lines
         .next()
-        .and_then(|line| line.strip_prefix("  intlify "))
+        .and_then(|line| line.strip_prefix("    intlify "))
         .expect("a suggested command")
         .split_whitespace()
         .map(str::to_owned)
@@ -563,7 +575,7 @@ fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
     let result = intlify_cli::run(suggested(&stopped.stderr), dir.path());
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let (line, column) = place(dir.path(), "'Save'");
-    assert!(result.stdout.contains(&format!(
+    assert!(result.stderr.contains(&format!(
         "continued  {id}  src/app.ts:{line}:{column}  'Save'"
     )));
     assert_eq!(
@@ -583,7 +595,7 @@ fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
     let (line, column) = place(dir.path(), "'Save'");
     let command = suggested_after(
         &stopped.stderr,
-        "To give each declaration a new ID instead, run:",
+        "To give each declaration a new ID, which starts without translations, run:",
     );
     assert_eq!(
         command,
@@ -596,8 +608,8 @@ fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
     );
     let result = intlify_cli::run(command, dir.path());
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains("allocated  1"), "{}", result.stdout);
-    assert!(result.stdout.contains(&format!("retired    {id}")));
+    assert!(result.stderr.contains("allocated  1"), "{}", result.stderr);
+    assert!(result.stderr.contains(&format!("retired    {id}")));
     let after = ids(&artifact(dir.path(), "registry.json"), "active");
     assert!(!after.contains(&id));
     assert_eq!(after.len(), before.len());
@@ -612,7 +624,7 @@ fn a_restore_gives_a_retired_id_back() {
     edit(dir.path(), line, "");
     let removed = identity(dir.path(), "update");
     assert_eq!(removed.exit_code, 0, "{}", removed.stderr);
-    assert!(removed.stdout.contains(&format!("retired    {id}")));
+    assert!(removed.stderr.contains(&format!("retired    {id}")));
     edit(
         dir.path(),
         "  heading.textContent",
@@ -625,9 +637,9 @@ fn a_restore_gives_a_retired_id_back() {
         dir.path(),
     );
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
-    assert!(result.stdout.contains("restored   1"), "{}", result.stdout);
+    assert!(result.stderr.contains("restored   1"), "{}", result.stderr);
     assert!(result
-        .stdout
+        .stderr
         .contains(&format!("restored   {id}  {place}  'Save'")));
     assert_eq!(
         ids(&artifact(dir.path(), "registry.json"), "active"),
@@ -719,7 +731,7 @@ fn the_command_a_partial_confirmation_suggests_keeps_every_id() {
     for (id, place) in [(&save, &save_place), (&greeting, &greeting_place)] {
         assert!(
             result
-                .stdout
+                .stderr
                 .contains(&format!("continued  {id}  {place}  ")),
             "{}",
             result.stdout
@@ -757,7 +769,7 @@ fn a_confirmation_keeps_the_id_an_edit_would_replace() {
     );
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     assert!(result
-        .stdout
+        .stderr
         .contains(&format!("continued  {id}  {place}  'Welcome {{$name}}'")));
     let update = artifact(dir.path(), "update.json").to_string();
     assert!(update.contains("The greeting now names the user"));
@@ -768,20 +780,22 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
     let dir = example_project();
     let result = identity(dir.path(), "init");
     assert_eq!(result.exit_code, 1);
-    assert!(result.stderr.contains("already kept"));
+    assert!(result.stderr.starts_with(
+        "Error: Can't create the identity registry in .intlify/registry. It is already there.\n"
+    ));
 
     let active = ids(&artifact(dir.path(), "registry.json"), "active").len();
     fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 2);
-    assert!(result.stderr.contains("run `intlify identity init` first"));
+    assert!(result.stderr.contains("\n    intlify identity init\n"));
 
     let result = identity(dir.path(), "init");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
     // Every declaration the example has is allocated again.
-    assert!(result.stdout.contains(&format!("allocated  {active}\n")));
+    assert!(result.stderr.contains(&format!("allocated  {active}\n")));
 }
 
 #[test]
@@ -791,7 +805,9 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 1);
     assert!(
-        result.stderr.contains("the kept registry cannot be read: ")
+        result
+            .stderr
+            .starts_with("Error: Couldn't read the identity registry: ")
             && result.stderr.contains("is not a complete state"),
         "{}",
         result.stderr
@@ -806,7 +822,7 @@ fn a_damaged_registry_is_refused_not_initialized_again() {
     assert_eq!(result.exit_code, 1);
     assert!(
         result.stderr.contains(
-            "the kept registry is not admitted: its bytes are not one sealed artifact of its kind"
+            "Error: Failed to admit the identity registry: its bytes are not one sealed artifact of its kind."
         ),
         "{}",
         result.stderr
@@ -837,7 +853,7 @@ fn a_string_added_again_reports_its_new_id_not_a_retired_one() {
             .to_owned();
         let (line, column) = place(dir.path(), "'Saved'");
         assert!(
-            result.stdout.contains(&format!(
+            result.stderr.contains(&format!(
                 "allocated  {id}  src/app.ts:{line}:{column}  'Saved'"
             )),
             "round {round}: {}",
@@ -846,7 +862,7 @@ fn a_string_added_again_reports_its_new_id_not_a_retired_one() {
         edit(dir.path(), added, "");
         let result = identity(dir.path(), "update");
         assert_eq!(result.exit_code, 0, "{}", result.stderr);
-        assert!(result.stdout.contains(&format!("retired    {id}")));
+        assert!(result.stderr.contains(&format!("retired    {id}")));
     }
 }
 

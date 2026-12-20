@@ -56,8 +56,8 @@ fn locale_module(dir: &Path, locale: &str) -> String {
 fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     let dir = example_project();
     assert_eq!(
-        intlify(dir.path(), &["sync"]).stdout,
-        "Every requested locale is translated; there is no work set to fill.\n"
+        intlify(dir.path(), &["sync"]).stderr,
+        "Every requested locale is translated; there is no work set to fill\n"
     );
     let path = dir.path().join("src/app.ts");
     let text = fs::read_to_string(&path).unwrap();
@@ -79,8 +79,9 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     let update = intlify(dir.path(), &["identity", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let allocated = update
-        .stdout
+        .stderr
         .lines()
+        .map(str::trim_start)
         .find(|line| line.starts_with("allocated  ") && line.ends_with("'Saved'"))
         .expect("the new string is allocated")
         .split_whitespace()
@@ -92,7 +93,8 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     assert!(prepare(&config, &BTreeMap::new()).is_err());
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
-    assert!(sync.stdout.starts_with("Wrote 2 untranslated message(s)"));
+    assert!(sync.stderr.starts_with("Wrote 2 items to translate"));
+    assert_eq!(sync.stdout, ".intlify/work-set.json\n");
     let mut set = work_set(dir.path());
     let items = set["items"].as_array().unwrap();
     let (line, column) = fs::read_to_string(&path)
@@ -121,8 +123,11 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     let import = intlify(dir.path(), &["import"]);
     assert_eq!(import.exit_code, 0, "{}", import.stderr);
     assert_eq!(
-        import.stdout,
-        "Imported 2 translation(s) into .intlify/store.\n"
+        (import.stdout.as_str(), import.stderr.as_str()),
+        (
+            ".intlify/store\n",
+            "Imported 2 translations into .intlify/store\n"
+        )
     );
     assert!(!dir.path().join(WORK_SET).exists());
     let ja = locale_module(dir.path(), "ja");
@@ -223,7 +228,7 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 2);
     assert!(
-        sync.stderr.contains("run `intlify identity update`"),
+        sync.stderr.contains("\n    intlify identity update\n"),
         "{}",
         sync.stderr
     );
@@ -370,13 +375,15 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
     // A numeric function on a parameter the source leaves unannotated is
     // taken, with a warning on standard error.
     assert!(
-        import.stdout.starts_with("Imported 4 translation(s)"),
+        import
+            .stderr
+            .starts_with("Imported 4 translations into .intlify/store\n"),
         "{}",
-        import.stdout
+        import.stderr
     );
     assert!(
-        import.stderr.starts_with(
-            "warning: 1 translation(s) ask something of a call that the source does not:\n  "
+        import.stderr.contains(
+            "\nWarning: 1 translation asks something of a call that its source does not\n  "
         ),
         "{}",
         import.stderr
