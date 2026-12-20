@@ -399,6 +399,57 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
     assert!(ru.contains("pluralCategory(\"ru\""));
 }
 
+/// A translation is a message of its own with its source's parameters: it
+/// need not repeat the source's `.input` or `.match`, but a `.match` it
+/// writes needs its selector declared with a function, as in any message.
+#[test]
+fn a_translation_declares_only_what_it_selects_by() {
+    let dir = example_project();
+    let path = dir.path().join("src/inbox.ts");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("0 {{No messages}}"));
+    fs::write(
+        &path,
+        text.replacen("0 {{No messages}}", "0 {{No mail}}", 1),
+    )
+    .unwrap();
+    let update = intlify(dir.path(), &["identity", "update"]);
+    assert_eq!(update.exit_code, 0, "{}", update.stderr);
+    let sync = intlify(dir.path(), &["sync"]);
+    assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+    let set = work_set(dir.path());
+    let items = set["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert!(items[0]["source"]
+        .as_str()
+        .unwrap()
+        .starts_with(".input {$count :number}\n.match $count\n"));
+
+    // Russian selects by the count without declaring it: refused.
+    let russian = "{{{$count} письмо}}\nfew {{{$count} письма}}\nmany {{{$count} писем}}\n* {{{$count} письма}}";
+    fill_work_set(dir.path(), |_, locale| match locale {
+        "ja" => "{$count :number} 通のメール".to_owned(),
+        _ => format!(".match $count\none {russian}"),
+    });
+    let import = intlify(dir.path(), &["import"]);
+    assert_eq!(import.exit_code, 1);
+    assert!(
+        import.stderr.contains("missing-selector-annotation"),
+        "{}",
+        import.stderr
+    );
+
+    // Declared, it is taken; Japanese needs neither `.input` nor `.match`.
+    fill_work_set(dir.path(), |_, locale| match locale {
+        "ja" => "{$count :number} 通のメール".to_owned(),
+        _ => format!(".input {{$count :number}}\n.match $count\none {russian}"),
+    });
+    let import = intlify(dir.path(), &["import"]);
+    assert_eq!(import.exit_code, 0, "{}", import.stderr);
+    assert!(locale_module(dir.path(), "ja").contains("通のメール"));
+    assert!(locale_module(dir.path(), "ru").contains("письмо"));
+}
+
 /// Every text a state may show is listed for translation, and an empty
 /// branch, which clears the text, is not. A branch whose value is known only
 /// at run time stops the identity update where it is written.
