@@ -493,6 +493,16 @@ impl IdentityFailure {
     #[must_use]
     pub fn report_with(&self, options: &[String], choices: &[Choice]) -> String {
         match self {
+            Self::Uninitialized(dir) => format!(
+                "no identity registry is kept in {}; run `{}` first",
+                dir.display(),
+                intlify_line("identity init", options)
+            ),
+            Self::AlreadyInitialized(dir) => format!(
+                "an identity registry is already kept in {}; use `{}`",
+                dir.display(),
+                intlify_line("identity update", options)
+            ),
             Self::Unresolved(items) => unresolved_report(items, options, choices),
             Self::Inventory(failure) => inventory_refused(failure, Some(options)),
             Self::Restore(failure) => registry_refused(failure, Some(options)),

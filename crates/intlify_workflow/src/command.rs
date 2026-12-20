@@ -611,7 +611,7 @@ fn execute(
             Ok(_) => CommandOutput::success(format!(
                 "Created an empty identity registry in {STATE_DIR}.\n"
             )),
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+            Err(failure) => CommandOutput::failure(1, &failure.report_with(options, &[])),
         },
         Operation::Update => updated(identity::update(&config), options, &[]),
         // Nothing of a stopped confirmation is kept, so the commands it
@@ -625,7 +625,7 @@ fn execute(
                 "Wrote {count} untranslated message(s) to {WORK_SET}.\nFill each candidate in MF2 and run `{}`.\n",
                 intlify_line("import", options)
             )),
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
         },
         Operation::Import => match sync::import(&config) {
             Ok(imported) => {
@@ -644,7 +644,7 @@ fn execute(
                 }
                 output
             }
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
         },
         Operation::Status => match sync::list(&config) {
             Ok((messages, warnings)) => CommandOutput {
@@ -652,7 +652,7 @@ fn execute(
                 stdout: listed_text(&messages, options),
                 stderr: warned(&warnings),
             },
-            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+            Err(failure) => CommandOutput::failure(1, &failure.report_with(options)),
         },
     }
 }
@@ -2161,6 +2161,107 @@ mod tests {
                 ("'{$n :number} drafts'".to_owned(), json!("invalid")),
             ])
         );
+    }
+
+    #[test]
+    fn a_stopped_command_says_how_to_recover_with_the_options_it_was_given() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "export function render(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n}\n",
+        )
+        .unwrap();
+        let output = |line: &str| run(&args(line), dir.path()).unwrap();
+        let init = output("init --config web.json --project mail --target-locale ja --no-agents");
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        assert_eq!(output("identity update --config web.json").exit_code, 0);
+        assert_eq!(output("sync --config web.json").exit_code, 0);
+
+        // Without a registry, each names the command that makes one for
+        // the configuration it read.
+        std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+        for line in [
+            "identity update --config web.json",
+            "sync --config web.json",
+            "import --config web.json",
+            "status --config web.json",
+        ] {
+            let stopped = output(line);
+            assert_eq!(stopped.exit_code, 1, "{line}");
+            assert!(
+                stopped
+                    .stderr
+                    .contains("run `intlify identity init --config web.json` first"),
+                "{line}: {}",
+                stopped.stderr
+            );
+        }
+        assert_eq!(output("identity init --config web.json").exit_code, 0);
+        // A registry made for another project is not this one's, even before
+        // its first update.
+        let config = dir.path().join("web.json");
+        let text = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(
+            &config,
+            text.replace("\"projectId\": \"mail\"", "\"projectId\": \"post\""),
+        )
+        .unwrap();
+        let other = output("sync --config web.json");
+        assert!(
+            other
+                .stderr
+                .contains("the kept registry does not fit this project"),
+            "{}",
+            other.stderr
+        );
+        std::fs::write(&config, &text).unwrap();
+        let again = output("identity init --config web.json");
+        assert!(
+            again
+                .stderr
+                .contains("; use `intlify identity update --config web.json`"),
+            "{}",
+            again.stderr
+        );
+        assert_eq!(output("identity update --config web.json").exit_code, 0);
+
+        // After the scope changed, sync and status say what an update says.
+        std::fs::write(&config, text.replace("\"mail.web\"", "\"mail.other\"")).unwrap();
+        for line in [
+            "identity update --config web.json",
+            "sync --config web.json",
+            "status --config web.json",
+        ] {
+            let stopped = output(line);
+            assert_eq!(stopped.exit_code, 1, "{line}");
+            assert!(
+                stopped.stderr.contains("the kept registry does not fit this project")
+                    && stopped.stderr.contains(
+                        "run `intlify identity init --config web.json` and `intlify identity update --config web.json`"
+                    ),
+                "{line}: {}",
+                stopped.stderr
+            );
+        }
+        for line in [
+            "sync --config web.json --reporter json",
+            "status --config web.json --reporter json",
+        ] {
+            let report = json_of(&output(line));
+            assert_eq!(
+                report["errors"][0]["code"], "registry_does_not_fit",
+                "{line}"
+            );
+            assert!(
+                report["errors"][0]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("run `intlify identity init --config web.json`"),
+                "{line}: {}",
+                report["errors"][0]["message"]
+            );
+        }
     }
 
     #[test]

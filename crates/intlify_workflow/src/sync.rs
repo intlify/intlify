@@ -51,6 +51,19 @@ impl fmt::Display for SyncError {
     }
 }
 
+impl SyncError {
+    /// What to tell the developer: an identity failure as the identity
+    /// commands report it, each command it suggests given `options`, and
+    /// any other failure as it is.
+    #[must_use]
+    pub fn report_with(&self, options: &[String]) -> String {
+        match self {
+            Self::Build(BuildFailure::Identity(failure)) => failure.report_with(options, &[]),
+            other => other.to_string(),
+        }
+    }
+}
+
 /// The Store directory of a project rooted at `root`.
 pub fn store_dir(root: &Path) -> PathBuf {
     root.join(STORE_DIR)
