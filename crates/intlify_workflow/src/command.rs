@@ -167,7 +167,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
     let choices = if operation == Operation::Confirm {
         match choices(given) {
             Ok(choices) => choices,
-            Err(message) => return misused(&Misuse::new(command, message), cwd, reporter),
+            Err(message) => return misused(&Misuse::new(command, message), &root, reporter),
         }
     } else {
         Vec::new()
@@ -2313,6 +2313,15 @@ mod tests {
             "{}",
             sync.stdout
         );
+        // A usage error after the directory is chosen is reported for it.
+        let output = run(
+            &args("identity confirm --cwd apps/web --from 0a1b --json"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(output.exit_code, 2);
+        let root = json_of(&output)["projectRoot"].as_str().unwrap().to_owned();
+        assert!(Path::new(&root).ends_with("apps/web"), "{root}");
         // A directory that is not there, or a file, is a usage error.
         for target in ["apps/none", "apps/web/src/app.ts"] {
             let output = run(&args(&format!("sync --cwd {target}")), dir.path()).unwrap();

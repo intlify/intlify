@@ -140,7 +140,9 @@ pub(crate) fn json(command: &Command) -> Value {
     })
 }
 
-/// The help of the command line itself as one JSON document.
+/// The help of the command line itself as one JSON document. Its
+/// `otherOptions` are the options only the other commands take, each with
+/// its name, its value, and what it does.
 pub fn root_json(others: Others<'_>) -> Value {
     let other = others.commands.iter().map(|(name, summary)| {
         json!({ "path": format!("intlify {name}"), "summary": summary, "lifecycle": null })
@@ -156,6 +158,16 @@ pub fn root_json(others: Others<'_>) -> Value {
         "commands": other.chain(top).collect::<Vec<_>>(),
         "options": [],
         "globalOptions": sorted(&GLOBALS).into_iter().map(option_json).collect::<Vec<_>>(),
+        "otherOptions": others
+            .options
+            .iter()
+            .map(|(shown, summary)| {
+                let (name, hint) = shown
+                    .split_once(' ')
+                    .map_or((*shown, None), |(name, hint)| (name, Some(hint)));
+                json!({ "name": name, "hint": hint, "summary": summary })
+            })
+            .collect::<Vec<_>>(),
         "examples": [],
     })
 }
@@ -528,6 +540,11 @@ mod tests {
                 "--profile",
                 "--version"
             ]
+        );
+        // The options only the other commands take are there too.
+        assert_eq!(
+            root["otherOptions"],
+            json!([{ "name": "--reporter", "hint": "<text|json>", "summary": "Report as text, or as one JSON document" }])
         );
     }
 
