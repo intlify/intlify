@@ -2262,6 +2262,31 @@ mod tests {
                 report["errors"][0]["message"]
             );
         }
+
+        // After an update, a changed `projectId` is caught where the kept
+        // inventory is admitted, since the analysis context holds it; that
+        // failure says how to recover too.
+        std::fs::write(
+            &config,
+            text.replace("\"projectId\": \"mail\"", "\"projectId\": \"post\""),
+        )
+        .unwrap();
+        for line in [
+            "identity update --config web.json",
+            "sync --config web.json",
+            "status --config web.json",
+        ] {
+            let stopped = output(line);
+            assert_eq!(stopped.exit_code, 1, "{line}");
+            assert!(
+                stopped.stderr.contains("the kept inventory is not admitted")
+                    && stopped.stderr.contains(
+                        "run `intlify identity init --config web.json` and `intlify identity update --config web.json`"
+                    ),
+                "{line}: {}",
+                stopped.stderr
+            );
+        }
     }
 
     #[test]
