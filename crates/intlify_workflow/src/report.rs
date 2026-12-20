@@ -324,7 +324,10 @@ mod tests {
 
     #[test]
     fn a_report_is_one_line_in_the_envelope_order() {
-        let mut report = Report::new("identity update", Path::new("/project"));
+        // A root under the temporary directory is absolute on every
+        // platform; the report writes it with `/` between its parts.
+        let root = std::env::temp_dir().join("project");
+        let mut report = Report::new("identity update", &root);
         report.summary = json!({ "status": "unchanged" });
         let line = report.line();
         assert!(
@@ -355,8 +358,17 @@ mod tests {
         assert_eq!(value["schemaVersion"], "0");
         assert_eq!(value["command"], "identity update");
         assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(value["projectRoot"], "/project");
+        assert_eq!(
+            value["projectRoot"],
+            root.display().to_string().replace('\\', "/")
+        );
         assert_eq!(value["summary"], json!({ "status": "unchanged" }));
+        let relative = Report::new("sync", Path::new("project"));
+        assert!(
+            Path::new(&relative.root).is_absolute() && relative.root.ends_with("/project"),
+            "{}",
+            relative.root
+        );
     }
 
     #[test]
