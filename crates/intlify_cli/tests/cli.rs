@@ -42,23 +42,34 @@ fn no_args_prints_top_level_help() {
 fn top_level_help_says_which_commands_are_not_available_yet() {
     let help = run(&["--help"]).stdout;
 
+    // The help that lists the experimental commands ends no summary with a
+    // period.
+    let not_yet = if cfg!(feature = "experimental") {
+        "(not available yet)"
+    } else {
+        "(not available yet)."
+    };
     for command in ["lint", "check"] {
         let line = help
             .lines()
             .find(|line| line.trim_start().starts_with(command))
             .expect("the command is listed");
-        assert!(line.ends_with("(not available yet)."), "{line}");
+        assert!(line.ends_with(not_yet), "{line}");
     }
     let init = help
         .lines()
         .find(|line| line.trim_start().starts_with("init"))
         .expect("init is listed");
     if cfg!(feature = "experimental") {
-        assert!(init.ends_with("Create the configuration file and an empty identity registry."));
-        assert!(help.contains("Run `init` once. After editing UI text, run `identity update`."));
+        assert!(init.ends_with("Create the configuration file and an empty identity registry"));
+        // What to run after init is the help of init.
+        assert!(!help.contains("identity update"), "{help}");
+        assert!(run(&["init", "--help"])
+            .stdout
+            .contains("Then, after editing UI text, run intlify identity update."));
     } else {
         assert!(init.ends_with("(not available yet)."), "{init}");
-        assert!(!help.contains("Experimental commands:"));
+        assert!(!help.contains("Translate (experimental):"));
     }
 }
 

@@ -40,8 +40,30 @@ pub(crate) const fn reserved_messages_prune() -> ReservedCommand {
     }
 }
 
+/// The help of the command line, with the experimental commands from their
+/// table of commands and options.
+#[cfg(feature = "experimental")]
 pub(crate) fn top_level_help() -> String {
-    let mut help = concat!(
+    intlify_workflow::help::root(OTHERS)
+}
+
+/// The commands this crate runs itself, and the options only they take, as
+/// the help of the command line lists them beside the experimental ones.
+#[cfg(feature = "experimental")]
+pub(crate) const OTHERS: intlify_workflow::help::Others<'static> = intlify_workflow::help::Others {
+    commands: &[
+        ("messages", "Analyze and emit project message resources"),
+        ("fmt", "Format source and resource files"),
+        ("lint", "Lint source and resource files (not available yet)"),
+        ("check", "Run project checks (not available yet)"),
+    ],
+    options: &[("--reporter <text|json>", "Select the output reporter")],
+};
+
+/// The help of the command line, which keeps `init` reserved.
+#[cfg(not(feature = "experimental"))]
+pub(crate) fn top_level_help() -> String {
+    concat!(
         "Usage: intlify [options] [command]\n",
         "\n",
         "Commands:\n",
@@ -49,37 +71,15 @@ pub(crate) fn top_level_help() -> String {
         "  fmt                         Format source and resource files.\n",
         "  lint                        Lint source and resource files (not available yet).\n",
         "  check                       Run project checks (not available yet).\n",
-    )
-    .to_owned();
-    // A build with the `experimental` feature has these commands, its own
-    // `init` among them; any other build keeps `init` reserved.
-    #[cfg(not(feature = "experimental"))]
-    help.push_str(
         "  init                        Scaffold project configuration (not available yet).\n",
-    );
-    #[cfg(feature = "experimental")]
-    help.push_str(concat!(
-        "\n",
-        "Experimental commands:\n",
-        "  init                        Create the configuration file and an empty identity registry.\n",
-        "  identity                    Keep the project's identity registry.\n",
-        "  sync                        Write the untranslated messages to a work set.\n",
-        "  import                      Validate the filled work set into the Store.\n",
-        "  status                      Show each message and the state of its translations.\n",
-        "\n",
-        "  Run `init` once. After editing UI text, run `identity update`. To translate, run\n",
-        "  `sync`, fill each candidate in .intlify/work-set.json, and run `import`. `status` shows\n",
-        "  what is left to translate. Then build.\n",
-    ));
-    help.push_str(concat!(
         "\n",
         "Options:\n",
         "  -h, --help                 Show help.\n",
         "  -V, --version              Show version.\n",
         "      --config <path>        Use an explicit project config path.\n",
         "      --reporter <text|json> Select the output reporter.\n"
-    ));
-    help
+    )
+    .to_owned()
 }
 
 pub(crate) fn messages_help() -> String {

@@ -39,9 +39,13 @@ The commands below are experimental: they exist only in a build of the command l
 
 6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
 
+### Options and help
+
+Every command above takes `--config <FILE>` (the configuration file, `intlify.config.json` by default), `--profile <PROFILE>` (the profile, when the file declares several), `--cwd <DIR>` (to run as if started in that directory), and `--json`, before or after the command; `intlify init` takes no `--profile`, since the file it writes has one profile. An option's value is written after it or after `=`, and after `=` when it starts with `-`. A list, such as `--target-locale`, takes its values separated by commas (`--target-locale ja,fr`) or given again; a switch, such as `--agents`, is turned off with `--no-agents` or `--agents=false`; and `--` ends the options. `intlify help <command>` and `intlify <command> --help` show what a command takes, with examples, and with `--json` the same as one JSON document. A mistyped option or command names the one it is close to, and the help to read.
+
 ### Machine-readable output
 
-Every command above, `intlify status` among them, takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+Every command above, `intlify status` among them, takes `--json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
 
 ### What Intlify follows
 

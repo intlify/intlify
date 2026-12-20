@@ -64,6 +64,12 @@ where
 }
 
 fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult {
+    // `intlify help <command>...` asks for what `intlify <command>... --help`
+    // does, in a build with the experimental commands.
+    #[cfg(feature = "experimental")]
+    let asked_help = help_path(raw_args);
+    #[cfg(feature = "experimental")]
+    let raw_args = asked_help.as_deref().unwrap_or(raw_args);
     let parsed = parse_args(raw_args);
 
     // The experimental commands are compiled only with the `experimental`
@@ -101,13 +107,15 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
                 Some(ParsedCommand::Messages(MessagesCommand::Prune)) => {
                     CliRunResult::success(command::reserved_help("messages prune"))
                 }
-                Some(ParsedCommand::Unknown(_)) | None => CliRunResult::success(top_level_help()),
+                Some(ParsedCommand::Unknown(_)) | None => {
+                    CliRunResult::success(root_help(raw_args))
+                }
             }
         };
     }
 
     if parsed.version {
-        return CliRunResult::success(format!("{}\n", version::VERSION));
+        return CliRunResult::success(version_output(raw_args));
     }
 
     if raw_args.is_empty() {
@@ -164,6 +172,72 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
         ),
         None => CliRunResult::success(top_level_help()),
     }
+}
+
+/// The help of the command line: as one JSON document when `--json` asks
+/// for it in a build with the experimental commands, and else as text.
+#[cfg(feature = "experimental")]
+fn root_help(args: &[String]) -> String {
+    if intlify_workflow::command::wants_json(args) {
+        format!("{}\n", intlify_workflow::help::root_json(command::OTHERS))
+    } else {
+        top_level_help()
+    }
+}
+
+/// The help of the command line.
+#[cfg(not(feature = "experimental"))]
+fn root_help(_args: &[String]) -> String {
+    top_level_help()
+}
+
+/// The version of the command line: as `{"version": …}` when `--json` asks
+/// for it in a build with the experimental commands, and else as it is.
+fn version_output(args: &[String]) -> String {
+    #[cfg(feature = "experimental")]
+    if intlify_workflow::command::wants_json(args) {
+        return format!("{}\n", serde_json::json!({ "version": version::VERSION }));
+    }
+    let _ = args;
+    format!("{}\n", version::VERSION)
+}
+
+/// `args` with `help` taken out and `--help` added before `--`, when the
+/// first word of `args` is `help`; the options around it stay. The word after
+/// an option that reads a value is that value, not the first word.
+#[cfg(feature = "experimental")]
+fn help_path(args: &[String]) -> Option<Vec<String>> {
+    let mut index = 0;
+    while let Some(arg) = args.get(index) {
+        if arg == "--" {
+            return None;
+        }
+        if !arg.starts_with('-') || arg == "-" {
+            break;
+        }
+        // `--target` of `messages emit` is the one option that reads a
+        // value and that the table of the experimental commands does not
+        // know; it knows `--reporter`, which those commands name `--json`.
+        let reads_a_value = arg.strip_prefix("--").is_some_and(|name| {
+            !name.contains('=')
+                && (name == "target" || intlify_workflow::command::reads_a_value(name))
+        });
+        index += 1;
+        if reads_a_value && args.get(index).is_some_and(|next| !next.starts_with('-')) {
+            index += 1;
+        }
+    }
+    if args.get(index)? != "help" {
+        return None;
+    }
+    let mut asked = args.to_vec();
+    asked.remove(index);
+    let end = asked
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(asked.len());
+    asked.insert(end, "--help".to_owned());
+    Some(asked)
 }
 
 fn argv_has_help_or_version(args: &[String]) -> bool {
