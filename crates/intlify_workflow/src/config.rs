@@ -56,13 +56,23 @@ pub enum ConfigFailure {
     TooLarge(PathBuf),
     /// The file is not JSON.
     NotJson(PathBuf),
-    /// Members are missing or have the wrong shape: one sentence per
-    /// problem, each naming its member and what to write there.
-    Shape(Vec<String>),
+    /// Members are missing or have the wrong shape: one problem each,
+    /// naming its member and what to write there.
+    Shape(Vec<Problem>),
     /// Several profiles are declared and none was selected.
     ProfileRequired(Vec<String>),
     /// The selected profile is not declared.
     UnknownProfile(String, Vec<String>),
+}
+
+/// One problem of the configuration's shape.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// The member it is about, as the names from the root joined by `.`,
+    /// such as `profiles.app.projectId`; empty for the root itself.
+    pub field: String,
+    /// A sentence naming the member and what to write there.
+    pub message: String,
 }
 
 impl fmt::Display for ConfigFailure {
@@ -73,11 +83,11 @@ impl fmt::Display for ConfigFailure {
             Self::TooLarge(path) => write!(f, "{} is larger than 1 MiB", path.display()),
             Self::NotJson(path) => write!(f, "{} is not JSON", path.display()),
             Self::Shape(problems) => match problems.as_slice() {
-                [problem] => f.write_str(problem),
+                [problem] => f.write_str(&problem.message),
                 problems => {
                     write!(f, "the configuration has {} problems:", problems.len())?;
                     for problem in problems {
-                        write!(f, "\n  {problem}")?;
+                        write!(f, "\n  {}", problem.message)?;
                     }
                     Ok(())
                 }
@@ -158,35 +168,44 @@ fn parse(
     root: PathBuf,
 ) -> Result<ProjectConfig, ConfigFailure> {
     let Some(object) = value.as_object() else {
-        return Err(shape(vec![
-            "the configuration is not a JSON object".to_owned()
-        ]));
+        return Err(shape(vec![problem(
+            String::new(),
+            "the configuration is not a JSON object".to_owned(),
+        )]));
     };
     let mut problems = Vec::new();
     for member in object
         .keys()
         .filter(|key| !matches!(key.as_str(), "$schema" | "schemaVersion" | "profiles"))
     {
-        problems.push(format!(
-            "the configuration root has an unknown member `{member}`: it holds only `$schema`, `schemaVersion` and `profiles`"
+        problems.push(problem(
+            member.clone(),
+            format!(
+                "the configuration root has an unknown member `{member}`: it holds only `$schema`, `schemaVersion` and `profiles`"
+            ),
         ));
     }
     match object.get("schemaVersion") {
         Some(Value::String(version)) if version == "0" => {}
-        Some(_) => problems.push("`schemaVersion` is not \"0\": write the string \"0\"".to_owned()),
-        None => problems.push(
+        Some(_) => problems.push(problem(
+            "schemaVersion".to_owned(),
+            "`schemaVersion` is not \"0\": write the string \"0\"".to_owned(),
+        )),
+        None => problems.push(problem(
+            "schemaVersion".to_owned(),
             "the configuration has no `schemaVersion`: write \"schemaVersion\": \"0\"".to_owned(),
-        ),
+        )),
     }
     let Some(profiles) = object
         .get("profiles")
         .and_then(Value::as_object)
         .filter(|profiles| !profiles.is_empty())
     else {
-        problems.push(
+        problems.push(problem(
+            "profiles".to_owned(),
             "`profiles` is not a non-empty object: declare each profile under its ID, such as \"app\""
                 .to_owned(),
-        );
+        ));
         return Err(shape(problems));
     };
     let mut ids: Vec<String> = profiles.keys().cloned().collect();
@@ -203,7 +222,10 @@ fn parse(
         (None, _) => return Err(or_problems(problems, ConfigFailure::ProfileRequired(ids))),
     };
     let Some(declaration) = profiles[&id].as_object() else {
-        problems.push(format!("profile `{id}` is not a JSON object"));
+        problems.push(problem(
+            format!("profiles.{id}"),
+            format!("profile `{id}` is not a JSON object"),
+        ));
         return Err(shape(problems));
     };
     let profile = Profile {
@@ -214,13 +236,16 @@ fn parse(
         .keys()
         .filter(|key| !PROFILE_MEMBERS.contains(&key.as_str()))
     {
-        problems.push(format!(
-            "profile `{id}` has an unknown member `{member}`: the members read are {}",
-            PROFILE_MEMBERS[..5]
-                .iter()
-                .map(|name| format!("`{name}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
+        problems.push(problem(
+            format!("profiles.{id}.{member}"),
+            format!(
+                "profile `{id}` has an unknown member `{member}`: the members read are {}",
+                PROFILE_MEMBERS[..5]
+                    .iter()
+                    .map(|name| format!("`{name}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         ));
     }
     let owner = profile
@@ -228,8 +253,11 @@ fn parse(
         .and_then(|text| {
             OwnerIdentity::new(OwnerKind::Application, &text)
                 .map_err(|_| {
-                    problems.push(format!(
-                        "profile `{id}`: `projectId` is not an identity: write {IDENTITY}, such as \"my-app\""
+                    problems.push(problem(
+                        format!("profiles.{id}.projectId"),
+                        format!(
+                            "profile `{id}`: `projectId` is not an identity: write {IDENTITY}, such as \"my-app\""
+                        ),
                     ));
                 })
                 .ok()
@@ -243,8 +271,11 @@ fn parse(
         .and_then(|text| {
             Token::new(&text)
                 .map_err(|_| {
-                    problems.push(format!(
-                        "profile `{id}`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""
+                    problems.push(problem(
+                        format!("profiles.{id}.selectionScope"),
+                        format!(
+                            "profile `{id}`: `selectionScope` is not an identity: write {IDENTITY}, such as \"my-app.web\""
+                        ),
                     ));
                 })
                 .ok()
@@ -257,9 +288,12 @@ fn parse(
     );
     if let (Some(locales), Some(locale)) = (&requested_locales, &default_requested_locale) {
         if !locales.contains(locale) {
-            problems.push(format!(
-                "profile `{id}`: `defaultRequestedLocale` is not one of `requestedLocales`: write one of {}",
-                quoted(locales)
+            problems.push(problem(
+                format!("profiles.{id}.defaultRequestedLocale"),
+                format!(
+                    "profile `{id}`: `defaultRequestedLocale` is not one of `requestedLocales`: write one of {}",
+                    quoted(locales)
+                ),
             ));
         }
     }
@@ -303,47 +337,59 @@ struct Profile<'a> {
 impl Profile<'_> {
     /// The text of `member`, or `None` after the problem is added to
     /// `problems`, which says to write `what`.
-    fn text(&self, member: &str, what: &str, problems: &mut Vec<String>) -> Option<String> {
+    fn text(&self, member: &str, what: &str, problems: &mut Vec<Problem>) -> Option<String> {
         let id = self.id;
+        let field = format!("profiles.{id}.{member}");
         match self.declaration.get(member) {
             Some(Value::String(text)) => Some(text.clone()),
             Some(_) => {
-                problems.push(format!(
-                    "profile `{id}`: `{member}` is not a string: write {what}"
+                problems.push(problem(
+                    field,
+                    format!("profile `{id}`: `{member}` is not a string: write {what}"),
                 ));
                 None
             }
             None => {
-                problems.push(format!("profile `{id}` has no `{member}`: write {what}"));
+                problems.push(problem(
+                    field,
+                    format!("profile `{id}` has no `{member}`: write {what}"),
+                ));
                 None
             }
         }
     }
 
     /// The locale `member` holds, or `None` after its problem is added.
-    fn locale(&self, member: &str, what: &str, problems: &mut Vec<String>) -> Option<String> {
+    fn locale(&self, member: &str, what: &str, problems: &mut Vec<Problem>) -> Option<String> {
         let text = self.text(member, what, problems)?;
         if is_locale(&text) {
             return Some(text);
         }
-        problems.push(format!(
-            "profile `{}`: `{member}` is not a locale: write {what}, as {LOCALE}",
-            self.id
+        problems.push(problem(
+            format!("profiles.{}.{member}", self.id),
+            format!(
+                "profile `{}`: `{member}` is not a locale: write {what}, as {LOCALE}",
+                self.id
+            ),
         ));
         None
     }
 
     /// The requested locales, as written, or `None` after their problem is
     /// added.
-    fn locales(&self, problems: &mut Vec<String>) -> Option<Vec<String>> {
+    fn locales(&self, problems: &mut Vec<Problem>) -> Option<Vec<String>> {
         let id = self.id;
+        let field = format!("profiles.{id}.requestedLocales");
         let Some(Value::Array(items)) = self
             .declaration
             .get("requestedLocales")
             .filter(|value| value.as_array().is_some_and(|items| !items.is_empty()))
         else {
-            problems.push(format!(
-                "profile `{id}`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]"
+            problems.push(problem(
+                field,
+                format!(
+                    "profile `{id}`: `requestedLocales` is not a non-empty array: write the locales the application is built for, such as [\"en\", \"ja\"]"
+                ),
             ));
             return None;
         };
@@ -351,8 +397,11 @@ impl Profile<'_> {
             .iter()
             .partition(|item| item.as_str().is_some_and(is_locale));
         if let Some(other) = others.first() {
-            problems.push(format!(
-                "profile `{id}`: `requestedLocales` holds {other}, which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""
+            problems.push(problem(
+                field,
+                format!(
+                    "profile `{id}`: `requestedLocales` holds {other}, which is not a locale: write each as {LOCALE}, such as \"en\" or \"pt-BR\""
+                ),
             ));
             return None;
         }
@@ -367,7 +416,7 @@ impl Profile<'_> {
 
 /// `problems` when there are any, else `failure`: a problem of the file
 /// comes before which profile to read.
-fn or_problems(problems: Vec<String>, failure: ConfigFailure) -> ConfigFailure {
+fn or_problems(problems: Vec<Problem>, failure: ConfigFailure) -> ConfigFailure {
     if problems.is_empty() {
         failure
     } else {
@@ -393,8 +442,13 @@ fn is_locale(text: &str) -> bool {
             .all(|subtag| !subtag.is_empty() && subtag.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
-fn shape(problems: Vec<String>) -> ConfigFailure {
+fn shape(problems: Vec<Problem>) -> ConfigFailure {
     ConfigFailure::Shape(problems)
+}
+
+/// A problem of `field` that `message` says.
+fn problem(field: String, message: String) -> Problem {
+    Problem { field, message }
 }
 
 #[cfg(test)]
@@ -527,7 +581,10 @@ mod tests {
     /// The problems `value` has, read without a selected profile.
     fn problems(value: &Value) -> Vec<String> {
         match parsed(value, None) {
-            Err(ConfigFailure::Shape(problems)) => problems,
+            Err(ConfigFailure::Shape(problems)) => problems
+                .into_iter()
+                .map(|problem| problem.message)
+                .collect(),
             other => panic!("not a shape failure: {other:?}"),
         }
     }
@@ -631,10 +688,61 @@ mod tests {
     }
 
     #[test]
-    fn one_problem_reads_as_itself_and_several_as_a_list() {
-        assert_eq!(ConfigFailure::Shape(vec!["a".to_owned()]).to_string(), "a");
+    fn each_problem_names_its_member() {
+        let fields = |value: &Value| -> Vec<String> {
+            match parsed(value, None) {
+                Err(ConfigFailure::Shape(problems)) => {
+                    problems.into_iter().map(|problem| problem.field).collect()
+                }
+                other => panic!("not a shape failure: {other:?}"),
+            }
+        };
+        assert_eq!(fields(&json!([])), [""]);
+        let mut extra = config(&json!({ "app": profile() }));
+        extra["extra"] = json!(1);
+        extra["schemaVersion"] = json!(1);
+        assert_eq!(fields(&extra), ["extra", "schemaVersion"]);
+        assert_eq!(fields(&json!({ "schemaVersion": "0" })), ["profiles"]);
+        assert_eq!(fields(&config(&json!({ "app": 1 }))), ["profiles.app"]);
+        let mut broken = profile();
+        broken["unknown"] = json!(1);
+        broken["projectId"] = json!("Not An ID!");
+        broken["selectionScope"] = json!(1);
+        broken["requestedLocales"] = json!(["en", "x_y"]);
+        broken["defaultSourceLocale"] = json!("x_y");
         assert_eq!(
-            ConfigFailure::Shape(vec!["a".to_owned(), "b".to_owned()]).to_string(),
+            fields(&config(&json!({ "app": broken }))),
+            [
+                "profiles.app.unknown",
+                "profiles.app.projectId",
+                "profiles.app.selectionScope",
+                "profiles.app.requestedLocales",
+                "profiles.app.defaultSourceLocale",
+            ]
+        );
+        let mut outside = profile();
+        outside["defaultRequestedLocale"] = json!("fr");
+        assert_eq!(
+            fields(&config(&json!({ "app": outside }))),
+            ["profiles.app.defaultRequestedLocale"]
+        );
+        let mut missing = profile();
+        missing.as_object_mut().unwrap().remove("requestedLocales");
+        assert_eq!(
+            fields(&config(&json!({ "app": missing }))),
+            ["profiles.app.requestedLocales"]
+        );
+    }
+
+    #[test]
+    fn one_problem_reads_as_itself_and_several_as_a_list() {
+        let problem = |message: &str| Problem {
+            field: String::new(),
+            message: message.to_owned(),
+        };
+        assert_eq!(ConfigFailure::Shape(vec![problem("a")]).to_string(), "a");
+        assert_eq!(
+            ConfigFailure::Shape(vec![problem("a"), problem("b")]).to_string(),
             "the configuration has 2 problems:\n  a\n  b"
         );
     }

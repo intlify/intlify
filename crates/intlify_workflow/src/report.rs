@@ -1,75 +1,193 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental commands' JSON reports.
+//! The experimental commands' JSON documents.
 //!
-//! With `--json`, a command writes one JSON document on standard
-//! output, on one line, in the envelope the command line's other JSON
-//! reports use: `schemaVersion`, `command`, `version`, `projectRoot`,
-//! `summary`, `results`, `diagnostics` and `errors`, in that order. A
-//! diagnostic keeps its structure (severity, code, what it is about, what it
-//! means, how to fix it, and its place), and a stopped identity update lists
-//! each command that settles it as its words.
+//! With `--json`, a command that succeeds writes one document on standard
+//! output, keyed by what it is about, with its `outcome` when it changes
+//! something, the `warnings` it gave, and the `next` commands to run. A
+//! command that fails writes nothing on standard output and one error
+//! document, on one line, on standard error: its `status` and `reason`, its
+//! headline as `message`, the `next` commands that recover, the `data` it
+//! found, the `issues` that stopped it, and `retryable`, which is never
+//! true, since running it again as it is fails the same way. A path is
+//! relative to the directory of the configuration file.
 
+use std::io;
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
+use crate::args::Misuse;
 use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
-use crate::identity::{settlement, Choice, Explained, IdentityFailure, Settle, Unestablished};
+use crate::identity::{
+    option_words, settlement, shell_line, Blocking, Choice, Explained, IdentityFailure, Settle,
+    Unestablished, Warning,
+};
 use crate::place::Place;
+use crate::reason::{self, Reason};
 use crate::scaffold::ScaffoldFailure;
 use crate::sync::SyncError;
 
-/// The version of the envelope.
-const SCHEMA_VERSION: &str = "0";
-
-/// One report: what ran, where, and what it did or found.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Report {
-    /// The command, as `identity update`.
-    pub(crate) command: String,
-    /// The project root, absolute and with `/` between its parts.
-    pub(crate) root: String,
-    /// What the command did, its `status` first.
-    pub(crate) summary: Value,
-    /// What it made or changed.
-    pub(crate) results: Vec<Value>,
-    /// The diagnostics it gave, blocking or not.
-    pub(crate) diagnostics: Vec<Value>,
-    /// Why it stopped, if it did.
-    pub(crate) errors: Vec<Value>,
+/// Where a command ran, for the documents it writes: the words that name
+/// it, the directory its paths are relative to, and the options each
+/// command it suggests is given.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Context<'a> {
+    /// The words after `intlify`, as `identity update`.
+    pub(crate) words: &'a str,
+    /// The directory of the configuration file.
+    pub(crate) root: &'a Path,
+    /// `--cwd`, `--config` and `--profile` as they were given.
+    pub(crate) options: &'a [String],
+    /// `--cwd` and `--config` as they were given, without `--profile`.
+    pub(crate) located: &'a [String],
+    /// The options only the command takes, as they were given, such as the
+    /// choices of `identity confirm`, which running it again repeats.
+    pub(crate) own: &'a [String],
 }
 
-impl Report {
-    /// An empty report of `command`, run for the project rooted at `root`.
-    pub(crate) fn new(command: &str, root: &Path) -> Self {
-        let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+impl Context<'_> {
+    /// `path` relative to the directory of the configuration file, with `/`
+    /// between its parts.
+    pub(crate) fn path(&self, path: &Path) -> String {
+        slashed(path.strip_prefix(self.root).unwrap_or(path))
+    }
+
+    /// The command again, with its own options and then `options`, run
+    /// `when`.
+    fn again(&self, options: &[String], when: &str) -> Next {
+        let mut words = self.own.to_vec();
+        words.extend(options.iter().cloned());
+        Next::of(self.words, &words, when)
+    }
+}
+
+/// `path` with `/` between its parts. Only Windows separates them with
+/// `\`; elsewhere a `\` belongs to the name.
+pub(crate) fn slashed(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if cfg!(windows) {
+        shown.replace('\\', "/")
+    } else {
+        shown
+    }
+}
+
+/// A command to run next: its words, and when to run it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Next {
+    /// The words, `intlify` first.
+    pub(crate) argv: Vec<String>,
+    /// When to run it, or what it does.
+    pub(crate) when: String,
+}
+
+impl Next {
+    /// `intlify` and `words`, then `options`, run `when`.
+    pub(crate) fn of(words: &str, options: &[String], when: &str) -> Self {
+        let mut argv = vec!["intlify".to_owned()];
+        argv.extend(words.split(' ').map(str::to_owned));
+        argv.extend(options.iter().cloned());
+        Self::words(argv, when)
+    }
+
+    /// The command `argv`, run `when`.
+    pub(crate) fn words(argv: Vec<String>, when: &str) -> Self {
         Self {
-            command: command.to_owned(),
-            root: root.display().to_string().replace('\\', "/"),
-            summary: json!({ "status": "ok" }),
-            results: Vec::new(),
-            diagnostics: Vec::new(),
-            errors: Vec::new(),
+            argv,
+            when: when.to_owned(),
         }
     }
 
-    /// The report as one line of JSON, with its line break.
-    pub(crate) fn line(&self) -> String {
-        let document = json!({
-            "schemaVersion": SCHEMA_VERSION,
-            "command": self.command,
-            "version": env!("CARGO_PKG_VERSION"),
-            "projectRoot": self.root,
-            "summary": self.summary,
-            "results": self.results,
-            "diagnostics": self.diagnostics,
-            "errors": self.errors,
-        });
-        format!("{document}\n")
+    /// The command as an entry of `next`: as one line for a shell, as its
+    /// words, and when to run it.
+    pub(crate) fn json(&self) -> Value {
+        json!({ "command": shell_line(&self.argv), "argv": self.argv, "when": self.when })
     }
+}
+
+/// The entries of `next`.
+pub(crate) fn next_json(next: &[Next]) -> Vec<Value> {
+    next.iter().map(Next::json).collect()
+}
+
+/// Why a command stopped, as its error document says it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Failure {
+    /// The reason, which says the status and the exit code.
+    pub(crate) reason: &'static Reason,
+    /// The headline.
+    pub(crate) message: String,
+    /// The commands that recover.
+    pub(crate) next: Vec<Next>,
+    /// What the command found.
+    pub(crate) data: Map<String, Value>,
+    /// Each problem that stopped it.
+    pub(crate) issues: Vec<Value>,
+    /// The warnings it gave before it stopped.
+    pub(crate) warnings: Vec<Value>,
+}
+
+impl Failure {
+    /// A failure of `reason`, headed by the first line of `text`.
+    pub(crate) fn new(reason: &'static Reason, text: &str) -> Self {
+        Self {
+            reason,
+            message: headline(text),
+            next: Vec::new(),
+            data: Map::new(),
+            issues: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// The failure with `key` in its data.
+    fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
+        self.data.insert(key.to_owned(), value.into());
+        self
+    }
+
+    /// The failure with `next` among the commands that recover.
+    fn then(mut self, next: Next) -> Self {
+        self.next.push(next);
+        self
+    }
+
+    /// The exit code the failure ends the command with.
+    pub(crate) fn exit_code(&self) -> i32 {
+        self.reason.class.exit_code()
+    }
+
+    /// The error document.
+    pub(crate) fn document(&self) -> Value {
+        let mut document = json!({
+            "status": self.reason.class.status(),
+            "reason": self.reason.name,
+            "message": self.message,
+            "next": next_json(&self.next),
+            "data": self.data,
+            "issues": self.issues,
+            "retryable": false,
+        });
+        if !self.warnings.is_empty() {
+            document["warnings"] = json!(self.warnings);
+        }
+        document
+    }
+
+    /// The error document on one line, with its line break.
+    pub(crate) fn line(&self) -> String {
+        format!("{}\n", self.document())
+    }
+}
+
+/// The first line of `text`, without the colon that leads to the lines
+/// after it.
+fn headline(text: &str) -> String {
+    let line = text.lines().next().unwrap_or_default();
+    line.strip_suffix(':').unwrap_or(line).to_owned()
 }
 
 /// A place: the file below the project root, the line and the column from
@@ -83,26 +201,40 @@ pub(crate) fn place(place: &Place) -> Value {
     })
 }
 
-/// A diagnostic of `severity` at `at`: its code and explanation when it is
-/// a code, and else its sentence as the message.
-pub(crate) fn diagnostic(
-    severity: &str,
-    at: &Place,
-    reason: &str,
-    explained: Option<&Explained>,
-) -> Value {
+/// A place written as `path:line:column`, with the source text there, in
+/// the shape [`place`] gives; an empty one is no place.
+pub(crate) fn place_of(location: &str, text: &str) -> Value {
+    if location.is_empty() {
+        return Value::Null;
+    }
+    let mut parts = location.rsplitn(3, ':');
+    let (column, line, path) = (parts.next(), parts.next(), parts.next());
+    let number = |part: Option<&str>| part.and_then(|part| part.parse::<usize>().ok());
+    json!({
+        "path": path,
+        "line": number(line),
+        "column": number(column),
+        "text": text,
+    })
+}
+
+/// A diagnostic at `at` that reports `reason`, a code when it is
+/// `explained` and else a sentence, given `unexplained` as its reason: its
+/// place as `field`, its code, what it is about, what it means, how to fix
+/// it, and its place.
+fn diagnostic(at: &Place, reason: &str, explained: Option<&Explained>, unexplained: &str) -> Value {
     match explained {
         Some(explained) => json!({
-            "severity": severity,
-            "code": reason,
+            "field": at.location(),
+            "reason": reason,
             "about": explained.about,
             "message": explained.meaning,
             "fix": explained.fix,
             "place": place(at),
         }),
         None => json!({
-            "severity": severity,
-            "code": null,
+            "field": at.location(),
+            "reason": unexplained,
             "about": null,
             "message": reason,
             "fix": null,
@@ -111,92 +243,187 @@ pub(crate) fn diagnostic(
     }
 }
 
-/// An error of `kind` and `code`, with its sentence and, when it has them,
-/// its details.
-fn error(kind: &str, code: &str, message: &str, details: Option<Value>) -> Value {
-    let mut error = json!({ "kind": kind, "code": code, "message": message });
-    if let Some(details) = details {
-        error["details"] = details;
+/// A warning of the analysis or the build.
+pub(crate) fn warning(warning: &Warning) -> Value {
+    diagnostic(
+        &warning.place,
+        &warning.reason,
+        warning.explained.as_ref(),
+        reason::BUILD_WARNING,
+    )
+}
+
+/// A diagnostic that blocks the analysis, as an issue.
+fn blocking(item: &Blocking) -> Value {
+    diagnostic(
+        &item.place,
+        &item.reason,
+        item.explained.as_ref(),
+        reason::BUILD_ERROR,
+    )
+}
+
+/// A usage error: its reason and sentence, the option it is about and the
+/// name it suggests, and the help to read.
+pub(crate) fn usage_failure(misuse: &Misuse) -> Failure {
+    let mut argv = vec!["intlify".to_owned()];
+    argv.extend(misuse.command.path.iter().map(|word| (*word).to_owned()));
+    argv.push("--help".to_owned());
+    let mut failure = Failure::new(misuse.reason, &misuse.message)
+        .then(Next::words(argv, "To see what the command takes"));
+    if let Some(option) = &misuse.option {
+        failure = failure.with("option", option.as_str());
     }
-    error
+    if let Some(suggestion) = &misuse.suggestion {
+        failure = failure.with("suggestion", suggestion.as_str());
+    }
+    failure
 }
 
-/// A usage error: the arguments do not make a command.
-pub(crate) fn usage_error(message: &str) -> Value {
-    error("usage", "invalid_arguments", message, None)
-}
-
-/// Why the configuration cannot be used.
-pub(crate) fn config_error(failure: &ConfigFailure) -> Value {
-    let message = failure.to_string();
-    let (code, details) = match failure {
-        ConfigFailure::Read(..) => ("config_unreadable", None),
-        ConfigFailure::NotAFile(_) => ("config_not_a_file", None),
-        ConfigFailure::TooLarge(_) => ("config_too_large", None),
-        ConfigFailure::NotJson(_) => ("config_not_json", None),
-        ConfigFailure::Shape(problems) => ("config_invalid", Some(json!({ "problems": problems }))),
-        ConfigFailure::ProfileRequired(ids) => {
-            ("profile_required", Some(json!({ "profiles": ids })))
+/// Why the configuration cannot be used. When a profile has to be named,
+/// a command for each declared profile reads it.
+pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> Failure {
+    let text = failure.to_string();
+    let per_profile = |mut failure: Failure, ids: &[String]| {
+        for id in ids {
+            let mut options = context.located.to_vec();
+            options.extend(option_words("--profile", id));
+            failure = failure.then(context.again(&options, &format!("To use the profile `{id}`")));
         }
-        ConfigFailure::UnknownProfile(id, ids) => (
-            "unknown_profile",
-            Some(json!({ "profile": id, "profiles": ids })),
-        ),
+        failure.with("profiles", ids)
     };
-    error("config", code, &message, details)
+    match failure {
+        ConfigFailure::Read(path, io::ErrorKind::NotFound) => {
+            Failure::new(&reason::CONFIG_MISSING, &text)
+                .with("path", context.path(path))
+                .then(Next::of(
+                    "init",
+                    context.located,
+                    "To create the configuration file and an empty identity registry",
+                ))
+        }
+        ConfigFailure::Read(path, _) => {
+            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
+        }
+        ConfigFailure::NotAFile(path)
+        | ConfigFailure::TooLarge(path)
+        | ConfigFailure::NotJson(path) => {
+            Failure::new(&reason::INVALID_CONFIG, &text).with("path", context.path(path))
+        }
+        ConfigFailure::Shape(problems) => {
+            let mut failure = Failure::new(&reason::INVALID_CONFIG, &text);
+            failure.issues = problems
+                .iter()
+                .map(|problem| {
+                    json!({
+                        "field": problem.field,
+                        "reason": reason::INVALID_VALUE,
+                        "message": problem.message,
+                    })
+                })
+                .collect();
+            failure
+        }
+        ConfigFailure::ProfileRequired(ids) => {
+            per_profile(Failure::new(&reason::PROFILE_REQUIRED, &text), ids)
+        }
+        ConfigFailure::UnknownProfile(id, ids) => {
+            per_profile(Failure::new(&reason::UNKNOWN_PROFILE, &text), ids)
+                .with("profile", id.as_str())
+        }
+    }
 }
 
-/// Why an identity operation stopped, and the diagnostics that stopped it:
-/// a stopped update lists what is not established and each command that
-/// settles it, with `options` and the `choices` it took as the report's.
-pub(crate) fn identity_error(
+/// Why an identity operation stopped. A stopped update names what it did
+/// not establish, and each command that settles it, with the context's
+/// options and the `choices` it took.
+pub(crate) fn identity_failure(
     failure: &IdentityFailure,
+    context: &Context<'_>,
+    choices: &[Choice],
+) -> Failure {
+    let text = failure.report_with(context.options, choices);
+    let remade = |failure: Failure, members: &str| {
+        let when = format!(
+            "Only when {members} did not change, after removing the registry: every message gets a new ID, which no translation applies to"
+        );
+        failure
+            .then(Next::of("identity init", context.options, &when))
+            .then(Next::of("identity update", context.options, &when))
+    };
+    match failure {
+        IdentityFailure::Uninitialized(dir) => Failure::new(&reason::REGISTRY_MISSING, &text)
+            .with("path", context.path(dir))
+            .then(Next::of(
+                "identity init",
+                context.options,
+                "To create an empty identity registry",
+            )),
+        IdentityFailure::AlreadyInitialized(dir) => Failure::new(&reason::REGISTRY_EXISTS, &text)
+            .with("path", context.path(dir))
+            .then(Next::of(
+                "identity update",
+                context.options,
+                "To update the registry that is there",
+            )),
+        IdentityFailure::Occupied(dir) => {
+            Failure::new(&reason::REGISTRY_OCCUPIED, &text).with("path", context.path(dir))
+        }
+        IdentityFailure::State(_) => Failure::new(&reason::REGISTRY_UNREADABLE, &text),
+        IdentityFailure::Registry(_) => Failure::new(&reason::REGISTRY_NOT_ADMITTED, &text),
+        IdentityFailure::Update(_) => Failure::new(&reason::UPDATE_NOT_ADMITTED, &text),
+        IdentityFailure::Inventory(admission) => {
+            let failure = Failure::new(&reason::INVENTORY_NOT_ADMITTED, &text);
+            if matches!(
+                admission,
+                intlify_authoring::AdmissionFailure::BasisMismatch
+            ) {
+                remade(failure, "`projectId` and `defaultSourceLocale`")
+            } else {
+                failure
+            }
+        }
+        IdentityFailure::RetainedSources(_) => Failure::new(&reason::SOURCES_NOT_RETAINED, &text),
+        IdentityFailure::Restore(restore) => {
+            let failure = Failure::new(&reason::REGISTRY_DOES_NOT_FIT, &text);
+            if matches!(
+                restore,
+                intlify_local_host::host::RestoreFailure::OtherBinding
+            ) {
+                remade(failure, "`projectId` and `selectionScope`")
+            } else {
+                failure
+            }
+        }
+        IdentityFailure::Capture(_) => Failure::new(&reason::SOURCES_NOT_CAPTURED, &text),
+        IdentityFailure::Analysis(_) => Failure::new(&reason::ANALYSIS_FAILED, &text),
+        IdentityFailure::Blocked(items, warnings) => {
+            let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, &text)
+                .then(context.again(context.options, "After fixing each issue"));
+            failure.issues = items.iter().map(blocking).collect();
+            failure.warnings = warnings.iter().map(warning).collect();
+            failure
+        }
+        IdentityFailure::Derive(..) => Failure::new(&reason::EDIT_NOT_DERIVED, &text),
+        IdentityFailure::Host(_) => Failure::new(&reason::HOST_REFUSED, &text),
+        IdentityFailure::Choice(_) => Failure::new(&reason::CHOICE_NOT_TAKEN, &text),
+        IdentityFailure::Unresolved(items) => unresolved(
+            Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &text),
+            items,
+            context.options,
+            choices,
+        ),
+    }
+}
+
+/// What a stopped update did not establish, and the commands that settle
+/// it, each run when what it says applies.
+fn unresolved(
+    mut failure: Failure,
+    items: &[Unestablished],
     options: &[String],
     choices: &[Choice],
-) -> (Value, Vec<Value>) {
-    let message = failure.report_with(options, choices);
-    let code = match failure {
-        IdentityFailure::Uninitialized(_) => "registry_absent",
-        IdentityFailure::AlreadyInitialized(_) => "registry_exists",
-        IdentityFailure::Occupied(_) => "registry_occupied",
-        IdentityFailure::State(_) => "registry_unreadable",
-        IdentityFailure::Registry(_) => "registry_not_admitted",
-        IdentityFailure::Update(_) => "update_not_admitted",
-        IdentityFailure::Inventory(_) => "inventory_not_admitted",
-        IdentityFailure::RetainedSources(_) => "sources_not_retained",
-        IdentityFailure::Restore(_) => "registry_does_not_fit",
-        IdentityFailure::Capture(_) => "sources_not_captured",
-        IdentityFailure::Analysis(_) => "analysis_failed",
-        IdentityFailure::Blocked(..) => "blocking_diagnostics",
-        IdentityFailure::Derive(..) => "edit_not_derived",
-        IdentityFailure::Host(_) => "host_refused",
-        IdentityFailure::Choice(_) => "choice_not_taken",
-        IdentityFailure::Unresolved(_) => "identity_choice_required",
-    };
-    let diagnostics = match failure {
-        IdentityFailure::Blocked(items, warnings) => items
-            .iter()
-            .map(|item| diagnostic("error", &item.place, &item.reason, item.explained.as_ref()))
-            .chain(warnings.iter().map(|warning| {
-                diagnostic(
-                    "warning",
-                    &warning.place,
-                    &warning.reason,
-                    warning.explained.as_ref(),
-                )
-            }))
-            .collect(),
-        _ => Vec::new(),
-    };
-    let details = match failure {
-        IdentityFailure::Unresolved(items) => Some(unresolved(items, options, choices)),
-        _ => None,
-    };
-    (error("identity", code, &message, details), diagnostics)
-}
-
-/// What a stopped update did not establish, and how to settle it.
-fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -> Value {
+) -> Failure {
     let declarations: Vec<Value> = items
         .iter()
         .filter_map(|item| match item {
@@ -222,107 +449,210 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
             Unestablished::Declaration(..) => None,
         })
         .collect();
-    let settle: Vec<Value> = settlement(items, options, choices)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|step| match step {
-            Settle::Refused(place) => json!({ "refused": place }),
-            Settle::Update(command) => json!({ "run": "update", "command": command }),
-            Settle::ConfirmOthers(command) => json!({ "run": "confirm", "command": command }),
-            Settle::TooMany(count) => json!({ "tooManyChoices": count }),
-            Settle::Keep { command, allocates } => {
-                json!({ "run": "keep", "command": command, "allocates": allocates })
+    let mut refused = Vec::new();
+    for step in settlement(items, options, choices).unwrap_or_default() {
+        let next = match step {
+            Settle::Refused(place) => {
+                refused.push(place);
+                continue;
             }
-            Settle::Choose(command) => json!({
-                "run": "choose",
-                "command": command,
-                "each": ["--continue", "<place>", "--from", "<ID>"],
-            }),
-            Settle::Allocate { command, .. } => json!({ "run": "allocate", "command": command }),
-        })
-        .collect();
-    json!({ "declarations": declarations, "ids": ids, "settle": settle })
+            Settle::TooMany(count) => {
+                failure = failure.with("tooManyChoices", count);
+                continue;
+            }
+            Settle::Update(command) => {
+                Next::words(command, "To update without the choices that were not taken")
+            }
+            Settle::ConfirmOthers(command) => {
+                Next::words(command, "To confirm the choices that were taken")
+            }
+            Settle::Keep { command, allocates } => Next::words(
+                command,
+                if allocates {
+                    "To keep each candidate ID, which keeps its translations, and give the other declarations new IDs"
+                } else {
+                    "To keep each candidate ID, which keeps its translations"
+                },
+            ),
+            Settle::Choose(mut command) => {
+                command.extend(["--continue", "<PLACE>", "--from", "<ID>"].map(str::to_owned));
+                Next::words(
+                    command,
+                    "To keep a candidate ID, which keeps its translations: give --continue <PLACE> --from <ID> for each declaration in data.declarations",
+                )
+            }
+            Settle::Allocate { command, .. } => Next::words(
+                command,
+                "To give each declaration a new ID, which starts without translations",
+            ),
+        };
+        failure = failure.then(next);
+    }
+    failure
+        .with("declarations", declarations)
+        .with("ids", ids)
+        .with("refused", refused)
 }
 
-/// Why `intlify init` wrote nothing.
-pub(crate) fn scaffold_error(failure: &ScaffoldFailure) -> (Value, Vec<Value>) {
-    let message = failure.to_string();
-    let code = match failure {
-        ScaffoldFailure::Config(config) => return (config_error(config), Vec::new()),
-        ScaffoldFailure::Identity(identity) => return identity_error(identity, &[], &[]),
-        ScaffoldFailure::ConfigExists(_) => "config_exists",
-        ScaffoldFailure::RegistryExists(_) => "registry_exists",
-        ScaffoldFailure::Project(_) => "project_invalid",
-        ScaffoldFailure::NoProject(_) => "project_unknown",
-        ScaffoldFailure::Locale(_) => "locale_invalid",
-        ScaffoldFailure::Markers(_) => "agents_markers_broken",
-        ScaffoldFailure::NotAFile(_) => "agents_not_a_file",
-        ScaffoldFailure::SameFile(_) => "config_is_agents_file",
-        ScaffoldFailure::Io(..) => "io_failed",
+/// Why `intlify init` wrote nothing. `retry` is the command that runs it
+/// again as it was given, to which the project's ID is added when it
+/// needs one.
+pub(crate) fn scaffold_failure(
+    failure: &ScaffoldFailure,
+    context: &Context<'_>,
+    retry: &[String],
+) -> Failure {
+    let text = failure.to_string();
+    let with_project = || {
+        let mut argv = retry.to_vec();
+        argv.extend(["--project", "<PROJECT>"].map(str::to_owned));
+        Next::words(argv, "To name the project's ID")
     };
-    (error("init", code, &message, None), Vec::new())
+    match failure {
+        ScaffoldFailure::Config(config) => config_failure(config, context),
+        ScaffoldFailure::Identity(identity) => identity_failure(identity, context, &[]),
+        ScaffoldFailure::ConfigExists(path) => {
+            Failure::new(&reason::CONFIG_EXISTS, &text).with("path", context.path(path))
+        }
+        ScaffoldFailure::RegistryExists(path) => Failure::new(&reason::REGISTRY_EXISTS, &text)
+            .with("path", context.path(path))
+            .then(Next::of(
+                "identity update",
+                context.located,
+                "To update the registry that is there",
+            )),
+        ScaffoldFailure::Project(value) => Failure::new(&reason::INVALID_PROJECT, &text)
+            .with("value", value.as_str())
+            .then(with_project()),
+        ScaffoldFailure::NoProject(dir) => Failure::new(&reason::MISSING_PROJECT, &text)
+            .with("path", context.path(dir))
+            .then(with_project()),
+        ScaffoldFailure::Locale(value) => {
+            Failure::new(&reason::INVALID_LOCALE, &text).with("value", value.as_str())
+        }
+        ScaffoldFailure::Markers(path) => {
+            Failure::new(&reason::AGENTS_MARKERS_BROKEN, &text).with("path", context.path(path))
+        }
+        ScaffoldFailure::NotAFile(path) => {
+            Failure::new(&reason::AGENTS_NOT_A_FILE, &text).with("path", context.path(path))
+        }
+        ScaffoldFailure::SameFile(path) => {
+            Failure::new(&reason::CONFIG_IS_AGENTS_FILE, &text).with("path", context.path(path))
+        }
+        ScaffoldFailure::Io(path, _) => {
+            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
+        }
+    }
 }
 
-/// Why `intlify sync` or `intlify import` stopped, and the diagnostics
-/// that stopped it: a failure of the registry is reported as the identity
-/// operations report it, and a refused import lists each item and why.
-pub(crate) fn sync_error(failure: &SyncError, options: &[String]) -> (Value, Vec<Value>) {
-    let message = failure.to_string();
-    let error = match failure {
+/// Why `intlify sync`, `intlify import` or `intlify status` stopped. A
+/// failure of the registry is reported as the identity operations report
+/// it, and a refused import lists each item and why.
+pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failure {
+    let text = failure.to_string();
+    match failure {
         SyncError::Build(BuildFailure::Identity(identity)) => {
-            return identity_error(identity, options, &[]);
+            identity_failure(identity, context, &[])
         }
         SyncError::Build(BuildFailure::Unresolved(_)) => {
-            error("identity", "identity_update_required", &message, None)
+            Failure::new(&reason::IDENTITY_UPDATE_REQUIRED, &text).then(Next::of(
+                "identity update",
+                context.options,
+                "To give each new message an ID",
+            ))
         }
-        SyncError::Build(_) => error("build", "build_failed", &message, None),
-        SyncError::Store(_) => error("store", "store_unusable", &message, None),
-        SyncError::Sync(intlify_sync::SyncFailure::Io(..)) => {
-            error("sync", "io_failed", &message, None)
+        SyncError::Build(_) => Failure::new(&reason::BUILD_FAILED, &text),
+        SyncError::Store(_) => Failure::new(&reason::STORE_UNUSABLE, &text),
+        SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
+            Failure::new(&reason::WORK_SET_MISSING, &text)
+                .with("path", context.path(path))
+                .then(Next::of(
+                    "sync",
+                    context.options,
+                    "To write the work set to fill",
+                ))
         }
-        SyncError::Sync(intlify_sync::SyncFailure::Unreadable(..)) => {
-            error("sync", "work_set_unreadable", &message, None)
+        SyncError::Sync(intlify_sync::SyncFailure::Io(path, _)) => {
+            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
         }
-        SyncError::Sync(intlify_sync::SyncFailure::TooLarge(..)) => {
-            error("sync", "work_set_too_large", &message, None)
+        SyncError::Sync(intlify_sync::SyncFailure::Unreadable(path, _)) => {
+            Failure::new(&reason::WORK_SET_UNREADABLE, &text).with("path", context.path(path))
+        }
+        SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => {
+            Failure::new(&reason::WORK_SET_TOO_LARGE, &text).with("path", context.path(path))
         }
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
-            let problems: Vec<Value> = rejections
-                .iter()
-                .map(|rejection| {
-                    let (problem, subject, reason) = match rejection {
-                        intlify_sync::Rejection::Missing(subject) => ("missing", subject, None),
-                        intlify_sync::Rejection::Unsolicited(subject) => {
-                            ("unsolicited", subject, None)
-                        }
-                        intlify_sync::Rejection::Invalid(subject, failure) => {
-                            ("invalid", subject, Some(failure.to_string()))
-                        }
-                    };
-                    json!({
-                        "problem": problem,
-                        "intentId": subject.requirement.intent_id,
-                        "locale": subject.requirement.locale,
-                        "place": subject.place,
-                        "text": subject.text,
-                        "reason": reason,
-                    })
-                })
-                .collect();
-            error(
+            let mut failure = Failure::new(&reason::CANDIDATES_REJECTED, &text).then(Next::of(
                 "import",
-                "candidates_rejected",
-                &message,
-                Some(json!({ "problems": problems })),
-            )
+                context.options,
+                "After fixing each issue in .intlify/work-set.json",
+            ));
+            failure.issues = rejections.iter().map(rejected).collect();
+            failure
         }
+    }
+}
+
+/// A work set item or a filled entry, by its key, with `reason` and
+/// `message`, and the place of its message.
+fn item(subject: &intlify_sync::Subject, reason: &str, message: &str) -> Value {
+    let requirement = &subject.requirement;
+    json!({
+        "field": format!("{}/{}", requirement.intent_id, requirement.locale),
+        "reason": reason,
+        "message": message,
+        "intentId": requirement.intent_id,
+        "revision": requirement.revision,
+        "locale": requirement.locale,
+        "place": place_of(&subject.place, &subject.text),
+    })
+}
+
+/// One work set item or filled entry an import refused, and why.
+fn rejected(rejection: &intlify_sync::Rejection) -> Value {
+    match rejection {
+        intlify_sync::Rejection::Missing(subject) => item(
+            subject,
+            reason::CANDIDATE_MISSING,
+            "no filled entry answers it",
+        ),
+        intlify_sync::Rejection::Unsolicited(subject) => item(
+            subject,
+            reason::ENTRY_UNSOLICITED,
+            "the entry answers nothing that needs a translation now",
+        ),
+        intlify_sync::Rejection::Invalid(subject, failure) => {
+            item(subject, reason::CANDIDATE_INVALID, &failure.to_string())
+        }
+    }
+}
+
+/// A warning an import gave about one translation: what it asks of a call
+/// that its source does not.
+pub(crate) fn import_warning(
+    subject: &intlify_sync::Subject,
+    warning: &intlify_store::CandidateWarning,
+) -> Value {
+    let (reason, fix) = match warning {
+        intlify_store::CandidateWarning::NumberFunction(name) => (
+            reason::NUMBER_FUNCTION_ON_TEXT,
+            format!(
+                "If ${name} is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
+            ),
+        ),
     };
-    (error, Vec::new())
+    let mut warned = item(subject, reason, &warning.to_string());
+    warned["fix"] = Value::from(fix);
+    warned
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
+    use crate::config::Problem;
+    use crate::identity::{Candidate, ChoiceKind};
 
     fn at() -> Place {
         Place {
@@ -333,384 +663,828 @@ mod tests {
         }
     }
 
+    fn root() -> PathBuf {
+        std::env::temp_dir().join("project")
+    }
+
+    fn options() -> Vec<String> {
+        ["--cwd", "app", "--config", "web.json", "--profile", "web"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    fn located() -> Vec<String> {
+        ["--cwd", "app", "--config", "web.json"]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
+    /// What `test` finds of the failure a context of `words` gives.
+    fn within<T>(words: &str, test: impl FnOnce(&Context<'_>) -> T) -> T {
+        let (root, options, located) = (root(), options(), located());
+        test(&Context {
+            words,
+            root: &root,
+            options: &options,
+            located: &located,
+            own: &[],
+        })
+    }
+
+    fn commands(failure: &Failure) -> Vec<String> {
+        failure
+            .next
+            .iter()
+            .map(|next| shell_line(&next.argv))
+            .collect()
+    }
+
     #[test]
-    fn a_report_is_one_line_in_the_envelope_order() {
-        // A root under the temporary directory is absolute on every
-        // platform; the report writes it with `/` between its parts.
-        let root = std::env::temp_dir().join("project");
-        let mut report = Report::new("identity update", &root);
-        report.summary = json!({ "status": "unchanged" });
-        let line = report.line();
+    fn a_failure_is_one_line_with_its_status_and_reason() {
+        let failure = Failure::new(&reason::CONFIG_MISSING, "cannot read a.json: missing\nmore")
+            .with("path", "a.json")
+            .then(Next::of("init", &[], "To create it"));
+        let line = failure.line();
         assert!(
             line.ends_with("}\n") && line.matches('\n').count() == 1,
             "{line}"
         );
-        let keys: Vec<String> = serde_json::from_str::<Value>(&line)
-            .unwrap()
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect();
         assert_eq!(
-            keys,
-            [
-                "schemaVersion",
-                "command",
-                "version",
-                "projectRoot",
-                "summary",
-                "results",
-                "diagnostics",
-                "errors"
-            ]
+            serde_json::from_str::<Value>(&line).unwrap(),
+            json!({
+                "status": "action_required",
+                "reason": "config_missing",
+                "message": "cannot read a.json: missing",
+                "next": [{ "command": "intlify init", "argv": ["intlify", "init"], "when": "To create it" }],
+                "data": { "path": "a.json" },
+                "issues": [],
+                "retryable": false,
+            })
         );
-        let value: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(value["schemaVersion"], "0");
-        assert_eq!(value["command"], "identity update");
-        assert_eq!(value["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(failure.exit_code(), 2);
+        let failed = Failure::new(&reason::INVALID_CONFIG, "x");
         assert_eq!(
-            value["projectRoot"],
-            root.display().to_string().replace('\\', "/")
+            (failed.exit_code(), failed.document()["status"].clone()),
+            (1, json!("error"))
         );
-        assert_eq!(value["summary"], json!({ "status": "unchanged" }));
-        let relative = Report::new("sync", Path::new("project"));
-        assert!(
-            Path::new(&relative.root).is_absolute() && relative.root.ends_with("/project"),
-            "{}",
-            relative.root
+        // Warnings are there only when there are some.
+        assert!(failed.document().get("warnings").is_none());
+        let mut warned = failed;
+        warned.warnings.push(json!({ "reason": "a" }));
+        assert_eq!(warned.document()["warnings"], json!([{ "reason": "a" }]));
+    }
+
+    #[test]
+    fn the_message_is_the_headline_without_its_colon() {
+        assert_eq!(headline("2 problems:\n  a\n  b"), "2 problems");
+        assert_eq!(headline("one line"), "one line");
+        assert_eq!(headline("a: b"), "a: b");
+        assert_eq!(headline(""), "");
+    }
+
+    #[test]
+    fn a_next_command_is_a_line_and_its_words() {
+        let next = Next::of(
+            "sync",
+            &["--config".to_owned(), "web config.json".to_owned()],
+            "Now",
+        );
+        assert_eq!(
+            next.json(),
+            json!({
+                "command": "intlify sync --config 'web config.json'",
+                "argv": ["intlify", "sync", "--config", "web config.json"],
+                "when": "Now",
+            })
+        );
+        assert_eq!(next_json(&[next.clone(), next]).len(), 2);
+    }
+
+    #[test]
+    fn a_path_is_relative_to_the_configuration_file() {
+        within("sync", |context| {
+            assert_eq!(
+                context.path(&root().join(".intlify").join("registry")),
+                ".intlify/registry"
+            );
+            assert_eq!(context.path(Path::new("elsewhere")), "elsewhere");
+        });
+    }
+
+    #[test]
+    fn a_place_written_as_text_reads_as_the_others_do() {
+        assert_eq!(place_of("src/app.ts:3:25", "'Team inbox'"), place(&at()));
+        assert_eq!(place_of("", ""), Value::Null);
+        assert_eq!(
+            place_of("a:b", "t"),
+            json!({ "path": null, "line": null, "column": null, "text": "t" })
         );
     }
 
     #[test]
-    fn a_diagnostic_keeps_its_structure() {
+    fn a_diagnostic_keeps_its_code_meaning_and_fix() {
         let explained = Explained {
             about: Some("$name".to_owned()),
             meaning: "It is missing.".to_owned(),
             fix: "Pass it.".to_owned(),
         };
         assert_eq!(
-            diagnostic("error", &at(), "parameter-missing", Some(&explained)),
+            warning(&Warning {
+                place: at(),
+                reason: "parameter-missing".to_owned(),
+                explained: Some(explained),
+            }),
             json!({
-                "severity": "error",
-                "code": "parameter-missing",
+                "field": "src/app.ts:3:25",
+                "reason": "parameter-missing",
                 "about": "$name",
                 "message": "It is missing.",
                 "fix": "Pass it.",
                 "place": { "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" },
             })
         );
+        let sentence = warning(&Warning {
+            place: at(),
+            reason: "the ja translation formats it".to_owned(),
+            explained: None,
+        });
         assert_eq!(
-            diagnostic("warning", &at(), "the ja translation formats it", None),
+            (
+                sentence["reason"].clone(),
+                sentence["message"].clone(),
+                sentence["fix"].clone()
+            ),
+            (
+                json!("build_warning"),
+                json!("the ja translation formats it"),
+                Value::Null
+            )
+        );
+        let blocked = blocking(&Blocking {
+            place: at(),
+            reason: "it cannot be read".to_owned(),
+            explained: None,
+        });
+        assert_eq!(blocked["reason"], "build_error");
+    }
+
+    #[test]
+    fn a_usage_failure_names_its_option_and_the_help_to_read() {
+        let command = crate::table::find(&["identity", "update"]).unwrap();
+        let mut misuse = Misuse::new(command, "Unknown option --bogus.".to_owned());
+        misuse.reason = &reason::UNKNOWN_OPTION;
+        misuse.option = Some("--bogus".to_owned());
+        misuse.suggestion = Some("--force".to_owned());
+        let failure = usage_failure(&misuse);
+        assert_eq!(
+            failure.document(),
             json!({
-                "severity": "warning",
-                "code": null,
-                "about": null,
-                "message": "the ja translation formats it",
-                "fix": null,
-                "place": { "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox'" },
+                "status": "action_required",
+                "reason": "unknown_option",
+                "message": "Unknown option --bogus.",
+                "next": [{
+                    "command": "intlify identity update --help",
+                    "argv": ["intlify", "identity", "update", "--help"],
+                    "when": "To see what the command takes",
+                }],
+                "data": { "option": "--bogus", "suggestion": "--force" },
+                "issues": [],
+                "retryable": false,
             })
+        );
+        assert_eq!(failure.exit_code(), 2);
+        let plain = usage_failure(&Misuse::new(command, "Can't use x.".to_owned()));
+        assert_eq!(
+            (plain.reason.name, plain.data.len()),
+            ("invalid_arguments", 0)
         );
     }
 
     #[test]
-    fn a_configuration_problem_lists_its_problems() {
-        let failure = ConfigFailure::Shape(vec!["a".to_owned(), "b".to_owned()]);
-        assert_eq!(
-            config_error(&failure),
-            json!({
-                "kind": "config",
-                "code": "config_invalid",
-                "message": "the configuration has 2 problems:\n  a\n  b",
-                "details": { "problems": ["a", "b"] },
+    fn a_configuration_failure_says_what_to_run() {
+        let path = root().join("web.json");
+        within("identity update", |context| {
+            let missing = config_failure(
+                &ConfigFailure::Read(path.clone(), io::ErrorKind::NotFound),
+                context,
+            );
+            assert_eq!(missing.reason.name, "config_missing");
+            assert_eq!(missing.data["path"], "web.json");
+            // The file `init` writes has one profile, so it is not named.
+            assert_eq!(
+                commands(&missing),
+                ["intlify init --cwd app --config web.json"]
+            );
+            for (failure, name) in [
+                (
+                    ConfigFailure::Read(path.clone(), io::ErrorKind::PermissionDenied),
+                    "io_failed",
+                ),
+                (ConfigFailure::NotAFile(path.clone()), "invalid_config"),
+                (ConfigFailure::TooLarge(path.clone()), "invalid_config"),
+                (ConfigFailure::NotJson(path.clone()), "invalid_config"),
+            ] {
+                let failure = config_failure(&failure, context);
+                assert_eq!(
+                    (
+                        failure.reason.name,
+                        failure.data["path"].clone(),
+                        failure.next.len()
+                    ),
+                    (name, json!("web.json"), 0)
+                );
+            }
+            let shape = config_failure(
+                &ConfigFailure::Shape(vec![
+                    Problem {
+                        field: "schemaVersion".to_owned(),
+                        message: "a".to_owned(),
+                    },
+                    Problem {
+                        field: String::new(),
+                        message: "b".to_owned(),
+                    },
+                ]),
+                context,
+            );
+            assert_eq!(shape.reason.name, "invalid_config");
+            assert_eq!(shape.message, "the configuration has 2 problems");
+            assert_eq!(
+                shape.issues,
+                [
+                    json!({ "field": "schemaVersion", "reason": "invalid_value", "message": "a" }),
+                    json!({ "field": "", "reason": "invalid_value", "message": "b" }),
+                ]
+            );
+            let ids = vec!["app".to_owned(), "-web".to_owned()];
+            let required = config_failure(&ConfigFailure::ProfileRequired(ids.clone()), context);
+            assert_eq!(required.reason.name, "profile_required");
+            assert_eq!(required.data["profiles"], json!(["app", "-web"]));
+            assert_eq!(
+                commands(&required),
+                [
+                    "intlify identity update --cwd app --config web.json --profile app",
+                    "intlify identity update --cwd app --config web.json --profile=-web",
+                ]
+            );
+            assert_eq!(required.next[0].when, "To use the profile `app`");
+            let unknown =
+                config_failure(&ConfigFailure::UnknownProfile("x".to_owned(), ids), context);
+            assert_eq!(
+                (
+                    unknown.reason.name,
+                    unknown.data["profile"].clone(),
+                    unknown.next.len()
+                ),
+                ("unknown_profile", json!("x"), 2)
+            );
+        });
+    }
+
+    #[test]
+    fn an_identity_failure_names_its_reason_and_how_to_recover() {
+        let dir = root().join(".intlify").join("registry");
+        within("identity update", |context| {
+            let missing =
+                identity_failure(&IdentityFailure::Uninitialized(dir.clone()), context, &[]);
+            assert_eq!(
+                (missing.reason.name, missing.data["path"].clone()),
+                ("registry_missing", json!(".intlify/registry"))
+            );
+            assert_eq!(
+                commands(&missing),
+                ["intlify identity init --cwd app --config web.json --profile web"]
+            );
+            let exists = identity_failure(
+                &IdentityFailure::AlreadyInitialized(dir.clone()),
+                context,
+                &[],
+            );
+            assert_eq!(exists.reason.name, "registry_exists");
+            assert_eq!(
+                commands(&exists),
+                ["intlify identity update --cwd app --config web.json --profile web"]
+            );
+            for (failure, name) in [
+                (IdentityFailure::Occupied(dir.clone()), "registry_occupied"),
+                (
+                    IdentityFailure::Choice(crate::identity::ChoiceFailure::NoEntry(
+                        "0a1b".to_owned(),
+                    )),
+                    "choice_not_taken",
+                ),
+                (
+                    IdentityFailure::Inventory(intlify_authoring::AdmissionFailure::OwnerMismatch),
+                    "inventory_not_admitted",
+                ),
+            ] {
+                let failure = identity_failure(&failure, context, &[]);
+                assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
+            }
+            let mismatch = identity_failure(
+                &IdentityFailure::Inventory(intlify_authoring::AdmissionFailure::BasisMismatch),
+                context,
+                &[],
+            );
+            assert_eq!(
+                commands(&mismatch),
+                [
+                    "intlify identity init --cwd app --config web.json --profile web",
+                    "intlify identity update --cwd app --config web.json --profile web",
+                ]
+            );
+            assert!(mismatch.next[0]
+                .when
+                .starts_with("Only when `projectId` and `defaultSourceLocale` did not change"));
+            let other = identity_failure(
+                &IdentityFailure::Restore(intlify_local_host::host::RestoreFailure::OtherBinding),
+                context,
+                &[],
+            );
+            assert_eq!(other.reason.name, "registry_does_not_fit");
+            assert!(other.next[1]
+                .when
+                .starts_with("Only when `projectId` and `selectionScope` did not change"));
+        });
+    }
+
+    #[test]
+    fn each_failure_of_the_registry_has_its_reason() {
+        within("identity update", |context| {
+            for (failure, name) in [
+                (
+                    IdentityFailure::State(intlify_local_host::host::StateFailure::Exists),
+                    "registry_unreadable",
+                ),
+                (
+                    IdentityFailure::RetainedSources(
+                        intlify_authoring_identity::RetainedSourceFailure::Duplicate,
+                    ),
+                    "sources_not_retained",
+                ),
+                (
+                    IdentityFailure::Capture(crate::sources::CaptureFailure::TooLarge),
+                    "sources_not_captured",
+                ),
+                (
+                    IdentityFailure::Analysis(crate::analysis::AnalysisFailure::Context),
+                    "analysis_failed",
+                ),
+                (
+                    IdentityFailure::Derive(
+                        "src/app.ts".to_owned(),
+                        intlify_local_host::host::DeriveFailure::NotText,
+                    ),
+                    "edit_not_derived",
+                ),
+            ] {
+                let failure = identity_failure(&failure, context, &[]);
+                assert_eq!(
+                    (failure.reason.name, failure.exit_code(), failure.next.len()),
+                    (name, 1, 0)
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_blocked_command_lists_each_diagnostic_as_an_issue() {
+        let explained = || {
+            Some(Explained {
+                about: None,
+                meaning: "It is computed.".to_owned(),
+                fix: "Write a message.".to_owned(),
             })
+        };
+        let failure = within("sync", |context| {
+            identity_failure(
+                &IdentityFailure::Blocked(
+                    vec![Blocking {
+                        place: at(),
+                        reason: "sink-value-dynamic".to_owned(),
+                        explained: explained(),
+                    }],
+                    vec![Warning {
+                        place: at(),
+                        reason: "intent-value-unfollowed".to_owned(),
+                        explained: explained(),
+                    }],
+                ),
+                context,
+                &[],
+            )
+        });
+        assert_eq!(failure.reason.name, "blocking_diagnostics");
+        assert_eq!(failure.issues.len(), 1);
+        assert_eq!(failure.issues[0]["reason"], "sink-value-dynamic");
+        assert_eq!(failure.warnings[0]["reason"], "intent-value-unfollowed");
+        // The command that stopped runs again after the fix.
+        assert_eq!(
+            commands(&failure),
+            ["intlify sync --cwd app --config web.json --profile web"]
+        );
+        assert_eq!(failure.next[0].when, "After fixing each issue");
+        assert_eq!(failure.exit_code(), 1);
+        // A confirmation runs again with its choices.
+        let (root, options) = (root(), options());
+        let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let confirm = identity_failure(
+            &IdentityFailure::Blocked(Vec::new(), Vec::new()),
+            &Context {
+                words: "identity confirm",
+                root: &root,
+                options: &options,
+                located: &[],
+                own: &own,
+            },
+            &[],
         );
         assert_eq!(
-            config_error(&ConfigFailure::UnknownProfile(
-                "web".to_owned(),
-                vec!["app".to_owned()]
-            ))["details"],
-            json!({ "profile": "web", "profiles": ["app"] })
-        );
-        assert_eq!(
-            config_error(&ConfigFailure::ProfileRequired(vec![
-                "a".to_owned(),
-                "b".to_owned()
-            ]))["code"],
-            "profile_required"
+            commands(&confirm),
+            ["intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web"]
         );
     }
 
     #[test]
-    fn a_stopped_update_lists_each_command_that_settles_it_as_words() {
+    fn a_profile_to_choose_keeps_the_choices_of_a_confirmation() {
+        let (root, located) = (root(), located());
+        let own = ["--allocate".to_owned(), "src/app.ts:3:25".to_owned()];
+        let failure = config_failure(
+            &ConfigFailure::ProfileRequired(vec!["app".to_owned(), "web".to_owned()]),
+            &Context {
+                words: "identity confirm",
+                root: &root,
+                options: &[],
+                located: &located,
+                own: &own,
+            },
+        );
+        assert_eq!(
+            commands(&failure),
+            [
+                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile app",
+                "intlify identity confirm --allocate src/app.ts:3:25 --cwd app --config web.json --profile web",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_has_slashes_between_its_parts() {
+        let root = root();
+        let context = Context {
+            words: "sync",
+            root: &root,
+            options: &[],
+            located: &[],
+            own: &[],
+        };
+        assert_eq!(
+            context.path(&root.join(".intlify").join("work-set.json")),
+            ".intlify/work-set.json"
+        );
+        // Elsewhere than on Windows, a backslash belongs to the name.
+        #[cfg(not(windows))]
+        assert_eq!(
+            context.path(&root.join("web\\config.json")),
+            "web\\config.json"
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            context.path(&root.join("web\\config.json")),
+            "web/config.json"
+        );
+    }
+
+    #[test]
+    fn a_stopped_update_lists_each_command_that_settles_it() {
+        let candidate = |id: &str, removed: Option<&str>| Candidate {
+            id: id.to_owned(),
+            text: "'Team inbox'".to_owned(),
+            removed: removed.map(str::to_owned),
+        };
         let items = vec![
             Unestablished::Declaration(
                 at(),
                 "moved".to_owned(),
-                vec![crate::identity::Candidate {
-                    id: "0a1b".to_owned(),
-                    text: "'Team inbox'".to_owned(),
-                    removed: Some("src/app.ts:1:1".to_owned()),
-                }],
+                vec![candidate("0a1b", Some("src/app.ts:1:1"))],
             ),
             Unestablished::Entry("0a1b".to_owned(), "moved".to_owned()),
         ];
-        let (error, diagnostics) = identity_error(&IdentityFailure::Unresolved(items), &[], &[]);
-        assert!(diagnostics.is_empty());
-        assert_eq!(error["code"], "identity_choice_required");
+        let failure = identity_failure(
+            &IdentityFailure::Unresolved(items),
+            &Context {
+                words: "identity update",
+                root: &root(),
+                options: &[],
+                located: &[],
+                own: &[],
+            },
+            &[],
+        );
+        assert_eq!(failure.reason.name, "identity_choice_required");
+        assert_eq!(failure.exit_code(), 2);
         assert_eq!(
-            error["details"]["declarations"][0]["candidates"][0],
+            failure.data["declarations"][0]["candidates"][0],
             json!({ "id": "0a1b", "text": "'Team inbox'", "removedFrom": "src/app.ts:1:1" })
         );
         assert_eq!(
-            error["details"]["ids"],
+            failure.data["ids"],
             json!([{ "id": "0a1b", "reason": "moved" }])
         );
+        assert_eq!(failure.data["refused"], json!([]));
         assert_eq!(
-            error["details"]["settle"],
-            json!([
-                {
-                    "run": "keep",
-                    "command": ["intlify", "identity", "confirm", "--continue", "src/app.ts:3:25", "--from", "0a1b"],
-                    "allocates": false,
-                },
-                {
-                    "run": "allocate",
-                    "command": ["intlify", "identity", "confirm", "--allocate", "src/app.ts:3:25"],
-                },
-            ])
+            commands(&failure),
+            [
+                "intlify identity confirm --continue src/app.ts:3:25 --from 0a1b",
+                "intlify identity confirm --allocate src/app.ts:3:25",
+            ]
         );
-    }
-
-    #[test]
-    fn a_blocked_update_gives_its_diagnostics() {
-        let blocking = crate::identity::Blocking {
-            place: at(),
-            reason: "sink-value-dynamic".to_owned(),
-            explained: Some(Explained {
-                about: None,
-                meaning: "It is computed.".to_owned(),
-                fix: "Write a message.".to_owned(),
-            }),
-        };
-        let (error, diagnostics) = identity_error(
-            &IdentityFailure::Blocked(vec![blocking], Vec::new()),
-            &[],
-            &[],
-        );
-        assert_eq!(error["code"], "blocking_diagnostics");
-        assert_eq!(diagnostics.len(), 1);
-        assert_eq!(diagnostics[0]["code"], "sink-value-dynamic");
-        assert_eq!(diagnostics[0]["severity"], "error");
-    }
-
-    #[test]
-    fn a_usage_error_is_one_of_its_own_kind() {
         assert_eq!(
-            usage_error("unknown option --force"),
-            json!({ "kind": "usage", "code": "invalid_arguments", "message": "unknown option --force" })
+            failure.next[0].when,
+            "To keep each candidate ID, which keeps its translations"
         );
-    }
-
-    #[test]
-    fn each_failure_has_its_own_code() {
-        let path = std::path::PathBuf::from("intlify.config.json");
-        for (failure, code) in [
-            (
-                ConfigFailure::Read(path.clone(), std::io::ErrorKind::NotFound),
-                "config_unreadable",
-            ),
-            (ConfigFailure::NotAFile(path.clone()), "config_not_a_file"),
-            (ConfigFailure::TooLarge(path.clone()), "config_too_large"),
-            (ConfigFailure::NotJson(path.clone()), "config_not_json"),
-        ] {
-            let error = config_error(&failure);
-            assert_eq!(
-                (error["kind"].clone(), error["code"].clone()),
-                (json!("config"), json!(code))
-            );
-            assert!(error.get("details").is_none());
-        }
-        for (failure, code) in [
-            (ScaffoldFailure::ConfigExists(path.clone()), "config_exists"),
-            (
-                ScaffoldFailure::RegistryExists(path.clone()),
-                "registry_exists",
-            ),
-            (ScaffoldFailure::Project("A".to_owned()), "project_invalid"),
-            (ScaffoldFailure::NoProject(path.clone()), "project_unknown"),
-            (ScaffoldFailure::Locale("x_y".to_owned()), "locale_invalid"),
-            (
-                ScaffoldFailure::Markers(path.clone()),
-                "agents_markers_broken",
-            ),
-            (ScaffoldFailure::NotAFile(path.clone()), "agents_not_a_file"),
-            (
-                ScaffoldFailure::SameFile(path.clone()),
-                "config_is_agents_file",
-            ),
-            (
-                ScaffoldFailure::Io(path.clone(), std::io::ErrorKind::Other),
-                "io_failed",
-            ),
-        ] {
-            let (error, diagnostics) = scaffold_error(&failure);
-            assert_eq!(
-                (error["kind"].clone(), error["code"].clone()),
-                (json!("init"), json!(code))
-            );
-            assert!(diagnostics.is_empty());
-        }
-        let (error, _) = scaffold_error(&ScaffoldFailure::Config(ConfigFailure::NotJson(
-            path.clone(),
-        )));
-        assert_eq!(error["kind"], "config");
-        let (error, _) = scaffold_error(&ScaffoldFailure::Identity(
-            IdentityFailure::AlreadyInitialized(path.clone()),
-        ));
         assert_eq!(
-            (error["kind"].clone(), error["code"].clone()),
-            (json!("identity"), json!("registry_exists"))
+            failure.next[1].when,
+            "To give each declaration a new ID, which starts without translations"
         );
-        for (failure, code) in [
-            (
-                IdentityFailure::Uninitialized(path.clone()),
-                "registry_absent",
-            ),
-            (
-                IdentityFailure::AlreadyInitialized(path.clone()),
-                "registry_exists",
-            ),
-            (IdentityFailure::Occupied(path.clone()), "registry_occupied"),
-            (
-                IdentityFailure::Choice(crate::identity::ChoiceFailure::NoEntry("0a1b".to_owned())),
-                "choice_not_taken",
-            ),
-        ] {
-            let (error, diagnostics) = identity_error(&failure, &[], &[]);
-            assert_eq!(
-                (error["kind"].clone(), error["code"].clone()),
-                (json!("identity"), json!(code))
-            );
-            assert!(diagnostics.is_empty() && error.get("details").is_none());
-        }
-    }
-
-    #[test]
-    fn a_choice_among_candidates_and_a_refused_choice_are_settled_in_words() {
-        let candidate = |id: &str| crate::identity::Candidate {
-            id: id.to_owned(),
-            text: "'a'".to_owned(),
-            removed: None,
-        };
-        let items = vec![Unestablished::Declaration(
+        // Several candidates: one is chosen for each declaration.
+        let several = vec![Unestablished::Declaration(
             at(),
             "replaced".to_owned(),
-            vec![candidate("0a1b"), candidate("2c3d")],
+            vec![candidate("0a1b", None), candidate("2c3d", None)],
         )];
         let options = ["--profile".to_owned(), "web".to_owned()];
-        let (error, _) = identity_error(&IdentityFailure::Unresolved(items.clone()), &options, &[]);
-        assert_eq!(
-            error["details"]["settle"],
-            json!([
-                {
-                    "run": "choose",
-                    "command": ["intlify", "identity", "confirm", "--profile", "web"],
-                    "each": ["--continue", "<place>", "--from", "<ID>"],
+        let choose = |choices: &[Choice]| {
+            identity_failure(
+                &IdentityFailure::Unresolved(several.clone()),
+                &Context {
+                    words: "identity update",
+                    root: &root(),
+                    options: &options,
+                    located: &[],
+                    own: &[],
                 },
-                {
-                    "run": "allocate",
-                    "command": ["intlify", "identity", "confirm", "--profile", "web", "--allocate", "src/app.ts:3:25"],
-                },
-            ])
-        );
-        let refused = Choice {
-            place: "src/app.ts:3:25".to_owned(),
-            kind: crate::identity::ChoiceKind::Allocate,
-            reason: None,
+                choices,
+            )
         };
-        let (error, _) = identity_error(&IdentityFailure::Unresolved(items), &[], &[refused]);
+        let chosen = choose(&[]);
         assert_eq!(
-            error["details"]["settle"],
-            json!([
-                { "refused": "src/app.ts:3:25" },
-                { "run": "update", "command": ["intlify", "identity", "update"] },
-            ])
+            chosen.next[0].argv,
+            [
+                "intlify",
+                "identity",
+                "confirm",
+                "--profile",
+                "web",
+                "--continue",
+                "<PLACE>",
+                "--from",
+                "<ID>"
+            ]
         );
-        let (error, _) = identity_error(
-            &IdentityFailure::Unresolved(vec![Unestablished::Entry(
-                "0a1b".to_owned(),
-                "gone".to_owned(),
-            )]),
-            &[],
+        assert!(chosen.next[0]
+            .when
+            .ends_with("for each declaration in data.declarations"));
+        // A refused choice is named, and the update runs without it.
+        let refused = choose(&[Choice {
+            place: "src/app.ts:3:25".to_owned(),
+            kind: ChoiceKind::Allocate,
+            reason: None,
+        }]);
+        assert_eq!(refused.data["refused"], json!(["src/app.ts:3:25"]));
+        assert_eq!(
+            commands(&refused),
+            ["intlify identity update --profile web"]
+        );
+        assert_eq!(
+            refused.next[0].when,
+            "To update without the choices that were not taken"
+        );
+        // More choices than one confirmation takes are counted, not offered.
+        let many: Vec<Unestablished> = (1..=crate::limits::CONFIRMATIONS + 1)
+            .map(|line| {
+                Unestablished::Declaration(
+                    Place { line, ..at() },
+                    "moved".to_owned(),
+                    vec![candidate(&format!("{line:032x}"), None)],
+                )
+            })
+            .collect();
+        let crowded = identity_failure(
+            &IdentityFailure::Unresolved(many),
+            &Context {
+                words: "identity update",
+                root: &root(),
+                options: &[],
+                located: &[],
+                own: &[],
+            },
             &[],
         );
-        assert_eq!(error["details"]["settle"], json!([]));
-        assert_eq!(error["details"]["declarations"], json!([]));
+        assert_eq!(
+            crowded.data["tooManyChoices"],
+            json!(crate::limits::CONFIRMATIONS + 1)
+        );
     }
 
     #[test]
-    fn a_failed_build_of_a_sync_is_named_by_what_failed() {
-        let (error, diagnostics) = sync_error(
-            &SyncError::Build(BuildFailure::Stale("src/app.ts".to_owned())),
-            &[],
-        );
-        assert_eq!(
-            (error["kind"].clone(), error["code"].clone()),
-            (json!("build"), json!("build_failed"))
-        );
-        assert!(diagnostics.is_empty());
-        let (error, _) = sync_error(&SyncError::Build(BuildFailure::Unresolved(Vec::new())), &[]);
-        assert_eq!(error["code"], "identity_update_required");
-        let (error, _) = sync_error(
-            &SyncError::Build(BuildFailure::Identity(IdentityFailure::Uninitialized(
-                std::path::PathBuf::from(".intlify/registry"),
-            ))),
-            &[],
-        );
-        assert_eq!(
-            (error["kind"].clone(), error["code"].clone()),
-            (json!("identity"), json!("registry_absent"))
-        );
-        // A registry made under other members is made again with the
-        // command's own configuration.
-        let options = ["--config".to_owned(), "web.json".to_owned()];
-        let (error, _) = sync_error(
-            &SyncError::Build(BuildFailure::Identity(IdentityFailure::Inventory(
-                intlify_authoring::AdmissionFailure::BasisMismatch,
-            ))),
-            &options,
-        );
-        assert_eq!(error["code"], "inventory_not_admitted");
-        assert!(error["message"]
-            .as_str()
-            .unwrap()
-            .contains("run `intlify identity init --config web.json` and `intlify identity update --config web.json`"));
-    }
-
-    #[test]
-    fn a_failed_work_set_is_named_by_why_it_failed() {
-        let path = std::path::PathBuf::from(".intlify/work-set.json");
-        for (failure, code) in [
-            (
-                intlify_sync::SyncFailure::Io(path.clone(), std::io::ErrorKind::PermissionDenied),
-                "io_failed",
-            ),
-            (
-                intlify_sync::SyncFailure::Unreadable(path.clone(), "not JSON".to_owned()),
-                "work_set_unreadable",
-            ),
-            (
-                intlify_sync::SyncFailure::TooLarge(path.clone()),
-                "work_set_too_large",
-            ),
-        ] {
-            let (error, diagnostics) = sync_error(&SyncError::Sync(failure), &[]);
-            assert_eq!(
-                (error["kind"].clone(), error["code"].clone()),
-                (json!("sync"), json!(code))
+    fn a_scaffold_failure_names_its_reason_and_how_to_recover() {
+        let path = root().join("intlify.config.json");
+        let retry = ["intlify", "init", "--target-locale", "ja"].map(str::to_owned);
+        within("init", |context| {
+            for (failure, name) in [
+                (ScaffoldFailure::ConfigExists(path.clone()), "config_exists"),
+                (ScaffoldFailure::Locale("x_y".to_owned()), "invalid_locale"),
+                (
+                    ScaffoldFailure::Markers(path.clone()),
+                    "agents_markers_broken",
+                ),
+                (ScaffoldFailure::NotAFile(path.clone()), "agents_not_a_file"),
+                (
+                    ScaffoldFailure::SameFile(path.clone()),
+                    "config_is_agents_file",
+                ),
+                (
+                    ScaffoldFailure::Io(path.clone(), io::ErrorKind::Other),
+                    "io_failed",
+                ),
+            ] {
+                let failure = scaffold_failure(&failure, context, &retry);
+                assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
+            }
+            let registry = scaffold_failure(
+                &ScaffoldFailure::RegistryExists(path.clone()),
+                context,
+                &retry,
             );
-            assert!(diagnostics.is_empty());
-        }
+            assert_eq!(
+                commands(&registry),
+                ["intlify identity update --cwd app --config web.json"]
+            );
+            for (failure, name) in [
+                (
+                    ScaffoldFailure::Project("Acme Web!".to_owned()),
+                    "invalid_project",
+                ),
+                (ScaffoldFailure::NoProject(root()), "missing_project"),
+            ] {
+                let failure = scaffold_failure(&failure, context, &retry);
+                assert_eq!(failure.reason.name, name);
+                assert_eq!(failure.exit_code(), 2);
+                assert_eq!(
+                    commands(&failure),
+                    ["intlify init --target-locale ja --project '<PROJECT>'"]
+                );
+            }
+            let config = scaffold_failure(
+                &ScaffoldFailure::Config(ConfigFailure::NotJson(path.clone())),
+                context,
+                &retry,
+            );
+            assert_eq!(config.reason.name, "invalid_config");
+            let identity = scaffold_failure(
+                &ScaffoldFailure::Identity(IdentityFailure::AlreadyInitialized(path.clone())),
+                context,
+                &retry,
+            );
+            assert_eq!(identity.reason.name, "registry_exists");
+        });
+    }
+
+    #[test]
+    fn a_sync_failure_names_its_reason_and_how_to_recover() {
+        let path = root().join(".intlify").join("work-set.json");
+        within("import", |context| {
+            let missing = sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Io(
+                    path.clone(),
+                    io::ErrorKind::NotFound,
+                )),
+                context,
+            );
+            assert_eq!(
+                (
+                    missing.reason.name,
+                    missing.data["path"].clone(),
+                    missing.exit_code()
+                ),
+                ("work_set_missing", json!(".intlify/work-set.json"), 2)
+            );
+            assert_eq!(
+                commands(&missing),
+                ["intlify sync --cwd app --config web.json --profile web"]
+            );
+            for (failure, name) in [
+                (
+                    intlify_sync::SyncFailure::Io(path.clone(), io::ErrorKind::PermissionDenied),
+                    "io_failed",
+                ),
+                (
+                    intlify_sync::SyncFailure::Unreadable(path.clone(), "not JSON".to_owned()),
+                    "work_set_unreadable",
+                ),
+                (
+                    intlify_sync::SyncFailure::TooLarge(path.clone()),
+                    "work_set_too_large",
+                ),
+            ] {
+                let failure = sync_failure(&SyncError::Sync(failure), context);
+                assert_eq!(
+                    (
+                        failure.reason.name,
+                        failure.data["path"].clone(),
+                        failure.next.len()
+                    ),
+                    (name, json!(".intlify/work-set.json"), 0)
+                );
+            }
+            let update = sync_failure(
+                &SyncError::Build(BuildFailure::Unresolved(Vec::new())),
+                context,
+            );
+            assert_eq!(update.reason.name, "identity_update_required");
+            assert_eq!(
+                commands(&update),
+                ["intlify identity update --cwd app --config web.json --profile web"]
+            );
+            let store = sync_failure(
+                &SyncError::Store(intlify_store::StoreFailure::Io(
+                    path.clone(),
+                    io::ErrorKind::Other,
+                )),
+                context,
+            );
+            assert_eq!(store.reason.name, "store_unusable");
+            let build = sync_failure(
+                &SyncError::Build(BuildFailure::Stale("src/app.ts".to_owned())),
+                context,
+            );
+            assert_eq!((build.reason.name, build.exit_code()), ("build_failed", 1));
+            let registry = sync_failure(
+                &SyncError::Build(BuildFailure::Identity(IdentityFailure::Uninitialized(
+                    path.clone(),
+                ))),
+                context,
+            );
+            assert_eq!(registry.reason.name, "registry_missing");
+        });
+    }
+
+    #[test]
+    fn a_refused_import_lists_each_item_and_why() {
+        let subject = |place: &str| intlify_sync::Subject {
+            requirement: intlify_planning::Requirement {
+                intent_id: "0a1b".to_owned(),
+                revision: "r1".to_owned(),
+                locale: "ja".to_owned(),
+            },
+            place: place.to_owned(),
+            text: "'Save'".to_owned(),
+        };
+        let failure = within("import", |context| {
+            sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Rejected(vec![
+                    intlify_sync::Rejection::Missing(subject("src/app.ts:2:9")),
+                    intlify_sync::Rejection::Unsolicited(subject("")),
+                ])),
+                context,
+            )
+        });
+        assert_eq!(failure.reason.name, "candidates_rejected");
+        assert_eq!(
+            failure.issues[0],
+            json!({
+                "field": "0a1b/ja",
+                "reason": "candidate_missing",
+                "message": "no filled entry answers it",
+                "intentId": "0a1b",
+                "revision": "r1",
+                "locale": "ja",
+                "place": { "path": "src/app.ts", "line": 2, "column": 9, "text": "'Save'" },
+            })
+        );
+        assert_eq!(
+            (
+                failure.issues[1]["reason"].clone(),
+                failure.issues[1]["place"].clone()
+            ),
+            (json!("entry_unsolicited"), Value::Null)
+        );
+        assert_eq!(
+            commands(&failure),
+            ["intlify import --cwd app --config web.json --profile web"]
+        );
+        let warned = import_warning(
+            &subject("src/app.ts:2:9"),
+            &intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+        );
+        assert_eq!(
+            (warned["reason"].clone(), warned["field"].clone()),
+            (json!("number_function_on_text"), json!("0a1b/ja"))
+        );
+        assert_eq!(
+            warned["fix"],
+            "If $count is always a number, annotate it with :number or :integer in the source; otherwise write the translation without a numeric function on it."
+        );
     }
 }

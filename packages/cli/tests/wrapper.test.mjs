@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, test } from 'vite-plus/test'
 
 import {
+  buildErrorDocument,
   buildErrorEnvelope,
   detectLinuxLibc,
   isMainEntryPath,
@@ -15,6 +16,7 @@ import {
   resolveNativeTarget,
   runWrapper,
   slashNormalizePath,
+  usesJsonOption,
   usesJsonReporter
 } from '../bin/intlify.mjs'
 
@@ -233,25 +235,134 @@ test('wrapper json reporter parser only recognizes json forms', () => {
   expect(usesJsonReporter(['--reporter'])).toBe(false)
 })
 
-describe('usesJsonReporter', () => {
+describe('usesJsonOption', () => {
   test('--json before or after the command asks for JSON', () => {
-    expect(usesJsonReporter(['--json', 'sync'])).toBe(true)
-    expect(usesJsonReporter(['identity', 'update', '--json=true'])).toBe(true)
+    expect(usesJsonOption(['--json', 'sync'])).toBe(true)
+    expect(usesJsonOption(['identity', 'update', '--json=true'])).toBe(true)
   })
 
   test('the last of the switch and its negation decides', () => {
-    expect(usesJsonReporter(['sync', '--json', '--no-json'])).toBe(false)
-    expect(usesJsonReporter(['sync', '--json=false'])).toBe(false)
-    expect(usesJsonReporter(['sync', '--no-json', '--json'])).toBe(true)
+    expect(usesJsonOption(['sync', '--json', '--no-json'])).toBe(false)
+    expect(usesJsonOption(['sync', '--json=false'])).toBe(false)
+    expect(usesJsonOption(['sync', '--no-json', '--json'])).toBe(true)
   })
 
   test('--json after -- is an argument, not the switch', () => {
-    expect(usesJsonReporter(['sync', '--', '--json'])).toBe(false)
+    expect(usesJsonOption(['sync', '--', '--json'])).toBe(false)
   })
 
   test('a value other than true or false asks for nothing', () => {
-    expect(usesJsonReporter(['sync', '--json=yes'])).toBe(false)
+    expect(usesJsonOption(['sync', '--json=yes'])).toBe(false)
   })
+
+  test('the reporter of the other commands is not the switch', () => {
+    expect(usesJsonOption(['fmt', '--reporter', 'json'])).toBe(false)
+    expect(usesJsonReporter(['sync', '--json'])).toBe(false)
+  })
+})
+
+describe('buildErrorDocument', () => {
+  test('a startup failure is an error document of its code', () => {
+    expect(
+      buildErrorDocument({
+        kind: 'io',
+        code: 'native_binary_failed',
+        message: 'The native binary could not start.',
+        details: { cause: 'permission denied' }
+      })
+    ).toEqual({
+      status: 'error',
+      reason: 'native_binary_failed',
+      message: 'The native binary could not start.',
+      next: [],
+      data: { cause: 'permission denied' },
+      issues: [],
+      retryable: false
+    })
+  })
+
+  test('a failure without details has empty data', () => {
+    expect(buildErrorDocument({ code: 'x', message: 'y' }).data).toEqual({})
+  })
+})
+
+test('wrapper reports a startup failure with --json as one error document on stderr', () => {
+  const output = captureWrapperRun({
+    argv: ['sync', '--json'],
+    platform: 'freebsd',
+    arch: 'x64'
+  })
+
+  expect(output.exitCode).toBe(1)
+  expect(output.stdout).toBe('')
+  expect(output.stderr.endsWith('\n')).toBe(true)
+  expect(output.stderr.trim().split('\n')).toHaveLength(1)
+  expect(JSON.parse(output.stderr)).toMatchObject({
+    status: 'error',
+    reason: 'native_platform_unsupported',
+    retryable: false
+  })
+})
+
+test('wrapper exits with 1 when the native binary fails to start with --json', () => {
+  const thrown = captureWrapperRun({
+    argv: ['sync', '--json'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    spawn() {
+      throw new Error('permission denied')
+    }
+  })
+  expect(thrown.exitCode).toBe(1)
+  expect(JSON.parse(thrown.stderr)).toMatchObject({
+    status: 'error',
+    reason: 'native_binary_failed'
+  })
+
+  const child = new EventEmitter()
+  child.kill = () => true
+  let exitCode
+  let stderr = ''
+  runWrapper({
+    argv: ['sync', '--json'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    stdout: { write() {} },
+    stderr: {
+      write(chunk) {
+        stderr += chunk
+      }
+    },
+    spawn() {
+      return child
+    },
+    exit(code) {
+      exitCode = code
+    },
+    forwardSignals: false
+  })
+  child.emit('error', new Error('exec format error'))
+  expect(exitCode).toBe(1)
+  expect(JSON.parse(stderr).reason).toBe('native_binary_failed')
+})
+
+test('wrapper still exits with 2 when the native binary fails to start without --json', () => {
+  const output = captureWrapperRun({
+    argv: ['sync'],
+    platform: 'darwin',
+    arch: 'arm64',
+    resolvePackageJson: packageName => fixturePackageJsonPath(packageName),
+    existsSync: path => path.endsWith('intlify'),
+    spawn() {
+      throw new Error('permission denied')
+    }
+  })
+  expect(output.exitCode).toBe(2)
+  expect(output.stderr).toContain('error: ')
 })
 
 test('linux libc detection uses runtime report instead of guessing without one', () => {

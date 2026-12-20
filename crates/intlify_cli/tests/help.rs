@@ -197,7 +197,7 @@ fn global_options_go_before_or_after_the_command() {
         dir.path(),
         &["--json", "--cwd=app", "identity", "update"],
     ));
-    assert_eq!(update["summary"]["allocated"], 1);
+    assert_eq!(update["registry"]["counts"]["allocated"], 1);
     let sync = intlify(
         dir.path(),
         &["sync", "--cwd", "app", "--config", "intlify.config.json"],

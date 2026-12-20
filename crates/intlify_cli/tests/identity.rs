@@ -351,7 +351,7 @@ fn an_edit_across_a_literal_end_stops_the_update_and_writes_nothing() {
     edit(dir.path(), "'Welcome'", "'Welcome {$name}', { name }");
     let before = kept(dir.path());
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert!(result.stdout.is_empty());
     assert!(result.stderr.contains("so nothing was updated"));
     let (line, column) = place(dir.path(), "'Welcome {$name}'");
@@ -402,7 +402,7 @@ fn a_literal_wrapped_in_intent_stops_the_update() {
     let id = id_of(dir.path(), "'Save'");
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert!(result
         .stderr
         .contains(&format!("\n    the edit replaced {id} here: 'Save'\n")));
@@ -419,7 +419,7 @@ fn a_line_moved_to_another_unit_stops_the_update() {
     )
     .unwrap();
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert!(
         result.stderr.contains("src/more.ts:3:22  'Save'"),
         "{}",
@@ -453,7 +453,7 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
         .to_owned();
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     let (line, column) = place(dir.path(), "'Save'");
     assert!(result
         .stderr
@@ -476,7 +476,7 @@ fn a_stopped_update_suggests_the_profile_it_was_given() {
     let dir = example_project();
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let result = intlify_cli::run(["identity", "update", "--profile", "web-app"], dir.path());
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert_eq!(
         suggested(&result.stderr)[..4],
         ["identity", "confirm", "--profile", "web-app"]
@@ -552,7 +552,7 @@ fn a_moved_line_stops_and_the_suggested_command_keeps_its_id() {
         &format!("  brand.textContent = noIntent('Intlify', 'Product name')\n{moved}"),
     );
     let stopped = identity(dir.path(), "update");
-    assert_eq!(stopped.exit_code, 1);
+    assert_eq!(stopped.exit_code, 2);
     assert!(
         stopped.stderr.contains(&format!(
             "\n    the update removed {id} from src/app.ts:{line}:{column}: 'Save'\n"
@@ -579,7 +579,7 @@ fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
     let before = ids(&artifact(dir.path(), "registry.json"), "active");
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
     let stopped = identity(dir.path(), "update");
-    assert_eq!(stopped.exit_code, 1);
+    assert_eq!(stopped.exit_code, 2);
     let (line, column) = place(dir.path(), "'Save'");
     let command = suggested_after(
         &stopped.stderr,
@@ -677,7 +677,7 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
         ],
         dir.path(),
     );
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert_eq!(kept(dir.path()), before);
     assert_eq!(
         suggested(&result.stderr),
@@ -773,7 +773,7 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
     let active = ids(&artifact(dir.path(), "registry.json"), "active").len();
     fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
     let result = identity(dir.path(), "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert!(result.stderr.contains("run `intlify identity init` first"));
 
     let result = identity(dir.path(), "init");
@@ -875,7 +875,7 @@ fn the_configuration_is_read_from_the_named_file_only() {
     fs::create_dir_all(&nested).unwrap();
     // No search upward from the working directory.
     let result = identity(&nested, "update");
-    assert_eq!(result.exit_code, 1);
+    assert_eq!(result.exit_code, 2);
     assert!(result.stderr.contains("intlify.config.json"));
     let result = intlify_cli::run(
         ["identity", "update", "--config", "../intlify.config.json"],

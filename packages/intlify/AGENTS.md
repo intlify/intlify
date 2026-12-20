@@ -15,7 +15,7 @@ Intlify localizes an application's UI text when it builds, through its Vite plug
 
 ## The commands
 
-Run them from the directory of `intlify.config.json`, or name that directory with `--cwd`. `intlify <command> --help` shows what a command takes. Each takes `--json` and then writes one JSON document on standard output, with each diagnostic's `code`, `message`, `fix`, and `place`, and, when an update stops at moved messages, the commands that settle it as arrays of words.
+Run them from the directory of `intlify.config.json`, or name that directory with `--cwd`. `intlify <command> --help` shows what a command takes. Each takes `--json`: it then writes one JSON document on standard output when it succeeds, and one on standard error when it fails, with the `reason`, the `issues` to fix (each with its `message`, and a diagnostic's with its `fix` and `place` too), and `next`, the commands to run, each as `argv`. Exit code `2` means input is missing or a choice is needed; `1` means something must be fixed.
 
 1. `intlify init`, once, writes the configuration and an empty registry. Name the locale UI text is written in with `--source-locale` (`en` by default), and the locales to translate it into with `--target-locale`, separated by commas (`--target-locale ja,fr`). To translate into another locale later, add it to `requestedLocales` in the configuration and go on from step 3.
 2. After editing UI text, run `intlify identity update`.

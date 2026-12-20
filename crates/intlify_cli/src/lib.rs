@@ -24,7 +24,7 @@ mod test_support;
 pub mod version;
 
 use std::env;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::Path;
 
 use args::{parse_args, MessagesCommand, ParsedArgs, ParsedCommand};
@@ -42,7 +42,7 @@ pub fn run_env() -> CliRunResult {
         let mut stdin = stdin.lock();
         return fmt::run_with_reader(&raw_args, &cwd, &mut stdin);
     }
-    run_with_stdin(raw_args, cwd, [])
+    run_with_slice(&raw_args, &cwd, &[], io::stdout().is_terminal())
 }
 
 pub fn run<I, S>(args: I, cwd: impl AsRef<Path>) -> CliRunResult
@@ -51,7 +51,7 @@ where
     S: Into<String>,
 {
     let raw_args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-    run_with_slice(&raw_args, cwd.as_ref(), &[])
+    run_with_slice(&raw_args, cwd.as_ref(), &[], false)
 }
 
 pub fn run_with_stdin<I, S>(args: I, cwd: impl AsRef<Path>, stdin: impl AsRef<[u8]>) -> CliRunResult
@@ -60,10 +60,12 @@ where
     S: Into<String>,
 {
     let raw_args = args.into_iter().map(Into::into).collect::<Vec<_>>();
-    run_with_slice(&raw_args, cwd.as_ref(), stdin.as_ref())
+    run_with_slice(&raw_args, cwd.as_ref(), stdin.as_ref(), false)
 }
 
-fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult {
+/// Run `raw_args` from `cwd`, with `stdin`, for standard output that is a
+/// terminal when `stdout_tty`, where a JSON document is indented.
+fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8], stdout_tty: bool) -> CliRunResult {
     let parsed = parse_args(raw_args);
 
     // The experimental commands are compiled only with the `experimental`
@@ -72,7 +74,8 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
     // answered below, as for every other command.
     #[cfg(feature = "experimental")]
     if parsed.help || !asks_version(raw_args) {
-        if let Some(output) = intlify_workflow::command::run(raw_args, cwd) {
+        let terminal = intlify_workflow::command::Terminal { stdout: stdout_tty };
+        if let Some(output) = intlify_workflow::command::run_on(raw_args, cwd, terminal) {
             return CliRunResult {
                 exit_code: output.exit_code,
                 stdout: output.stdout,
@@ -102,14 +105,14 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
                     CliRunResult::success(command::reserved_help("messages prune"))
                 }
                 Some(ParsedCommand::Unknown(_)) | None => {
-                    CliRunResult::success(root_help(raw_args))
+                    CliRunResult::success(root_help(raw_args, stdout_tty))
                 }
             }
         };
     }
 
     if parsed.version {
-        return CliRunResult::success(version_output(raw_args, &parsed));
+        return CliRunResult::success(version_output(raw_args, &parsed, stdout_tty));
     }
 
     if raw_args.is_empty() {
@@ -169,11 +172,15 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8]) -> CliRunResult
 }
 
 /// The help of the command line: as one JSON document when `--json` asks
-/// for it in a build with the experimental commands, and else as text.
+/// for it in a build with the experimental commands, indented on a
+/// terminal, and else as text.
 #[cfg(feature = "experimental")]
-fn root_help(args: &[String]) -> String {
+fn root_help(args: &[String], stdout_tty: bool) -> String {
     if intlify_workflow::command::wants_json(args) {
-        format!("{}\n", intlify_workflow::help::root_json(command::OTHERS))
+        document(
+            &intlify_workflow::help::root_json(command::OTHERS),
+            stdout_tty,
+        )
     } else {
         top_level_help()
     }
@@ -181,19 +188,22 @@ fn root_help(args: &[String]) -> String {
 
 /// The help of the command line.
 #[cfg(not(feature = "experimental"))]
-fn root_help(_args: &[String]) -> String {
+fn root_help(_args: &[String], _stdout_tty: bool) -> String {
     top_level_help()
 }
 
 /// The version of the command line: as `{"version": …}` when `--json` asks
 /// for it in a build with the experimental commands, unless `args` name one
-/// of the other commands, and else as it is.
-fn version_output(args: &[String], parsed: &ParsedArgs) -> String {
+/// of the other commands, indented on a terminal, and else as it is.
+fn version_output(args: &[String], parsed: &ParsedArgs, stdout_tty: bool) -> String {
     #[cfg(feature = "experimental")]
     if intlify_workflow::command::wants_json(args) && !names_other_command(args, parsed) {
-        return format!("{}\n", serde_json::json!({ "version": version::VERSION }));
+        return document(
+            &serde_json::json!({ "version": version::VERSION }),
+            stdout_tty,
+        );
     }
-    let _ = (args, parsed);
+    let _ = (args, parsed, stdout_tty);
     format!("{}\n", version::VERSION)
 }
 
@@ -217,7 +227,72 @@ fn asks_version(args: &[String]) -> bool {
         .any(|arg| arg == "--version" || arg == "-V")
 }
 
+/// `value` as one JSON document with its line break: indented by two
+/// spaces on a terminal, and on one line otherwise.
+#[cfg(feature = "experimental")]
+fn document(value: &serde_json::Value, stdout_tty: bool) -> String {
+    if stdout_tty {
+        format!("{value:#}\n")
+    } else {
+        format!("{value}\n")
+    }
+}
+
 fn argv_has_help_or_version(args: &[String]) -> bool {
     args.iter()
         .any(|arg| matches!(arg.as_str(), "--help" | "-h" | "--version" | "-V"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "experimental")]
+    #[test]
+    fn a_document_on_a_terminal_is_indented_and_else_on_one_line() {
+        let asked = ["--version".to_owned(), "--json".to_owned()];
+        assert_eq!(
+            version_output(&asked, &parse_args(&asked), false),
+            format!("{{\"version\":\"{}\"}}\n", version::VERSION)
+        );
+        assert_eq!(
+            version_output(&asked, &parse_args(&asked), true),
+            format!("{{\n  \"version\": \"{}\"\n}}\n", version::VERSION)
+        );
+        let help = root_help(&["--help".to_owned(), "--json".to_owned()], true);
+        assert!(help.starts_with("{\n  \"path\": \"intlify\",\n"), "{help}");
+        assert!(root_help(&["--help".to_owned()], true).starts_with("Usage: intlify"));
+    }
+
+    #[cfg(feature = "experimental")]
+    #[test]
+    fn the_terminal_reaches_the_commands_the_help_and_the_version() {
+        let dir = std::env::temp_dir();
+        let line = |words: &[&str]| -> Vec<String> {
+            words.iter().map(|word| (*word).to_owned()).collect()
+        };
+        for words in [
+            &["sync", "--help", "--json"][..],
+            &["--help", "--json"],
+            &["--version", "--json"],
+        ] {
+            let result = run_with_slice(&line(words), &dir, &[], true);
+            assert!(
+                result.stdout.starts_with("{\n  \""),
+                "{words:?}: {}",
+                result.stdout
+            );
+            let piped = run_with_slice(&line(words), &dir, &[], false);
+            assert_eq!(piped.stdout.matches('\n').count(), 1, "{words:?}");
+        }
+    }
+
+    #[test]
+    fn the_version_alone_is_its_number() {
+        let args = ["--version".to_owned()];
+        assert_eq!(
+            version_output(&args, &parse_args(&args), true),
+            format!("{}\n", version::VERSION)
+        );
+    }
 }

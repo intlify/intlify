@@ -86,6 +86,9 @@ pub struct Synced {
     /// Filled candidates whose message changed, was removed, or has a
     /// translation now.
     pub dropped: usize,
+    /// Whether a work set was there and, with nothing left to translate,
+    /// was removed.
+    pub removed: bool,
 }
 
 /// Write the work set, keeping each candidate already filled in the work set
@@ -102,9 +105,9 @@ pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
         &store,
     );
     let path = work_set_path(&config.root);
-    let previous = match read_filled(&path) {
-        Ok(previous) => previous,
-        Err(SyncFailure::Io(_, io::ErrorKind::NotFound)) => Vec::new(),
+    let (previous, existed) = match read_filled(&path) {
+        Ok(previous) => (previous, true),
+        Err(SyncFailure::Io(_, io::ErrorKind::NotFound)) => (Vec::new(), false),
         Err(failure) => return Err(SyncError::Sync(failure)),
     };
     let kept = keep_filled(&mut items, &previous);
@@ -113,6 +116,7 @@ pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
         items: items.len(),
         kept: kept.kept,
         dropped: kept.dropped,
+        removed: existed && items.is_empty(),
     })
 }
 
@@ -150,22 +154,18 @@ pub fn import(config: &ProjectConfig) -> Result<Imported, SyncError> {
     export(&path, &[]).map_err(SyncError::Sync)?;
     Ok(Imported {
         count,
-        warnings: answered
-            .warnings
-            .iter()
-            .map(|(subject, warning)| format!("{subject}: {warning}"))
-            .collect(),
+        warnings: answered.warnings,
     })
 }
 
-/// What an import selected: how many translations, and a line for each
-/// that asks something of a call its source does not.
+/// What an import selected: how many translations, and each that asks
+/// something of a call its source does not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     /// How many translations were selected.
     pub count: usize,
-    /// One line for each warning, naming its item.
-    pub warnings: Vec<String>,
+    /// Each item whose translation asks something of a call, and what.
+    pub warnings: Vec<(intlify_sync::Subject, intlify_store::CandidateWarning)>,
 }
 
 /// The state of one message's translation into one requested locale.
