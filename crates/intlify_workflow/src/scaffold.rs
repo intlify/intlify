@@ -4,19 +4,19 @@
 //! `intlify init`: what a project needs before its first identity update,
 //! written in one run and without questions.
 //!
-//! The configuration file declares one profile with the five members the
-//! other commands read; the registry starts empty; and the project's
-//! `AGENTS.md` gets a short section, between markers, that points coding
-//! agents at the guide the package ships. Everything is checked before
-//! anything is written, and a run that stops after that removes what it
-//! wrote, so the project is left as it was. Making the registry directory
-//! is the last check and the first write, so a registry another run made,
-//! before or since, stops this one and stays, and the run removes only
-//! the one it made; a configuration file written only in part goes at
-//! once. The agents file is read again just before it is written, so an
-//! edit made in the meantime stays, and replaced in one step, so a write
-//! that fails leaves it as it was; one that is not a regular file, such
-//! as a symbolic link, is not written.
+//! The configuration file declares one profile, `app`, with the five
+//! members the other commands read; the registry starts empty; and the
+//! project's `AGENTS.md` gets a short section, between markers, that
+//! points coding agents at the guide the package ships. Everything is
+//! checked before anything is written, and a run that stops after that
+//! removes what it wrote, so the project is left as it was. Making the
+//! registry directory is the last check and the first write, so a
+//! registry another run made, before or since, stops this one and stays,
+//! and the run removes only the one it made; a configuration file written
+//! only in part goes at once. The agents file is read again just before
+//! it is written, so an edit made in the meantime stays, and replaced in
+//! one step, so a write that fails leaves it as it was; one that is not a
+//! regular file, such as a symbolic link, is not written.
 //!
 //! The project's ID is the one named, or else the `name` of the
 //! `package.json` beside the configuration file without its scope, or else
@@ -55,13 +55,15 @@ Before changing UI text, the Intlify configuration, or anything under `.intlify/
 
 <!--INTLIFY END-->";
 
+/// The ID of the one profile the configuration declares. Nothing but the
+/// configuration file keeps it, so it can be renamed there at any time.
+const PROFILE: &str = "app";
+
 /// What `intlify init` is asked to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     /// The configuration file to create.
     pub config: PathBuf,
-    /// The ID of the one profile it declares.
-    pub profile: String,
     /// The project's ID, or `None` to derive it.
     pub project: Option<String>,
     /// The locale the UI text is written in.
@@ -105,8 +107,6 @@ pub enum ScaffoldFailure {
     Project(String),
     /// No project ID could be derived.
     NoProject(PathBuf),
-    /// The profile ID is not an identity.
-    Profile(String),
     /// A named locale is not a locale.
     Locale(String),
     /// The agents file holds a marker without its pair, or more than one.
@@ -145,10 +145,6 @@ impl fmt::Display for ScaffoldFailure {
                 "no project ID can be made from the package.json name or the name of {}; name one with --project <id>",
                 dir.display()
             ),
-            Self::Profile(id) => write!(
-                f,
-                "the profile ID `{id}` is not an identity: write lowercase letters, digits, `.`, `_` and `-`, starting and ending with a letter or a digit"
-            ),
             Self::Locale(locale) => write!(
                 f,
                 "`{locale}` is not a locale: write subtags of ASCII letters and digits joined by `-`, such as `en` or `pt-BR`"
@@ -183,9 +179,6 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         return Err(ScaffoldFailure::ConfigExists(request.config.clone()));
     }
     let registry = state_dir(&root);
-    if Token::new(&request.profile).is_err() {
-        return Err(ScaffoldFailure::Profile(request.profile.clone()));
-    }
     let project = match &request.project {
         Some(id) if Token::new(id).is_ok() => id.clone(),
         Some(id) => return Err(ScaffoldFailure::Project(id.clone())),
@@ -223,7 +216,7 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
     // The last check and the first write: a registry that is there, made
     // by another run before or since the checks above, is that run's.
     claim(&registry).inspect_err(|_| release(false))?;
-    let text = config_text(&request.profile, &project, &locales, &request.source_locale);
+    let text = config_text(&project, &locales, &request.source_locale);
     write_new(&request.config, &text).inspect_err(|_| release(true))?;
     let undo = |claimed: bool| {
         release(claimed);
@@ -386,7 +379,7 @@ fn is_locale(text: &str) -> bool {
 }
 
 /// The configuration file, laid out as a formatter would leave it.
-fn config_text(profile: &str, project: &str, locales: &[String], source: &str) -> String {
+fn config_text(project: &str, locales: &[String], source: &str) -> String {
     let string = |text: &str| Value::String(text.to_owned()).to_string();
     let locales = locales
         .iter()
@@ -395,7 +388,7 @@ fn config_text(profile: &str, project: &str, locales: &[String], source: &str) -
         .join(", ");
     format!(
         "{{\n  \"schemaVersion\": \"0\",\n  \"profiles\": {{\n    {profile}: {{\n      \"projectId\": {project},\n      \"selectionScope\": {scope},\n      \"requestedLocales\": [{locales}],\n      \"defaultRequestedLocale\": {source},\n      \"defaultSourceLocale\": {source}\n    }}\n  }}\n}}\n",
-        profile = string(profile),
+        profile = string(PROFILE),
         project = string(project),
         scope = string(&format!("{project}.web")),
         source = string(source),
@@ -486,7 +479,6 @@ mod tests {
     fn request(dir: &Path) -> Request {
         Request {
             config: dir.join("intlify.config.json"),
-            profile: "app".to_owned(),
             project: None,
             source_locale: "en".to_owned(),
             target_locales: vec!["ja".to_owned()],
@@ -559,13 +551,6 @@ mod tests {
                     ..request(dir.path())
                 },
                 |failure| matches!(failure, ScaffoldFailure::Project(id) if id == "Mail App"),
-            ),
-            (
-                Request {
-                    profile: "Web".to_owned(),
-                    ..request(dir.path())
-                },
-                |failure| matches!(failure, ScaffoldFailure::Profile(id) if id == "Web"),
             ),
             (
                 Request {

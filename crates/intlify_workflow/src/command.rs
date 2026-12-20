@@ -138,13 +138,12 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
     }
     let mut request = Request {
         config: PathBuf::from(DEFAULT_CONFIG),
-        profile: "app".to_owned(),
         project: None,
         source_locale: "en".to_owned(),
         target_locales: Vec::new(),
         agents: true,
     };
-    let (mut config, mut profile, mut project, mut source) = (None, None, None, None);
+    let (mut config, mut project, mut source) = (None, None, None);
     let mut iter = args.iter().peekable();
     while let Some(arg) = iter.next() {
         let (name, inline) = match arg.split_once('=') {
@@ -153,11 +152,10 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
         };
         match name {
             "--no-agents" if inline.is_none() => request.agents = false,
-            "--config" | "--profile" | "--project" | "--source-locale" | "--target-locale" => {
+            "--config" | "--project" | "--source-locale" | "--target-locale" => {
                 let value = value_of(name, inline, &mut iter)?;
                 let slot = match name {
                     "--config" => &mut config,
-                    "--profile" => &mut profile,
                     "--project" => &mut project,
                     "--source-locale" => &mut source,
                     _ => {
@@ -175,9 +173,6 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
     }
     if let Some(config) = config {
         request.config = PathBuf::from(config);
-    }
-    if let Some(profile) = profile {
-        request.profile = profile;
     }
     request.project = project;
     if let Some(source) = source {
@@ -583,7 +578,6 @@ fn init_help() -> String {
         "                             A locale to translate UI text into; repeat it for each.\n",
         "      --project <id>         The project's ID (default: the package.json name, else\n",
         "                             the directory's name).\n",
-        "      --profile <id>         The ID of the profile to declare (default: app).\n",
         "      --config <path>        The configuration file to create (default:\n",
         "                             intlify.config.json).\n",
         "      --no-agents            Leave AGENTS.md alone.\n",
@@ -1050,7 +1044,6 @@ mod tests {
             parse_init(&args("")).unwrap().unwrap(),
             Request {
                 config: PathBuf::from(DEFAULT_CONFIG),
-                profile: "app".to_owned(),
                 project: None,
                 source_locale: "en".to_owned(),
                 target_locales: vec![],
@@ -1059,13 +1052,12 @@ mod tests {
         );
         assert_eq!(
             parse_init(&args(
-                "--source-locale ja --target-locale en --target-locale=fr --project=storefront --profile web --config conf/intlify.json --no-agents"
+                "--source-locale ja --target-locale en --target-locale=fr --project=storefront --config conf/intlify.json --no-agents"
             ))
             .unwrap()
             .unwrap(),
             Request {
                 config: PathBuf::from("conf/intlify.json"),
-                profile: "web".to_owned(),
                 project: Some("storefront".to_owned()),
                 source_locale: "ja".to_owned(),
                 target_locales: vec!["en".to_owned(), "fr".to_owned()],
@@ -1082,6 +1074,8 @@ mod tests {
             ),
             ("--no-agents=yes", "unknown option --no-agents"),
             ("--force", "unknown option --force"),
+            // The one profile is `app`; it is renamed in the file.
+            ("--profile web", "unknown option --profile"),
             ("now", "unexpected argument `now`"),
         ] {
             assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
@@ -1219,7 +1213,6 @@ mod tests {
         for (line, message) in [
             ("--config --no-agents", "--config needs a value"),
             ("--project --target-locale ja", "--project needs a value"),
-            ("--profile -x", "--profile needs a value"),
         ] {
             assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
         }

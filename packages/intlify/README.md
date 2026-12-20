@@ -16,7 +16,7 @@ The commands below are experimental: they exist only in a build of the command l
    intlify init --target-locale ja
    ```
 
-   `intlify init` writes `intlify.config.json` with one profile, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
+   `intlify init` writes `intlify.config.json` with one profile, `app`, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
 
 2. Add the plugin to the Vite configuration:
 
