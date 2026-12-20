@@ -17,7 +17,7 @@ Intlify localizes an application's UI text when it builds. The UI text is writte
 
 Run them from the directory of `intlify.config.json`.
 
-1. `intlify init`, once, writes the configuration and an empty registry. Name each locale besides the source one with `--locale`.
+1. `intlify init`, once, writes the configuration and an empty registry. Name the locale UI text is written in with `--source-locale` (`en` by default), and each locale to translate it into with its own `--target-locale`. To translate into another locale later, add it to `requestedLocales` in the configuration and go on from step 3.
 2. After editing UI text, run `intlify identity update`.
    - When it stops at blocking diagnostics, fix each at the place it names.
    - When it stops because an edit may have moved a message, run one of the `intlify identity confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.

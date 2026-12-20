@@ -32,7 +32,7 @@ fn plain_project() -> tempfile::TempDir {
 #[test]
 fn a_project_is_ready_for_its_first_update_after_init() {
     let dir = plain_project();
-    let init = intlify(dir.path(), &["init", "--locale", "ja"]);
+    let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
     assert_eq!((init.exit_code, init.stderr.as_str()), (0, ""));
     assert!(init
         .stdout
@@ -64,7 +64,7 @@ fn init_writes_nothing_over_what_a_project_has() {
     let dir = plain_project();
     assert_eq!(intlify(dir.path(), &["init"]).exit_code, 0);
     let config = fs::read(dir.path().join("intlify.config.json")).unwrap();
-    let again = intlify(dir.path(), &["init", "--locale", "fr"]);
+    let again = intlify(dir.path(), &["init", "--target-locale", "fr"]);
     assert_eq!(again.exit_code, 1);
     assert!(
         again

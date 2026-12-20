@@ -140,7 +140,7 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
         profile: "app".to_owned(),
         project: None,
         source_locale: "en".to_owned(),
-        locales: Vec::new(),
+        target_locales: Vec::new(),
         agents: true,
     };
     let (mut config, mut profile, mut project, mut source) = (None, None, None, None);
@@ -152,7 +152,7 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
         };
         match name {
             "--no-agents" if inline.is_none() => request.agents = false,
-            "--config" | "--profile" | "--project" | "--source-locale" | "--locale" => {
+            "--config" | "--profile" | "--project" | "--source-locale" | "--target-locale" => {
                 let value = value_of(name, inline, &mut iter)?;
                 let slot = match name {
                     "--config" => &mut config,
@@ -160,7 +160,7 @@ fn parse_init(args: &[String]) -> Result<Option<Request>, String> {
                     "--project" => &mut project,
                     "--source-locale" => &mut source,
                     _ => {
-                        request.locales.push(value);
+                        request.target_locales.push(value);
                         continue;
                     }
                 };
@@ -396,7 +396,7 @@ const VALUED: [&str; 10] = [
     "--profile",
     "--project",
     "--source-locale",
-    "--locale",
+    "--target-locale",
     "--continue",
     "--allocate",
     "--restore",
@@ -576,9 +576,10 @@ fn init_help() -> String {
         "written over an existing configuration file or registry.\n",
         "\n",
         "Options:\n",
-        "      --source-locale <locale>  The locale UI text is written in (default: en).\n",
-        "      --locale <locale>      Another locale to build the application for; repeat it\n",
-        "                             for each.\n",
+        "      --source-locale <locale>\n",
+        "                             The locale UI text is written in (default: en).\n",
+        "      --target-locale <locale>\n",
+        "                             A locale to translate UI text into; repeat it for each.\n",
         "      --project <id>         The project's ID (default: the package.json name, else\n",
         "                             the directory's name).\n",
         "      --profile <id>         The ID of the profile to declare (default: app).\n",
@@ -1051,13 +1052,13 @@ mod tests {
                 profile: "app".to_owned(),
                 project: None,
                 source_locale: "en".to_owned(),
-                locales: vec![],
+                target_locales: vec![],
                 agents: true,
             }
         );
         assert_eq!(
             parse_init(&args(
-                "--source-locale ja --locale en --locale=fr --project=storefront --profile web --config conf/intlify.json --no-agents"
+                "--source-locale ja --target-locale en --target-locale=fr --project=storefront --profile web --config conf/intlify.json --no-agents"
             ))
             .unwrap()
             .unwrap(),
@@ -1066,13 +1067,13 @@ mod tests {
                 profile: "web".to_owned(),
                 project: Some("storefront".to_owned()),
                 source_locale: "ja".to_owned(),
-                locales: vec!["en".to_owned(), "fr".to_owned()],
+                target_locales: vec!["en".to_owned(), "fr".to_owned()],
                 agents: false,
             }
         );
-        assert_eq!(parse_init(&args("--locale ja --help")), Ok(None));
+        assert_eq!(parse_init(&args("--target-locale ja --help")), Ok(None));
         for (line, message) in [
-            ("--locale", "--locale needs a value"),
+            ("--target-locale", "--target-locale needs a value"),
             ("--project=", "--project needs a value"),
             (
                 "--source-locale en --source-locale ja",
@@ -1089,7 +1090,7 @@ mod tests {
     #[test]
     fn init_says_what_it_wrote_and_what_to_do_next() {
         let dir = tempfile::tempdir().unwrap();
-        let output = run(&args("init --project mail --locale ja"), dir.path()).unwrap();
+        let output = run(&args("init --project mail --target-locale ja"), dir.path()).unwrap();
         assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
         assert_eq!(
             output.stdout,
@@ -1216,7 +1217,7 @@ mod tests {
         }
         for (line, message) in [
             ("--config --no-agents", "--config needs a value"),
-            ("--project --locale ja", "--project needs a value"),
+            ("--project --target-locale ja", "--project needs a value"),
             ("--profile -x", "--profile needs a value"),
         ] {
             assert_eq!(parse_init(&args(line)), Err(message.to_owned()), "{line}");
@@ -1252,7 +1253,7 @@ mod tests {
             line
         };
         let init = run(
-            &line("init --project mail --locale ja --no-agents"),
+            &line("init --project mail --target-locale ja --no-agents"),
             dir.path(),
         )
         .unwrap();

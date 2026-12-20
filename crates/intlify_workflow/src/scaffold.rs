@@ -62,8 +62,8 @@ pub struct Request {
     pub project: Option<String>,
     /// The locale the UI text is written in.
     pub source_locale: String,
-    /// The other locales the application is built for, as named.
-    pub locales: Vec<String>,
+    /// The locales UI text is translated into, as named.
+    pub target_locales: Vec<String>,
     /// Whether to keep the section in [`AGENTS_FILE`].
     pub agents: bool,
 }
@@ -190,7 +190,7 @@ pub fn scaffold(request: &Request) -> Result<Report, ScaffoldFailure> {
         Some(id) => return Err(ScaffoldFailure::Project(id.clone())),
         None => derived_project(&root)?,
     };
-    let locales = requested(&request.source_locale, &request.locales)?;
+    let locales = requested(&request.source_locale, &request.target_locales)?;
     let agents = if request.agents {
         // Compared as a case-insensitive file system would.
         let name = request.config.file_name().and_then(|name| name.to_str());
@@ -350,11 +350,11 @@ fn identity_from(name: &str) -> Option<String> {
     Token::new(trimmed).is_ok().then(|| trimmed.to_owned())
 }
 
-/// The requested locales: the source locale first, then each other one
-/// named, once.
-fn requested(source: &str, others: &[String]) -> Result<Vec<String>, ScaffoldFailure> {
+/// The requested locales: the source locale first, then each target
+/// locale, once.
+fn requested(source: &str, targets: &[String]) -> Result<Vec<String>, ScaffoldFailure> {
     let mut locales = vec![source.to_owned()];
-    for locale in std::iter::once(source).chain(others.iter().map(String::as_str)) {
+    for locale in std::iter::once(source).chain(targets.iter().map(String::as_str)) {
         if !is_locale(locale) {
             return Err(ScaffoldFailure::Locale(locale.to_owned()));
         }
@@ -453,7 +453,7 @@ mod tests {
             profile: "app".to_owned(),
             project: None,
             source_locale: "en".to_owned(),
-            locales: vec!["ja".to_owned()],
+            target_locales: vec!["ja".to_owned()],
             agents: true,
         }
     }
@@ -527,7 +527,7 @@ mod tests {
             ),
             (
                 Request {
-                    locales: vec!["ja_JP".to_owned()],
+                    target_locales: vec!["ja_JP".to_owned()],
                     ..request(dir.path())
                 },
                 |failure| matches!(failure, ScaffoldFailure::Locale(locale) if locale == "ja_JP"),
@@ -690,7 +690,7 @@ mod tests {
         // A configuration that cannot be read back is removed.
         let dir = tempfile::tempdir().unwrap();
         let failure = scaffold(&Request {
-            locales: vec![format!("x-{}", "a".repeat(1 << 20))],
+            target_locales: vec![format!("x-{}", "a".repeat(1 << 20))],
             ..request(dir.path())
         })
         .unwrap_err();

@@ -13,10 +13,10 @@ The commands below are experimental: they exist only in a build of the command l
 1. Create the configuration file and an empty identity registry:
 
    ```sh
-   intlify init --locale ja
+   intlify init --target-locale ja
    ```
 
-   `intlify init` writes `intlify.config.json` with one profile, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--locale` each other locale, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
+   `intlify init` writes `intlify.config.json` with one profile, creates the registry in `.intlify/registry`, and adds a short section to `AGENTS.md` that points coding agents at this package's guide. It asks nothing, writes nothing over an existing configuration file or registry, and leaves the project as it was when it stops. `--source-locale` names the locale UI text is written in (`en` by default), `--target-locale` each locale to translate it into, and `--project` the project's ID (by default made from the `package.json` name, else the directory's name). `--no-agents` leaves `AGENTS.md` alone.
 
 2. Add the plugin to the Vite configuration:
 
@@ -68,7 +68,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 A profile needs all five. It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `coverage`, `delivery`, `localeNegotiation`, and `messageFallback`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
-The registry keeps `projectId`, `selectionScope`, and `defaultSourceLocale`: once it is made, changing one stops the commands until the old value is back. Otherwise remove `.intlify/registry` and run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in `.intlify/store` applies any more.
+The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify identity update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` and run `intlify identity init` and `intlify identity update`, which give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
 
 ### What a project keeps
 
