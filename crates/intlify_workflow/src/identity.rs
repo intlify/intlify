@@ -189,23 +189,22 @@ impl Choice {
     }
 
     /// The command-line options that name this choice again. The reason is
-    /// one `--reason=` word, so no reason reads as another option.
+    /// one `--reason=` word, so no reason reads as another option, and so
+    /// is a place that starts with `-`.
     #[must_use]
     pub fn options(&self) -> Vec<String> {
         let mut options = match &self.kind {
-            ChoiceKind::Continue(from) => vec![
-                "--continue".to_owned(),
-                self.place.clone(),
-                "--from".to_owned(),
-                from.clone(),
-            ],
-            ChoiceKind::Allocate => vec!["--allocate".to_owned(), self.place.clone()],
-            ChoiceKind::Restore(from) => vec![
-                "--restore".to_owned(),
-                self.place.clone(),
-                "--from".to_owned(),
-                from.clone(),
-            ],
+            ChoiceKind::Continue(from) => [
+                option_words("--continue", &self.place),
+                option_words("--from", from),
+            ]
+            .concat(),
+            ChoiceKind::Allocate => option_words("--allocate", &self.place),
+            ChoiceKind::Restore(from) => [
+                option_words("--restore", &self.place),
+                option_words("--from", from),
+            ]
+            .concat(),
         };
         if let Some(reason) = &self.reason {
             options.push(format!("--reason={reason}"));
@@ -438,9 +437,9 @@ impl IdentityFailure {
 #[must_use]
 pub fn options_from_anywhere(config: &Path, profile: Option<&str>) -> Vec<String> {
     let config = std::path::absolute(config).unwrap_or_else(|_| config.to_path_buf());
-    let mut options = vec!["--config".to_owned(), config.display().to_string()];
+    let mut options = option_words("--config", &config.display().to_string());
     if let Some(profile) = profile {
-        options.extend(["--profile".to_owned(), profile.to_owned()]);
+        options.extend(option_words("--profile", profile));
     }
     options
 }
@@ -538,17 +537,14 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
         // command, so running it settles every one.
         let mut keep = command.clone();
         for (place, candidates) in &open {
-            let place = shell_word(&place.location()).into_owned();
-            let _ = match candidates.first() {
+            let place = place.location();
+            match candidates.first() {
                 Some(candidate) => {
-                    write!(
-                        keep,
-                        " --continue {place} --from {}",
-                        shell_word(&candidate.id)
-                    )
+                    push_option(&mut keep, "--continue", &place);
+                    push_option(&mut keep, "--from", &candidate.id);
                 }
-                None => write!(keep, " --allocate {place}"),
-            };
+                None => push_option(&mut keep, "--allocate", &place),
+            }
         }
         let rest = if offered == open.len() {
             ""
@@ -564,7 +560,7 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
     }
     let mut allocate = command;
     for (place, _) in &open {
-        let _ = write!(allocate, " --allocate {}", shell_word(&place.location()));
+        push_option(&mut allocate, "--allocate", &place.location());
     }
     let instead = if offered == 0 { "" } else { " instead" };
     let _ = writeln!(
@@ -584,6 +580,26 @@ pub(crate) fn intlify_line(words: &str, options: &[String]) -> String {
         line.push_str(&shell_word(option));
     }
     line
+}
+
+/// `name` and `value` as the words of a suggested command: the value after
+/// `=` when it starts with `-`, since the parser takes no option as the
+/// value of another.
+pub(crate) fn option_words(name: &str, value: &str) -> Vec<String> {
+    if value.starts_with('-') {
+        vec![format!("{name}={value}")]
+    } else {
+        vec![name.to_owned(), value.to_owned()]
+    }
+}
+
+/// Add `name` and `value` to the command `line`, as [`option_words`] gives
+/// them, each quoted where it needs it.
+fn push_option(line: &mut String, name: &str, value: &str) {
+    for word in option_words(name, value) {
+        line.push(' ');
+        line.push_str(&shell_word(&word));
+    }
 }
 
 /// `word` as one shell word: as it is when that is safe, else quoted.
@@ -1752,6 +1768,77 @@ mod tests {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("a stopped declaration at {line}:{column}"))
+    }
+
+    #[test]
+    fn a_value_that_starts_with_a_dash_follows_its_equals_sign() {
+        assert_eq!(
+            option_words("--config", "web.json"),
+            ["--config", "web.json"]
+        );
+        assert_eq!(
+            option_words("--config", "-web.json"),
+            ["--config=-web.json"]
+        );
+        let options = options_from_anywhere(Path::new("intlify.config.json"), Some("-web"));
+        assert_eq!(options[2..], ["--profile=-web"]);
+        assert_eq!(
+            keep("-app.ts:3:7", "0a1b").options(),
+            ["--continue=-app.ts:3:7", "--from", "0a1b"]
+        );
+        assert_eq!(
+            allocate("-app.ts:3:7").options(),
+            ["--allocate=-app.ts:3:7"]
+        );
+        assert_eq!(
+            restore("-app.ts:3:7", "0a1b").options(),
+            ["--restore=-app.ts:3:7", "--from", "0a1b"]
+        );
+        let at = |line, column| Place {
+            path: "-app.ts".to_owned(),
+            ..place(line, column, "'a'")
+        };
+        let report = unresolved_report(
+            &[
+                stopped(at(3, 7), vec![candidate("0a1b", "'a'")]),
+                stopped(at(9, 2), vec![]),
+            ],
+            &[],
+            &[],
+        );
+        assert!(
+            report.contains(concat!(
+                "  intlify identity confirm --continue=-app.ts:3:7 --from 0a1b",
+                " --allocate=-app.ts:9:2\n"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(
+                "  intlify identity confirm --allocate=-app.ts:3:7 --allocate=-app.ts:9:2\n"
+            ),
+            "{report}"
+        );
+        // A place the shell would split is quoted, `=` and all.
+        let at = |path: &str, line, column| Place {
+            path: path.to_owned(),
+            ..place(line, column, "'a'")
+        };
+        let report = unresolved_report(
+            &[
+                stopped(at("src/my app.ts", 3, 7), vec![candidate("0a1b", "'a'")]),
+                stopped(at("-my app.ts", 9, 2), vec![]),
+            ],
+            &[],
+            &[],
+        );
+        assert!(
+            report.contains(concat!(
+                "  intlify identity confirm --continue 'src/my app.ts:3:7' --from 0a1b",
+                " '--allocate=-my app.ts:9:2'\n"
+            )),
+            "{report}"
+        );
     }
 
     fn keep(place: &str, from: &str) -> Choice {

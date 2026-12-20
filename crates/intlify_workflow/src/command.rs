@@ -24,7 +24,8 @@ use std::slice;
 
 use crate::config::read_config;
 use crate::identity::{
-    self, intlify_line, Choice, ChoiceKind, IdentityFailure, UpdateOutcome, UpdateReport, Warning,
+    self, intlify_line, option_words, Choice, ChoiceKind, IdentityFailure, UpdateOutcome,
+    UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
@@ -247,10 +248,10 @@ fn initialized(config: &Path, report: &scaffold::Report) -> String {
 fn suggested_options(config: &Path, profile: Option<&str>) -> Vec<String> {
     let mut options = Vec::new();
     if config != Path::new(DEFAULT_CONFIG) {
-        options.extend(["--config".to_owned(), config.display().to_string()]);
+        options.extend(option_words("--config", &config.display().to_string()));
     }
     if let Some(profile) = profile {
-        options.extend(["--profile".to_owned(), profile.to_owned()]);
+        options.extend(option_words("--profile", profile));
     }
     options
 }
@@ -1284,6 +1285,69 @@ mod tests {
             sync.stdout.ends_with(
                 "Fill each candidate in MF2 and run `intlify import --config 'web config.json'`.\n"
             ),
+            "{}",
+            sync.stdout
+        );
+    }
+
+    #[test]
+    fn a_suggested_command_keeps_a_value_that_starts_with_a_dash() {
+        let dir = tempfile::tempdir().unwrap();
+        let init = run(
+            &args("init --project mail --target-locale ja --config=-web.json --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        // The command it suggests runs as it is written.
+        let suggested = init
+            .stdout
+            .split("run `intlify ")
+            .nth(1)
+            .and_then(|rest| rest.split('`').next())
+            .unwrap();
+        assert_eq!(suggested, "identity update --config=-web.json");
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        let update = run(&args(suggested), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        let sync = run(&args("sync --config=-web.json"), dir.path()).unwrap();
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        assert!(
+            sync.stdout
+                .ends_with("run `intlify import --config=-web.json`.\n"),
+            "{}",
+            sync.stdout
+        );
+        // A profile's ID is any name the file declares.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEFAULT_CONFIG),
+            r#"{ "schemaVersion": "0", "profiles": { "-web": { "projectId": "mail", "selectionScope": "mail.web", "requestedLocales": ["en", "ja"], "defaultRequestedLocale": "en", "defaultSourceLocale": "en" } } }"#,
+        )
+        .unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\nexport const save = intent('Save')\n",
+        )
+        .unwrap();
+        for line in [
+            "identity init --profile=-web",
+            "identity update --profile=-web",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let sync = run(&args("sync --profile=-web"), dir.path()).unwrap();
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        assert!(
+            sync.stdout
+                .ends_with("run `intlify import --profile=-web`.\n"),
             "{}",
             sync.stdout
         );
