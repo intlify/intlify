@@ -10,11 +10,12 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_execution::prepare;
 use intlify_store::{Store, StoreFailure};
-use intlify_sync::{answer, derive_work_set, export, read_filled, SyncFailure};
+use intlify_sync::{answer, derive_work_set, export, keep_filled, read_filled, SyncFailure};
 
 use intlify_planning::Requirement;
 use intlify_sync::SourceMessage;
@@ -74,19 +75,45 @@ pub fn work_set_path(root: &Path) -> PathBuf {
     root.join(WORK_SET)
 }
 
-/// Write the work set, and return how many items it holds. An empty work
-/// set removes the file.
-pub fn sync(config: &ProjectConfig) -> Result<usize, SyncError> {
+/// What a sync wrote: the items of the work set, and what it kept of the
+/// filled candidates of the work set before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Synced {
+    /// The items the work set holds; none removes the file.
+    pub items: usize,
+    /// Filled candidates kept on the item with exactly their key.
+    pub kept: usize,
+    /// Filled candidates whose message changed, was removed, or has a
+    /// translation now.
+    pub dropped: usize,
+}
+
+/// Write the work set, keeping each candidate already filled in the work set
+/// there for the same message, revision, and locale. An empty work set
+/// removes the file. A work set there that cannot be read is not replaced,
+/// so nothing filled in it is lost.
+pub fn sync(config: &ProjectConfig) -> Result<Synced, SyncError> {
     let messages = source_messages(config).map_err(SyncError::Build)?;
     let store = read_store(config).map_err(SyncError::Store)?;
-    let items = derive_work_set(
+    let mut items = derive_work_set(
         &messages,
         &config.requested_locales,
         &config.default_source_locale,
         &store,
     );
-    export(&work_set_path(&config.root), &items).map_err(SyncError::Sync)?;
-    Ok(items.len())
+    let path = work_set_path(&config.root);
+    let previous = match read_filled(&path) {
+        Ok(previous) => previous,
+        Err(SyncFailure::Io(_, io::ErrorKind::NotFound)) => Vec::new(),
+        Err(failure) => return Err(SyncError::Sync(failure)),
+    };
+    let kept = keep_filled(&mut items, &previous);
+    export(&path, &items).map_err(SyncError::Sync)?;
+    Ok(Synced {
+        items: items.len(),
+        kept: kept.kept,
+        dropped: kept.dropped,
+    })
 }
 
 /// Validate the filled work set into the Store, select every translation at

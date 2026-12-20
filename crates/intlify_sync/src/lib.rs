@@ -375,6 +375,42 @@ pub fn derive_work_set(
     items
 }
 
+/// What writing a work set again kept of the filled candidates of the one
+/// before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// Filled candidates copied onto the item with exactly their key.
+    pub kept: usize,
+    /// Filled candidates whose key no item has any more: the message
+    /// changed, was removed, or has a translation now.
+    pub dropped: usize,
+}
+
+/// Copy onto each of `items` the candidate that the filled entry of
+/// `previous` with exactly its key (Intent ID, revision, and locale) holds,
+/// so that writing the work set again keeps what was filled. The first
+/// filled entry of a key counts, as when the work set is answered; an empty
+/// candidate is not filled.
+pub fn keep_filled(items: &mut [WorkItem], previous: &[WorkItem]) -> Kept {
+    let mut filled: BTreeMap<Requirement, &str> = BTreeMap::new();
+    for entry in previous.iter().filter(|entry| !entry.candidate.is_empty()) {
+        filled
+            .entry(entry.requirement())
+            .or_insert(entry.candidate.as_str());
+    }
+    let mut kept = 0;
+    for item in items.iter_mut() {
+        if let Some(candidate) = filled.remove(&item.requirement()) {
+            candidate.clone_into(&mut item.candidate);
+            kept += 1;
+        }
+    }
+    Kept {
+        kept,
+        dropped: filled.len(),
+    }
+}
+
 /// The simplest MF2 that means the same as `mf2`, a valid message: a quoted
 /// pattern alone is written as the simple message it quotes, unless that
 /// starts with whitespace, a bidirectional mark, or `.`, which a simple
@@ -786,6 +822,59 @@ mod tests {
                 CandidateWarning::NumberFunction("name".to_owned())
             )]
         );
+    }
+
+    #[test]
+    fn writing_the_work_set_again_keeps_each_filled_candidate_of_its_key() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut previous = items.clone();
+        previous[0].candidate = "受信トレイ".to_owned();
+        assert_eq!(
+            keep_filled(&mut items, &previous),
+            Kept {
+                kept: 1,
+                dropped: 0
+            }
+        );
+        assert_eq!(items[0].candidate, "受信トレイ");
+        assert!(items[1..].iter().all(|item| item.candidate.is_empty()));
+    }
+
+    #[test]
+    fn a_filled_candidate_of_another_revision_or_locale_is_dropped() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut revised = items[0].clone();
+        revised.intent_revision = "sha256:another".to_owned();
+        revised.candidate = "古い訳".to_owned();
+        let mut other_locale = items[0].clone();
+        other_locale.locale = "fr".to_owned();
+        other_locale.candidate = "Boîte".to_owned();
+        let unfilled = items[1].clone();
+        assert_eq!(
+            keep_filled(&mut items, &[revised, other_locale, unfilled]),
+            Kept {
+                kept: 0,
+                dropped: 2
+            }
+        );
+        assert!(items.iter().all(|item| item.candidate.is_empty()));
+    }
+
+    #[test]
+    fn the_first_filled_entry_of_a_key_is_kept() {
+        let mut items = derive_work_set(&messages(), &locales(), "en", &Store::default());
+        let mut first = items[0].clone();
+        first.candidate = "一つめ".to_owned();
+        let mut second = items[0].clone();
+        second.candidate = "二つめ".to_owned();
+        assert_eq!(
+            keep_filled(&mut items, &[first, second]),
+            Kept {
+                kept: 1,
+                dropped: 0
+            }
+        );
+        assert_eq!(items[0].candidate, "一つめ");
     }
 
     #[test]
