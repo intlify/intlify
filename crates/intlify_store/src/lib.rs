@@ -261,8 +261,23 @@ impl Store {
         kinds: &[Kind],
         assembles: bool,
     ) -> bool {
+        self.supplied(requirement, source, parameters, kinds, assembles)
+            .is_some()
+    }
+
+    /// The projection of the translation selected for `requirement`, when it
+    /// supplies the message as [`Store::supplies`] tells.
+    #[must_use]
+    pub fn supplied(
+        &self,
+        requirement: &Requirement,
+        source: &str,
+        parameters: &[String],
+        kinds: &[Kind],
+        assembles: bool,
+    ) -> Option<MessageProjection> {
         let (Some(owner), Some(translation)) = (&self.owner, self.translation(requirement)) else {
-            return false;
+            return None;
         };
         validate_candidate(
             owner,
@@ -272,7 +287,8 @@ impl Store {
             &translation.mf2_source,
             assembles,
         )
-        .is_ok()
+        .ok()
+        .map(|validated| validated.message)
     }
 
     /// Select `translations`, each replacing what was selected for the same

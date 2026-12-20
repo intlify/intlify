@@ -12,11 +12,13 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use intlify_execution::prepare;
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::{answer, derive_work_set, export, read_filled, SyncFailure};
 
 use intlify_planning::Requirement;
 use intlify_sync::SourceMessage;
+use intlify_target_web::refuses_locale;
 
 use crate::build::{listed, source_messages, BuildFailure};
 use crate::config::ProjectConfig;
@@ -135,7 +137,9 @@ pub enum LocaleState {
     /// it.
     Translated,
     /// A translation of the current message is selected, and a build refuses
-    /// it, as when the Store was edited by hand.
+    /// it, as when the Store was edited by hand, or when it formats a number
+    /// or finds a plural category for a locale the engine's `Intl` does not
+    /// accept.
     Invalid,
     /// Only a translation of an earlier revision of the message is selected.
     Stale,
@@ -201,20 +205,28 @@ fn state(
         revision: message.revision.clone(),
         locale: locale.to_owned(),
     };
-    if store.supplies(
+    let supplied = store.supplied(
         &requirement,
         &message.mf2_source,
         &message.parameters,
         &message.kinds,
         message.assembled,
-    ) {
-        LocaleState::Translated
-    } else if store.translation(&requirement).is_some() {
-        LocaleState::Invalid
-    } else if store.selects_another_revision(&requirement) {
-        LocaleState::Stale
-    } else {
-        LocaleState::Missing
+    );
+    match supplied {
+        // A build refuses a translation that constructs a locale service for
+        // a locale the engine's `Intl` does not accept.
+        Some(projection) => {
+            let refused = prepare(&projection, &message.parameters, &message.kinds)
+                .is_ok_and(|prepared| refuses_locale(&prepared, locale));
+            if refused {
+                LocaleState::Invalid
+            } else {
+                LocaleState::Translated
+            }
+        }
+        None if store.translation(&requirement).is_some() => LocaleState::Invalid,
+        None if store.selects_another_revision(&requirement) => LocaleState::Stale,
+        None => LocaleState::Missing,
     }
 }
 

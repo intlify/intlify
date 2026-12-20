@@ -2105,6 +2105,61 @@ mod tests {
     }
 
     #[test]
+    fn list_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
+        // The engine's `Intl` takes no private use tag as a locale, so a
+        // build refuses a translation into one that formats a number; a text
+        // alone constructs no locale service and is taken.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\n\nexport function render(n: number): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n  const count = document.querySelector('#count')!\n  count.textContent = intent('{$n :number} drafts', { n })\n}\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale x-demo --no-agents",
+            "identity update",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in work["items"].as_array_mut().unwrap() {
+            let candidate = if item["source"] == "Team inbox" {
+                "Demo inbox"
+            } else {
+                "{$n :number} demo drafts"
+            };
+            item["candidate"] = json!(candidate);
+        }
+        std::fs::write(&path, work.to_string()).unwrap();
+        let import = run(&args("import"), dir.path()).unwrap();
+        assert_eq!(import.exit_code, 0, "{}", import.stderr);
+        let listed = json_of(&run(&args("list --reporter json"), dir.path()).unwrap());
+        let states: std::collections::BTreeMap<String, serde_json::Value> = listed["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| {
+                (
+                    result["place"]["text"].as_str().unwrap().to_owned(),
+                    result["locales"]["x-demo"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            states,
+            std::collections::BTreeMap::from([
+                ("'Team inbox'".to_owned(), json!("translated")),
+                ("'{$n :number} drafts'".to_owned(), json!("invalid")),
+            ])
+        );
+    }
+
+    #[test]
     fn a_stopped_update_names_its_warnings_too() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("src")).unwrap();
