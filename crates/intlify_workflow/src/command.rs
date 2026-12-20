@@ -94,13 +94,6 @@ pub fn wants_json(args: &[String]) -> bool {
     args::wants_json(args)
 }
 
-/// Whether some experimental command takes the option of this long name,
-/// without its `--`, and reads a value after it: the word after it is then
-/// its value, not a command's.
-pub fn reads_a_value(name: &str) -> bool {
-    table::takes_a_value(name)
-}
-
 /// How a command reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reporter {

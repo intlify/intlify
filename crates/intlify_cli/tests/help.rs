@@ -2,9 +2,8 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! How the command line routes help, the version and the global options to
-//! the experimental commands: `intlify help <command>...` as the command's
-//! `--help`, `--json` for help and the version, and the global options before
-//! or after the command.
+//! the experimental commands: the `--help` of each command, `--json` for help
+//! and the version, and the global options before or after the command.
 
 use std::fs;
 use std::path::Path;
@@ -22,7 +21,7 @@ fn json_of(result: &intlify_cli::CliRunResult) -> Value {
 }
 
 #[test]
-fn help_and_a_path_show_what_the_path_and_help_do() {
+fn each_command_shows_its_help_with_its_help_option() {
     let dir = tempfile::tempdir().unwrap();
     for path in [
         &[][..],
@@ -30,53 +29,27 @@ fn help_and_a_path_show_what_the_path_and_help_do() {
         &["identity"],
         &["identity", "confirm"],
         &["sync"],
-        &["fmt"],
-        &["messages", "emit"],
     ] {
-        let mut asked = vec!["help"];
-        asked.extend(path);
         let mut flagged = path.to_vec();
         flagged.push("--help");
-        let (asked, flagged) = (intlify(dir.path(), &asked), intlify(dir.path(), &flagged));
-        assert_eq!(asked.exit_code, 0, "{path:?}: {}", asked.stderr);
-        assert_eq!(asked.stdout, flagged.stdout, "{path:?}");
-        assert!(asked.stdout.starts_with("Usage: intlify"), "{path:?}");
+        let help = intlify(dir.path(), &flagged);
+        assert_eq!(help.exit_code, 0, "{path:?}: {}", help.stderr);
+        assert!(help.stdout.starts_with("Usage: intlify"), "{path:?}");
+        // The short name, before the command's words, shows the same.
+        let mut short = vec!["-h"];
+        short.extend(path);
+        assert_eq!(intlify(dir.path(), &short).stdout, help.stdout, "{path:?}");
     }
-    // The options around `help` stay, and a value is not a command's word.
-    for (asked, flagged) in [
-        (
-            &["--config", "sync", "help", "status"][..],
-            &["status", "--help"][..],
-        ),
-        (&["--reporter", "json", "help", "sync"], &["sync", "--help"]),
-        (&["help", "sync", "--", "now"], &["sync", "--help"]),
-        (
-            &["--target", "web", "help", "messages", "emit"],
-            &["messages", "emit", "--help"],
-        ),
-    ] {
-        let result = intlify(dir.path(), asked);
-        assert_eq!(result.exit_code, 0, "{asked:?}: {}", result.stderr);
-        assert_eq!(
-            result.stdout,
-            intlify(dir.path(), flagged).stdout,
-            "{asked:?}"
-        );
-    }
-    assert_eq!(
-        intlify(dir.path(), &["help", "sync", "--json"]).stdout,
-        intlify(dir.path(), &["sync", "--help", "--json"]).stdout
-    );
-    // After `--`, or after another word, `help` is an argument.
-    // An option that lacks its value does not take the next option as it.
-    for line in [
-        &["sync", "--", "help"][..],
-        &["--", "help"],
-        &["-", "help"],
-        &["--cwd", "--config", "help", "status"],
-    ] {
+    // `help` is not a command.
+    for line in [&["help"][..], &["help", "sync"]] {
         let result = intlify(dir.path(), line);
-        assert_eq!(result.exit_code, 2, "{line:?}: {}", result.stdout);
+        assert_eq!(result.exit_code, 2, "{line:?}");
+        assert_eq!(result.stdout, "", "{line:?}");
+        assert!(
+            result.stderr.contains("Unknown command: help"),
+            "{line:?}: {}",
+            result.stderr
+        );
     }
 }
 
