@@ -26,6 +26,8 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use intlify_authoring::test_context::TestContext;
@@ -265,6 +267,9 @@ pub enum IdentityFailure {
     Uninitialized(PathBuf),
     /// A registry is already kept.
     AlreadyInitialized(PathBuf),
+    /// The registry's directory is there but holds no registry: another
+    /// init may be making one in it, or it was left behind.
+    Occupied(PathBuf),
     /// The kept state cannot be read.
     State(StateFailure),
     /// The kept registry is not admitted.
@@ -356,6 +361,11 @@ impl fmt::Display for IdentityFailure {
             Self::AlreadyInitialized(dir) => write!(
                 f,
                 "an identity registry is already kept in {}; use `intlify identity update`",
+                dir.display()
+            ),
+            Self::Occupied(dir) => write!(
+                f,
+                "{} is there but holds no registry, so nothing was written: another `intlify init` or `intlify identity init` may be making one in it; otherwise remove it and run the command again",
                 dir.display()
             ),
             Self::State(failure) => write!(
@@ -615,14 +625,46 @@ fn shell_word(word: &str) -> Cow<'_, str> {
     }
 }
 
-/// Create an empty registry for the project, where none is kept.
+/// Create an empty registry for the project, where none is kept. Its
+/// directory is made here, and only here, so no two runs write one
+/// directory: a run that finds the directory there, made by another run or
+/// left behind, writes nothing, and a run that stops after making it
+/// removes it.
 pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
     let dir = state_dir(&config.root);
-    match read_state(&dir, &STATE_LIMITS) {
-        Ok(StateRead::Absent) => {}
-        Ok(StateRead::Present(_)) => return Err(IdentityFailure::AlreadyInitialized(dir)),
-        Err(failure) => return Err(IdentityFailure::State(failure)),
+    claim(&dir)?;
+    fill(config, &dir).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&dir);
+    })?;
+    Ok(dir.display().to_string())
+}
+
+/// Make the registry's directory `dir`, and the directory holding it when
+/// that is missing. One that is there already is not this run's; the
+/// failure says what it holds.
+fn claim(dir: &Path) -> Result<(), IdentityFailure> {
+    let failed = |at: &Path, error: io::Error| {
+        IdentityFailure::State(StateFailure::Io(at.to_owned(), error.kind()))
+    };
+    if let Some(holder) = dir.parent() {
+        fs::create_dir_all(holder).map_err(|error| failed(holder, error))?;
     }
+    match fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            Err(match read_state(dir, &STATE_LIMITS) {
+                Ok(StateRead::Present(_)) => IdentityFailure::AlreadyInitialized(dir.to_owned()),
+                Ok(StateRead::Absent) => IdentityFailure::Occupied(dir.to_owned()),
+                Err(failure) => IdentityFailure::State(failure),
+            })
+        }
+        Err(error) => Err(failed(dir, error)),
+    }
+}
+
+/// Write an empty registry into `dir`, the empty directory this run made
+/// for it.
+fn fill(config: &ProjectConfig, dir: &Path) -> Result<(), IdentityFailure> {
     let context = analysis::context_for(config).map_err(IdentityFailure::Analysis)?;
     let host = MemoryHost::new(setup(config, &context), OsRandomness)
         .map_err(|error| IdentityFailure::Restore(RestoreFailure::Destination(error)))?;
@@ -634,7 +676,7 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
         .map_err(IdentityFailure::Host)?;
     let registry = current_registry(&host)?;
     create_state(
-        &dir,
+        dir,
         &StoredState {
             registry,
             step: None,
@@ -642,10 +684,9 @@ pub fn init(config: &ProjectConfig) -> Result<String, IdentityFailure> {
         },
     )
     .map_err(|failure| match failure {
-        StateFailure::Exists => IdentityFailure::AlreadyInitialized(dir.clone()),
+        StateFailure::Exists => IdentityFailure::AlreadyInitialized(dir.to_owned()),
         other => IdentityFailure::State(other),
-    })?;
-    Ok(dir.display().to_string())
+    })
 }
 
 /// Update the registry from the project's current sources, as an explicit
@@ -1648,6 +1689,59 @@ mod tests {
             .map(|(id, place)| (place.text, id))
             .collect();
         (dir, config, ids)
+    }
+
+    #[test]
+    fn init_makes_the_registry_directory_or_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        let config =
+            crate::config::read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        let registry = dir.path().join(STATE_DIR);
+        // A directory that is there, empty, is another run's or left behind.
+        std::fs::create_dir_all(&registry).unwrap();
+        let failure = init(&config).unwrap_err();
+        assert!(
+            matches!(&failure, IdentityFailure::Occupied(at) if at == &registry),
+            "{failure:?}"
+        );
+        assert_eq!(std::fs::read_dir(&registry).unwrap().count(), 0);
+        // A registry that is there stays as it is.
+        std::fs::remove_dir(&registry).unwrap();
+        init(&config).unwrap();
+        let pointer = std::fs::read(registry.join("current.json")).unwrap();
+        let failure = init(&config).unwrap_err();
+        assert!(
+            matches!(&failure, IdentityFailure::AlreadyInitialized(at) if at == &registry),
+            "{failure:?}"
+        );
+        assert_eq!(
+            std::fs::read(registry.join("current.json")).unwrap(),
+            pointer
+        );
+        // A directory that holds something else is named as unreadable, and
+        // left as it is.
+        std::fs::remove_dir_all(&registry).unwrap();
+        std::fs::create_dir_all(&registry).unwrap();
+        std::fs::write(registry.join("stray"), "").unwrap();
+        let failure = init(&config).unwrap_err();
+        assert!(
+            matches!(
+                &failure,
+                IdentityFailure::State(StateFailure::Unreadable(..))
+            ),
+            "{failure:?}"
+        );
+        assert!(registry.join("stray").is_file());
+        // What holds the registry, when it is not a directory, is named.
+        std::fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
+        std::fs::write(dir.path().join(".intlify"), "").unwrap();
+        let failure = init(&config).unwrap_err();
+        assert!(
+            matches!(&failure, IdentityFailure::State(StateFailure::Io(at, _)) if at == &dir.path().join(".intlify")),
+            "{failure:?}"
+        );
+        assert!(dir.path().join(".intlify").is_file());
     }
 
     /// More lines than one derived edit may carry.
