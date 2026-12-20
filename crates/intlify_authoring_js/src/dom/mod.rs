@@ -157,6 +157,20 @@ where
             written,
         )?;
     }
+    // Text shown in a way the profile does not follow stays as written; a
+    // warning says so, where it is.
+    for unfollowed in &survey.unfollowed {
+        let reason = if unfollowed.receiver {
+            detail::receiver_unproven()
+        } else {
+            detail::text_unfollowed()
+        };
+        reporter.warn(
+            ReasonFamily::AuthoringFormUnsupported,
+            reason,
+            unfollowed.span,
+        )?;
+    }
     Ok(found)
 }
 
@@ -545,7 +559,9 @@ mod tests {
         let text = "const pay = document.querySelector('#pay')\npay.textContent = 'Pay\\x20now'\n\
                     element.textContent = 'Outside'\n";
         let (found, records) = found(text, &generous());
-        assert_eq!(records, []);
+        // The receiver with no known origin is left as written, with a
+        // warning.
+        assert_eq!(records, [("receiver-unproven", at(text, "'Outside'"))]);
         let [declared] = &found.declarations[..] else {
             panic!("one declaration");
         };
@@ -951,7 +967,15 @@ mod tests {
                     field.className = 'Class'\n\
                     field.ariaDescription = 'Description'\n";
         let (found, records) = found(text, &generous());
-        assert_eq!(records, []);
+        // An optional call is outside the profile too, and its literal is
+        // warned of as text shown outside the profile.
+        assert_eq!(
+            records,
+            [
+                ("text-unfollowed", at(text, "'Optional'")),
+                ("text-unfollowed", at(text, "'Optional receiver'")),
+            ]
+        );
         assert!(found.declarations.is_empty());
         assert_eq!(found.outside_profile, 0);
     }

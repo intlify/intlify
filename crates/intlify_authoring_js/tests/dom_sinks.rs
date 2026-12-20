@@ -252,9 +252,10 @@ fn an_origin_call_can_be_the_receiver_itself() {
 }
 
 #[test]
-fn only_the_standard_document_and_its_two_calls_are_origins() {
-    // None of these has a known origin, so none is reported: each is only
-    // counted as outside the profile.
+fn only_the_standard_document_and_its_three_calls_are_origins() {
+    // `document.getElementById()` is an origin, as `querySelector()` is. None
+    // of the others has a known origin, so each is counted as outside the
+    // profile and left as written, with a warning at its text.
     let text = "{\n  const document = { querySelector() { return {} } }\n  document.querySelector('#a').textContent = 'A'\n}\n\
                 window.document.querySelector('#b').textContent = 'B'\n\
                 document['querySelector']('#c').textContent = 'C'\n\
@@ -263,9 +264,19 @@ fn only_the_standard_document_and_its_two_calls_are_origins() {
                 status.textContent = 'E'\n\
                 export function show(element) {\n  element.textContent = 'F'\n  this.el.textContent = 'G'\n}\n";
     let analysis = analyze_dom(text);
-    assert_eq!(diagnostics(&analysis), []);
-    assert_eq!(declared(&analysis), []);
-    assert_eq!(analysis.outside_profile(), 7);
+    assert_eq!(
+        diagnostics(&analysis),
+        ["'A'", "'B'", "'C'", "'E'", "'F'", "'G'"].map(|literal| expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, literal)
+        ))
+    );
+    assert_eq!(
+        declared(&analysis),
+        [(OccurrenceRole::UiLiteral, at(text, "'D'"))]
+    );
+    assert_eq!(analysis.outside_profile(), 6);
 }
 
 #[test]
@@ -273,7 +284,14 @@ fn a_declared_document_is_not_the_global() {
     let text = "declare const document: { querySelector(s: string): { textContent: string } }\n\
                 const pay = document.querySelector('#pay')\npay.textContent = 'Pay now'\n";
     let analysis = analyze_dom_as(Grammar::TsModule, text);
-    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(
+        diagnostics(&analysis),
+        [expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, "'Pay now'")
+        )]
+    );
     assert_eq!(declared(&analysis), []);
     assert_eq!(analysis.outside_profile(), 1);
 }
@@ -284,7 +302,14 @@ fn a_type_assertion_keeps_a_proof_but_makes_none() {
                 (pay as HTMLElement).textContent = 'Pay now'\n\
                 export function show(element: unknown) {\n  (element as HTMLElement).textContent = 'Shown'\n}\n";
     let analysis = analyze_dom_as(Grammar::TsModule, text);
-    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(
+        diagnostics(&analysis),
+        [expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, "'Shown'")
+        )]
+    );
     assert_eq!(
         declared(&analysis),
         [(OccurrenceRole::UiLiteral, at(text, "'Pay now'"))]
@@ -585,7 +610,14 @@ fn only_a_direct_call_on_the_global_is_an_origin() {
                 const wrapped = (document.querySelector)('#b')\nwrapped.textContent = 'B'\n\
                 const chained = document?.createElement('c')\nchained.textContent = 'C'\n";
     let analysis = analyze_dom(text);
-    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(
+        diagnostics(&analysis),
+        ["'A'", "'B'", "'C'"].map(|literal| expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, literal)
+        ))
+    );
     assert_eq!(declared(&analysis), []);
     assert_eq!(analysis.outside_profile(), 3);
 }

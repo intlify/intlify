@@ -202,7 +202,7 @@ impl BuildFailure {
         // A place at line 0 names only a unit.
         let in_unit = |place: &&Place| place.line > 0;
         match self {
-            Self::Identity(IdentityFailure::Blocked(items)) => {
+            Self::Identity(IdentityFailure::Blocked(items, _)) => {
                 items.iter().map(|item| &item.place).find(in_unit)
             }
             Self::Unresolved(items) => items.iter().map(|item| &item.place).find(in_unit),
@@ -386,15 +386,32 @@ pub(crate) fn compile_project(
 
 /// What synchronization needs of each compiled message, in Intent ID order.
 pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, BuildFailure> {
+    messages_of(config, &compile_project(config, &BTreeMap::new())?)
+}
+
+/// Every message the sources declare, as [`source_messages`] gives them,
+/// and the warnings their analysis gave, from one compilation: what
+/// `intlify status` shows. Nothing is written.
+pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning>), BuildFailure> {
+    let compiled = compile_project(config, &BTreeMap::new())?;
+    let found = warnings(&compiled.units, &compiled.analysis.diagnostics);
+    Ok((messages_of(config, &compiled)?, found))
+}
+
+/// The messages `compiled` declares, in Intent ID order.
+fn messages_of(
+    config: &ProjectConfig,
+    compiled: &Compiled,
+) -> Result<Vec<SourceMessage>, BuildFailure> {
     let Compiled {
         units,
         analysis,
         scope,
-    } = compile_project(config, &BTreeMap::new())?;
-    let places = Places::new(&units);
+    } = compiled;
+    let places = Places::new(units);
     let inventory = analysis.inventory.inventory();
     let outputs = outputs_by_declaration(inventory);
-    let intents = intents_in_id_order(&scope, inventory)?;
+    let intents = intents_in_id_order(scope, inventory)?;
     intents
         .iter()
         .map(|(intent, declaration)| {
@@ -2271,7 +2288,7 @@ mod tests {
         );
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
         let failure = prepare(&config, &overrides).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);
@@ -2939,7 +2956,7 @@ mod tests {
         let edited = assembling.replace("{ link }, { name }", "{ anchor: link }, { name }");
         let overrides = BTreeMap::from([("src/app.ts".to_owned(), edited.into_bytes())]);
         let failure = prepare(&config, &overrides).unwrap_err();
-        let BuildFailure::Identity(IdentityFailure::Blocked(items)) = &failure else {
+        let BuildFailure::Identity(IdentityFailure::Blocked(items, _)) = &failure else {
             panic!("a blocked analysis: {failure}");
         };
         assert_eq!(items.len(), 1);

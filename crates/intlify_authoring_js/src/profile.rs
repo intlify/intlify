@@ -36,7 +36,8 @@ pub const USAGE_PROFILE_IDENTITY: &str = "intlify-web-dom-usage";
 /// Revision of the usage profile automatic recognition assigns from.
 pub const USAGE_PROFILE_REVISION: &str = "0";
 
-/// The usage of text assigned to a proven `textContent` sink.
+/// The usage of text assigned to a proven `textContent` or `innerText`
+/// sink.
 ///
 /// Explicit forms take no usage from where they are written, so a message's
 /// revision never depends on whether the receiver around it could be proven.
@@ -59,10 +60,16 @@ pub(crate) struct Sink {
     pub(crate) usage: &'static str,
 }
 
-/// Every sink of the profile.
-pub(crate) const SINKS: [Sink; 5] = [
+/// Every sink of the profile. `innerText` shows text as `textContent` does,
+/// so it carries the same usage.
+pub(crate) const SINKS: [Sink; 6] = [
     Sink {
         property: "textContent",
+        attribute: None,
+        usage: TEXT_CONTENT_USAGE,
+    },
+    Sink {
+        property: "innerText",
         attribute: None,
         usage: TEXT_CONTENT_USAGE,
     },
@@ -102,8 +109,9 @@ pub(crate) fn sink_attribute(name: &str) -> Option<Sink> {
 /// A host global whose calls can start a proven DOM receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DomGlobal {
-    /// The standard `document`, whose `querySelector` and `createElement`
-    /// calls with one static string are the admitted receiver origins.
+    /// The standard `document`, whose `querySelector`, `getElementById` and
+    /// `createElement` calls with one static string are the admitted
+    /// receiver origins.
     Document,
 }
 

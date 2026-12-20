@@ -65,9 +65,11 @@ pub(crate) fn top_level_help() -> String {
         "  identity                    Keep the project's identity registry.\n",
         "  sync                        Write the untranslated messages to a work set.\n",
         "  import                      Validate the filled work set into the Store.\n",
+        "  status                      Show each message and the state of its translations.\n",
         "\n",
         "  Run `init` once. After editing UI text, run `identity update`. To translate, run\n",
-        "  `sync`, fill each candidate in .intlify/work-set.json, and run `import`. Then build.\n",
+        "  `sync`, fill each candidate in .intlify/work-set.json, and run `import`. `status` shows\n",
+        "  what is left to translate. Then build.\n",
     ));
     help.push_str(concat!(
         "\n",

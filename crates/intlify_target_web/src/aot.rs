@@ -130,7 +130,7 @@ pub fn emit_locale_module(
 ) -> Result<String, RefusedLocale> {
     if let Some(index) = messages
         .iter()
-        .position(|message| uses_services(&message.prepared) && !intl::accepts(&message.locale))
+        .position(|message| refuses_locale(&message.prepared, &message.locale))
     {
         return Err(RefusedLocale {
             message: index,
@@ -210,6 +210,14 @@ pub fn emit_locale_module(
         let _ = writeln!(out, "export const markup = [{}]", markup.join(", "));
     }
     Ok(out)
+}
+
+/// Whether a build refuses `prepared` for `locale`: the message constructs
+/// a locale service, and the engine's `Intl` does not accept `locale`, so
+/// creating the service would throw when the message is first formatted.
+#[must_use]
+pub fn refuses_locale(prepared: &Prepared, locale: &str) -> bool {
+    uses_services(prepared) && !intl::accepts(locale)
 }
 
 /// Whether `prepared` constructs a locale service: a number it may format,

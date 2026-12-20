@@ -29,19 +29,34 @@ The commands below are experimental: they exist only in a build of the command l
    })
    ```
 
-   `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
+   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
 
-3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()` or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is. Write anything else with `intent()`: an element reached through an object, an array, or a parameter is not followed, and nothing reports it. Write text that stays as written with `noIntent()`. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
+3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Text shown in a way Intlify does not follow, such as through an element reached through an object, an array, or a parameter, is left as written; [What Intlify follows](#what-intlify-follows) lists which of those ways are warned of. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
 
 4. After editing UI text, run `intlify identity update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify identity confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem.
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it.
 
 6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
 
 ### Machine-readable output
 
-Every command above takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+Every command above, `intlify status` among them, takes `--reporter json`, before or after the command, and then writes one JSON document on one line on standard output, whether it succeeds or stops: `schemaVersion`, `command`, `version`, `projectRoot`, `summary` (with its `status`), `results`, `diagnostics`, and `errors`. A diagnostic keeps its `severity`, `code`, `about`, `message`, `fix`, and `place`; an update that stops because an edit may have moved a message lists each command that settles it as its words, under `errors[].details.settle`; a refused import lists each item and why under `errors[].details.problems`. The exit code is the same as with text: `0` when the command did what it was asked, `1` when it stopped, and `2` for a usage error.
+
+### What Intlify follows
+
+| Written | What happens |
+| --- | --- |
+| A string literal written to `textContent` or `innerText` of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, directly or through a `const`, in the function that found or made it | Localized as it is |
+| A string literal written to `ariaLabel`, `title`, `placeholder`, or `alt` of such an element, or set with `setAttribute()` as `aria-label`, `title`, `placeholder`, or `alt` | Localized as it is |
+| `intent()`, an `mf2` declaration, and `intentNodes()` | Localized wherever they are |
+| A value computed at run time written to `textContent` or `innerText` of such an element | Stops the update and the build (`sink-value-dynamic`) |
+| A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
+| A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document, or set as an attribute on it with an optional call (`?.`) of `setAttribute()` | Left as written, with a warning (`text-unfollowed`) |
+| A literal written to `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as one of those attributes, of something not found through the document, such as an element reached through an object, an array, or a parameter | Left as written, without a warning: objects that are no elements have these names too |
+| Text in an HTML file, a `data-` attribute, or a field's `value` | Not read |
+
+A warning stops nothing. `noIntent(value, reason)` keeps text as written without one, and an empty string, which clears text, is never warned of.
 
 ### The configuration file
 
@@ -202,6 +217,21 @@ const back = await createLocalizer({ locale: 'en' }) // loads nothing
 ```
 
 Switching to a locale for the first time waits for its module; formatting never loads anything. A load that fails is not kept, so creating the Localizer again loads again, and a locale the build did not request is refused before anything loads.
+
+The application chooses the locale. Nothing exports the requested locales at run time yet, so the application lists them, falls back to the default one, and sets the document's language too:
+
+```ts
+import { createLocalizer } from 'intlify/runtime'
+import * as page from './page'
+
+const requested = ['en', 'ja']
+const asked = new URLSearchParams(location.search).get('locale')
+const locale = asked !== null && requested.includes(asked) ? asked : 'en'
+document.documentElement.lang = locale
+
+const localizer = await createLocalizer({ locale })
+localizer.instantiate(page).render()
+```
 
 ## Files and Localizers
 
@@ -463,12 +493,13 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `parameters-opaque` | The parameters of the call are not an object literal. | Write them as an object literal, such as `{ name: user.name }`. |
 | `proof-steps` | Following the elements of one function takes more steps than the analysis allows. | Split the code into smaller functions or files. |
 | `receiver-binding-unsupported` | Text is written to an element held in `let` or `var`, at a script's top level, or through a rename made in another function. | Hold the element in a `const` in the function that writes to it, or write the text with `intent()`. |
-| `receiver-captured` | Text is written, in another function such as an event listener, to an element found in the function around it. | Write the text with `intent()`, such as `status.textContent = intent('Saving...')`, or find the element again in that function. |
+| `receiver-captured` | Text is written, in another function such as an event listener, to an element found in the function around it. | Write the text with `intent()`, such as `status.textContent = intent('Saved')`, or find the element again in that function. |
 | `receiver-evidence-invalidated` | Text is written to an element after code on some path may have changed what writing to it does, such as passing the element to a function. | Write the text before that code, or write it with `intent()`. |
+| `receiver-unproven` | Text is written to an element Intlify does not follow, so it is left as written and not localized. | Write UI text with `intent()`, keep other text with `noIntent(value, reason)`, or find the element with `document.querySelector()` or `document.getElementById()` in the function that writes to it. |
 | `references` | A source file uses more messages than the analysis reads. | Split the code into smaller functions or files. |
-| `sink-compound-assignment` | `textContent` is updated with an operator such as `+=`, which builds text from pieces. | Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. |
+| `sink-compound-assignment` | `textContent` or `innerText` is updated with an operator such as `+=`, which builds text from pieces. | Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. |
 | `sink-descriptor` | An `mf2` declaration is written to `textContent`, but a declaration is not text. | Write `intent(declaration)` instead. |
-| `sink-value-dynamic` | A value computed at run time is written to `textContent`, so it cannot be translated as one message. | Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, or keep the value as written with `noIntent(value, reason)`. |
+| `sink-value-dynamic` | A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message. | Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts; or keep the value as written with `noIntent(value, reason)`. |
 | `source-locale-absent` | No source locale applies to this message. | Set `defaultSourceLocale` in the configuration file. |
 | `source-locale-rejected` | The source locale an annotation names for this message is not accepted. | Remove the `sourceLocale` annotation, so that the message is in the configuration's `defaultSourceLocale`. |
 | `surface-class-absent` | No surface class applies to this message. | Remove the `surfaceClass` annotation, so that the default applies. |
@@ -477,6 +508,7 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `table-written` | Code changes a property of a `const` object whose values are text written with `intent()` or `noIntent()`. | Leave the object as it is declared; make another object for other text. |
 | `template-escape-invalid` | A tagged template has an escape with no value. | Correct the escape, or write the character itself. |
 | `template-substitution` | The message is a template literal with substitutions, so its text is not known before run time. | Write each value as a placeholder and pass it as a parameter, such as `intent('Hello, {$name}!', { name })`. |
+| `text-unfollowed` | A string is shown in a way Intlify does not follow, such as `innerHTML`, `append()` or `document.title`, so it is not localized. | Write UI text with `intent()`, or with `intentNodes()` from `intlify/dom` when it holds markup; keep other text with `noIntent(text, reason)`. |
 | `total-bytes` | The source files together are larger than the analysis reads at once. | Split the code into smaller functions or files. |
 | `tracked-origins` | One function finds more elements than the analysis follows. | Split the code into smaller functions or files. |
 | `unit-bytes` | A source file is larger than the analysis reads. | Split the code into smaller functions or files. |

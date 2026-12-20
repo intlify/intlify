@@ -2,20 +2,27 @@
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
 //! `intlify sync` and `intlify import`: the untranslated messages written as
-//! a work set to fill, and a filled work set validated into the Store.
+//! a work set to fill, and a filled work set validated into the Store; and
+//! `intlify status`: each message with the state of its translations.
 //!
-//! Both compile the project against its kept registry first, so they refuse
-//! a source the registry does not cover. Neither runs a build.
+//! Each compiles the project against its kept registry first, so it refuses
+//! a source the registry does not cover. None runs a build.
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use intlify_execution::prepare;
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::{answer, derive_work_set, export, read_filled, SyncFailure};
 
-use crate::build::{source_messages, BuildFailure};
+use intlify_planning::Requirement;
+use intlify_sync::SourceMessage;
+use intlify_target_web::refuses_locale;
+
+use crate::build::{listed, source_messages, BuildFailure};
 use crate::config::ProjectConfig;
+use crate::identity::Warning;
 
 /// Where the Store is kept, below the project root.
 pub const STORE_DIR: &str = ".intlify/store";
@@ -119,6 +126,108 @@ pub struct Imported {
     pub count: usize,
     /// One line for each warning, naming its item.
     pub warnings: Vec<String>,
+}
+
+/// The state of one message's translation into one requested locale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocaleState {
+    /// The locale the message is written in.
+    Source,
+    /// A translation of the current message is selected, and a build takes
+    /// it.
+    Translated,
+    /// A translation of the current message is selected, and a build refuses
+    /// it, as when the Store was edited by hand, or when it formats a number
+    /// or finds a plural category for a locale the engine's `Intl` does not
+    /// accept.
+    Invalid,
+    /// Only a translation of an earlier revision of the message is selected.
+    Stale,
+    /// No translation is selected.
+    Missing,
+}
+
+impl LocaleState {
+    /// The state, as a report spells it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Source => "source",
+            Self::Translated => "translated",
+            Self::Invalid => "invalid",
+            Self::Stale => "stale",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// One message, with the state of its translation into each requested
+/// locale, in their order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The message.
+    pub message: SourceMessage,
+    /// Each requested locale and the state of the message in it.
+    pub locales: Vec<(String, LocaleState)>,
+}
+
+/// Each message the sources declare, in Intent ID order, with the state of
+/// its translations, and the warnings of the analysis. Nothing is written.
+pub fn list(config: &ProjectConfig) -> Result<(Vec<Listed>, Vec<Warning>), SyncError> {
+    let (messages, warnings) = listed(config).map_err(SyncError::Build)?;
+    let store = read_store(config).map_err(SyncError::Store)?;
+    let listed = messages
+        .into_iter()
+        .map(|message| {
+            let locales = config
+                .requested_locales
+                .iter()
+                .map(|locale| (locale.clone(), state(config, &store, &message, locale)))
+                .collect();
+            Listed { message, locales }
+        })
+        .collect();
+    Ok((listed, warnings))
+}
+
+/// The state of `message` in `locale`, as `store` selects it.
+fn state(
+    config: &ProjectConfig,
+    store: &Store,
+    message: &SourceMessage,
+    locale: &str,
+) -> LocaleState {
+    if *locale == config.default_source_locale {
+        return LocaleState::Source;
+    }
+    let requirement = Requirement {
+        intent_id: message.intent_id.clone(),
+        revision: message.revision.clone(),
+        locale: locale.to_owned(),
+    };
+    let supplied = store.supplied(
+        &requirement,
+        &message.mf2_source,
+        &message.parameters,
+        &message.kinds,
+        message.assembled,
+    );
+    match supplied {
+        // A build refuses a translation that constructs a locale service for
+        // a locale the engine's `Intl` does not accept.
+        Some(projection) => {
+            let refused = prepare(&projection, &message.parameters, &message.kinds)
+                .is_ok_and(|prepared| refuses_locale(&prepared, locale));
+            if refused {
+                LocaleState::Invalid
+            } else {
+                LocaleState::Translated
+            }
+        }
+        None if store.translation(&requirement).is_some() => LocaleState::Invalid,
+        None if store.selects_another_revision(&requirement) => LocaleState::Stale,
+        None => LocaleState::Missing,
+    }
 }
 
 /// The project's Store, under its owner and requested locales.

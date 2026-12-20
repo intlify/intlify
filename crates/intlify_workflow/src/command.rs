@@ -1,8 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `init`, `identity`, `sync` and `import` commands, from
-//! command-line arguments to output text.
+//! The experimental `init`, `identity`, `sync`, `import` and `status`
+//! commands, from command-line arguments to output text.
 //!
 //! `intlify init` writes what a project needs before its first update: the
 //! configuration file, an empty registry, and a section of `AGENTS.md` for
@@ -79,6 +79,7 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
         "identity" => identity_help(),
         "sync" => sync_help(),
         "import" => import_help(),
+        "status" => status_help(),
         _ => return None,
     };
     let reporter = match reporter {
@@ -92,7 +93,8 @@ pub fn run(args: &[String], cwd: &Path) -> Option<CommandOutput> {
     let parsed = match first.as_str() {
         "identity" => parse(rest, None),
         "sync" => parse(rest, Some(Operation::Sync)),
-        _ => parse(rest, Some(Operation::Import)),
+        "import" => parse(rest, Some(Operation::Import)),
+        _ => parse(rest, Some(Operation::Status)),
     };
     Some(match parsed {
         Ok(Parsed::Help(operation)) => CommandOutput::success(match (first.as_str(), operation) {
@@ -410,6 +412,7 @@ enum Operation {
     Confirm,
     Sync,
     Import,
+    Status,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -643,7 +646,59 @@ fn execute(
             }
             Err(failure) => CommandOutput::failure(1, &failure.to_string()),
         },
+        Operation::Status => match sync::list(&config) {
+            Ok((messages, warnings)) => CommandOutput {
+                exit_code: 0,
+                stdout: listed_text(&messages, options),
+                stderr: warned(&warnings),
+            },
+            Err(failure) => CommandOutput::failure(1, &failure.to_string()),
+        },
     }
+}
+
+/// Each message with the state of its translations, and whether any lacks
+/// a current one; the commands it suggests carry `options`, so they read the
+/// same configuration and profile.
+fn listed_text(messages: &[sync::Listed], options: &[String]) -> String {
+    if messages.is_empty() {
+        return "The sources declare no message.\n".to_owned();
+    }
+    let mut out = format!("{} message(s) in the sources:\n", messages.len());
+    let mut lacking = 0;
+    for listed in messages {
+        let message = &listed.message;
+        let states = listed
+            .locales
+            .iter()
+            .map(|(locale, state)| format!("{locale} {}", state.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = writeln!(
+            out,
+            "  {}  {}\n    {}  {states}",
+            message.place, message.text, message.intent_id
+        );
+        if listed.locales.iter().any(|(_, state)| {
+            !matches!(
+                state,
+                sync::LocaleState::Source | sync::LocaleState::Translated
+            )
+        }) {
+            lacking += 1;
+        }
+    }
+    if lacking == 0 {
+        out.push_str("Every message has a current translation in each requested locale.\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "{lacking} message(s) lack a current translation; run `{}`, fill each candidate in {WORK_SET}, and run `{}`.",
+            intlify_line("sync", options),
+            intlify_line("import", options)
+        );
+    }
+    out
 }
 
 /// Run `operation` as `execute` does, reporting in one JSON document.
@@ -660,6 +715,7 @@ fn execute_json(
         Operation::Confirm => "identity confirm",
         Operation::Sync => "sync",
         Operation::Import => "import",
+        Operation::Status => "status",
     };
     let mut report = Report::new(name, &root_of(config_path));
     let failed = |mut report: Report, error: serde_json::Value, diagnostics| {
@@ -756,7 +812,75 @@ fn execute_json(
                 failed(report, error, diagnostics)
             }
         },
+        Operation::Status => match sync::list(&config) {
+            Ok((messages, warnings)) => {
+                report.summary = listed_summary(&messages);
+                report.results = messages.iter().map(listed_json).collect();
+                report.diagnostics = warnings
+                    .iter()
+                    .map(|warning| {
+                        report::diagnostic(
+                            "warning",
+                            &warning.place,
+                            &warning.reason,
+                            warning.explained.as_ref(),
+                        )
+                    })
+                    .collect();
+                reported_json(0, &report)
+            }
+            Err(failure) => {
+                let (error, diagnostics) = report::sync_error(&failure, options);
+                failed(report, error, diagnostics)
+            }
+        },
     }
+}
+
+/// How many messages there are, and how many of their translations are in
+/// each state, as a JSON summary.
+fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
+    let count = |wanted: sync::LocaleState| {
+        messages
+            .iter()
+            .flat_map(|listed| listed.locales.iter())
+            .filter(|(_, state)| *state == wanted)
+            .count()
+    };
+    json!({
+        "status": "ok",
+        "messages": messages.len(),
+        "translated": count(sync::LocaleState::Translated),
+        "missing": count(sync::LocaleState::Missing),
+        "stale": count(sync::LocaleState::Stale),
+        "invalid": count(sync::LocaleState::Invalid),
+    })
+}
+
+/// One message, its place, and the state of its translation into each
+/// requested locale, as a JSON result.
+fn listed_json(listed: &sync::Listed) -> serde_json::Value {
+    let message = &listed.message;
+    let mut parts = message.place.rsplitn(3, ':');
+    let (column, line, path) = (parts.next(), parts.next(), parts.next());
+    let number = |part: Option<&str>| part.and_then(|part| part.parse::<usize>().ok());
+    let mut locales = serde_json::Map::new();
+    for (locale, state) in &listed.locales {
+        locales.insert(locale.clone(), json!(state.as_str()));
+    }
+    json!({
+        "id": message.intent_id,
+        "revision": message.revision,
+        "place": {
+            "path": path,
+            "line": number(line),
+            "column": number(column),
+            "text": message.text,
+        },
+        "source": message.mf2_source,
+        "usage": message.usage,
+        "locales": locales,
+    })
 }
 
 /// What an update did, as a JSON summary: its status, and how many of each
@@ -972,6 +1096,23 @@ fn identity_help() -> String {
         "      --from <ID>            For confirm: the ID kept or given back, after its --continue\n",
         "                             or --restore.\n",
         "      --reason <text>        For confirm: why, kept in the registry, after its choice.\n",
+        "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
+        "      --profile <id>         Use this profile when the file declares several.\n",
+        "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
+        "  -h, --help                 Show help.\n"
+    )
+    .to_owned()
+}
+
+fn status_help() -> String {
+    concat!(
+        "Usage: intlify status [options]\n",
+        "\n",
+        "Show each message the sources declare, where it is, its ID, and the state of its\n",
+        "translation into each requested locale: source, translated, missing, stale (only an\n",
+        "earlier revision is translated), or invalid. Nothing is written (experimental).\n",
+        "\n",
+        "Options:\n",
         "      --config <path>        Read this configuration file (default: intlify.config.json).\n",
         "      --profile <id>         Use this profile when the file declares several.\n",
         "      --reporter <text|json> Report as text, or as one JSON document on standard output.\n",
@@ -1832,6 +1973,239 @@ mod tests {
             ]
         );
         assert!(changes(&UpdateReport::Unchanged).is_empty());
+    }
+
+    #[test]
+    fn status_shows_each_message_and_the_state_of_its_translations() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let unit = |text: &str| {
+            std::fs::write(
+                dir.path().join("src/app.ts"),
+                format!("export function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = {text}\n}}\n"),
+            )
+            .unwrap();
+        };
+        unit("'Team inbox'");
+        let quiet = |line: &str| {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        };
+        quiet("init --project mail --target-locale ja --no-agents");
+        let before = run(&args("status"), dir.path()).unwrap();
+        assert_eq!(before.exit_code, 1);
+        assert!(
+            before.stderr.contains("run `intlify identity update`"),
+            "{}",
+            before.stderr
+        );
+        quiet("identity update");
+        let status = run(&args("status"), dir.path()).unwrap();
+        assert_eq!((status.exit_code, status.stderr.as_str()), (0, ""));
+        let lines: Vec<&str> = status.stdout.lines().collect();
+        assert_eq!(lines[0], "1 message(s) in the sources:");
+        assert_eq!(lines[1], "  src/app.ts:3:25  'Team inbox'");
+        assert!(
+            lines[2].ends_with("  en source, ja missing"),
+            "{}",
+            lines[2]
+        );
+        assert!(lines[3].starts_with("1 message(s) lack a current translation; run `intlify sync`"));
+        // The commands it suggests read the same configuration.
+        std::fs::copy(dir.path().join(DEFAULT_CONFIG), dir.path().join("web.json")).unwrap();
+        let configured = run(&args("status --config web.json"), dir.path()).unwrap();
+        assert!(
+            configured.stdout.ends_with(
+                "run `intlify sync --config web.json`, fill each candidate in .intlify/work-set.json, and run `intlify import --config web.json`.\n"
+            ),
+            "{}",
+            configured.stdout
+        );
+
+        quiet("sync");
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        work["items"][0]["candidate"] = json!("受信トレイ");
+        std::fs::write(&path, work.to_string()).unwrap();
+        quiet("import");
+        let status = run(&args("status"), dir.path()).unwrap();
+        assert!(
+            status.stdout.contains(", ja translated\n"),
+            "{}",
+            status.stdout
+        );
+        assert!(status
+            .stdout
+            .ends_with("Every message has a current translation in each requested locale.\n"));
+
+        // A translation edited by hand that a build refuses is invalid.
+        let store = dir.path().join(".intlify/store/ja.json");
+        let text = std::fs::read_to_string(&store).unwrap();
+        std::fs::write(&store, text.replace("受信トレイ", "{$missing}")).unwrap();
+        let invalid = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        assert_eq!(
+            invalid["results"][0]["locales"],
+            json!({ "en": "source", "ja": "invalid" })
+        );
+        assert_eq!(
+            (
+                invalid["summary"]["invalid"].clone(),
+                invalid["summary"]["translated"].clone()
+            ),
+            (json!(1), json!(0))
+        );
+        std::fs::write(&store, text).unwrap();
+
+        unit("'Team inbox!'");
+        quiet("identity update");
+        let text = run(&args("status"), dir.path()).unwrap();
+        assert!(text.stdout.contains(", ja stale\n"), "{}", text.stdout);
+        assert!(
+            text.stdout
+                .contains("1 message(s) lack a current translation;"),
+            "{}",
+            text.stdout
+        );
+        let stale = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        assert_eq!(stale["command"], "status");
+        assert_eq!(
+            stale["summary"],
+            json!({ "status": "ok", "messages": 1, "translated": 0, "missing": 0, "stale": 1, "invalid": 0 })
+        );
+        let result = &stale["results"][0];
+        assert_eq!(result["locales"], json!({ "en": "source", "ja": "stale" }));
+        assert_eq!(
+            result["place"],
+            json!({ "path": "src/app.ts", "line": 3, "column": 25, "text": "'Team inbox!'" })
+        );
+        assert_eq!(result["source"], "{{Team inbox!}}");
+        assert_eq!(result["usage"], "text-content");
+
+        // It gives the warnings of the analysis too.
+        unit("'Team inbox!'\n  heading.innerHTML = 'Read the <b>docs</b>'");
+        quiet("identity update");
+        let warned = run(&args("status"), dir.path()).unwrap();
+        assert!(
+            warned.stderr.contains("text-unfollowed"),
+            "{}",
+            warned.stderr
+        );
+        let warned = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        assert_eq!(warned["diagnostics"][0]["code"], "text-unfollowed");
+    }
+
+    #[test]
+    fn status_says_so_when_the_sources_declare_no_message() {
+        let messages: Vec<sync::Listed> = Vec::new();
+        assert_eq!(
+            listed_text(&messages, &[]),
+            "The sources declare no message.\n"
+        );
+        assert_eq!(
+            listed_summary(&messages),
+            json!({ "status": "ok", "messages": 0, "translated": 0, "missing": 0, "stale": 0, "invalid": 0 })
+        );
+    }
+
+    #[test]
+    fn status_calls_a_translation_a_build_refuses_for_its_locale_invalid() {
+        // The engine's `Intl` takes no private use tag as a locale, so a
+        // build refuses a translation into one that formats a number; a text
+        // alone constructs no locale service and is taken.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "import { intent } from 'intlify'\n\nexport function render(n: number): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n  const count = document.querySelector('#count')!\n  count.textContent = intent('{$n :number} drafts', { n })\n}\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale x-demo --no-agents",
+            "identity update",
+            "sync",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in work["items"].as_array_mut().unwrap() {
+            let candidate = if item["source"] == "Team inbox" {
+                "Demo inbox"
+            } else {
+                "{$n :number} demo drafts"
+            };
+            item["candidate"] = json!(candidate);
+        }
+        std::fs::write(&path, work.to_string()).unwrap();
+        let import = run(&args("import"), dir.path()).unwrap();
+        assert_eq!(import.exit_code, 0, "{}", import.stderr);
+        let listed = json_of(&run(&args("status --reporter json"), dir.path()).unwrap());
+        let states: std::collections::BTreeMap<String, serde_json::Value> = listed["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| {
+                (
+                    result["place"]["text"].as_str().unwrap().to_owned(),
+                    result["locales"]["x-demo"].clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            states,
+            std::collections::BTreeMap::from([
+                ("'Team inbox'".to_owned(), json!("translated")),
+                ("'{$n :number} drafts'".to_owned(), json!("invalid")),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_stopped_update_names_its_warnings_too() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "export function render(name: string): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Hello, ' + name\n  heading.innerHTML = 'Read the <b>docs</b>'\n}\n",
+        )
+        .unwrap();
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        let text = run(&args("identity update"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        let warning = text
+            .stderr
+            .find(
+                "\nwarning: the sources have 1 diagnostic(s) that stop nothing:\n  src/app.ts:4:23",
+            )
+            .expect("the warning follows the blocking diagnostics");
+        assert!(
+            text.stderr[..warning].contains("sink-value-dynamic"),
+            "{}",
+            text.stderr
+        );
+        assert!(
+            text.stderr[warning..].contains("text-unfollowed"),
+            "{}",
+            text.stderr
+        );
+        let report = json_of(&run(&args("identity update --reporter json"), dir.path()).unwrap());
+        let found: Vec<(serde_json::Value, serde_json::Value)> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|diagnostic| (diagnostic["severity"].clone(), diagnostic["code"].clone()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (json!("error"), json!("sink-value-dynamic")),
+                (json!("warning"), json!("text-unfollowed")),
+            ]
+        );
     }
 
     #[test]

@@ -124,6 +124,7 @@ fn the_help_shows_init_and_the_order_of_the_commands() {
     let help = intlify(dir.path(), &["--help"]);
     let commands = &help.stdout[help.stdout.find("Experimental commands:").unwrap()..];
     assert!(commands.contains("\n  init "), "{commands}");
+    assert!(commands.contains("\n  status "), "{commands}");
     assert!(commands.contains("Run `init` once."), "{commands}");
     let init = intlify(dir.path(), &["init", "--help"]);
     assert_eq!(init.exit_code, 0);

@@ -5,8 +5,8 @@ Intlify localizes an application's UI text when it builds, through its Vite plug
 ## Writing UI text
 
 - Write the text where it is shown, in the source locale. Never add keys, catalogs, JSON resources, or a `t()` function.
-- A string literal is localized as it is only where Intlify follows it: written to `textContent`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector('…')` or `document.createElement('…')`, written to directly or through a `const`, in the function that found or made it.
-- Write any other UI text with `intent()` from `intlify`. Text written through `innerHTML`, `innerText`, `append()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, or `alert()`, or to an element from `document.getElementById()` or reached through an object, an array, or a parameter, is not localized unless it is an `intent()`, and nothing reports it.
+- A string literal is localized as it is only where Intlify follows it: written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector('…')`, `document.getElementById('…')`, or `document.createElement('…')`, written to directly or through a `const`, in the function that found or made it.
+- Write any other UI text with `intent()` from `intlify`. Text written through `innerHTML`, `append()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, or `alert()`, or to an element Intlify does not follow, such as one reached through an object, an array, or a parameter, is not localized unless it is an `intent()`. `intlify identity update` warns of such places (`text-unfollowed`, `receiver-unproven`), but not of `ariaLabel`, `title`, `placeholder`, or `alt` written to an element reached through an object, an array, or a parameter, so write those with `intent()` too. Act on every warning: write UI text with `intent()`, or keep the text with `noIntent()`.
 - Put text and values in one message with placeholders: `intent('Hello, {$name}!', { name })`. Never join text with `+` or a template literal.
 - Write numbers, plural forms, currencies, and dates in MF2: `{$count :number}`, `.match`, `{$price :currency currency=USD}`, `{$date :date length=long}`. Declare a long message once with `` mf2`…` `` and use it with `intent(declaration, parameters)`.
 - Write a sentence that holds a link or other markup with `intentNodes()` from `intlify/dom`: ``intentNodes(mf2`Read the {#link}guide{/link}.`, { link: () => anchor })``, and put the nodes in the element with `replaceChildren()`.
@@ -23,12 +23,13 @@ Run them from the directory of `intlify.config.json`. Each takes `--reporter jso
    - When it stops because an edit may have moved a message, run one of the `intlify identity confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.
 3. To translate, run `intlify sync`, then edit `.intlify/work-set.json`: fill each item's `candidate` with the translation in MF2, using the parameters of its `source`. A translation may choose its own plural forms. Change no other field. Then run `intlify import`. When it refuses, fix each item it names and run it again; it imports nothing until every item is right.
 4. Build for production. The build stops while a requested locale lacks a translation, and names each message and locale.
+5. `intlify status` shows each message, its ID, and the state of its translation into each requested locale, whenever you need to know what is left.
 
 ## Checking the result
 
 - A production build passes.
 - Open the page in each requested locale and read its text. Every placeholder's value is wrapped in U+2068 and U+2069, so compare displayed text with them removed.
-- Look for text that is still in the source locale: Intlify does not report text written in a way it does not follow.
+- `intlify identity update` reports no warning you have not acted on. A warning names text left as written; text in an HTML file, a `data-` attribute, or a field's `value` is not read at all.
 
 ## Do not
 

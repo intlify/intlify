@@ -132,7 +132,15 @@ fn a_receiver_reached_only_through_data_is_outside_the_profile() {
                 const holder = { el: document.querySelector('#b') }\nholder.el.textContent = 'B'\n\
                 export function show(element) { element.textContent = 'C' }\n";
     let analysis = analyze_dom(text);
-    assert_eq!(diagnostics(&analysis), []);
+    // Each is left as written, with a warning at its text.
+    assert_eq!(
+        diagnostics(&analysis),
+        ["'A'", "'B'", "'C'"].map(|literal| expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, literal)
+        ))
+    );
     assert_eq!(declared(&analysis), []);
     assert_eq!(analysis.outside_profile(), 3);
 }
@@ -140,15 +148,22 @@ fn a_receiver_reached_only_through_data_is_outside_the_profile() {
 #[test]
 fn a_receiver_that_comes_back_from_a_call_has_no_known_origin() {
     // A call's result is not an origin call, whatever the callee returned,
-    // so the literals assigned through one are outside the profile rather
-    // than reported. Inside `make` its own receiver is followed, and
+    // so the literals assigned through one are outside the profile, and
+    // left as written with a warning. Inside `make` its own receiver is followed, and
     // returning it ends that path.
     let text = "function make() {\n  const made = document.createElement('p')\n  made.textContent = 'Made'\n  return made\n}\n\
                 function find() { return document.querySelector('#found') }\n\
                 const first = make()\nfirst.textContent = 'First'\n\
                 const second = find()\nsecond.textContent = 'Second'\n";
     let analysis = analyze_dom(text);
-    assert_eq!(diagnostics(&analysis), []);
+    assert_eq!(
+        diagnostics(&analysis),
+        ["'First'", "'Second'"].map(|literal| expect(
+            ReasonFamily::AuthoringFormUnsupported,
+            detail::receiver_unproven(),
+            at(text, literal)
+        ))
+    );
     assert_eq!(
         declared(&analysis),
         [(OccurrenceRole::UiLiteral, at(text, "'Made'"))]

@@ -334,8 +334,10 @@ pub enum IdentityFailure {
     Capture(CaptureFailure),
     /// The sources cannot be analyzed.
     Analysis(AnalysisFailure),
-    /// Some unit was not checked: these declarations block the analysis.
-    Blocked(Vec<Blocking>),
+    /// Some unit was not checked: these declarations block the analysis,
+    /// and the warnings of the same analysis come with them, so that one
+    /// run names everything to fix.
+    Blocked(Vec<Blocking>, Vec<Warning>),
     /// An edit cannot be derived for a unit.
     Derive(String, DeriveFailure),
     /// The host refused an operation.
@@ -440,7 +442,7 @@ impl fmt::Display for IdentityFailure {
             Self::Restore(failure) => f.write_str(&registry_refused(failure, None)),
             Self::Capture(failure) => write!(f, "{failure}"),
             Self::Analysis(failure) => write!(f, "{failure}"),
-            Self::Blocked(items) => {
+            Self::Blocked(items, warnings) => {
                 write!(
                     f,
                     "the sources have {} blocking diagnostic(s):",
@@ -448,6 +450,16 @@ impl fmt::Display for IdentityFailure {
                 )?;
                 for item in items {
                     write!(f, "\n  {item}")?;
+                }
+                if !warnings.is_empty() {
+                    write!(
+                        f,
+                        "\nwarning: the sources have {} diagnostic(s) that stop nothing:",
+                        warnings.len()
+                    )?;
+                    for warning in warnings {
+                        write!(f, "\n  {warning}")?;
+                    }
                 }
                 Ok(())
             }
