@@ -267,18 +267,27 @@ export function detectLinuxLibc(options = {}) {
 }
 
 /**
- * Check whether argv explicitly requests JSON output: `--reporter json` for
- * the commands that take a reporter, or `--json` for the experimental
- * commands, where the last of `--json`, `--json=true`, `--json=false` and
- * `--no-json` before `--` decides.
+ * Check whether argv requests the JSON reporter of the commands that take
+ * one, with `--reporter json`.
  *
  * @param argv - Command line arguments forwarded to the native CLI.
- * @returns Whether wrapper-level failures should use JSON output.
+ * @returns Whether wrapper-level failures should use the JSON envelope.
  */
 export function usesJsonReporter(argv) {
-  const reporter = argv.some((arg, index) => {
+  return argv.some((arg, index) => {
     return arg === '--reporter=json' || (arg === '--reporter' && argv[index + 1] === 'json')
   })
+}
+
+/**
+ * Check whether argv turns on `--json` of the experimental commands: the
+ * last of `--json`, `--json=true`, `--json=false` and `--no-json` before
+ * `--` decides.
+ *
+ * @param argv - Command line arguments forwarded to the native CLI.
+ * @returns Whether wrapper-level failures should use the JSON error document.
+ */
+export function usesJsonOption(argv) {
   const end = argv.indexOf('--')
   let json = false
   for (const arg of end === -1 ? argv : argv.slice(0, end)) {
@@ -288,7 +297,7 @@ export function usesJsonReporter(argv) {
       json = false
     }
   }
-  return reporter || json
+  return json
 }
 
 /**
@@ -322,8 +331,29 @@ export function slashNormalizePath(path) {
   return path.replaceAll('\\', '/')
 }
 
+/**
+ * Build the error document the experimental commands write on standard
+ * error with `--json`, for a wrapper-level startup failure.
+ *
+ * @param error - Operational error payload.
+ * @returns Machine-readable error document.
+ */
+export function buildErrorDocument(error) {
+  return {
+    status: 'error',
+    reason: error.code,
+    message: error.message,
+    next: [],
+    data: error.details ?? {},
+    issues: [],
+    retryable: false
+  }
+}
+
 function writeWrapperError(error, { argv, cwd, stdout, stderr }) {
-  if (usesJsonReporter(argv)) {
+  if (usesJsonOption(argv)) {
+    stderr.write(`${JSON.stringify(buildErrorDocument(error))}\n`)
+  } else if (usesJsonReporter(argv)) {
     stdout.write(`${JSON.stringify(buildErrorEnvelope(error, { cwd }))}\n`)
   } else {
     stderr.write(`error: ${error.message}\n`)
