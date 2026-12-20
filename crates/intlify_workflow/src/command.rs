@@ -36,6 +36,7 @@ use crate::report::{self, next_json, Context, Failure, Next};
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
 use crate::table::{self, Command};
+use crate::text;
 
 /// The name of the configuration file read when none is named.
 pub const DEFAULT_CONFIG: &str = "intlify.config.json";
@@ -58,14 +59,6 @@ impl CommandOutput {
             exit_code: 0,
             stdout,
             stderr: String::new(),
-        }
-    }
-
-    fn failure(exit_code: i32, message: &str) -> Self {
-        Self {
-            exit_code,
-            stdout: String::new(),
-            stderr: format!("error: {message}\n"),
         }
     }
 }
@@ -100,7 +93,7 @@ pub fn run_on(args: &[String], cwd: &Path, terminal: Terminal) -> Option<Command
     };
     let mut output = match asked {
         Ok(Asked::Help(command)) => helped(command, reporter),
-        Ok(Asked::Run(given)) => run_given(&given, cwd, reporter),
+        Ok(Asked::Run(given)) => run_given(&given, cwd, reporter, terminal),
         Err(misuse) => misused(&misuse, reporter),
     };
     if reporter == Reporter::Json && terminal.stdout {
@@ -137,17 +130,14 @@ fn helped(command: &Command, reporter: Reporter) -> CommandOutput {
 /// A usage error: what is wrong, and the command that shows the help to
 /// read; or the same as an error document.
 fn misused(misuse: &Misuse, reporter: Reporter) -> CommandOutput {
+    let failure = report::usage_failure(misuse);
     match reporter {
         Reporter::Text => CommandOutput {
-            exit_code: 2,
+            exit_code: failure.exit_code(),
             stdout: String::new(),
-            stderr: format!(
-                "error: {}\n\nFor help, run:\n    {} --help\n",
-                misuse.message,
-                misuse.command.name()
-            ),
+            stderr: text::error(&failure, &[]),
         },
-        Reporter::Json => failed(&report::usage_failure(misuse)),
+        Reporter::Json => failed(&failure),
     }
 }
 
@@ -167,9 +157,44 @@ fn succeeded(document: &serde_json::Value) -> CommandOutput {
     CommandOutput::success(format!("{document}\n"))
 }
 
+/// The output of a command that failed as `failure` says, for a reader: the
+/// error on standard error, whose lists point at the command run with
+/// `--json` to show them all.
+fn failed_text(failure: &Failure, context: &Context<'_>) -> CommandOutput {
+    CommandOutput {
+        exit_code: failure.exit_code(),
+        stdout: String::new(),
+        stderr: text::error(failure, &with_json(context)),
+    }
+}
+
+/// The command of `context` again, with `--json`, which shows every item of
+/// what its text cuts short.
+fn with_json(context: &Context<'_>) -> Vec<String> {
+    let mut argv = vec!["intlify".to_owned()];
+    argv.extend(context.words.split(' ').map(str::to_owned));
+    argv.extend(context.options.iter().cloned());
+    argv.push("--json".to_owned());
+    argv
+}
+
+/// The output of a command that succeeded, for a reader: `receipt` on
+/// standard error, and on standard output, when that is not a terminal,
+/// `identifier`, the file or directory the command wrote, if any.
+fn receipted(terminal: Terminal, identifier: Option<&str>, receipt: String) -> CommandOutput {
+    CommandOutput {
+        exit_code: 0,
+        stdout: match identifier {
+            Some(identifier) if !terminal.stdout => format!("{identifier}\n"),
+            _ => String::new(),
+        },
+        stderr: receipt,
+    }
+}
+
 /// Run the command `given` names, with its options, from `cwd`. A group
 /// named without a command below it shows its help.
-fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
+fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) -> CommandOutput {
     let command = given.command;
     if command.children().next().is_some() {
         return helped(command, reporter);
@@ -197,12 +222,13 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
     let context = Context {
         words: &words,
         root: &project,
+        config: &config_path,
         options: &options,
         located: &located,
         own: &own,
     };
     let operation = match command.path {
-        ["init"] => return init(given, &config_path, &config, &context, reporter),
+        ["init"] => return init(given, &config_path, &config, &context, reporter, terminal),
         ["identity", "init"] => Operation::Init,
         ["identity", "update"] => Operation::Update,
         ["identity", "confirm"] => Operation::Confirm,
@@ -225,6 +251,7 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter) -> CommandOutput {
         &choices,
         &context,
         reporter,
+        terminal,
     )
 }
 
@@ -245,20 +272,23 @@ fn init(
     config: &Path,
     context: &Context<'_>,
     reporter: Reporter,
+    terminal: Terminal,
 ) -> CommandOutput {
     let request = init_request(given, config_path.to_path_buf());
     let outcome = scaffold::scaffold(&request);
     match (outcome, reporter) {
-        (Ok(report), Reporter::Text) => {
-            CommandOutput::success(initialized(config, &report, context.located))
-        }
+        (Ok(report), Reporter::Text) => receipted(
+            terminal,
+            Some(&config.display().to_string()),
+            initialized(config, &report, context.located),
+        ),
         (Ok(report), Reporter::Json) => {
             succeeded(&initialized_json(config, &report, context.located))
         }
         (Err(failure), reporter) => {
             let refused = report::scaffold_failure(&failure, context, &init_again(given, context));
             match reporter {
-                Reporter::Text => CommandOutput::failure(refused.exit_code(), &failure.to_string()),
+                Reporter::Text => failed_text(&refused, context),
                 Reporter::Json => failed(&refused),
             }
         }
@@ -360,7 +390,7 @@ fn plugin_call(config: &Path) -> String {
 fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> String {
     let project = &report.config;
     let mut out = format!(
-        "Created {} with the profile `{}`:\n",
+        "Created {} with the profile {}\n",
         config.display(),
         project.profile
     );
@@ -376,31 +406,48 @@ fn initialized(config: &Path, report: &scaffold::Report, options: &[String]) -> 
     ] {
         let _ = writeln!(out, "  {member:<23} {value}");
     }
-    let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}.");
+    let _ = writeln!(out, "Created an empty identity registry in {STATE_DIR}");
     if let Some(change) = report.agents {
         let _ = writeln!(
             out,
             "{}",
             match change {
                 AgentsChange::Created =>
-                    format!("Created {AGENTS_FILE} with the Intlify section for coding agents."),
+                    format!("Created {AGENTS_FILE} with the Intlify section for coding agents"),
                 AgentsChange::Added =>
-                    format!("Added the Intlify section for coding agents to {AGENTS_FILE}."),
-                AgentsChange::Updated => format!("Updated the Intlify section in {AGENTS_FILE}."),
-                AgentsChange::Unchanged =>
-                    format!("{AGENTS_FILE} already has the Intlify section."),
+                    format!("Added the Intlify section for coding agents to {AGENTS_FILE}"),
+                AgentsChange::Updated => format!("Updated the Intlify section in {AGENTS_FILE}"),
+                AgentsChange::Unchanged => format!("{AGENTS_FILE} already has the Intlify section"),
             }
         );
     }
     let command = |words: &str| intlify_line(words, options);
-    let plugin = plugin_call(config);
-    let _ = write!(
-        out,
-        "\nNext:\n  1. Add the plugin to the Vite configuration (Intlify builds only with Vite for now, Vite+ included):\n       import intlify from 'intlify/vite'\n       plugins: [{plugin}]\n  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n  3. After editing UI text, run `{update}`.\n  4. To translate, run `{sync}`, fill each candidate in {WORK_SET}, and run `{import}`.\n  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
-        update = command("identity update"),
-        sync = command("sync"),
-        import = command("import"),
-    );
+    out.push_str(&text::next_steps(&[
+        (
+            "Add the plugin to the Vite configuration (Vite and Vite+ only for now)".to_owned(),
+            vec![
+                "import intlify from 'intlify/vite'".to_owned(),
+                format!("plugins: [{}]", plugin_call(config)),
+            ],
+        ),
+        (
+            "Write UI text in the source, as node_modules/intlify/README.md shows".to_owned(),
+            vec![],
+        ),
+        (
+            "After editing UI text, give each new message an ID".to_owned(),
+            vec![command("identity update")],
+        ),
+        (
+            "To translate, write the work set, fill each candidate in it, and import it".to_owned(),
+            vec![command("sync"), command("import")],
+        ),
+        (
+            "Build with Vite; a build stops while a requested locale lacks a translation"
+                .to_owned(),
+            vec![],
+        ),
+    ]));
     out
 }
 
@@ -537,7 +584,8 @@ fn choices(given: &Given) -> Result<Vec<Choice>, String> {
 }
 
 /// Run `operation` with the configuration at `config_path`, read for
-/// `profile`, and the `choices` of a confirmation, where `context` says.
+/// `profile`, and the `choices` of a confirmation, where `context` says,
+/// writing to `terminal`.
 fn execute(
     operation: Operation,
     config_path: &Path,
@@ -545,6 +593,7 @@ fn execute(
     choices: &[Choice],
     context: &Context<'_>,
     reporter: Reporter,
+    terminal: Terminal,
 ) -> CommandOutput {
     if reporter == Reporter::Json {
         return execute_json(operation, config_path, profile, choices, context);
@@ -552,135 +601,236 @@ fn execute(
     let options = context.options;
     let config = match read_config(config_path, profile) {
         Ok(config) => config,
-        Err(failure) => {
-            let code = report::config_failure(&failure, context).exit_code();
-            return CommandOutput::failure(code, &failure.to_string());
-        }
+        Err(failure) => return failed_text(&report::config_failure(&failure, context), context),
     };
-    let sync_failed = |failure: &SyncError| {
-        let code = report::sync_failure(failure, context).exit_code();
-        CommandOutput::failure(code, &failure.report_with(options))
-    };
+    let sync_failed =
+        |failure: &SyncError| failed_text(&report::sync_failure(failure, context), context);
     match operation {
         Operation::Init => match identity::init(&config) {
-            Ok(_) => CommandOutput::success(format!(
-                "Created an empty identity registry in {STATE_DIR}.\n"
-            )),
-            Err(failure) => {
-                let code = report::identity_failure(&failure, context, &[]).exit_code();
-                CommandOutput::failure(code, &failure.report_with(options, &[]))
-            }
+            Ok(_) => receipted(
+                terminal,
+                Some(STATE_DIR),
+                format!(
+                    "Created an empty identity registry in {STATE_DIR}\n{}",
+                    text::next_steps(&[(
+                        "After editing UI text, give each new message an ID".to_owned(),
+                        vec![intlify_line("identity update", options)],
+                    )])
+                ),
+            ),
+            Err(failure) => failed_text(&report::identity_failure(&failure, context, &[]), context),
         },
-        Operation::Update => updated(identity::update(&config), context, &[]),
+        Operation::Update => updated(identity::update(&config), context, &[], terminal),
         // Nothing of a stopped confirmation is kept, so the commands it
         // suggests name these choices again, but for any it refused.
-        Operation::Confirm => updated(identity::confirm(&config, choices), context, choices),
+        Operation::Confirm => updated(
+            identity::confirm(&config, choices),
+            context,
+            choices,
+            terminal,
+        ),
         Operation::Sync => match sync::sync(&config) {
-            Ok(synced) => CommandOutput::success(synced_text(&synced, options)),
+            Ok(synced) => receipted(
+                terminal,
+                (synced.items > 0).then_some(WORK_SET),
+                synced_text(&synced, options),
+            ),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Import => match sync::import(&config) {
-            Ok(imported) => {
-                let mut output = CommandOutput::success(format!(
-                    "Imported {} translation(s) into {STORE_DIR}.\n",
-                    imported.count
-                ));
-                if !imported.warnings.is_empty() {
-                    output.stderr = format!(
-                        "warning: {} translation(s) ask something of a call that the source does not:\n",
-                        imported.warnings.len()
-                    );
-                    for (subject, warning) in &imported.warnings {
-                        let _ = writeln!(output.stderr, "  {subject}: {warning}");
-                    }
-                }
-                output
-            }
+            Ok(imported) => receipted(terminal, Some(STORE_DIR), imported_text(&imported, context)),
             Err(failure) => sync_failed(&failure),
         },
         Operation::Status => match sync::list(&config) {
-            Ok((messages, warnings)) => CommandOutput {
-                exit_code: 0,
-                stdout: listed_text(&messages, options),
-                stderr: warned(&warnings),
-            },
+            Ok((messages, warnings)) => listed_text(&messages, &warnings, context, terminal),
             Err(failure) => sync_failed(&failure),
         },
     }
+}
+
+/// What an import took into the Store, and each translation that asks
+/// something of a call that its source does not.
+fn imported_text(imported: &sync::Imported, context: &Context<'_>) -> String {
+    let mut receipt = format!(
+        "Imported {} into {STORE_DIR}\n",
+        text::count(imported.count, "translation", "translations")
+    );
+    if !imported.warnings.is_empty() {
+        let _ = writeln!(
+            receipt,
+            "\nWarning: {} {} something of a call that its source does not",
+            text::sentence(&text::count(
+                imported.warnings.len(),
+                "translation",
+                "translations"
+            )),
+            if imported.warnings.len() == 1 {
+                "asks"
+            } else {
+                "ask"
+            }
+        );
+        let items: Vec<String> = imported
+            .warnings
+            .iter()
+            .map(|(subject, warning)| format!("{subject}: {warning}"))
+            .collect();
+        receipt.push_str(&text::shown(&items, &with_json(context)));
+    }
+    receipt
 }
 
 /// What a sync wrote, what it kept of the filled candidates before it, and
 /// what to do next; the command it suggests carries `options`.
 fn synced_text(synced: &sync::Synced, options: &[String]) -> String {
-    let mut out = if synced.items == 0 {
-        "Every requested locale is translated; there is no work set to fill.\n".to_owned()
-    } else {
+    let mut out = if synced.items > 0 {
         format!(
-            "Wrote {} untranslated message(s) to {WORK_SET}.\n",
-            synced.items
+            "Wrote {} to {WORK_SET}\n",
+            text::count(synced.items, "item to translate", "items to translate")
         )
+    } else if synced.removed {
+        format!("Every requested locale is translated, so {WORK_SET} was removed\n")
+    } else {
+        "Every requested locale is translated; there is no work set to fill\n".to_owned()
     };
     if synced.kept > 0 {
         let _ = writeln!(
             out,
-            "Kept {} filled candidate(s) from the work set that was there.",
-            synced.kept
+            "Kept {} from the work set that was there",
+            text::count(synced.kept, "filled candidate", "filled candidates")
         );
     }
     if synced.dropped > 0 {
         let _ = writeln!(
             out,
-            "Dropped {} filled candidate(s) whose message changed or needs no translation now.",
-            synced.dropped
+            "Dropped {} whose message changed or needs no translation now",
+            text::count(synced.dropped, "filled candidate", "filled candidates")
         );
     }
     if synced.items > 0 {
-        let _ = writeln!(
-            out,
-            "Fill each candidate in MF2 and run `{}`.",
-            intlify_line("import", options)
-        );
+        out.push_str(&text::next_steps(&[(
+            "Fill each candidate in MF2, then import the work set".to_owned(),
+            vec![intlify_line("import", options)],
+        )]));
     }
     out
 }
 
-/// Each message with the state of its translations, and whether any lacks
-/// a current one; the commands it suggests carry `options`, so they read the
-/// same configuration and profile.
-fn listed_text(messages: &[sync::Listed], options: &[String]) -> String {
-    if messages.is_empty() {
-        return "The sources declare no message.\n".to_owned();
-    }
-    let mut out = format!("{} message(s) in the sources:\n", messages.len());
-    let mut missing = 0;
-    for listed in messages {
-        let message = &listed.message;
-        let states = listed
-            .locales
-            .iter()
-            .map(|(locale, state)| format!("{locale} {}", state.as_str()))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let _ = writeln!(
-            out,
-            "  {}  {}\n    {}  {states}",
-            message.place, message.text, message.intent_id
-        );
-        if lacking(listed) {
-            missing += 1;
-        }
-    }
-    if missing == 0 {
-        out.push_str("Every message has a current translation in each requested locale.\n");
+/// Each message with the state of its translations, as a table on
+/// standard output, in the order of their places; and on standard error,
+/// the warnings of the analysis and how many messages lack a current
+/// translation, with what to run when some do. On a terminal, a blank line
+/// parts the table from what follows it.
+fn listed_text(
+    messages: &[sync::Listed],
+    warnings: &[Warning],
+    context: &Context<'_>,
+    terminal: Terminal,
+) -> CommandOutput {
+    let mut sorted: Vec<&sync::Listed> = messages.iter().collect();
+    sorted.sort_by_key(|listed| place_key(&listed.message.place));
+    let locales: Vec<String> = sorted
+        .first()
+        .map(|listed| {
+            listed
+                .locales
+                .iter()
+                .map(|(locale, _)| locale.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut header: Vec<String> = ["Place", "Text", "ID"].map(str::to_owned).to_vec();
+    header.extend(locales);
+    let rows: Vec<Vec<String>> = sorted
+        .iter()
+        .map(|listed| {
+            let message = &listed.message;
+            let mut row = vec![
+                message.place.clone(),
+                message.text.clone(),
+                message.intent_id.clone(),
+            ];
+            row.extend(
+                listed
+                    .locales
+                    .iter()
+                    .map(|(_, state)| state.as_str().to_owned()),
+            );
+            row
+        })
+        .collect();
+    let warning_block = text::warnings(
+        &warnings.iter().map(warning_text).collect::<Vec<_>>(),
+        &with_json(context),
+    );
+    // On a terminal, the table and what follows it share the screen, so a
+    // blank line parts them.
+    let mut stderr = if terminal.stdout && !messages.is_empty() {
+        "\n".to_owned()
     } else {
-        let _ = writeln!(
-            out,
-            "{missing} message(s) lack a current translation; run `{}`, fill each candidate in {WORK_SET}, and run `{}`.",
-            intlify_line("sync", options),
-            intlify_line("import", options)
-        );
+        String::new()
+    };
+    if !warning_block.is_empty() {
+        stderr.push_str(&warning_block);
+        stderr.push('\n');
     }
-    out
+    let stdout = if messages.is_empty() {
+        stderr.push_str("No messages in the sources\n");
+        if terminal.stdout {
+            String::new()
+        } else {
+            text::table(&header, &[], false)
+        }
+    } else {
+        text::table(&header, &rows, terminal.stdout)
+    };
+    let missing = messages.iter().filter(|listed| lacking(listed)).count();
+    let warned = if warnings.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; {} above {} a look",
+            text::count(warnings.len(), "warning", "warnings"),
+            if warnings.len() == 1 { "needs" } else { "need" }
+        )
+    };
+    if missing == 0 && !messages.is_empty() {
+        let _ = writeln!(
+            stderr,
+            "Every message has a current translation in each requested locale{warned}"
+        );
+    } else if missing > 0 {
+        let _ = writeln!(
+            stderr,
+            "{} a current translation{warned}",
+            if missing == 1 {
+                "1 message lacks".to_owned()
+            } else {
+                format!("{missing} messages lack")
+            }
+        );
+        stderr.push_str(&text::next_steps(&[(
+            "To translate, write the work set, fill each candidate in it, and import it".to_owned(),
+            vec![
+                intlify_line("sync", context.options),
+                intlify_line("import", context.options),
+            ],
+        )]));
+    }
+    CommandOutput {
+        exit_code: 0,
+        stdout,
+        stderr,
+    }
+}
+
+/// The order of a place written as `path:line:column`: by its path, then
+/// its line and column as numbers.
+fn place_key(place: &str) -> (String, usize, usize) {
+    let mut parts = place.rsplitn(3, ':');
+    let column = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    let line = parts.next().and_then(|part| part.parse().ok()).unwrap_or(0);
+    (parts.next().unwrap_or_default().to_owned(), line, column)
 }
 
 /// Run `operation` as `execute` does, reporting in one JSON document.
@@ -900,24 +1050,36 @@ fn changes(report: &UpdateReport) -> Vec<serde_json::Value> {
     results
 }
 
-/// What an update or a confirmation of `choices` printed: what it did on
-/// standard output, and the warnings its analysis gave on standard error. A
-/// command the report of a stopped one suggests is given the context's
-/// options first.
+/// What an update or a confirmation of `choices` printed: what it did and
+/// the warnings its analysis gave on standard error, and the registry on
+/// standard output when that is not a terminal. A command the report of a
+/// stopped one suggests is given the context's options first.
 fn updated(
     result: Result<UpdateOutcome, IdentityFailure>,
     context: &Context<'_>,
     choices: &[Choice],
+    terminal: Terminal,
 ) -> CommandOutput {
     match result {
-        Ok(outcome) => CommandOutput {
-            exit_code: 0,
-            stdout: reported(&outcome.report),
-            stderr: warned(&outcome.warnings),
-        },
-        Err(failure) => CommandOutput::failure(
-            report::identity_failure(&failure, context, choices).exit_code(),
-            &failure.report_with(context.options, choices),
+        Ok(outcome) => {
+            let mut receipt = reported(&outcome.report);
+            let warned = text::warnings(
+                &outcome
+                    .warnings
+                    .iter()
+                    .map(warning_text)
+                    .collect::<Vec<_>>(),
+                &with_json(context),
+            );
+            if !warned.is_empty() {
+                receipt.push('\n');
+                receipt.push_str(&warned);
+            }
+            receipted(terminal, Some(STATE_DIR), receipt)
+        }
+        Err(failure) => failed_text(
+            &report::identity_failure(&failure, context, choices),
+            context,
         ),
     }
 }
@@ -925,9 +1087,9 @@ fn updated(
 /// What an update did.
 fn reported(report: &UpdateReport) -> String {
     match report {
-        UpdateReport::Unchanged => "The identity registry is up to date.\n".to_owned(),
+        UpdateReport::Unchanged => "The identity registry is up to date\n".to_owned(),
         UpdateReport::Updated(changes) => {
-            let mut out = format!("Updated the identity registry in {STATE_DIR}:\n");
+            let mut out = format!("Updated the identity registry in {STATE_DIR}\n");
             for (label, count) in [
                 ("kept", changes.kept),
                 ("continued", changes.continued.len()),
@@ -937,44 +1099,33 @@ fn reported(report: &UpdateReport) -> String {
             ] {
                 let _ = writeln!(out, "  {label:<10} {count}");
             }
-            if !(changes.continued.is_empty()
-                && changes.allocated.is_empty()
-                && changes.restored.is_empty()
-                && changes.retired.is_empty())
-            {
+            let mut items: Vec<String> = Vec::new();
+            for (label, list) in [
+                ("continued", &changes.continued),
+                ("allocated", &changes.allocated),
+                ("restored ", &changes.restored),
+            ] {
+                items.extend(
+                    list.iter()
+                        .map(|(id, place)| format!("{label}  {id}  {place}")),
+                );
+            }
+            items.extend(changes.retired.iter().map(|id| format!("retired    {id}")));
+            if !items.is_empty() {
                 out.push('\n');
-            }
-            for (id, place) in &changes.continued {
-                let _ = writeln!(out, "continued  {id}  {place}");
-            }
-            for (id, place) in &changes.allocated {
-                let _ = writeln!(out, "allocated  {id}  {place}");
-            }
-            for (id, place) in &changes.restored {
-                let _ = writeln!(out, "restored   {id}  {place}");
-            }
-            for id in &changes.retired {
-                let _ = writeln!(out, "retired    {id}");
+                out.push_str(&text::shown(
+                    &items,
+                    &["intlify".to_owned(), "status".to_owned()],
+                ));
             }
             out
         }
     }
 }
 
-/// The warnings an analysis gave, each at its place; nothing when it gave
-/// none.
-fn warned(warnings: &[Warning]) -> String {
-    if warnings.is_empty() {
-        return String::new();
-    }
-    let mut out = format!(
-        "warning: the sources have {} diagnostic(s) that stop nothing:\n",
-        warnings.len()
-    );
-    for warning in warnings {
-        let _ = writeln!(out, "  {warning}");
-    }
-    out
+/// A warning, for a reader: its place, and what it reports.
+fn warning_text(warning: &Warning) -> String {
+    warning.to_string().replace("\n    ", "\n  ")
 }
 
 #[cfg(test)]
@@ -1009,6 +1160,7 @@ mod tests {
         test(&Context {
             words: "identity update",
             root: Path::new("."),
+            config: Path::new(DEFAULT_CONFIG),
             options: &[],
             located: &[],
             own: &[],
@@ -1123,14 +1275,19 @@ mod tests {
                 }),
                 context,
                 &[],
+                Terminal::default(),
             )
         });
         assert_eq!(output.exit_code, 0);
-        assert_eq!(output.stdout, "The identity registry is up to date.\n");
+        // Piped, standard output names the registry; what the update did and
+        // its warnings are on standard error.
+        assert_eq!(output.stdout, ".intlify/registry\n");
         assert_eq!(
             output.stderr,
             concat!(
-                "warning: the sources have 3 diagnostic(s) that stop nothing:\n",
+                "The identity registry is up to date\n",
+                "\n",
+                "Warning: The sources have 3 diagnostics that stop nothing\n",
                 "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic: It is kept.\n    fix: Wrap it.\n",
                 "  src/search.ts:9:17  'record.name'\n    parameter-extra ($size): It is extra.\n    fix: Remove it.\n",
                 "  src/search.ts:12:17  'record.name'\n    the ja translation formats $count differently\n",
@@ -1139,18 +1296,22 @@ mod tests {
     }
 
     #[test]
-    fn an_update_without_warnings_prints_nothing_on_standard_error() {
-        let output = in_context(|context| {
-            updated(
-                Ok(UpdateOutcome {
-                    report: UpdateReport::Unchanged,
-                    warnings: vec![],
-                }),
-                context,
-                &[],
-            )
-        });
-        assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
+    fn an_update_without_warnings_says_only_what_it_did() {
+        let outcome = || {
+            Ok(UpdateOutcome {
+                report: UpdateReport::Unchanged,
+                warnings: vec![],
+            })
+        };
+        let output = in_context(|context| updated(outcome(), context, &[], Terminal::default()));
+        assert_eq!(
+            (output.exit_code, output.stderr.as_str()),
+            (0, "The identity registry is up to date\n")
+        );
+        // On a terminal, the receipt is all.
+        let shown =
+            in_context(|context| updated(outcome(), context, &[], Terminal { stdout: true }));
+        assert_eq!(shown.stdout, "");
     }
 
     #[test]
@@ -1227,13 +1388,13 @@ mod tests {
         assert_eq!(output.stdout, "");
         assert_eq!(
             output.stderr,
-            "error: Unknown option --force for intlify identity update.\n\nFor help, run:\n    intlify identity update --help\n"
+            "Error: Unknown option --force for intlify identity update.\n\nTo see what the command takes, run:\n    intlify identity update --help\n"
         );
         // A choice the confirmation cannot read is a usage error too.
         let output = run(&args("identity confirm --from 0a1b"), Path::new(".")).unwrap();
         assert_eq!(
             output.stderr,
-            "error: Can't use --from without a --continue or --restore before it.\n\nFor help, run:\n    intlify identity confirm --help\n"
+            "Error: Can't use --from without a --continue or --restore before it.\n\nTo see what the command takes, run:\n    intlify identity confirm --help\n"
         );
     }
 
@@ -1524,38 +1685,44 @@ mod tests {
     fn init_says_what_it_wrote_and_what_to_do_next() {
         let dir = tempfile::tempdir().unwrap();
         let output = run(&args("init --project mail --target-locale ja"), dir.path()).unwrap();
-        assert_eq!((output.exit_code, output.stderr.as_str()), (0, ""));
+        // Piped, standard output names the configuration file alone.
         assert_eq!(
-            output.stdout,
+            (output.exit_code, output.stdout.as_str()),
+            (0, "intlify.config.json\n")
+        );
+        assert_eq!(
+            output.stderr,
             concat!(
-                "Created intlify.config.json with the profile `app`:\n",
+                "Created intlify.config.json with the profile app\n",
                 "  projectId               mail\n",
                 "  selectionScope          mail.web\n",
                 "  requestedLocales        en, ja\n",
                 "  defaultRequestedLocale  en\n",
                 "  defaultSourceLocale     en\n",
-                "Created an empty identity registry in .intlify/registry.\n",
-                "Created AGENTS.md with the Intlify section for coding agents.\n",
+                "Created an empty identity registry in .intlify/registry\n",
+                "Created AGENTS.md with the Intlify section for coding agents\n",
                 "\n",
-                "Next:\n",
-                "  1. Add the plugin to the Vite configuration (Intlify builds only with Vite for now, Vite+ included):\n",
-                "       import intlify from 'intlify/vite'\n",
-                "       plugins: [intlify({ devUpdates: true })]\n",
-                "  2. Write UI text in the source, as node_modules/intlify/README.md shows.\n",
-                "  3. After editing UI text, run `intlify identity update`.\n",
-                "  4. To translate, run `intlify sync`, fill each candidate in .intlify/work-set.json, and run `intlify import`.\n",
-                "  5. Build with Vite. A build stops while a requested locale lacks a translation.\n",
+                "Next steps:\n",
+                "  Add the plugin to the Vite configuration (Vite and Vite+ only for now):\n",
+                "    import intlify from 'intlify/vite'\n",
+                "    plugins: [intlify({ devUpdates: true })]\n",
+                "  Write UI text in the source, as node_modules/intlify/README.md shows\n",
+                "  After editing UI text, give each new message an ID:\n",
+                "    intlify identity update\n",
+                "  To translate, write the work set, fill each candidate in it, and import it:\n",
+                "    intlify sync\n",
+                "    intlify import\n",
+                "  Build with Vite; a build stops while a requested locale lacks a translation\n",
             )
         );
+        for line in output.stderr.lines() {
+            assert!(line.chars().count() <= 80, "{line}");
+        }
         let again = run(&args("init"), dir.path()).unwrap();
         assert_eq!(again.exit_code, 1);
-        assert!(
-            again.stderr.starts_with("error: ")
-                && again
-                    .stderr
-                    .contains("intlify.config.json already exists, so nothing was written"),
-            "{}",
-            again.stderr
+        assert_eq!(
+            again.stderr,
+            "Error: Can't create the configuration file intlify.config.json. It is already there.\n\nEdit it, or remove it and the .intlify/registry directory beside it to start over.\n"
         );
         let update = run(&args("identity update"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
@@ -1570,22 +1737,19 @@ mod tests {
         )
         .unwrap();
         assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert_eq!(output.stdout, "web.json\n");
         assert!(output
-            .stdout
-            .starts_with("Created web.json with the profile `app`:\n"));
-        assert!(!output.stdout.contains("AGENTS.md"));
-        assert!(output
-            .stdout
-            .contains("plugins: [intlify({ config: \"web.json\", devUpdates: true })]"));
-        assert!(output
-            .stdout
-            .contains("run `intlify identity update --config web.json`"));
-        assert!(output
-            .stdout
-            .contains("run `intlify sync --config web.json`, fill"));
-        assert!(output
-            .stdout
-            .contains("run `intlify import --config web.json`"));
+            .stderr
+            .starts_with("Created web.json with the profile app\n"));
+        assert!(!output.stderr.contains("AGENTS.md"));
+        for line in [
+            "    plugins: [intlify({ config: \"web.json\", devUpdates: true })]\n",
+            "    intlify identity update --config web.json\n",
+            "    intlify sync --config web.json\n",
+            "    intlify import --config web.json\n",
+        ] {
+            assert!(output.stderr.contains(line), "{line}");
+        }
         assert!(!dir.path().join(AGENTS_FILE).exists());
     }
 
@@ -1596,19 +1760,19 @@ mod tests {
         let output = run(&args("init --project mail"), dir.path()).unwrap();
         assert!(
             output
-                .stdout
-                .contains("Added the Intlify section for coding agents to AGENTS.md.\n"),
+                .stderr
+                .contains("Added the Intlify section for coding agents to AGENTS.md\n"),
             "{}",
-            output.stdout
+            output.stderr
         );
         for (change, line) in [
             (
                 AgentsChange::Updated,
-                "Updated the Intlify section in AGENTS.md.\n",
+                "Updated the Intlify section in AGENTS.md\n",
             ),
             (
                 AgentsChange::Unchanged,
-                "AGENTS.md already has the Intlify section.\n",
+                "AGENTS.md already has the Intlify section\n",
             ),
         ] {
             let config = read_config(&dir.path().join(DEFAULT_CONFIG), None).unwrap();
@@ -1630,12 +1794,12 @@ mod tests {
         assert_eq!(output.exit_code, 2);
         assert_eq!(
             output.stderr,
-            "error: Unknown option --force for intlify init.\n\nFor help, run:\n    intlify init --help\n"
+            "Error: Unknown option --force for intlify init.\n\nTo see what the command takes, run:\n    intlify init --help\n"
         );
         let output = run(&args("identity uptade"), Path::new(".")).unwrap();
         assert_eq!(
             output.stderr,
-            "error: Unknown command uptade for intlify identity. Did you mean update?\n\nFor help, run:\n    intlify identity --help\n"
+            "Error: Unknown command uptade for intlify identity. Did you mean update?\n\nTo see what the command takes, run:\n    intlify identity --help\n"
         );
     }
 
@@ -1678,7 +1842,7 @@ mod tests {
             "identity init --json=false",
         ] {
             let output = run(&args(line), dir.path()).unwrap();
-            assert!(output.stderr.starts_with("error: "), "{line}");
+            assert!(output.stderr.starts_with("Error: "), "{line}");
             assert_eq!(output.stdout, "", "{line}");
         }
         // The command line's other commands report with --reporter; these
@@ -1686,7 +1850,7 @@ mod tests {
         let output = run(&args("sync --reporter json"), dir.path()).unwrap();
         assert_eq!(output.exit_code, 2);
         assert!(output.stderr.starts_with(
-            "error: Unknown option --reporter for intlify sync. Did you mean --json?\n"
+            "Error: Unknown option --reporter for intlify sync. Did you mean --json?\n"
         ));
         // A reason that reads like the switch is still a reason.
         let line = "identity confirm --allocate src/a.ts:1:1 --reason=--json";
@@ -1766,7 +1930,7 @@ mod tests {
         assert_eq!(output.exit_code, 2);
         assert!(output
             .stderr
-            .starts_with("error: Can't use --json=yes. Use --json or --no-json.\n"));
+            .starts_with("Error: Can't use --json=yes. Use --json or --no-json.\n"));
         // Help is JSON too.
         let output = run(&args("--json identity update --help"), dir.path()).unwrap();
         let help = json_of(&output);
@@ -1945,7 +2109,10 @@ mod tests {
             (error["status"].clone(), error["reason"].clone()),
             (json!("error"), json!("invalid_config"))
         );
-        assert_eq!(error["message"], "the configuration has 2 problems");
+        assert_eq!(
+            error["message"],
+            "Can't use the configuration file intlify.config.json. It has 2 problems."
+        );
         let fields: Vec<&str> = error["issues"]
             .as_array()
             .unwrap()
@@ -2094,31 +2261,38 @@ mod tests {
         let before = run(&args("status"), dir.path()).unwrap();
         assert_eq!(before.exit_code, 2);
         assert!(
-            before.stderr.contains("run `intlify identity update`"),
+            before
+                .stderr
+                .contains("To give each new message an ID, run:\n    intlify identity update\n"),
             "{}",
             before.stderr
         );
         quiet("identity update");
         let status = run(&args("status"), dir.path()).unwrap();
-        assert_eq!((status.exit_code, status.stderr.as_str()), (0, ""));
+        assert_eq!(status.exit_code, 0);
+        // Piped, the table separates its cells with tabs.
         let lines: Vec<&str> = status.stdout.lines().collect();
-        assert_eq!(lines[0], "1 message(s) in the sources:");
-        assert_eq!(lines[1], "  src/app.ts:3:25  'Team inbox'");
+        assert_eq!(lines[0], "Place\tText\tID\ten\tja");
         assert!(
-            lines[2].ends_with("  en source, ja missing"),
+            lines[1].starts_with("src/app.ts:3:25\t'Team inbox'\t")
+                && lines[1].ends_with("\tsource\tmissing"),
             "{}",
-            lines[2]
+            lines[1]
         );
-        assert!(lines[3].starts_with("1 message(s) lack a current translation; run `intlify sync`"));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(
+            status.stderr,
+            "1 message lacks a current translation\n\nNext steps:\n  To translate, write the work set, fill each candidate in it, and import it:\n    intlify sync\n    intlify import\n"
+        );
         // The commands it suggests read the same configuration.
         std::fs::copy(dir.path().join(DEFAULT_CONFIG), dir.path().join("web.json")).unwrap();
         let configured = run(&args("status --config web.json"), dir.path()).unwrap();
         assert!(
-            configured.stdout.ends_with(
-                "run `intlify sync --config web.json`, fill each candidate in .intlify/work-set.json, and run `intlify import --config web.json`.\n"
+            configured.stderr.ends_with(
+                "    intlify sync --config web.json\n    intlify import --config web.json\n"
             ),
             "{}",
-            configured.stdout
+            configured.stderr
         );
 
         quiet("sync");
@@ -2130,13 +2304,14 @@ mod tests {
         quiet("import");
         let status = run(&args("status"), dir.path()).unwrap();
         assert!(
-            status.stdout.contains(", ja translated\n"),
+            status.stdout.ends_with("\tsource\ttranslated\n"),
             "{}",
             status.stdout
         );
-        assert!(status
-            .stdout
-            .ends_with("Every message has a current translation in each requested locale.\n"));
+        assert_eq!(
+            status.stderr,
+            "Every message has a current translation in each requested locale\n"
+        );
 
         // A translation edited by hand that a build refuses is invalid.
         let store = dir.path().join(".intlify/store/ja.json");
@@ -2159,12 +2334,16 @@ mod tests {
         unit("'Team inbox!'");
         quiet("identity update");
         let text = run(&args("status"), dir.path()).unwrap();
-        assert!(text.stdout.contains(", ja stale\n"), "{}", text.stdout);
         assert!(
-            text.stdout
-                .contains("1 message(s) lack a current translation;"),
+            text.stdout.ends_with("\tsource\tstale\n"),
             "{}",
             text.stdout
+        );
+        assert!(
+            text.stderr
+                .starts_with("1 message lacks a current translation\n"),
+            "{}",
+            text.stderr
         );
         let stale = json_of(&run(&args("status --json"), dir.path()).unwrap());
         // A read names no outcome.
@@ -2247,10 +2426,10 @@ mod tests {
         let again = quiet("sync");
         assert!(
             again
-                .stdout
-                .contains("\nKept 2 filled candidate(s) from the work set that was there.\n"),
+                .stderr
+                .contains("\nKept 2 filled candidates from the work set that was there\n"),
             "{}",
-            again.stdout
+            again.stderr
         );
         assert_eq!(
             candidates(),
@@ -2332,24 +2511,37 @@ mod tests {
         };
         assert_eq!(
             synced_text(&synced(2, 1, 1), &args("--config web.json")),
-            "Wrote 2 untranslated message(s) to .intlify/work-set.json.\nKept 1 filled candidate(s) from the work set that was there.\nDropped 1 filled candidate(s) whose message changed or needs no translation now.\nFill each candidate in MF2 and run `intlify import --config web.json`.\n"
+            "Wrote 2 items to translate to .intlify/work-set.json\nKept 1 filled candidate from the work set that was there\nDropped 1 filled candidate whose message changed or needs no translation now\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import --config web.json\n"
         );
         assert_eq!(
             synced_text(&synced(0, 0, 2), &[]),
-            "Every requested locale is translated; there is no work set to fill.\nDropped 2 filled candidate(s) whose message changed or needs no translation now.\n"
+            "Every requested locale is translated; there is no work set to fill\nDropped 2 filled candidates whose message changed or needs no translation now\n"
         );
         assert_eq!(
             synced_text(&synced(3, 0, 0), &[]),
-            "Wrote 3 untranslated message(s) to .intlify/work-set.json.\nFill each candidate in MF2 and run `intlify import`.\n"
+            "Wrote 3 items to translate to .intlify/work-set.json\n\nNext steps:\n  Fill each candidate in MF2, then import the work set:\n    intlify import\n"
         );
     }
 
     #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
+        // Piped, the table keeps its header; on a terminal, nothing is
+        // printed but the sentence on standard error.
+        let piped = in_context(|context| listed_text(&messages, &[], context, Terminal::default()));
         assert_eq!(
-            listed_text(&messages, &[]),
-            "The sources declare no message.\n"
+            (
+                piped.exit_code,
+                piped.stdout.as_str(),
+                piped.stderr.as_str()
+            ),
+            (0, "Place\tText\tID\n", "No messages in the sources\n")
+        );
+        let shown =
+            in_context(|context| listed_text(&messages, &[], context, Terminal { stdout: true }));
+        assert_eq!(
+            (shown.stdout.as_str(), shown.stderr.as_str()),
+            ("", "No messages in the sources\n")
         );
         assert_eq!(
             listed_json(&messages, &[], &[]),
@@ -2444,9 +2636,9 @@ mod tests {
             let stopped = output(line);
             assert_eq!(stopped.exit_code, 2, "{line}");
             assert!(
-                stopped
-                    .stderr
-                    .contains("run `intlify identity init --config web.json` first"),
+                stopped.stderr.starts_with(
+                    "Error: Couldn't find the identity registry in .intlify/registry.\n\nTo create an empty identity registry, run:\n    intlify identity init --config web.json\n"
+                ),
                 "{line}: {}",
                 stopped.stderr
             );
@@ -2465,16 +2657,16 @@ mod tests {
         assert!(
             other
                 .stderr
-                .contains("the kept registry does not fit this project"),
+                .starts_with("Error: Can't use the identity registry for this project: "),
             "{}",
             other.stderr
         );
         std::fs::write(&config, &text).unwrap();
         let again = output("identity init --config web.json");
         assert!(
-            again
-                .stderr
-                .contains("; use `intlify identity update --config web.json`"),
+            again.stderr.ends_with(
+                "To update the registry that is there, run:\n    intlify identity update --config web.json\n"
+            ),
             "{}",
             again.stderr
         );
@@ -2490,9 +2682,17 @@ mod tests {
             let stopped = output(line);
             assert_eq!(stopped.exit_code, 1, "{line}");
             assert!(
-                stopped.stderr.contains("the kept registry does not fit this project")
+                stopped
+                    .stderr
+                    .starts_with("Error: Can't use the identity registry for this project: ")
                     && stopped.stderr.contains(
-                        "run `intlify identity init --config web.json` and `intlify identity update --config web.json`"
+                        "    intlify identity init --config web.json\n"
+                    )
+                    && stopped.stderr.contains(
+                        "    intlify identity update --config web.json\n"
+                    )
+                    && stopped.stderr.ends_with(
+                        "If `projectId` and `selectionScope` changed since the registry was made, put the old value back.\n"
                     ),
                 "{line}: {}",
                 stopped.stderr
@@ -2536,10 +2736,15 @@ mod tests {
             let stopped = output(line);
             assert_eq!(stopped.exit_code, 1, "{line}");
             assert!(
-                stopped.stderr.contains("the kept inventory is not admitted")
-                    && stopped.stderr.contains(
-                        "run `intlify identity init --config web.json` and `intlify identity update --config web.json`"
-                    ),
+                stopped
+                    .stderr
+                    .starts_with("Error: Failed to admit what the sources declare: ")
+                    && stopped
+                        .stderr
+                        .contains("    intlify identity init --config web.json\n")
+                    && stopped
+                        .stderr
+                        .contains("    intlify identity update --config web.json\n"),
                 "{line}: {}",
                 stopped.stderr
             );
@@ -2561,9 +2766,7 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
-            .find(
-                "\nwarning: the sources have 1 diagnostic(s) that stop nothing:\n  src/app.ts:4:23",
-            )
+            .find("\nWarning: The sources have 1 diagnostic that stops nothing\n  src/app.ts:4:23")
             .expect("the warning follows the blocking diagnostics");
         assert!(
             text.stderr[..warning].contains("sink-value-dynamic"),
@@ -2633,7 +2836,7 @@ mod tests {
         assert!(
             output
                 .stderr
-                .starts_with("error: Can't use --config without a value.\n"),
+                .starts_with("Error: Can't use --config without a value.\n"),
             "{}",
             output.stderr
         );
@@ -2660,10 +2863,10 @@ mod tests {
         assert!(!dir.path().join(DEFAULT_CONFIG).exists());
         // What it suggests runs in the same directory.
         assert!(
-            init.stdout
-                .contains("run `intlify identity update --cwd apps/web`"),
+            init.stderr
+                .contains("\n    intlify identity update --cwd apps/web\n"),
             "{}",
-            init.stdout
+            init.stderr
         );
         let update = run(&args("identity update --cwd apps/web"), dir.path()).unwrap();
         assert_eq!(update.exit_code, 0, "{}", update.stderr);
@@ -2671,10 +2874,10 @@ mod tests {
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
         assert!(app.join(WORK_SET).is_file());
         assert!(
-            sync.stdout
-                .ends_with("run `intlify import --cwd apps/web`.\n"),
+            sync.stderr
+                .ends_with("\n    intlify import --cwd apps/web\n"),
             "{}",
-            sync.stdout
+            sync.stderr
         );
         // A usage error after the directory is chosen is one too, and names
         // no directory.
@@ -2696,7 +2899,7 @@ mod tests {
             assert_eq!(output.exit_code, 2, "{target}");
             assert_eq!(
                 output.stderr,
-                format!("error: Can't use --cwd {target}: it is not a directory.\n\nFor help, run:\n    intlify sync --help\n")
+                format!("Error: Can't use --cwd {target}: it is not a directory.\n\nTo see what the command takes, run:\n    intlify sync --help\n")
             );
         }
     }
@@ -2758,6 +2961,389 @@ mod tests {
         assert_eq!(warning["place"]["path"], "src/app.ts");
     }
 
+    /// A project in a new directory whose one unit writes `count` texts.
+    fn project_of(count: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        let mut unit = "export function render(): void {\n".to_owned();
+        for n in 0..count {
+            let _ = write!(
+                unit,
+                "  const e{n} = document.querySelector('#e{n}')!\n  e{n}.textContent = 'Text {n}'\n"
+            );
+        }
+        unit.push_str("}\n");
+        std::fs::write(dir.path().join("src/app.ts"), unit).unwrap();
+        dir
+    }
+
+    fn listed_at(place: &str, id: &str) -> sync::Listed {
+        sync::Listed {
+            message: intlify_sync::SourceMessage {
+                intent_id: id.to_owned(),
+                revision: "r1".to_owned(),
+                mf2_source: "Hi".to_owned(),
+                parameters: Vec::new(),
+                kinds: Vec::new(),
+                description: None,
+                usage: None,
+                place: place.to_owned(),
+                text: "'Hi'".to_owned(),
+                assembled: false,
+            },
+            locales: vec![
+                ("en".to_owned(), sync::LocaleState::Source),
+                ("ja".to_owned(), sync::LocaleState::Missing),
+            ],
+        }
+    }
+
+    #[test]
+    fn the_status_lists_each_message_in_the_order_of_its_place() {
+        let messages = [
+            listed_at("src/b.ts:1:1", "0a"),
+            listed_at("src/app.ts:10:3", "1b"),
+            listed_at("src/app.ts:9:30", "2c"),
+            listed_at("src/app.ts:9:4", "3d"),
+        ];
+        let output =
+            in_context(|context| listed_text(&messages, &[], context, Terminal { stdout: false }));
+        let places: Vec<&str> = output
+            .stdout
+            .lines()
+            .skip(1)
+            .map(|line| line.split('\t').next().unwrap())
+            .collect();
+        assert_eq!(
+            places,
+            [
+                "src/app.ts:9:4",
+                "src/app.ts:9:30",
+                "src/app.ts:10:3",
+                "src/b.ts:1:1"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_last_line_of_the_status_counts_the_warnings_above_it() {
+        let warning = |column| Warning {
+            place: Place {
+                path: "src/app.ts".to_owned(),
+                line: 3,
+                column,
+                text: "name".to_owned(),
+            },
+            reason: "attribute-value-dynamic".to_owned(),
+            explained: None,
+        };
+        let messages = [listed_at("src/app.ts:2:5", "0a")];
+        let status = |warnings: &[Warning]| {
+            in_context(|context| {
+                listed_text(&messages, warnings, context, Terminal { stdout: false }).stderr
+            })
+        };
+        let one = status(&[warning(5)]);
+        assert!(one.starts_with("Warning: "), "{one}");
+        assert!(
+            one.contains(
+                "\n\n1 message lacks a current translation; 1 warning above needs a look\n"
+            ),
+            "{one}"
+        );
+        let two = status(&[warning(5), warning(9)]);
+        assert!(
+            two.contains(
+                "\n\n1 message lacks a current translation; 2 warnings above need a look\n"
+            ),
+            "{two}"
+        );
+        // Every translation is current: the last line says so, with the
+        // warnings above it.
+        let mut done = listed_at("src/app.ts:2:5", "0a");
+        done.locales[1].1 = sync::LocaleState::Translated;
+        let stderr = in_context(|context| {
+            listed_text(&[done], &[warning(5)], context, Terminal { stdout: false }).stderr
+        });
+        assert!(
+            stderr.ends_with("\n\nEvery message has a current translation in each requested locale; 1 warning above needs a look\n"),
+            "{stderr}"
+        );
+        // No messages: nothing on a terminal, the header alone when piped.
+        let none = in_context(|context| listed_text(&[], &[], context, Terminal { stdout: true }));
+        assert_eq!(
+            (none.stdout.as_str(), none.stderr.as_str()),
+            ("", "No messages in the sources\n")
+        );
+        let none = in_context(|context| listed_text(&[], &[], context, Terminal { stdout: false }));
+        assert_eq!(
+            (none.stdout.as_str(), none.stderr.as_str()),
+            ("Place\tText\tID\n", "No messages in the sources\n")
+        );
+    }
+
+    #[test]
+    fn an_import_counts_what_it_took_and_lists_what_asks_more_of_a_call() {
+        let subject = |n: usize| intlify_sync::Subject {
+            requirement: intlify_planning::Requirement {
+                intent_id: format!("{n:032x}"),
+                revision: "r1".to_owned(),
+                locale: "ja".to_owned(),
+            },
+            place: format!("src/app.ts:{n}:9"),
+            text: "'Save'".to_owned(),
+        };
+        let imported = |count: usize, warned: usize| sync::Imported {
+            count,
+            warnings: (1..=warned)
+                .map(|n| {
+                    (
+                        subject(n),
+                        intlify_store::CandidateWarning::NumberFunction("count".to_owned()),
+                    )
+                })
+                .collect(),
+        };
+        let context = Context {
+            words: "import",
+            root: Path::new("."),
+            config: Path::new(DEFAULT_CONFIG),
+            options: &[],
+            located: &[],
+            own: &[],
+        };
+        assert_eq!(
+            imported_text(&imported(1, 0), &context),
+            "Imported 1 translation into .intlify/store\n"
+        );
+        let one = imported_text(&imported(2, 1), &context);
+        assert!(
+            one.starts_with(
+                "Imported 2 translations into .intlify/store\n\nWarning: 1 translation asks something of a call that its source does not\n  src/app.ts:1:9"
+            ),
+            "{one}"
+        );
+        let six = imported_text(&imported(6, 6), &context);
+        assert!(
+            six.contains(
+                "\nWarning: 6 translations ask something of a call that its source does not\n"
+            ),
+            "{six}"
+        );
+        assert!(
+            six.ends_with("  and 1 more; to see them all, run:\n    intlify import --json\n"),
+            "{six}"
+        );
+    }
+
+    #[test]
+    fn a_sync_says_what_it_wrote_kept_and_dropped() {
+        let synced = |items, kept, dropped| sync::Synced {
+            items,
+            kept,
+            dropped,
+            removed: false,
+        };
+        assert_eq!(
+            synced_text(&synced(0, 0, 0), &[]),
+            "Every requested locale is translated; there is no work set to fill\n"
+        );
+        // A work set that was there, with nothing left in it, is removed.
+        assert_eq!(
+            synced_text(
+                &sync::Synced {
+                    removed: true,
+                    ..synced(0, 0, 1)
+                },
+                &[]
+            ),
+            "Every requested locale is translated, so .intlify/work-set.json was removed\nDropped 1 filled candidate whose message changed or needs no translation now\n"
+        );
+        assert_eq!(
+            synced_text(&synced(1, 1, 2), &["--cwd".to_owned(), "app".to_owned()]),
+            concat!(
+                "Wrote 1 item to translate to .intlify/work-set.json\n",
+                "Kept 1 filled candidate from the work set that was there\n",
+                "Dropped 2 filled candidates whose message changed or needs no translation now\n",
+                "\nNext steps:\n",
+                "  Fill each candidate in MF2, then import the work set:\n",
+                "    intlify import --cwd app\n",
+            )
+        );
+        assert_eq!(
+            synced_text(&synced(3, 2, 1), &[]).lines().nth(1),
+            Some("Kept 2 filled candidates from the work set that was there")
+        );
+    }
+
+    #[test]
+    fn an_update_lists_what_changed_below_its_counts() {
+        let at = |line| Place {
+            path: "src/app.ts".to_owned(),
+            line,
+            column: 9,
+            text: "'Save'".to_owned(),
+        };
+        let mut changes = identity::Changes {
+            kept: 3,
+            continued: Vec::new(),
+            allocated: Vec::new(),
+            restored: Vec::new(),
+            retired: Vec::new(),
+        };
+        let counts = "Updated the identity registry in .intlify/registry\n  kept       3\n  continued  0\n  allocated  0\n  restored   0\n  retired    0\n";
+        assert_eq!(reported(&UpdateReport::Updated(changes.clone())), counts);
+        changes.restored.push(("0a1b".to_owned(), at(2)));
+        changes.retired.push("2c3d".to_owned());
+        assert_eq!(
+            reported(&UpdateReport::Updated(changes)),
+            counts
+                .replace("restored   0", "restored   1")
+                .replace("retired    0", "retired    1")
+                + "\n  restored   0a1b  src/app.ts:2:9  'Save'\n  retired    2c3d\n"
+        );
+    }
+
+    #[test]
+    fn identity_init_names_the_registry_it_made_when_piped() {
+        let dir = project_of(0);
+        let init = run(&args("init --project mail --no-agents"), dir.path()).unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        std::fs::remove_dir_all(dir.path().join(STATE_DIR)).unwrap();
+        let output = run(&args("identity init"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert_eq!(output.stdout, ".intlify/registry\n");
+        assert!(
+            output
+                .stderr
+                .starts_with("Created an empty identity registry in .intlify/registry\n"),
+            "{}",
+            output.stderr
+        );
+    }
+
+    #[test]
+    fn a_long_list_shows_five_items_and_the_command_that_shows_them_all() {
+        let dir = project_of(7);
+        let init = run(
+            &args("init --project mail --target-locale ja --no-agents"),
+            dir.path(),
+        )
+        .unwrap();
+        assert_eq!(init.exit_code, 0, "{}", init.stderr);
+        let update = run(&args("identity update"), dir.path()).unwrap();
+        assert_eq!(update.exit_code, 0, "{}", update.stderr);
+        let rows = update
+            .stderr
+            .lines()
+            .filter(|line| line.starts_with("  allocated  ") && line.contains("'Text"))
+            .count();
+        assert_eq!(rows, 5, "{}", update.stderr);
+        assert!(
+            update
+                .stderr
+                .ends_with("  and 2 more; to see them all, run:\n    intlify status\n"),
+            "{}",
+            update.stderr
+        );
+        let sync = run(&args("sync"), dir.path()).unwrap();
+        assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
+        let import = run(&args("import"), dir.path()).unwrap();
+        assert_eq!(import.exit_code, 1);
+        assert!(
+            import.stderr.starts_with(
+                "Error: Couldn't import the work set. 7 items are not ready, so nothing was imported.\n"
+            ),
+            "{}",
+            import.stderr
+        );
+        assert_eq!(
+            import.stderr.matches(": the candidate is empty\n").count(),
+            5
+        );
+        assert!(
+            import
+                .stderr
+                .contains("  and 2 more; to see them all, run:\n    intlify import --json\n"),
+            "{}",
+            import.stderr
+        );
+    }
+
+    #[test]
+    fn on_a_terminal_the_status_aligns_its_table_and_nothing_names_what_was_written() {
+        let dir = project_of(2);
+        let terminal = Terminal { stdout: true };
+        let init = run_on(
+            &args("init --project mail --target-locale ja --no-agents"),
+            dir.path(),
+            terminal,
+        )
+        .unwrap();
+        assert_eq!((init.exit_code, init.stdout.as_str()), (0, ""));
+        for line in ["identity update", "sync"] {
+            let output = run_on(&args(line), dir.path(), terminal).unwrap();
+            assert_eq!(
+                (output.exit_code, output.stdout.as_str()),
+                (0, ""),
+                "{line}"
+            );
+        }
+        let status = run_on(&args("status"), dir.path(), terminal).unwrap();
+        // What follows the table on the screen starts after a blank line.
+        assert!(
+            status
+                .stderr
+                .starts_with("\n2 messages lack a current translation\n"),
+            "{}",
+            status.stderr
+        );
+        let lines: Vec<&str> = status.stdout.lines().collect();
+        assert!(
+            lines[0].starts_with("Place            Text      ID  "),
+            "{}",
+            status.stdout
+        );
+        assert!(
+            lines[1].starts_with("src/app.ts:3:20  'Text 0'  "),
+            "{}",
+            status.stdout
+        );
+        assert!(!status.stdout.contains('\t'));
+        // Nothing to translate: the sync writes no work set, and names none.
+        let dir = project_of(0);
+        for line in ["init --project mail --no-agents", "identity update"] {
+            assert_eq!(run(&args(line), dir.path()).unwrap().exit_code, 0, "{line}");
+        }
+        let sync = run(&args("sync"), dir.path()).unwrap();
+        assert_eq!(
+            (sync.stdout.as_str(), sync.stderr.as_str()),
+            (
+                "",
+                "Every requested locale is translated; there is no work set to fill\n"
+            )
+        );
+    }
+
+    #[test]
+    fn an_error_shows_two_commands_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(DEFAULT_CONFIG),
+            r#"{ "schemaVersion": "0", "profiles": { "a": {}, "b": {}, "c": {} } }"#,
+        )
+        .unwrap();
+        let output = run(&args("sync"), dir.path()).unwrap();
+        assert_eq!(output.exit_code, 2);
+        assert_eq!(
+            output.stderr,
+            "Error: Can't tell which profile of intlify.config.json to read. It declares 3 profiles: a, b, c.\n\nTo use the profile a, run:\n    intlify sync --profile a\nTo use the profile b, run:\n    intlify sync --profile b\n"
+        );
+        // The error document names them all.
+        let error = error_of(&run(&args("sync --json"), dir.path()).unwrap());
+        assert_eq!(error["next"].as_array().map(Vec::len), Some(3));
+    }
+
     #[test]
     fn a_suggested_command_quotes_what_the_shell_would_split() {
         let dir = tempfile::tempdir().unwrap();
@@ -2773,17 +3359,19 @@ mod tests {
         .unwrap();
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         assert!(
-            init.stdout
-                .contains("run `intlify identity update --config 'web config.json'`"),
+            init.stderr
+                .contains("\n    intlify identity update --config 'web config.json'\n"),
             "{}",
-            init.stdout
+            init.stderr
         );
         assert!(
-            init.stdout
+            init.stderr
                 .contains("plugins: [intlify({ config: \"web config.json\", devUpdates: true })]"),
             "{}",
-            init.stdout
+            init.stderr
         );
+        // Piped, standard output names the file as it was named.
+        assert_eq!(init.stdout, "web config.json\n");
         std::fs::create_dir(dir.path().join("src")).unwrap();
         std::fs::write(
             dir.path().join("src/app.ts"),
@@ -2795,11 +3383,10 @@ mod tests {
         let sync = run(&line("sync"), dir.path()).unwrap();
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
         assert!(
-            sync.stdout.ends_with(
-                "Fill each candidate in MF2 and run `intlify import --config 'web config.json'`.\n"
-            ),
+            sync.stderr
+                .ends_with("\n    intlify import --config 'web config.json'\n"),
             "{}",
-            sync.stdout
+            sync.stderr
         );
     }
 
@@ -2814,10 +3401,10 @@ mod tests {
         assert_eq!(init.exit_code, 0, "{}", init.stderr);
         // The command it suggests runs as it is written.
         let suggested = init
-            .stdout
-            .split("run `intlify ")
-            .nth(1)
-            .and_then(|rest| rest.split('`').next())
+            .stderr
+            .split("\n    intlify ")
+            .find(|rest| rest.starts_with("identity update"))
+            .and_then(|rest| rest.lines().next())
             .unwrap();
         assert_eq!(suggested, "identity update --config=-web.json");
         std::fs::create_dir(dir.path().join("src")).unwrap();
@@ -2831,10 +3418,10 @@ mod tests {
         let sync = run(&args("sync --config=-web.json"), dir.path()).unwrap();
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
         assert!(
-            sync.stdout
-                .ends_with("run `intlify import --config=-web.json`.\n"),
+            sync.stderr
+                .ends_with("\n    intlify import --config=-web.json\n"),
             "{}",
-            sync.stdout
+            sync.stderr
         );
         // A profile's ID is any name the file declares.
         let dir = tempfile::tempdir().unwrap();
@@ -2859,10 +3446,10 @@ mod tests {
         let sync = run(&args("sync --profile=-web"), dir.path()).unwrap();
         assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
         assert!(
-            sync.stdout
-                .ends_with("run `intlify import --profile=-web`.\n"),
+            sync.stderr
+                .ends_with("\n    intlify import --profile=-web\n"),
             "{}",
-            sync.stdout
+            sync.stderr
         );
     }
 }

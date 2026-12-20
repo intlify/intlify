@@ -51,3 +51,4 @@ pub mod sync;
 mod table;
 #[cfg(test)]
 mod test_support;
+mod text;

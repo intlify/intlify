@@ -21,14 +21,19 @@ use serde_json::{json, Map, Value};
 use crate::args::Misuse;
 use crate::build::BuildFailure;
 use crate::config::ConfigFailure;
+use crate::describe;
 use crate::identity::{
     option_words, settlement, shell_line, Blocking, Choice, Explained, IdentityFailure, Settle,
     Unestablished, Warning,
 };
+use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
+use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
 use crate::scaffold::ScaffoldFailure;
 use crate::sync::SyncError;
+use crate::sync::STORE_DIR;
+use crate::text::{count, sentence};
 
 /// Where a command ran, for the documents it writes: the words that name
 /// it, the directory its paths are relative to, and the options each
@@ -39,6 +44,8 @@ pub(crate) struct Context<'a> {
     pub(crate) words: &'a str,
     /// The directory of the configuration file.
     pub(crate) root: &'a Path,
+    /// The configuration file.
+    pub(crate) config: &'a Path,
     /// `--cwd`, `--config` and `--profile` as they were given.
     pub(crate) options: &'a [String],
     /// `--cwd` and `--config` as they were given, without `--profile`.
@@ -104,8 +111,29 @@ impl Next {
     /// The command as an entry of `next`: as one line for a shell, as its
     /// words, and when to run it.
     pub(crate) fn json(&self) -> Value {
-        json!({ "command": shell_line(&self.argv), "argv": self.argv, "when": self.when })
+        json!({ "command": command_line(&self.argv), "argv": self.argv, "when": self.when })
     }
+}
+
+/// `argv` as one line for a shell, each word quoted when the shell would
+/// split it, but a placeholder such as `<PLACE>`, which is to be replaced.
+pub(crate) fn command_line(argv: &[String]) -> String {
+    argv.iter()
+        .map(|word| {
+            let placeholder = word.len() > 2
+                && word.starts_with('<')
+                && word.ends_with('>')
+                && word[1..word.len() - 1]
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c == '_');
+            if placeholder {
+                word.clone()
+            } else {
+                shell_line(std::slice::from_ref(word))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The entries of `next`.
@@ -128,19 +156,35 @@ pub(crate) struct Failure {
     pub(crate) issues: Vec<Value>,
     /// The warnings it gave before it stopped.
     pub(crate) warnings: Vec<Value>,
+    /// What the error says under its headline, for a reader: one item for
+    /// each problem, which may take several lines.
+    pub(crate) details: Vec<String>,
+    /// The warnings, for a reader.
+    pub(crate) warned: Vec<String>,
+    /// A sentence the error ends with, for a reader.
+    pub(crate) note: Option<String>,
 }
 
 impl Failure {
-    /// A failure of `reason`, headed by the first line of `text`.
-    pub(crate) fn new(reason: &'static Reason, text: &str) -> Self {
+    /// A failure of `reason`, headed by `message`.
+    pub(crate) fn new(reason: &'static Reason, message: &str) -> Self {
         Self {
             reason,
-            message: headline(text),
+            message: message.to_owned(),
             next: Vec::new(),
             data: Map::new(),
             issues: Vec::new(),
             warnings: Vec::new(),
+            details: Vec::new(),
+            warned: Vec::new(),
+            note: None,
         }
+    }
+
+    /// The failure that ends with `note`.
+    fn noting(mut self, note: &str) -> Self {
+        self.note = Some(note.to_owned());
+        self
     }
 
     /// The failure with `key` in its data.
@@ -181,13 +225,6 @@ impl Failure {
     pub(crate) fn line(&self) -> String {
         format!("{}\n", self.document())
     }
-}
-
-/// The first line of `text`, without the colon that leads to the lines
-/// after it.
-fn headline(text: &str) -> String {
-    let line = text.lines().next().unwrap_or_default();
-    line.strip_suffix(':').unwrap_or(line).to_owned()
 }
 
 /// A place: the file below the project root, the line and the column from
@@ -263,6 +300,26 @@ fn blocking(item: &Blocking) -> Value {
     )
 }
 
+/// What the file system refusing an operation means, in words.
+fn refusal(kind: io::ErrorKind) -> &'static str {
+    match kind {
+        io::ErrorKind::NotFound => "it is not there",
+        io::ErrorKind::PermissionDenied => "permission was denied",
+        _ => "the file system refused it",
+    }
+}
+
+/// `text` without the period that ends it, to go inside a sentence.
+fn clause(text: &str) -> &str {
+    text.strip_suffix('.').unwrap_or(text)
+}
+
+/// An item of a report, which indents its later lines by four spaces, as
+/// a detail of an error, which indents them by two.
+fn detail(item: &impl std::fmt::Display) -> String {
+    item.to_string().replace("\n    ", "\n  ")
+}
+
 /// A usage error: its reason and sentence, the option it is about and the
 /// name it suggests, and the help to read.
 pub(crate) fn usage_failure(misuse: &Misuse) -> Failure {
@@ -283,35 +340,60 @@ pub(crate) fn usage_failure(misuse: &Misuse) -> Failure {
 /// Why the configuration cannot be used. When a profile has to be named,
 /// a command for each declared profile reads it.
 pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> Failure {
-    let text = failure.to_string();
+    let file = context.path(context.config);
     let per_profile = |mut failure: Failure, ids: &[String]| {
         for id in ids {
             let mut options = context.located.to_vec();
             options.extend(option_words("--profile", id));
-            failure = failure.then(context.again(&options, &format!("To use the profile `{id}`")));
+            failure = failure.then(context.again(&options, &format!("To use the profile {id}")));
         }
         failure.with("profiles", ids)
     };
+    let unusable = |path: &Path, why: &str| {
+        Failure::new(
+            &reason::INVALID_CONFIG,
+            &format!(
+                "Can't use the configuration file {}. {why}",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+    };
     match failure {
-        ConfigFailure::Read(path, io::ErrorKind::NotFound) => {
-            Failure::new(&reason::CONFIG_MISSING, &text)
-                .with("path", context.path(path))
-                .then(Next::of(
-                    "init",
-                    context.located,
-                    "To create the configuration file and an empty identity registry",
-                ))
-        }
-        ConfigFailure::Read(path, _) => {
-            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
-        }
-        ConfigFailure::NotAFile(path)
-        | ConfigFailure::TooLarge(path)
-        | ConfigFailure::NotJson(path) => {
-            Failure::new(&reason::INVALID_CONFIG, &text).with("path", context.path(path))
-        }
+        ConfigFailure::Read(path, io::ErrorKind::NotFound) => Failure::new(
+            &reason::CONFIG_MISSING,
+            &format!(
+                "Couldn't find the configuration file {}.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .then(Next::of(
+            "init",
+            context.located,
+            "To create the configuration file and an empty identity registry",
+        )),
+        ConfigFailure::Read(path, kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't read the configuration file {}: {}.",
+                context.path(path),
+                refusal(*kind)
+            ),
+        )
+        .with("path", context.path(path)),
+        ConfigFailure::NotAFile(path) => unusable(path, "It is not a regular file."),
+        ConfigFailure::TooLarge(path) => unusable(path, "It is larger than 1 MiB."),
+        ConfigFailure::NotJson(path) => unusable(path, "It is not JSON."),
         ConfigFailure::Shape(problems) => {
-            let mut failure = Failure::new(&reason::INVALID_CONFIG, &text);
+            let mut failure = Failure::new(
+                &reason::INVALID_CONFIG,
+                &format!(
+                    "Can't use the configuration file {file}. It has {}.",
+                    count(problems.len(), "problem", "problems")
+                ),
+            )
+            .with("path", file.as_str());
             failure.issues = problems
                 .iter()
                 .map(|problem| {
@@ -322,15 +404,34 @@ pub(crate) fn config_failure(failure: &ConfigFailure, context: &Context<'_>) -> 
                     })
                 })
                 .collect();
+            failure.details = problems
+                .iter()
+                .map(|problem| sentence(&problem.message))
+                .collect();
             failure
         }
-        ConfigFailure::ProfileRequired(ids) => {
-            per_profile(Failure::new(&reason::PROFILE_REQUIRED, &text), ids)
-        }
-        ConfigFailure::UnknownProfile(id, ids) => {
-            per_profile(Failure::new(&reason::UNKNOWN_PROFILE, &text), ids)
-                .with("profile", id.as_str())
-        }
+        ConfigFailure::ProfileRequired(ids) => per_profile(
+            Failure::new(
+                &reason::PROFILE_REQUIRED,
+                &format!(
+                    "Can't tell which profile of {file} to read. It declares {}: {}.",
+                    count(ids.len(), "profile", "profiles"),
+                    ids.join(", ")
+                ),
+            ),
+            ids,
+        ),
+        ConfigFailure::UnknownProfile(id, ids) => per_profile(
+            Failure::new(
+                &reason::UNKNOWN_PROFILE,
+                &format!(
+                    "Can't find the profile {id} in {file}. It declares {}.",
+                    ids.join(", ")
+                ),
+            ),
+            ids,
+        )
+        .with("profile", id.as_str()),
     }
 }
 
@@ -342,7 +443,6 @@ pub(crate) fn identity_failure(
     context: &Context<'_>,
     choices: &[Choice],
 ) -> Failure {
-    let text = failure.report_with(context.options, choices);
     let remade = |failure: Failure, members: &str| {
         let when = format!(
             "Only when {members} did not change, after removing the registry: every message gets a new ID, which no translation applies to"
@@ -350,42 +450,93 @@ pub(crate) fn identity_failure(
         failure
             .then(Next::of("identity init", context.options, &when))
             .then(Next::of("identity update", context.options, &when))
+            .noting(&format!(
+                "If {members} changed since the registry was made, put the old value back."
+            ))
     };
     match failure {
-        IdentityFailure::Uninitialized(dir) => Failure::new(&reason::REGISTRY_MISSING, &text)
-            .with("path", context.path(dir))
-            .then(Next::of(
-                "identity init",
-                context.options,
-                "To create an empty identity registry",
-            )),
-        IdentityFailure::AlreadyInitialized(dir) => Failure::new(&reason::REGISTRY_EXISTS, &text)
-            .with("path", context.path(dir))
-            .then(Next::of(
-                "identity update",
-                context.options,
-                "To update the registry that is there",
-            )),
-        IdentityFailure::Occupied(dir) => {
-            Failure::new(&reason::REGISTRY_OCCUPIED, &text).with("path", context.path(dir))
-        }
-        IdentityFailure::State(_) => Failure::new(&reason::REGISTRY_UNREADABLE, &text),
-        IdentityFailure::Registry(_) => Failure::new(&reason::REGISTRY_NOT_ADMITTED, &text),
-        IdentityFailure::Update(_) => Failure::new(&reason::UPDATE_NOT_ADMITTED, &text),
+        IdentityFailure::Uninitialized(dir) => Failure::new(
+            &reason::REGISTRY_MISSING,
+            &format!("Couldn't find the identity registry in {}.", context.path(dir)),
+        )
+        .with("path", context.path(dir))
+        .then(Next::of(
+            "identity init",
+            context.options,
+            "To create an empty identity registry",
+        )),
+        IdentityFailure::AlreadyInitialized(dir) => Failure::new(
+            &reason::REGISTRY_EXISTS,
+            &format!(
+                "Can't create the identity registry in {}. It is already there.",
+                context.path(dir)
+            ),
+        )
+        .with("path", context.path(dir))
+        .then(Next::of(
+            "identity update",
+            context.options,
+            "To update the registry that is there",
+        )),
+        IdentityFailure::Occupied(dir) => Failure::new(
+            &reason::REGISTRY_OCCUPIED,
+            &format!(
+                "Can't create the identity registry in {}. Something that holds no registry is there.",
+                context.path(dir)
+            ),
+        )
+        .with("path", context.path(dir))
+        .noting("Another intlify init or intlify identity init may be making one in it; otherwise remove it and run the command again."),
+        IdentityFailure::State(state) => Failure::new(
+            &reason::REGISTRY_UNREADABLE,
+            &format!(
+                "Couldn't read the identity registry: {}.",
+                clause(&describe::state(state))
+            ),
+        ),
+        IdentityFailure::Registry(admission) => Failure::new(
+            &reason::REGISTRY_NOT_ADMITTED,
+            &format!(
+                "Failed to admit the identity registry: {}.",
+                clause(&describe::identity_admission(admission))
+            ),
+        ),
+        IdentityFailure::Update(admission) => Failure::new(
+            &reason::UPDATE_NOT_ADMITTED,
+            &format!(
+                "Failed to admit the update of the identity registry: {}.",
+                clause(&describe::identity_admission(admission))
+            ),
+        ),
         IdentityFailure::Inventory(admission) => {
-            let failure = Failure::new(&reason::INVENTORY_NOT_ADMITTED, &text);
-            if matches!(
-                admission,
-                intlify_authoring::AdmissionFailure::BasisMismatch
-            ) {
+            let failure = Failure::new(
+                &reason::INVENTORY_NOT_ADMITTED,
+                &format!(
+                    "Failed to admit what the sources declare: {}.",
+                    clause(&describe::admission(admission))
+                ),
+            );
+            if matches!(admission, intlify_authoring::AdmissionFailure::BasisMismatch) {
                 remade(failure, "`projectId` and `defaultSourceLocale`")
             } else {
                 failure
             }
         }
-        IdentityFailure::RetainedSources(_) => Failure::new(&reason::SOURCES_NOT_RETAINED, &text),
+        IdentityFailure::RetainedSources(retained) => Failure::new(
+            &reason::SOURCES_NOT_RETAINED,
+            &format!(
+                "Failed to match the kept sources to the identity registry: {}.",
+                clause(describe::retained(*retained))
+            ),
+        ),
         IdentityFailure::Restore(restore) => {
-            let failure = Failure::new(&reason::REGISTRY_DOES_NOT_FIT, &text);
+            let failure = Failure::new(
+                &reason::REGISTRY_DOES_NOT_FIT,
+                &format!(
+                    "Can't use the identity registry for this project: {}.",
+                    clause(describe::restore(restore))
+                ),
+            );
             if matches!(
                 restore,
                 intlify_local_host::host::RestoreFailure::OtherBinding
@@ -395,35 +546,58 @@ pub(crate) fn identity_failure(
                 failure
             }
         }
-        IdentityFailure::Capture(_) => Failure::new(&reason::SOURCES_NOT_CAPTURED, &text),
-        IdentityFailure::Analysis(_) => Failure::new(&reason::ANALYSIS_FAILED, &text),
+        IdentityFailure::Capture(capture) => Failure::new(
+            &reason::SOURCES_NOT_CAPTURED,
+            &format!("Couldn't read the sources: {}.", clause(&capture.to_string())),
+        ),
+        IdentityFailure::Analysis(analysis) => Failure::new(
+            &reason::ANALYSIS_FAILED,
+            &format!(
+                "Failed to analyze the sources: {}.",
+                clause(&analysis.to_string())
+            ),
+        ),
         IdentityFailure::Blocked(items, warnings) => {
-            let mut failure = Failure::new(&reason::BLOCKING_DIAGNOSTICS, &text)
-                .then(context.again(context.options, "After fixing each issue"));
+            let mut failure = Failure::new(
+                &reason::BLOCKING_DIAGNOSTICS,
+                &format!(
+                    "Couldn't read the sources. {} the command.",
+                    if items.len() == 1 {
+                        "1 diagnostic stops".to_owned()
+                    } else {
+                        format!("{} diagnostics stop", items.len())
+                    }
+                ),
+            )
+            .then(context.again(context.options, "After fixing each issue"));
             failure.issues = items.iter().map(blocking).collect();
             failure.warnings = warnings.iter().map(warning).collect();
+            failure.details = items.iter().map(detail).collect();
+            failure.warned = warnings.iter().map(detail).collect();
             failure
         }
-        IdentityFailure::Derive(..) => Failure::new(&reason::EDIT_NOT_DERIVED, &text),
-        IdentityFailure::Host(_) => Failure::new(&reason::HOST_REFUSED, &text),
-        IdentityFailure::Choice(_) => Failure::new(&reason::CHOICE_NOT_TAKEN, &text),
-        IdentityFailure::Unresolved(items) => unresolved(
-            Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &text),
-            items,
-            context.options,
-            choices,
+        IdentityFailure::Derive(..) | IdentityFailure::Host(_) => Failure::new(
+            if matches!(failure, IdentityFailure::Host(_)) {
+                &reason::HOST_REFUSED
+            } else {
+                &reason::EDIT_NOT_DERIVED
+            },
+            &format!(
+                "Failed to update the identity registry: {}.",
+                clause(&failure.to_string())
+            ),
         ),
+        IdentityFailure::Choice(_) => Failure::new(
+            &reason::CHOICE_NOT_TAKEN,
+            &format!("Can't take the choice: {}.", clause(&failure.to_string())),
+        ),
+        IdentityFailure::Unresolved(items) => unresolved(items, context.options, choices),
     }
 }
 
 /// What a stopped update did not establish, and the commands that settle
 /// it, each run when what it says applies.
-fn unresolved(
-    mut failure: Failure,
-    items: &[Unestablished],
-    options: &[String],
-    choices: &[Choice],
-) -> Failure {
+fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -> Failure {
     let declarations: Vec<Value> = items
         .iter()
         .filter_map(|item| match item {
@@ -449,14 +623,44 @@ fn unresolved(
             Unestablished::Declaration(..) => None,
         })
         .collect();
+    let message = match declarations.len() {
+        0 => format!(
+            "Couldn't update the identity registry. {} lost {} in a way the update cannot settle.",
+            count(ids.len(), "ID", "IDs"),
+            if ids.len() == 1 {
+                "its declaration"
+            } else {
+                "their declarations"
+            }
+        ),
+        1 => "Couldn't update the identity registry. 1 declaration needs an ID chosen.".to_owned(),
+        many => {
+            format!("Couldn't update the identity registry. {many} declarations need an ID chosen.")
+        }
+    };
+    let mut failure = Failure::new(&reason::IDENTITY_CHOICE_REQUIRED, &message);
+    failure.details = items.iter().map(detail).collect();
     let mut refused = Vec::new();
-    for step in settlement(items, options, choices).unwrap_or_default() {
+    let Some(steps) = settlement(items, options, choices) else {
+        return failure
+            .with("declarations", declarations)
+            .with("ids", ids)
+            .with("refused", refused)
+            .noting("Undo the edit, or remove the declaration and update.");
+    };
+    for step in steps {
         let next = match step {
             Settle::Refused(place) => {
+                failure.details.push(format!(
+                    "The choice for {place} was not taken, so the commands below leave it out"
+                ));
                 refused.push(place);
                 continue;
             }
             Settle::TooMany(count) => {
+                failure.details.push(format!(
+                    "Choosing for every declaration takes {count} choices, more than the {CONFIRMATIONS} one update confirms; make the edits in smaller steps, updating after each"
+                ));
                 failure = failure.with("tooManyChoices", count);
                 continue;
             }
@@ -478,7 +682,7 @@ fn unresolved(
                 command.extend(["--continue", "<PLACE>", "--from", "<ID>"].map(str::to_owned));
                 Next::words(
                     command,
-                    "To keep a candidate ID, which keeps its translations: give --continue <PLACE> --from <ID> for each declaration in data.declarations",
+                    "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
                 )
             }
             Settle::Allocate { command, .. } => Next::words(
@@ -492,6 +696,7 @@ fn unresolved(
         .with("declarations", declarations)
         .with("ids", ids)
         .with("refused", refused)
+        .noting("Otherwise, undo the edit.")
 }
 
 /// Why `intlify init` wrote nothing. `retry` is the command that runs it
@@ -502,7 +707,6 @@ pub(crate) fn scaffold_failure(
     context: &Context<'_>,
     retry: &[String],
 ) -> Failure {
-    let text = failure.to_string();
     let with_project = || {
         let mut argv = retry.to_vec();
         argv.extend(["--project", "<PROJECT>"].map(str::to_owned));
@@ -511,37 +715,86 @@ pub(crate) fn scaffold_failure(
     match failure {
         ScaffoldFailure::Config(config) => config_failure(config, context),
         ScaffoldFailure::Identity(identity) => identity_failure(identity, context, &[]),
-        ScaffoldFailure::ConfigExists(path) => {
-            Failure::new(&reason::CONFIG_EXISTS, &text).with("path", context.path(path))
-        }
-        ScaffoldFailure::RegistryExists(path) => Failure::new(&reason::REGISTRY_EXISTS, &text)
-            .with("path", context.path(path))
-            .then(Next::of(
-                "identity update",
-                context.located,
-                "To update the registry that is there",
-            )),
-        ScaffoldFailure::Project(value) => Failure::new(&reason::INVALID_PROJECT, &text)
-            .with("value", value.as_str())
-            .then(with_project()),
-        ScaffoldFailure::NoProject(dir) => Failure::new(&reason::MISSING_PROJECT, &text)
-            .with("path", context.path(dir))
-            .then(with_project()),
-        ScaffoldFailure::Locale(value) => {
-            Failure::new(&reason::INVALID_LOCALE, &text).with("value", value.as_str())
-        }
-        ScaffoldFailure::Markers(path) => {
-            Failure::new(&reason::AGENTS_MARKERS_BROKEN, &text).with("path", context.path(path))
-        }
-        ScaffoldFailure::NotAFile(path) => {
-            Failure::new(&reason::AGENTS_NOT_A_FILE, &text).with("path", context.path(path))
-        }
-        ScaffoldFailure::SameFile(path) => {
-            Failure::new(&reason::CONFIG_IS_AGENTS_FILE, &text).with("path", context.path(path))
-        }
-        ScaffoldFailure::Io(path, _) => {
-            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
-        }
+        ScaffoldFailure::ConfigExists(path) => Failure::new(
+            &reason::CONFIG_EXISTS,
+            &format!(
+                "Can't create the configuration file {}. It is already there.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .noting(&format!(
+            "Edit it, or remove it and the {STATE_DIR} directory beside it to start over."
+        )),
+        ScaffoldFailure::RegistryExists(path) => Failure::new(
+            &reason::REGISTRY_EXISTS,
+            &format!(
+                "Can't create the identity registry in {}. It is already there.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .then(Next::of(
+            "identity update",
+            context.located,
+            "To update the registry that is there",
+        )),
+        ScaffoldFailure::Project(value) => Failure::new(
+            &reason::INVALID_PROJECT,
+            &format!(
+                "Can't use {value} as the project's ID. Write lowercase letters, digits, ., _ and -, starting and ending with a letter or a digit."
+            ),
+        )
+        .with("value", value.as_str())
+        .then(with_project()),
+        ScaffoldFailure::NoProject(dir) => Failure::new(
+            &reason::MISSING_PROJECT,
+            &format!(
+                "Can't make the project's ID from the package.json name or the name of {}.",
+                dir.display()
+            ),
+        )
+        .with("path", context.path(dir))
+        .then(with_project()),
+        ScaffoldFailure::Locale(value) => Failure::new(
+            &reason::INVALID_LOCALE,
+            &format!(
+                "Can't use {value} as a locale. Write subtags of ASCII letters and digits joined by -, such as en or pt-BR."
+            ),
+        )
+        .with("value", value.as_str()),
+        ScaffoldFailure::Markers(path) => Failure::new(
+            &reason::AGENTS_MARKERS_BROKEN,
+            &format!(
+                "Can't add the Intlify section to {}. It holds a marker without its pair, or more than one section.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .noting("Fix the markers, or pass --no-agents."),
+        ScaffoldFailure::NotAFile(path) => Failure::new(
+            &reason::AGENTS_NOT_A_FILE,
+            &format!(
+                "Can't add the Intlify section to {}. It is not a regular file.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .noting("Pass --no-agents, and point coding agents at node_modules/intlify/AGENTS.md yourself."),
+        ScaffoldFailure::SameFile(path) => Failure::new(
+            &reason::CONFIG_IS_AGENTS_FILE,
+            &format!(
+                "Can't write the configuration to {}, which coding agents read their instructions from.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path))
+        .noting("Name another file with --config, or pass --no-agents."),
+        ScaffoldFailure::Io(path, kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!("Couldn't write {}: {}.", context.path(path), refusal(*kind)),
+        )
+        .with("path", context.path(path)),
     }
 }
 
@@ -549,47 +802,113 @@ pub(crate) fn scaffold_failure(
 /// failure of the registry is reported as the identity operations report
 /// it, and a refused import lists each item and why.
 pub(crate) fn sync_failure(failure: &SyncError, context: &Context<'_>) -> Failure {
-    let text = failure.to_string();
     match failure {
         SyncError::Build(BuildFailure::Identity(identity)) => {
             identity_failure(identity, context, &[])
         }
-        SyncError::Build(BuildFailure::Unresolved(_)) => {
-            Failure::new(&reason::IDENTITY_UPDATE_REQUIRED, &text).then(Next::of(
+        SyncError::Build(BuildFailure::Unresolved(items)) => {
+            let mut failure = Failure::new(
+                &reason::IDENTITY_UPDATE_REQUIRED,
+                &format!(
+                    "Can't run intlify {} before each message in the sources has an ID.",
+                    context.words
+                ),
+            )
+            .then(Next::of(
                 "identity update",
                 context.options,
                 "To give each new message an ID",
+            ));
+            failure.details = items
+                .iter()
+                .map(|item| format!("{}\n  {}", item.place, item.reason))
+                .collect();
+            failure
+        }
+        SyncError::Build(build) => Failure::new(
+            &reason::BUILD_FAILED,
+            &format!("Failed to build the project: {}.", clause(&build.to_string())),
+        ),
+        SyncError::Store(store) => Failure::new(
+            &reason::STORE_UNUSABLE,
+            &format!(
+                "Couldn't use the Store in {STORE_DIR}: {}.",
+                clause(&store.to_string())
+            ),
+        ),
+        SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
+            Failure::new(
+                &reason::WORK_SET_MISSING,
+                &format!("Couldn't find the work set {}.", context.path(path)),
+            )
+            .with("path", context.path(path))
+            .then(Next::of(
+                "sync",
+                context.options,
+                "To write the work set to fill",
             ))
         }
-        SyncError::Build(_) => Failure::new(&reason::BUILD_FAILED, &text),
-        SyncError::Store(_) => Failure::new(&reason::STORE_UNUSABLE, &text),
-        SyncError::Sync(intlify_sync::SyncFailure::Io(path, io::ErrorKind::NotFound)) => {
-            Failure::new(&reason::WORK_SET_MISSING, &text)
-                .with("path", context.path(path))
-                .then(Next::of(
-                    "sync",
-                    context.options,
-                    "To write the work set to fill",
-                ))
-        }
-        SyncError::Sync(intlify_sync::SyncFailure::Io(path, _)) => {
-            Failure::new(&reason::IO_FAILED, &text).with("path", context.path(path))
-        }
-        SyncError::Sync(intlify_sync::SyncFailure::Unreadable(path, _)) => {
-            Failure::new(&reason::WORK_SET_UNREADABLE, &text).with("path", context.path(path))
-        }
-        SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => {
-            Failure::new(&reason::WORK_SET_TOO_LARGE, &text).with("path", context.path(path))
-        }
+        SyncError::Sync(intlify_sync::SyncFailure::Io(path, kind)) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't read or write {}: {}.",
+                context.path(path),
+                refusal(*kind)
+            ),
+        )
+        .with("path", context.path(path)),
+        SyncError::Sync(intlify_sync::SyncFailure::Unreadable(path, why)) => Failure::new(
+            &reason::WORK_SET_UNREADABLE,
+            &format!(
+                "Couldn't read the work set {}: {}.",
+                context.path(path),
+                clause(why)
+            ),
+        )
+        .with("path", context.path(path))
+        .noting("Fix it to read as the work set the sync wrote; nothing in it is replaced while it cannot be read."),
+        SyncError::Sync(intlify_sync::SyncFailure::TooLarge(path)) => Failure::new(
+            &reason::WORK_SET_TOO_LARGE,
+            &format!(
+                "Can't write the work set {}. It would be larger than the 16 MiB a work set may hold.",
+                context.path(path)
+            ),
+        )
+        .with("path", context.path(path)),
         SyncError::Sync(intlify_sync::SyncFailure::Rejected(rejections)) => {
-            let mut failure = Failure::new(&reason::CANDIDATES_REJECTED, &text).then(Next::of(
+            let mut failure = Failure::new(
+                &reason::CANDIDATES_REJECTED,
+                &format!(
+                    "Couldn't import the work set. {} not ready, so nothing was imported.",
+                    if rejections.len() == 1 {
+                        "1 item is".to_owned()
+                    } else {
+                        format!("{} items are", rejections.len())
+                    }
+                ),
+            )
+            .then(Next::of(
                 "import",
                 context.options,
                 "After fixing each issue in .intlify/work-set.json",
             ));
             failure.issues = rejections.iter().map(rejected).collect();
+            failure.details = rejections.iter().map(rejection_text).collect();
             failure
         }
+    }
+}
+
+/// One refused item or entry, for a reader: where its message is, and why.
+fn rejection_text(rejection: &intlify_sync::Rejection) -> String {
+    match rejection {
+        intlify_sync::Rejection::Missing(subject) => {
+            format!("{subject}: no filled entry answers it")
+        }
+        intlify_sync::Rejection::Unsolicited(subject) => {
+            format!("{subject}: the entry answers nothing that needs a translation now")
+        }
+        intlify_sync::Rejection::Invalid(subject, failure) => format!("{subject}: {failure}"),
     }
 }
 
@@ -685,6 +1004,7 @@ mod tests {
         test(&Context {
             words,
             root: &root,
+            config: &root.join("web.json"),
             options: &options,
             located: &located,
             own: &[],
@@ -695,13 +1015,13 @@ mod tests {
         failure
             .next
             .iter()
-            .map(|next| shell_line(&next.argv))
+            .map(|next| command_line(&next.argv))
             .collect()
     }
 
     #[test]
     fn a_failure_is_one_line_with_its_status_and_reason() {
-        let failure = Failure::new(&reason::CONFIG_MISSING, "cannot read a.json: missing\nmore")
+        let failure = Failure::new(&reason::CONFIG_MISSING, "Couldn't find a.json.")
             .with("path", "a.json")
             .then(Next::of("init", &[], "To create it"));
         let line = failure.line();
@@ -714,7 +1034,7 @@ mod tests {
             json!({
                 "status": "action_required",
                 "reason": "config_missing",
-                "message": "cannot read a.json: missing",
+                "message": "Couldn't find a.json.",
                 "next": [{ "command": "intlify init", "argv": ["intlify", "init"], "when": "To create it" }],
                 "data": { "path": "a.json" },
                 "issues": [],
@@ -735,14 +1055,6 @@ mod tests {
     }
 
     #[test]
-    fn the_message_is_the_headline_without_its_colon() {
-        assert_eq!(headline("2 problems:\n  a\n  b"), "2 problems");
-        assert_eq!(headline("one line"), "one line");
-        assert_eq!(headline("a: b"), "a: b");
-        assert_eq!(headline(""), "");
-    }
-
-    #[test]
     fn a_next_command_is_a_line_and_its_words() {
         let next = Next::of(
             "sync",
@@ -758,6 +1070,22 @@ mod tests {
             })
         );
         assert_eq!(next_json(&[next.clone(), next]).len(), 2);
+        // A placeholder stays as it is, to be replaced; other words in angle
+        // brackets are quoted.
+        assert_eq!(
+            command_line(
+                &[
+                    "intlify",
+                    "init",
+                    "--target-locale",
+                    "<TARGET_LOCALE>",
+                    "<a>",
+                    "<>"
+                ]
+                .map(str::to_owned)
+            ),
+            "intlify init --target-locale <TARGET_LOCALE> '<a>' '<>'"
+        );
     }
 
     #[test]
@@ -908,7 +1236,22 @@ mod tests {
                 context,
             );
             assert_eq!(shape.reason.name, "invalid_config");
-            assert_eq!(shape.message, "the configuration has 2 problems");
+            assert_eq!(
+                shape.message,
+                "Can't use the configuration file web.json. It has 2 problems."
+            );
+            assert_eq!(shape.details, ["A", "B"]);
+            let one = config_failure(
+                &ConfigFailure::Shape(vec![Problem {
+                    field: String::new(),
+                    message: "b".to_owned(),
+                }]),
+                context,
+            );
+            assert_eq!(
+                one.message,
+                "Can't use the configuration file web.json. It has 1 problem."
+            );
             assert_eq!(
                 shape.issues,
                 [
@@ -927,7 +1270,7 @@ mod tests {
                     "intlify identity update --cwd app --config web.json --profile=-web",
                 ]
             );
-            assert_eq!(required.next[0].when, "To use the profile `app`");
+            assert_eq!(required.next[0].when, "To use the profile app");
             let unknown =
                 config_failure(&ConfigFailure::UnknownProfile("x".to_owned(), ids), context);
             assert_eq!(
@@ -981,6 +1324,12 @@ mod tests {
                 let failure = identity_failure(&failure, context, &[]);
                 assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
             }
+            assert_eq!(
+                identity_failure(&IdentityFailure::Occupied(dir.clone()), context, &[])
+                    .note
+                    .as_deref(),
+                Some("Another intlify init or intlify identity init may be making one in it; otherwise remove it and run the command again.")
+            );
             let mismatch = identity_failure(
                 &IdentityFailure::Inventory(intlify_authoring::AdmissionFailure::BasisMismatch),
                 context,
@@ -1093,6 +1442,7 @@ mod tests {
             &Context {
                 words: "identity confirm",
                 root: &root,
+                config: &root.join("web.json"),
                 options: &options,
                 located: &[],
                 own: &own,
@@ -1114,6 +1464,7 @@ mod tests {
             &Context {
                 words: "identity confirm",
                 root: &root,
+                config: &root.join("web.json"),
                 options: &[],
                 located: &located,
                 own: &own,
@@ -1134,6 +1485,7 @@ mod tests {
         let context = Context {
             words: "sync",
             root: &root,
+            config: &root.join("web.json"),
             options: &[],
             located: &[],
             own: &[],
@@ -1175,6 +1527,7 @@ mod tests {
             &Context {
                 words: "identity update",
                 root: &root(),
+                config: &root().join("web.json"),
                 options: &[],
                 located: &[],
                 own: &[],
@@ -1183,6 +1536,18 @@ mod tests {
         );
         assert_eq!(failure.reason.name, "identity_choice_required");
         assert_eq!(failure.exit_code(), 2);
+        assert_eq!(
+            failure.message,
+            "Couldn't update the identity registry. 1 declaration needs an ID chosen."
+        );
+        assert_eq!(failure.note.as_deref(), Some("Otherwise, undo the edit."));
+        // Each item's later lines are indented as a detail's are.
+        assert!(
+            failure.details[0].starts_with("src/app.ts:3:25  'Team inbox'\n  moved\n  "),
+            "{:?}",
+            failure.details
+        );
+        assert!(!failure.details.iter().any(|item| item.contains("\n    ")));
         assert_eq!(
             failure.data["declarations"][0]["candidates"][0],
             json!({ "id": "0a1b", "text": "'Team inbox'", "removedFrom": "src/app.ts:1:1" })
@@ -1220,6 +1585,7 @@ mod tests {
                 &Context {
                     words: "identity update",
                     root: &root(),
+                    config: &root().join("web.json"),
                     options: &options,
                     located: &[],
                     own: &[],
@@ -1242,9 +1608,7 @@ mod tests {
                 "<ID>"
             ]
         );
-        assert!(chosen.next[0]
-            .when
-            .ends_with("for each declaration in data.declarations"));
+        assert!(chosen.next[0].when.ends_with("for each declaration"));
         // A refused choice is named, and the update runs without it.
         let refused = choose(&[Choice {
             place: "src/app.ts:3:25".to_owned(),
@@ -1275,6 +1639,7 @@ mod tests {
             &Context {
                 words: "identity update",
                 root: &root(),
+                config: &root().join("web.json"),
                 options: &[],
                 located: &[],
                 own: &[],
@@ -1284,6 +1649,58 @@ mod tests {
         assert_eq!(
             crowded.data["tooManyChoices"],
             json!(crate::limits::CONFIRMATIONS + 1)
+        );
+    }
+
+    #[test]
+    fn an_update_whose_ids_lost_their_declarations_says_to_undo_the_edit() {
+        let lost = |ids: &[&str]| {
+            identity_failure(
+                &IdentityFailure::Unresolved(
+                    ids.iter()
+                        .map(|id| Unestablished::Entry((*id).to_owned(), "why".to_owned()))
+                        .collect(),
+                ),
+                &Context {
+                    words: "identity update",
+                    root: &root(),
+                    config: &root().join("web.json"),
+                    options: &[],
+                    located: &[],
+                    own: &[],
+                },
+                &[],
+            )
+        };
+        let one = lost(&["0a1b"]);
+        assert_eq!(
+            one.message,
+            "Couldn't update the identity registry. 1 ID lost its declaration in a way the update cannot settle."
+        );
+        assert_eq!(
+            one.note.as_deref(),
+            Some("Undo the edit, or remove the declaration and update.")
+        );
+        assert!(one.next.is_empty());
+        assert_eq!(
+            lost(&["0a1b", "2c3d"]).message,
+            "Couldn't update the identity registry. 2 IDs lost their declarations in a way the update cannot settle."
+        );
+    }
+
+    #[test]
+    fn the_words_of_a_failure_read_as_parts_of_a_sentence() {
+        assert_eq!(refusal(io::ErrorKind::NotFound), "it is not there");
+        assert_eq!(
+            refusal(io::ErrorKind::PermissionDenied),
+            "permission was denied"
+        );
+        assert_eq!(refusal(io::ErrorKind::Other), "the file system refused it");
+        assert_eq!(clause("it is stale."), "it is stale");
+        assert_eq!(clause("it is stale"), "it is stale");
+        assert_eq!(
+            detail(&"src/app.ts:3:7  'Hi'\n    moved\n    the update removed 0a1b"),
+            "src/app.ts:3:7  'Hi'\n  moved\n  the update removed 0a1b"
         );
     }
 
@@ -1312,6 +1729,12 @@ mod tests {
                 let failure = scaffold_failure(&failure, context, &retry);
                 assert_eq!((failure.reason.name, failure.next.len()), (name, 0));
             }
+            assert_eq!(
+                scaffold_failure(&ScaffoldFailure::Markers(path.clone()), context, &retry)
+                    .note
+                    .as_deref(),
+                Some("Fix the markers, or pass --no-agents.")
+            );
             let registry = scaffold_failure(
                 &ScaffoldFailure::RegistryExists(path.clone()),
                 context,
@@ -1333,7 +1756,7 @@ mod tests {
                 assert_eq!(failure.exit_code(), 2);
                 assert_eq!(
                     commands(&failure),
-                    ["intlify init --target-locale ja --project '<PROJECT>'"]
+                    ["intlify init --target-locale ja --project <PROJECT>"]
                 );
             }
             let config = scaffold_failure(
@@ -1451,6 +1874,22 @@ mod tests {
             )
         });
         assert_eq!(failure.reason.name, "candidates_rejected");
+        assert_eq!(
+            failure.message,
+            "Couldn't import the work set. 2 items are not ready, so nothing was imported."
+        );
+        let one = within("import", |context| {
+            sync_failure(
+                &SyncError::Sync(intlify_sync::SyncFailure::Rejected(vec![
+                    intlify_sync::Rejection::Missing(subject("src/app.ts:2:9")),
+                ])),
+                context,
+            )
+        });
+        assert_eq!(
+            one.message,
+            "Couldn't import the work set. 1 item is not ready, so nothing was imported."
+        );
         assert_eq!(
             failure.issues[0],
             json!({

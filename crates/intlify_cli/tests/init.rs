@@ -33,12 +33,15 @@ fn plain_project() -> tempfile::TempDir {
 fn a_project_is_ready_for_its_first_update_after_init() {
     let dir = plain_project();
     let init = intlify(dir.path(), &["init", "--target-locale", "ja"]);
-    assert_eq!((init.exit_code, init.stderr.as_str()), (0, ""));
+    assert_eq!(
+        (init.exit_code, init.stdout.as_str()),
+        (0, "intlify.config.json\n")
+    );
     assert!(init
-        .stdout
-        .starts_with("Created intlify.config.json with the profile `app`:\n"));
-    assert!(init.stdout.contains("  projectId               mail\n"));
-    assert!(init.stdout.contains("\nNext:\n"));
+        .stderr
+        .starts_with("Created intlify.config.json with the profile app\n"));
+    assert!(init.stderr.contains("  projectId               mail\n"));
+    assert!(init.stderr.contains("\nNext steps:\n"));
     assert!(fs::read_to_string(dir.path().join("AGENTS.md"))
         .unwrap()
         .contains("read `node_modules/intlify/AGENTS.md`"));
@@ -46,17 +49,18 @@ fn a_project_is_ready_for_its_first_update_after_init() {
     let update = intlify(dir.path(), &["identity", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     assert!(
-        update.stdout.contains("allocated  1\n"),
+        update.stderr.contains("allocated  1\n"),
         "{}",
-        update.stdout
+        update.stderr
     );
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     assert!(
-        sync.stdout.starts_with("Wrote 1 untranslated message(s)"),
+        sync.stderr.starts_with("Wrote 1 item to translate"),
         "{}",
-        sync.stdout
+        sync.stderr
     );
+    assert_eq!(sync.stdout, ".intlify/work-set.json\n");
 }
 
 #[test]
@@ -69,7 +73,7 @@ fn init_writes_nothing_over_what_a_project_has() {
     assert!(
         again
             .stderr
-            .contains("already exists, so nothing was written"),
+            .starts_with("Error: Can't create the configuration file intlify.config.json. It is already there.\n"),
         "{}",
         again.stderr
     );
@@ -90,27 +94,30 @@ fn every_configuration_problem_is_reported_in_one_run() {
     let update = intlify(dir.path(), &["identity", "update"]);
     assert_eq!(update.exit_code, 1);
     let lines: Vec<&str> = update.stderr.lines().collect();
-    assert_eq!(lines[0], "error: the configuration has 4 problems:");
+    assert_eq!(
+        lines[0],
+        "Error: Can't use the configuration file intlify.config.json. It has 4 problems."
+    );
     assert!(
-        lines[1].starts_with("  the configuration has no `schemaVersion`"),
+        lines[1].starts_with("  The configuration has no `schemaVersion`"),
         "{}",
         lines[1]
     );
     assert!(
-        lines[2].starts_with("  profile `app` has an unknown member `locales`"),
+        lines[2].starts_with("  Profile `app` has an unknown member `locales`"),
         "{}",
         lines[2]
     );
     assert!(
         lines[3].starts_with(
-            "  profile `app` has no `selectionScope`: write an identity such as \"my-app.web\""
+            "  Profile `app` has no `selectionScope`: write an identity such as \"my-app.web\""
         ),
         "{}",
         lines[3]
     );
     assert!(
         lines[4].starts_with(
-            "  profile `app`: `requestedLocales` holds \"ja_JP\", which is not a locale"
+            "  Profile `app`: `requestedLocales` holds \"ja_JP\", which is not a locale"
         ),
         "{}",
         lines[4]
