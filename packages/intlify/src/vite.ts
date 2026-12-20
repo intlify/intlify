@@ -95,12 +95,13 @@ export default function intlify(
   let reported = ''
   let warnedAbout = ''
   const profile = options.profile ?? null
-  // On the dev server, a failed build is shown where it is about.
+  // On the dev server, a failed build is shown where it is about; a build
+  // shows what failed without the frames of the plugin and the binding.
   const built = <T>(build: () => T): T => {
     try {
       return build()
     } catch (error) {
-      throw development ? placed(config, error) : error
+      throw development ? placed(config, error) : bare(error)
     }
   }
   let devServer: DevServer | undefined
@@ -229,6 +230,21 @@ export default function intlify(
 function relativeSpecifier(importer: string, target: string): string {
   const path = relative(dirname(importer), target).split(sep).join('/')
   return path.startsWith('.') ? path : `./${path}`
+}
+
+/**
+ * A failure as a build shows it: an error keeps its message, which names
+ * each place and what to do, and loses the stack of the plugin and the
+ * binding, which says nothing about the application.
+ *
+ * @param error - What the binding threw.
+ * @returns The same value, an error's stack being its first line alone.
+ */
+function bare(error: unknown): unknown {
+  if (error instanceof Error) {
+    error.stack = `${error.name}: ${error.message}`
+  }
+  return error
 }
 
 /**

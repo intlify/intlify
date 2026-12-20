@@ -143,8 +143,10 @@ pub fn services_module() -> String {
 pub struct CatalogModule {
     /// The module's code.
     pub code: String,
-    /// The diagnostics of the analysis that stop nothing, one line each: the
-    /// place and text they are about, and what they report.
+    /// The diagnostics of the build that stop nothing, one entry each: the
+    /// place and text it is about on its first line, then, each on a line
+    /// of its own, what it reports and, for a diagnostic of the analysis,
+    /// how to fix it.
     pub warnings: Vec<String>,
 }
 
@@ -160,11 +162,7 @@ pub fn catalog_module(
     let build = prepared(&env, &config, profile.as_deref(), development)?;
     Ok(CatalogModule {
         code: build.catalog_module(),
-        warnings: build
-            .warnings()
-            .iter()
-            .map(|warning| format!("{}  {}", warning.place, warning.reason))
-            .collect(),
+        warnings: build.warnings().iter().map(ToString::to_string).collect(),
     })
 }
 

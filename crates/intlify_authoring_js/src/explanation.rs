@@ -1,0 +1,408 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! What each detail this producer reports means, and what to do about it,
+//! for the reader of a report: one sentence for what happened and one for
+//! what to do, as the shared crate gives its own details.
+
+use intlify_authoring::explanation::Explanation;
+use intlify_authoring::Detail;
+
+const fn explained(code: &'static str, meaning: &'static str, fix: &'static str) -> Explanation {
+    Explanation { code, meaning, fix }
+}
+
+/// What to do when an analysis bound is exhausted.
+const SPLIT: &str = "Split the code into smaller functions or files.";
+
+/// Every detail this producer defines, the bounds of [`crate::JsLimitKind`]
+/// included.
+pub const DETAILS: [Explanation; 65] = [
+    explained(
+        "unit-not-text",
+        "The file is not UTF-8 text.",
+        "Save the file as UTF-8.",
+    ),
+    explained(
+        "host-syntax-invalid",
+        "The file is not valid JavaScript or TypeScript.",
+        "Fix the syntax error that TypeScript reports for this file.",
+    ),
+    explained(
+        "intrinsic-use-unsupported",
+        "`intent`, `mf2`, `intentNodes` or `noIntent` is used other than in a direct call, or for `mf2` as a template tag.",
+        "Call it directly, such as `intent('Save')`; do not assign, pass, export or call it optionally.",
+    ),
+    explained(
+        "import-form-unsupported",
+        "An Intlify entry is imported other than by a named import.",
+        "Import the names directly, such as `import { intent, mf2 } from 'intlify'`.",
+    ),
+    explained(
+        "intent-nodes-arguments",
+        "`intentNodes()` has no message or no mapping, a spread argument, or more than three arguments.",
+        "Call it as `intentNodes(message, mapping)` or `intentNodes(message, mapping, parameters)`.",
+    ),
+    explained(
+        "elements-opaque",
+        "The mapping of `intentNodes()` is not an object literal, or a `const` or an import that holds one.",
+        "Write the mapping as an object literal, such as `{ link: () => anchor }`, or as a `const` that holds one.",
+    ),
+    explained(
+        "elements-written",
+        "Code changes a property of an object that `intentNodes()` takes as its mapping.",
+        "Leave the mapping as it is declared; make another object for other elements.",
+    ),
+    explained(
+        "table-written",
+        "Code changes a property of a `const` object whose values are text written with `intent()` or `noIntent()`.",
+        "Leave the object as it is declared; make another object for other text.",
+    ),
+    explained(
+        "element-spread",
+        "The mapping of `intentNodes()` spreads another object.",
+        "Name each element in the mapping itself.",
+    ),
+    explained(
+        "element-accessor",
+        "The mapping of `intentNodes()` has a getter, a setter or a method.",
+        "Give each element as a property whose value is a function, such as `link: () => anchor`.",
+    ),
+    explained(
+        "element-key",
+        "The mapping of `intentNodes()` has a computed name.",
+        "Write each name as it is, such as `link`.",
+    ),
+    explained(
+        "element-prototype",
+        "The mapping of `intentNodes()` sets its prototype with `__proto__`.",
+        "Remove `__proto__` from the mapping.",
+    ),
+    explained(
+        "intent-arguments",
+        "`intent()` has no message, a spread argument, or more than two arguments.",
+        "Call it as `intent(message)` or `intent(message, parameters)`.",
+    ),
+    explained(
+        "conditional-selection",
+        "`intent()` chooses with a condition among something other than `mf2` declarations.",
+        "Declare each message with `mf2` and choose among the declarations, such as `intent(done ? saved : saving)`, or write one message with `.match`.",
+    ),
+    explained(
+        "module-reference",
+        "`intent()` names an import that is not an `mf2` declaration of a source file Intlify follows.",
+        "Import the declaration by a relative path from the file under `src` that exports it.",
+    ),
+    explained(
+        "declaration-alias",
+        "`intent()` names a binding that only renames an `mf2` declaration.",
+        "Pass the declaration by the name it is declared or imported with.",
+    ),
+    explained(
+        "declaration-read",
+        "An `mf2` declaration is read as a value, but a declaration has no text until a use formats it.",
+        "Pass the declaration to `intent()` or `intentNodes()`, and use what they return.",
+    ),
+    explained(
+        "explicit-forms-nested",
+        "`intent()` and `noIntent()` are nested, so one text is both translated and kept as written.",
+        "Use only one of them for the text.",
+    ),
+    explained(
+        "template-substitution",
+        "The message is a template literal with substitutions, so its text is not known before run time.",
+        "Write each value as a placeholder and pass it as a parameter, such as `intent('Hello, {$name}!', { name })`.",
+    ),
+    explained(
+        "message-dynamic",
+        "The message is computed at run time, so it cannot be translated.",
+        "Write the message as a literal, or declare it with `mf2` and pass the declaration.",
+    ),
+    explained(
+        "parameters-opaque",
+        "The parameters of the call are not an object literal.",
+        "Write them as an object literal, such as `{ name: user.name }`.",
+    ),
+    explained(
+        "parameter-spread",
+        "The parameters spread another object.",
+        "Name each parameter in the object itself.",
+    ),
+    explained(
+        "parameter-key",
+        "A parameter's name is computed, or is neither a name nor a string.",
+        "Write each name as it is, such as `{ count }`.",
+    ),
+    explained(
+        "parameter-accessor",
+        "A parameter is a getter, a setter or a method.",
+        "Give each parameter as a value.",
+    ),
+    explained(
+        "parameter-prototype",
+        "The parameters set their prototype with `__proto__`.",
+        "Remove `__proto__` from the parameters.",
+    ),
+    explained(
+        "exclusion-arguments",
+        "`noIntent()` has a spread argument or more than two arguments.",
+        "Call it as `noIntent(text, reason)`.",
+    ),
+    explained(
+        "exclusion-reason-missing",
+        "`noIntent()` gives no reason.",
+        "Say why the text stays as written, such as `noIntent('Acme Mail', 'Brand name')`.",
+    ),
+    explained(
+        "exclusion-reason-dynamic",
+        "`noIntent()` gives a reason computed at run time.",
+        "Write the reason as a string literal.",
+    ),
+    explained(
+        "exclusion-reason-empty",
+        "`noIntent()` gives an empty reason.",
+        "Say why the text stays as written, such as `'Brand name'`.",
+    ),
+    explained(
+        "surrogate-escape",
+        "A string spells half of a surrogate pair, which message text cannot hold.",
+        "Write the whole character, or one `\\u{...}` escape for it.",
+    ),
+    explained(
+        "template-escape-invalid",
+        "A tagged template has an escape with no value.",
+        "Correct the escape, or write the character itself.",
+    ),
+    explained(
+        "receiver-evidence-invalidated",
+        "Text is written to an element after code on some path may have changed what writing to it does, such as passing the element to a function.",
+        "Write the text before that code, or write it with `intent()`.",
+    ),
+    explained(
+        "receiver-binding-unsupported",
+        "Text is written to an element held in `let` or `var`, at a script's top level, or through a rename made in another function.",
+        "Hold the element in a `const` in the function that writes to it, or write the text with `intent()`.",
+    ),
+    explained(
+        "receiver-captured",
+        "Text is written, in another function such as an event listener, to an element found in the function around it.",
+        "Write the text with `intent()`, such as `status.textContent = intent('Saving...')`, or find the element again in that function.",
+    ),
+    explained(
+        "origin-argument-unsupported",
+        "Text is written to an element found by something other than one string literal.",
+        "Find the element with one string literal, such as `document.querySelector('#title')`, or write the text with `intent()`.",
+    ),
+    explained(
+        "origin-scope-dynamic",
+        "Text is written to an element found in a function that `with` or a direct `eval` makes dynamically scoped.",
+        "Remove the `with` statement or the direct `eval`, or write the text with `intent()`.",
+    ),
+    explained(
+        "sink-value-dynamic",
+        "A value computed at run time is written to `textContent`, so it cannot be translated as one message.",
+        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, or keep the value as written with `noIntent(value, reason)`.",
+    ),
+    explained(
+        "attribute-value-dynamic",
+        "A value computed at run time is written to an attribute Intlify follows, and is left as written.",
+        "If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.",
+    ),
+    explained(
+        "sink-compound-assignment",
+        "`textContent` is updated with an operator such as `+=`, which builds text from pieces.",
+        "Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`.",
+    ),
+    explained(
+        "sink-descriptor",
+        "An `mf2` declaration is written to `textContent`, but a declaration is not text.",
+        "Write `intent(declaration)` instead.",
+    ),
+    explained(
+        "units",
+        "The project has more source files than the analysis reads at once.",
+        SPLIT,
+    ),
+    explained(
+        "unit-bytes",
+        "A source file is larger than the analysis reads.",
+        SPLIT,
+    ),
+    explained(
+        "total-bytes",
+        "The source files together are larger than the analysis reads at once.",
+        SPLIT,
+    ),
+    explained(
+        "ast-nodes",
+        "A source file has more syntax than the analysis reads.",
+        SPLIT,
+    ),
+    explained(
+        "input-segments",
+        "One string or template has more parts than the analysis reads.",
+        "Split the text into smaller messages.",
+    ),
+    explained(
+        "references",
+        "A source file uses more messages than the analysis reads.",
+        SPLIT,
+    ),
+    explained(
+        "exclusions",
+        "A source file has more `noIntent()` calls than the analysis reads.",
+        SPLIT,
+    ),
+    explained(
+        "parameter-bindings",
+        "One call passes more parameters than the analysis reads.",
+        "Pass fewer parameters, or split the message.",
+    ),
+    explained(
+        "alias-chain",
+        "An element is reached through more `const` renames than the analysis follows.",
+        "Use the element through fewer renames.",
+    ),
+    explained(
+        "tracked-origins",
+        "One function finds more elements than the analysis follows.",
+        SPLIT,
+    ),
+    explained(
+        "proof-steps",
+        "Following the elements of one function takes more steps than the analysis allows.",
+        SPLIT,
+    ),
+    explained(
+        "annotation-bytes",
+        "An `@intlify` annotation is longer than the analysis reads.",
+        "Shorten the annotation.",
+    ),
+    explained(
+        "legacy-escape",
+        "A string uses a legacy octal escape, or `\\8` or `\\9`.",
+        "Write the character itself, or a `\\x` or `\\u` escape for it.",
+    ),
+    explained(
+        "metadata-comment-form",
+        "A comment names `@intlify` but is not a block comment that starts with it, so it is not read.",
+        "Write the annotation as a block comment that starts with `@intlify`, such as `/* @intlify {\"description\": \"Save button\"} */`.",
+    ),
+    explained(
+        "metadata-json-malformed",
+        "What follows `@intlify` is not one JSON value.",
+        "Write one JSON object after `@intlify`.",
+    ),
+    explained(
+        "metadata-not-object",
+        "The annotation's JSON value is not an object.",
+        "Write a JSON object, such as `{\"description\": \"Save button\"}`.",
+    ),
+    explained(
+        "metadata-member-duplicate",
+        "The annotation names a member twice.",
+        "Name each member once.",
+    ),
+    explained(
+        "metadata-member-unknown",
+        "The annotation has a member other than `sourceLocale`, `surfaceClass` and `description`.",
+        "Remove the member, or correct its spelling.",
+    ),
+    explained(
+        "metadata-value-not-string",
+        "An annotation member's value is not a string.",
+        "Write the value as a string.",
+    ),
+    explained(
+        "metadata-value-empty",
+        "An annotation member's value is empty.",
+        "Give the member some text, or remove it.",
+    ),
+    explained(
+        "metadata-misplaced",
+        "An annotation is not directly before a statement.",
+        "Put the annotation directly before the statement that declares the message.",
+    ),
+    explained(
+        "metadata-repeated",
+        "More than one annotation comes before the same statement, so none of them applies.",
+        "Merge them into one annotation.",
+    ),
+    explained(
+        "metadata-target-absent",
+        "The statement after the annotation declares no message of its own.",
+        "Put the annotation directly before the statement that declares the message.",
+    ),
+    explained(
+        "metadata-target-ambiguous",
+        "The statement after the annotation declares more than one message, so which one it describes is not known.",
+        "Put each message in its own statement, each with its own annotation.",
+    ),
+    explained(
+        "metadata-target-reference",
+        "The statement after the annotation only uses a shared declaration, whose metadata a use cannot change.",
+        "Put the annotation before the `mf2` declaration instead.",
+    ),
+];
+
+/// The explanation of one detail this producer defines; `None` for any
+/// other detail.
+#[must_use]
+pub fn of_detail(detail: Detail) -> Option<Explanation> {
+    DETAILS
+        .into_iter()
+        .find(|explanation| explanation.code == detail.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::limits::JsLimitKind;
+
+    #[test]
+    fn each_bound_is_explained() {
+        for kind in [
+            JsLimitKind::Units,
+            JsLimitKind::UnitBytes,
+            JsLimitKind::TotalBytes,
+            JsLimitKind::AstNodes,
+            JsLimitKind::InputSegments,
+            JsLimitKind::References,
+            JsLimitKind::Exclusions,
+            JsLimitKind::ParameterBindings,
+            JsLimitKind::AliasChain,
+            JsLimitKind::TrackedOrigins,
+            JsLimitKind::ProofSteps,
+            JsLimitKind::AnnotationBytes,
+        ] {
+            assert!(
+                of_detail(crate::detail::limit(kind)).is_some(),
+                "{}",
+                kind.as_str()
+            );
+        }
+    }
+
+    #[test]
+    fn each_explanation_is_two_sentences_under_its_own_code() {
+        let mut codes: Vec<&str> = DETAILS.iter().map(|explanation| explanation.code).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), DETAILS.len());
+        for explanation in DETAILS {
+            for sentence in [explanation.meaning, explanation.fix] {
+                assert!(sentence.ends_with('.'), "{}: {sentence}", explanation.code);
+            }
+            assert_eq!(
+                intlify_authoring::explanation::of_detail(Detail::literal(explanation.code)),
+                None,
+                "{} is the shared crate's",
+                explanation.code
+            );
+        }
+        assert_eq!(
+            of_detail(intlify_authoring::detail::parameter_missing()),
+            None
+        );
+    }
+}

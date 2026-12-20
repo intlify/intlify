@@ -558,7 +558,7 @@ fn warned(warnings: &[Warning]) -> String {
         warnings.len()
     );
     for warning in warnings {
-        let _ = writeln!(out, "  {}\n    {}", warning.place, warning.reason);
+        let _ = writeln!(out, "  {warning}");
     }
     out
 }
@@ -710,7 +710,7 @@ mod tests {
 
     #[test]
     fn an_update_prints_what_it_did_and_warns_on_standard_error() {
-        let warning = |line, reason: &str| Warning {
+        let warning = |line, reason: &str, explained: Option<(Option<&str>, &str, &str)>| Warning {
             place: Place {
                 path: "src/search.ts".to_owned(),
                 line,
@@ -718,13 +718,27 @@ mod tests {
                 text: "'record.name'".to_owned(),
             },
             reason: reason.to_owned(),
+            explained: explained.map(|(about, meaning, fix)| crate::identity::Explained {
+                about: about.map(str::to_owned),
+                meaning: meaning.to_owned(),
+                fix: fix.to_owned(),
+            }),
         };
         let output = updated(
             Ok(UpdateOutcome {
                 report: UpdateReport::Unchanged,
                 warnings: vec![
-                    warning(4, "attribute-value-dynamic"),
-                    warning(9, "authoring-form-unsupported"),
+                    warning(
+                        4,
+                        "attribute-value-dynamic",
+                        Some((None, "It is kept.", "Wrap it.")),
+                    ),
+                    warning(
+                        9,
+                        "parameter-extra",
+                        Some((Some("$size"), "It is extra.", "Remove it.")),
+                    ),
+                    warning(12, "the ja translation formats $count differently", None),
                 ],
             }),
             &[],
@@ -735,9 +749,10 @@ mod tests {
         assert_eq!(
             output.stderr,
             concat!(
-                "warning: the sources have 2 diagnostic(s) that stop nothing:\n",
-                "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic\n",
-                "  src/search.ts:9:17  'record.name'\n    authoring-form-unsupported\n",
+                "warning: the sources have 3 diagnostic(s) that stop nothing:\n",
+                "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic: It is kept.\n    fix: Wrap it.\n",
+                "  src/search.ts:9:17  'record.name'\n    parameter-extra ($size): It is extra.\n    fix: Remove it.\n",
+                "  src/search.ts:12:17  'record.name'\n    the ja translation formats $count differently\n",
             )
         );
     }

@@ -247,8 +247,10 @@ impl fmt::Display for ChoiceFailure {
 pub struct Blocking {
     /// Where it is; only the unit's name at line 0 for a whole unit.
     pub place: Place,
-    /// Why it blocks the analysis.
+    /// Why it blocks the analysis: the diagnostic's code.
     pub reason: String,
+    /// What the code means and how to fix it.
+    pub explained: Option<Explained>,
 }
 
 /// A diagnostic that stops nothing, at the place it is about.
@@ -256,8 +258,54 @@ pub struct Blocking {
 pub struct Warning {
     /// Where it is; only the unit's name at line 0 for a whole unit.
     pub place: Place,
-    /// What it reports.
+    /// What it reports: the diagnostic's code, or a sentence when the build
+    /// reports it.
     pub reason: String,
+    /// What the code means and how to fix it, when it is a code.
+    pub explained: Option<Explained>,
+}
+
+/// What a diagnostic's code means and how to fix it, for a reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Explained {
+    /// What the diagnostic is about besides its place: a parameter, as
+    /// `$name`, or the bound it exhausted.
+    pub about: Option<String>,
+    /// What happened, in one sentence.
+    pub meaning: String,
+    /// What to do about it, in one sentence.
+    pub fix: String,
+}
+
+/// Write a diagnostic's place, then its reason on the next line, indented
+/// for a list: with what it is about, what it means and how to fix it,
+/// when it is explained.
+fn write_reported(
+    f: &mut fmt::Formatter<'_>,
+    place: &Place,
+    reason: &str,
+    explained: Option<&Explained>,
+) -> fmt::Result {
+    write!(f, "{place}\n    {reason}")?;
+    if let Some(explained) = explained {
+        if let Some(about) = &explained.about {
+            write!(f, " ({about})")?;
+        }
+        write!(f, ": {}\n    fix: {}", explained.meaning, explained.fix)?;
+    }
+    Ok(())
+}
+
+impl fmt::Display for Blocking {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_reported(f, &self.place, &self.reason, self.explained.as_ref())
+    }
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_reported(f, &self.place, &self.reason, self.explained.as_ref())
+    }
 }
 
 /// Why an operation did not complete.
@@ -399,7 +447,7 @@ impl fmt::Display for IdentityFailure {
                     items.len()
                 )?;
                 for item in items {
-                    write!(f, "\n  {}\n    {}", item.place, item.reason)?;
+                    write!(f, "\n  {item}")?;
                 }
                 Ok(())
             }
@@ -458,10 +506,20 @@ pub fn options_from_anywhere(config: &Path, profile: Option<&str>) -> Vec<String
 /// and how to settle them. A suggested command is given `options` first,
 /// then each of `choices` the update did not refuse.
 fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Choice]) -> String {
-    let mut out = format!(
-        "{} identity association(s) are not established, so nothing was updated:\n",
-        items.len()
-    );
+    // A moved message is reported twice, by its declaration and by the ID it
+    // left, so the count is of what needs a choice.
+    let declarations = items
+        .iter()
+        .filter(|item| matches!(item, Unestablished::Declaration(..)))
+        .count();
+    let mut out = if declarations > 0 {
+        format!("{declarations} declaration(s) need an ID chosen, so nothing was updated:\n")
+    } else {
+        format!(
+            "{} ID(s) lost their declarations in a way the update cannot settle, so nothing was updated:\n",
+            items.len()
+        )
+    };
     for item in items {
         let _ = writeln!(out, "  {item}");
     }
@@ -562,11 +620,13 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
             " and give the other declarations new IDs"
         };
         let _ = writeln!(out, "To keep the candidate ID(s){rest}, run:\n  {keep}");
+        out.push_str(KEPT_TRANSLATIONS);
     } else if offered > 0 {
         let _ = writeln!(
             out,
             "To keep a candidate ID, choose one for each declaration and run:\n  {command} --continue <place> --from <ID> ..."
         );
+        out.push_str(KEPT_TRANSLATIONS);
     }
     let mut allocate = command;
     for (place, _) in &open {
@@ -577,6 +637,7 @@ fn unresolved_report(items: &[Unestablished], options: &[String], choices: &[Cho
         out,
         "To give each declaration a new ID{instead}, run:\n  {allocate}"
     );
+    out.push_str("A new ID starts without translations.\n");
     out.push_str("Otherwise, undo the edit.");
     out
 }
@@ -611,6 +672,9 @@ fn push_option(line: &mut String, name: &str, value: &str) {
         line.push_str(&shell_word(&word));
     }
 }
+
+/// What keeping an ID does to its translations.
+const KEPT_TRANSLATIONS: &str = "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n";
 
 /// `word` as one shell word: as it is when that is safe, else quoted.
 fn shell_word(word: &str) -> Cow<'_, str> {
@@ -1317,7 +1381,7 @@ mod tests {
             ),
         ]);
         let text = failure.to_string();
-        assert!(text.starts_with("2 identity association(s) are not established"));
+        assert!(text.starts_with("1 declaration(s) need an ID chosen, so nothing was updated:"));
         assert!(text.contains(
             "src/app.ts:3:7  'Hi'\n    the edit does not show that the declaration is new"
         ));
@@ -1345,9 +1409,11 @@ mod tests {
         let report = unresolved_report(&[stopped(place(3, 7, "'Hi'"), vec![])], &[], &[]);
         assert!(!report.contains("To keep"));
         assert!(!report.contains("--continue"));
+        assert!(report.starts_with("1 declaration(s) need an ID chosen, so nothing was updated:\n"));
         assert!(report.ends_with(concat!(
             "\nTo give each declaration a new ID, run:\n",
             "  intlify identity confirm --allocate src/app.ts:3:7\n",
+            "A new ID starts without translations.\n",
             "Otherwise, undo the edit."
         )));
     }
@@ -1360,6 +1426,9 @@ mod tests {
             &[],
         );
         assert!(!report.contains("intlify identity confirm"));
+        assert!(report.starts_with(
+            "1 ID(s) lost their declarations in a way the update cannot settle, so nothing was updated:\n"
+        ));
         assert!(report.ends_with("\nUndo the edit, or remove the declaration and update."));
     }
 
@@ -1390,12 +1459,15 @@ mod tests {
             &[],
             &[],
         );
+        assert!(report.starts_with("2 declaration(s) need an ID chosen, so nothing was updated:\n"));
         assert!(report.contains(concat!(
             "To keep the candidate ID(s), run:\n",
             "  intlify identity confirm --continue src/app.ts:3:7 --from 0a1b",
             " --continue src/app.ts:9:2 --from 2c3d\n",
+            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
             "  intlify identity confirm --allocate src/app.ts:3:7 --allocate src/app.ts:9:2\n",
+            "A new ID starts without translations.\n",
             "Otherwise, undo the edit."
         )));
     }
@@ -1413,8 +1485,10 @@ mod tests {
         assert!(report.contains(concat!(
             "To keep a candidate ID, choose one for each declaration and run:\n",
             "  intlify identity confirm --continue <place> --from <ID> ...\n",
+            "Keeping an ID keeps its translations: they still apply where the message did not change, and `intlify sync` asks for the others again.\n",
             "To give each declaration a new ID instead, run:\n",
-            "  intlify identity confirm --allocate src/app.ts:3:7\n"
+            "  intlify identity confirm --allocate src/app.ts:3:7\n",
+            "A new ID starts without translations.\n",
         )));
     }
 
@@ -1807,6 +1881,11 @@ mod tests {
             [Warning {
                 place: place(10, 17, "draft.id"),
                 reason: "attribute-value-dynamic".to_owned(),
+                explained: Some(Explained {
+                    about: None,
+                    meaning: "A value computed at run time is written to an attribute Intlify follows, and is left as written.".to_owned(),
+                    fix: "If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`.".to_owned(),
+                }),
             }]
         );
         // Nothing about it is kept: the next update finds the same.

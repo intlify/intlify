@@ -466,6 +466,10 @@ mod tests {
         ];
         for (detail, spelling) in details {
             assert_eq!(detail.as_str(), spelling);
+            assert!(
+                crate::explanation::of_detail(detail).is_some(),
+                "{spelling} has no explanation"
+            );
         }
         // A fixture tells causes apart by their detail, so no two may share
         // one.

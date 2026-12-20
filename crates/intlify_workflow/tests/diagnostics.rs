@@ -1,0 +1,47 @@
+// @license MIT
+// @author kazuya kawaguchi (a.k.a. kazupon)
+
+//! The package README's table of diagnostics names every code a report can
+//! give, with the sentences the report gives for it, so a reader can look a
+//! code up and find what the command line said.
+
+use intlify_authoring::explanation::{DETAILS, FAMILIES};
+
+/// The header of the table.
+const HEADER: &str = "| Code | What it means | How to fix it |";
+
+#[test]
+fn the_readme_lists_every_code_with_what_a_report_says() {
+    let readme = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/intlify/README.md"
+    ))
+    .expect("the package README is readable");
+    let mut rows: Vec<String> = intlify_authoring_js::explanation::DETAILS
+        .iter()
+        .chain(DETAILS.iter())
+        .chain(FAMILIES.iter())
+        .map(|explanation| {
+            format!(
+                "| `{}` | {} | {} |",
+                explanation.code, explanation.meaning, explanation.fix
+            )
+        })
+        .collect();
+    rows.sort();
+    let expected = [HEADER.to_owned(), "| --- | --- | --- |".to_owned()]
+        .into_iter()
+        .chain(rows)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let start = readme.find(HEADER).expect("the README has the table");
+    let table = readme[start..]
+        .lines()
+        .take_while(|line| line.starts_with('|'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        table == expected,
+        "the README's table of diagnostics should read:\n{expected}\n"
+    );
+}
