@@ -52,7 +52,7 @@ Every command above, `intlify list` among them, takes `--reporter json`, before 
 | `intent()`, an `mf2` declaration, and `intentNodes()` | Localized wherever they are |
 | A value computed at run time written to `textContent` or `innerText` of such an element | Stops the update and the build (`sink-value-dynamic`) |
 | A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
-| A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document | Left as written, with a warning (`text-unfollowed`) |
+| A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document, or set as an attribute on it with an optional call (`?.`) of `setAttribute()` | Left as written, with a warning (`text-unfollowed`) |
 | Text in an HTML file, a `data-` attribute, or a field's `value` | Not read |
 
 A warning stops nothing. `noIntent(value, reason)` keeps text as written without one, and an empty string, which clears text, is never warned of.

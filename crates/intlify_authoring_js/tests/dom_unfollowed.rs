@@ -172,6 +172,51 @@ fn a_text_node_or_an_insertion_is_text_the_profile_does_not_follow() {
 }
 
 #[test]
+fn each_literal_an_insertion_shows_is_warned_of() {
+    // An empty literal shows no text, so the literals after it are still
+    // warned of, each at its own place.
+    let text = "export function render() {\n\
+                \x20 document.body.append('', 'Hello', 'World')\n\
+                \x20 const list = document.querySelector('#list')\n\
+                \x20 list.replaceChildren('First', '', 'Second')\n\
+                }\n";
+    let analysis = analyze_dom(text);
+    assert_eq!(
+        diagnostics(&analysis),
+        warned(
+            text,
+            detail::text_unfollowed(),
+            &["'Hello'", "'World'", "'First'", "'Second'"]
+        )
+    );
+}
+
+#[test]
+fn an_attribute_sink_set_through_an_optional_call_is_warned_of() {
+    // An optional call is outside the profile, so it is not localized; on
+    // what is found through the document, its literal is warned of. An
+    // empty literal and what is not found through the document are not.
+    let text = "export function render(param) {\n\
+                \x20 document.body?.setAttribute('title', 'Hello')\n\
+                \x20 const field = document.querySelector('#name')\n\
+                \x20 field?.setAttribute('placeholder', 'Your name')\n\
+                \x20 field.setAttribute?.('aria-label', 'Name')\n\
+                \x20 field?.setAttribute('alt', '')\n\
+                \x20 param?.setAttribute('title', 'Not from the document')\n\
+                }\n";
+    let analysis = analyze_dom(text);
+    assert_eq!(
+        diagnostics(&analysis),
+        warned(
+            text,
+            detail::text_unfollowed(),
+            &["'Hello'", "'Your name'", "'Name'"]
+        )
+    );
+    assert_eq!(declared(&analysis), []);
+}
+
+#[test]
 fn the_title_an_aria_attribute_and_a_dialog_are_text_the_profile_does_not_follow() {
     let text = "export function render(field) {\n\
                 \x20 document.title = 'Inbox'\n\

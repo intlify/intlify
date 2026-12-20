@@ -546,7 +546,9 @@ impl Surveyor<'_> {
     /// Read a `setAttribute` call that names one of the attribute sinks with
     /// a static string and passes the value as its second argument. An
     /// optional call or receiver (`field.setAttribute?.(…)`,
-    /// `field?.setAttribute(…)`) is outside the profile.
+    /// `field?.setAttribute(…)`) is outside the profile: a literal it sets on
+    /// what is found through the document is warned of where text shown
+    /// outside the profile is.
     fn set_attribute(&mut self, call: &CallExpression<'_>) {
         let Expression::StaticMemberExpression(member) = &call.callee else {
             return;
@@ -616,45 +618,57 @@ impl Surveyor<'_> {
         }
     }
 
-    /// Record the first literal `call` shows through a DOM API outside the
+    /// Record each literal `call` shows through a DOM API outside the
     /// profile: a dialog, a text node, an insertion, an `aria-` attribute
-    /// other than `aria-label`, or one of the node methods named the same on
-    /// other objects, when what it is called on is found through the
-    /// document.
+    /// other than `aria-label`, an attribute sink set through an optional
+    /// call, or one of the node methods named the same on other objects,
+    /// when what it is called on is found through the document.
     fn shown(&mut self, call: &CallExpression<'_>) {
         let argument = |index: usize| call.arguments.get(index).and_then(Argument::as_expression);
-        let shown = match &call.callee {
+        let shown: Vec<&Expression<'_>> = match &call.callee {
             Expression::Identifier(callee)
                 if matches!(callee.name.as_str(), "alert" | "confirm" | "prompt")
                     && self.unresolved(callee) =>
             {
-                argument(0)
+                argument(0).into_iter().collect()
             }
             Expression::StaticMemberExpression(member) => match member.property.name.as_str() {
                 "alert" | "confirm" | "prompt" if self.is_global(&member.object, "window") => {
-                    argument(0)
+                    argument(0).into_iter().collect()
                 }
-                "createTextNode" if self.is_global(&member.object, "document") => argument(0),
-                "insertAdjacentText" | "insertAdjacentHTML" => argument(1),
+                "createTextNode" if self.is_global(&member.object, "document") => {
+                    argument(0).into_iter().collect()
+                }
+                "insertAdjacentText" | "insertAdjacentHTML" => argument(1).into_iter().collect(),
                 "setAttribute" => match argument(0).and_then(static_string) {
                     Some(name) if name.starts_with("aria-") && sink_attribute(name).is_none() => {
-                        argument(1)
+                        argument(1).into_iter().collect()
                     }
-                    _ => None,
+                    // An optional call is outside the profile, so even an
+                    // attribute sink set through one is left as written.
+                    Some(name)
+                        if sink_attribute(name).is_some()
+                            && (member.optional || call.optional)
+                            && self.found_in_dom(&member.object) =>
+                    {
+                        argument(1).into_iter().collect()
+                    }
+                    _ => Vec::new(),
                 },
+                // Each argument is a node or a text of its own.
                 "append" | "prepend" | "before" | "after" | "replaceWith" | "replaceChildren"
                     if self.found_in_dom(&member.object) =>
                 {
                     call.arguments
                         .iter()
                         .filter_map(Argument::as_expression)
-                        .find(|argument| static_literal(argument).is_some())
+                        .collect()
                 }
-                _ => None,
+                _ => Vec::new(),
             },
-            _ => None,
+            _ => Vec::new(),
         };
-        if let Some(shown) = shown {
+        for shown in shown {
             self.literal_shown(shown);
         }
     }

@@ -967,7 +967,15 @@ mod tests {
                     field.className = 'Class'\n\
                     field.ariaDescription = 'Description'\n";
         let (found, records) = found(text, &generous());
-        assert_eq!(records, []);
+        // An optional call is outside the profile too, and its literal is
+        // warned of as text shown outside the profile.
+        assert_eq!(
+            records,
+            [
+                ("text-unfollowed", at(text, "'Optional'")),
+                ("text-unfollowed", at(text, "'Optional receiver'")),
+            ]
+        );
         assert!(found.declarations.is_empty());
         assert_eq!(found.outside_profile, 0);
     }
