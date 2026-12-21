@@ -29,8 +29,6 @@ async function publishPackages({ dryRun, explicitTag, npmDir, packageNames }) {
     ...collectGeneratedPackageDirs(npmDir),
     join(rootDir, 'packages', 'ox-mf2-napi'),
     join(rootDir, 'packages', 'ox-mf2-wasm'),
-    join(rootDir, 'packages', 'format-napi'),
-    join(rootDir, 'packages', 'format-wasm'),
     join(rootDir, 'packages', 'cli-native'),
     join(rootDir, 'packages', 'cli')
   ]
@@ -197,10 +195,7 @@ function parseCliArgs(args) {
   return {
     dryRun: Boolean(values['dry-run']) || command === 'dry-run',
     explicitTag: values.tag,
-    npmDir: values['npm-dir'] ?? [
-      join(rootDir, 'release-dir', 'ox-mf2-napi'),
-      join(rootDir, 'release-dir', 'format-napi')
-    ],
+    npmDir: values['npm-dir'] ?? [join(rootDir, 'release-dir', 'ox-mf2-napi')],
     packageNames: values.package ?? []
   }
 }

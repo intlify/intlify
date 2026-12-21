@@ -123,13 +123,8 @@ test('root package exposes CLI local validation entry points', async () => {
     'schema:cli:check': 'vp run cli#schema:check',
     'check:cli-pack': 'vp run cli#pack:check',
     'test:cli-smoke': 'vp run cli#smoke',
-    'bench:cli-startup': 'vp run cli#bench:startup',
-    'bench:format': 'vp run format-bench#bench',
-    'bench:format:smoke': 'vp run format-bench#bench:smoke',
-    'bench:format:validate': 'vp run format-bench#validate'
+    'bench:cli-startup': 'vp run cli#bench:startup'
   })
-  expect(pkg.scripts.release).toContain('"packages/format-napi/package.json"')
-  expect(pkg.scripts.release).toContain('"packages/format-wasm/package.json"')
   expect(pkg.scripts.release).toContain('"packages/cli/package.json"')
   expect(pkg.scripts.release).toContain('"packages/cli-native/package.json"')
   expect(pkg.scripts.test).toContain('vp run test:except-config')

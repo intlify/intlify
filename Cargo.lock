@@ -747,28 +747,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "intlify_format_napi"
-version = "0.14.0-alpha.12"
-dependencies = [
- "intlify_format",
- "napi",
- "napi-build",
- "napi-derive",
- "ox_mf2_parser",
-]
-
-[[package]]
-name = "intlify_format_wasm"
-version = "0.14.0-alpha.12"
-dependencies = [
- "intlify_format",
- "ox_mf2_parser",
- "serde",
- "serde-wasm-bindgen",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "intlify_local_host"
 version = "0.14.0-alpha.12"
 dependencies = [

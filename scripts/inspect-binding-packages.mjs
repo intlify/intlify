@@ -14,15 +14,6 @@ const optionalNapiPackages = [
   '@intlify/ox-mf2-napi-win32-x64-msvc'
 ]
 
-const optionalFormatNapiPackages = [
-  '@intlify/format-napi-darwin-arm64',
-  '@intlify/format-napi-darwin-x64',
-  '@intlify/format-napi-linux-x64-gnu',
-  '@intlify/format-napi-linux-x64-musl',
-  '@intlify/format-napi-linux-arm64-gnu',
-  '@intlify/format-napi-win32-x64-msvc'
-]
-
 const packageChecks = [
   {
     packageName: '@intlify/ox-mf2-napi',
@@ -43,27 +34,6 @@ const packageChecks = [
       'dist/index.d.ts',
       'dist/ox_mf2_wasm.js',
       'dist/ox_mf2_wasm_bg.wasm'
-    ]
-  },
-  {
-    packageName: '@intlify/format-napi',
-    packagePath: 'packages/format-napi',
-    requiredFiles: [
-      'dist/index.js',
-      'dist/index.d.ts',
-      'dist/native-binding.js',
-      'dist/native-binding.d.ts'
-    ],
-    extraChecks: createNativeBindingCheck(optionalFormatNapiPackages, 'formatter N-API')
-  },
-  {
-    packageName: '@intlify/format-wasm',
-    packagePath: 'packages/format-wasm',
-    requiredFiles: [
-      'dist/index.js',
-      'dist/index.d.ts',
-      'dist/intlify_format_wasm.js',
-      'dist/intlify_format_wasm_bg.wasm'
     ]
   }
 ]

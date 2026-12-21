@@ -124,120 +124,13 @@ jobs:
             packages/ox-mf2-napi/dist/native-binding.js
             packages/ox-mf2-napi/dist/native-binding.d.ts
 
-  build-format-napi:
-    name: Build @intlify/format-napi (${{ matrix.label }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Both macOS targets build on one runner. macOS runners are scarce,
-          # and a job that waits too long for one is cancelled before it runs,
-          # so the workflow asks for as few of them as it can.
-          - os: macos-latest
-            label: darwin
-            targets: aarch64-apple-darwin x86_64-apple-darwin
-            extra_args: ''
-          - os: ubuntu-latest
-            label: linux-x64-gnu
-            targets: x86_64-unknown-linux-gnu
-            extra_args: '--use-napi-cross'
-          - os: ubuntu-latest
-            label: linux-x64-musl
-            targets: x86_64-unknown-linux-musl
-            extra_args: '--use-napi-cross'
-          - os: ubuntu-latest
-            label: linux-arm64-gnu
-            targets: aarch64-unknown-linux-gnu
-            extra_args: '--use-napi-cross'
-          - os: windows-latest
-            label: win32-x64-msvc
-            targets: x86_64-pc-windows-msvc
-            extra_args: ''
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Enable long paths
-        if: runner.os == 'Windows'
-        run: git config --system core.longpaths true
-
-      - name: Checkout codes
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Setup Vite Plus
-        uses: voidzero-dev/setup-vp@9fd26ff49f9b5e6276c2b493da4454ad4527f7f4 # v1.20.0
-        with:
-          node-version: 24
-          cache: true
-          run-install: false
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: '1.98.1'
-
-      - name: Install dependencies
-        run: vp install --frozen-lockfile
-
-      - name: Setup cargo cache
-        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
-
-      - name: Add Rust targets
-        env:
-          TARGETS: ${{ matrix.targets }}
-        run: |
-          # shellcheck disable=SC2086
-          rustup target add $TARGETS
-
-      - name: Build formatter native binding
-        working-directory: packages/format-napi
-        env:
-          TARGETS: ${{ matrix.targets }}
-          EXTRA_ARGS: ${{ matrix.extra_args }}
-        run: |
-          # Run the package's napi shim by path: started by its bare name, as
-          # npm exec does on Windows since Node 24.23.0, pnpm's sh shim looks
-          # for the CLI beside the working directory instead. Each target
-          # writes its own `.node` file into dist; the JavaScript and type
-          # files are the same for every target.
-          for target in $TARGETS; do
-            # shellcheck disable=SC2086
-            ./node_modules/.bin/napi build \
-              --manifest-path ../../crates/intlify_format_napi/Cargo.toml \
-              --output-dir dist \
-              --platform \
-              --esm \
-              --no-dts-header \
-              --js native-binding.js \
-              --dts native-binding.d.ts \
-              --release \
-              --target "$target" \
-              $EXTRA_ARGS
-          done
-
-      - name: Upload formatter native binding
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          if-no-files-found: error
-          name: format-napi-${{ matrix.label }}
-          path: |
-            packages/format-napi/dist/*.node
-            packages/format-napi/dist/native-binding.js
-            packages/format-napi/dist/native-binding.d.ts
-
   publish-preview:
     name: Publish pkg.pr.new preview
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs:
       - build-napi
-      - build-format-napi
-    if: always() && needs.build-napi.result == 'success' && needs.build-format-napi.result == 'success'
+    if: always() && needs.build-napi.result == 'success'
     steps:
       - name: Checkout codes
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -277,9 +170,6 @@ jobs:
       - name: Build WASM package
         run: vp run --no-cache @intlify/ox-mf2-wasm#build
 
-      - name: Build formatter WASM package
-        run: vp run --no-cache @intlify/format-wasm#build
-
       - name: Prepare N-API preview packages
         working-directory: packages/ox-mf2-napi
         run: |
@@ -300,26 +190,6 @@ jobs:
           npm exec -- napi artifacts --package-json-path package.json --output-dir ../../artifacts --npm-dir ../../release-dir/ox-mf2-napi
           npm exec -- napi pre-publish --skip-optional-publish --no-gh-release -t npm --package-json-path package.json --npm-dir ../../release-dir/ox-mf2-napi
 
-      - name: Prepare formatter N-API preview packages
-        working-directory: packages/format-napi
-        run: |
-          rm -rf dist ../../release-dir/format-napi
-          mkdir -p dist ../../release-dir/format-napi
-
-          binding_js=$(find ../../artifacts -path '*/format-napi-*/native-binding.js' | sort | head -n 1)
-          binding_dts=$(find ../../artifacts -path '*/format-napi-*/native-binding.d.ts' | sort | head -n 1)
-          if [ -z "$binding_js" ] || [ -z "$binding_dts" ]; then
-            echo "formatter native-binding.js/native-binding.d.ts artifact is missing" >&2
-            exit 1
-          fi
-          cp "$binding_js" dist/native-binding.js
-          cp "$binding_dts" dist/native-binding.d.ts
-
-          vp run --no-cache @intlify/format-napi#build:pack
-          npm exec -- napi create-npm-dirs --package-json-path package.json --npm-dir ../../release-dir/format-napi
-          npm exec -- napi artifacts --package-json-path package.json --output-dir ../../artifacts --npm-dir ../../release-dir/format-napi
-          npm exec -- napi pre-publish --skip-optional-publish --no-gh-release -t npm --package-json-path package.json --npm-dir ../../release-dir/format-napi
-
       - name: Inspect package contents
         run: node scripts/inspect-binding-packages.mjs
 
@@ -327,4 +197,4 @@ jobs:
       # npm Trusted Publishing is reserved for real npm releases in release.yml.
       - name: Publish preview packages # zizmor: ignore[use-trusted-publishing]
         run: >
-          npm exec -- pkg-pr-new publish --packageManager=npm --no-template "release-dir/ox-mf2-napi/*" "release-dir/format-napi/*" "packages/ox-mf2-napi" "packages/ox-mf2-wasm" "packages/format-napi" "packages/format-wasm"
+          npm exec -- pkg-pr-new publish --packageManager=npm --no-template "release-dir/ox-mf2-napi/*" "packages/ox-mf2-napi" "packages/ox-mf2-wasm"

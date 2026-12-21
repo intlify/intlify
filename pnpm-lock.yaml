@@ -302,45 +302,6 @@ importers:
 
   packages/cli-native: {}
 
-  packages/format-napi:
-    devDependencies:
-      '@intlify/ox-mf2-shared':
-        specifier: workspace:*
-        version: link:../ox-mf2-shared
-      '@napi-rs/cli':
-        specifier: ^3.7.2
-        version: 3.7.2(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)(@types/node@24.13.2)(supports-color@10.2.2)
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.13.2
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.10.0(@types/node@24.13.2)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.1)(jiti@2.7.0)(playwright@1.65.2)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/format-wasm:
-    devDependencies:
-      '@intlify/ox-mf2-shared':
-        specifier: workspace:*
-        version: link:../ox-mf2-shared
-      '@intlify/ox-mf2-wasm':
-        specifier: workspace:*
-        version: link:../ox-mf2-wasm
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.13.2
-      typescript:
-        specifier: 'catalog:'
-        version: 6.0.3
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.10.0(@types/node@24.13.2)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.1)(jiti@2.7.0)(playwright@1.65.2)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.0)
-      wasm-pack:
-        specifier: 'catalog:'
-        version: 0.15.1
-
   packages/intlify:
     dependencies:
       vite:
@@ -413,25 +374,6 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.10.0(@types/node@25.9.3)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.1)(jiti@2.7.0)(playwright@1.65.2)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.0)
-
-  tools/format-bench:
-    dependencies:
-      '@intlify/format-napi':
-        specifier: workspace:*
-        version: link:../../packages/format-napi
-      '@intlify/format-wasm':
-        specifier: workspace:*
-        version: link:../../packages/format-wasm
-      '@intlify/ox-mf2-napi':
-        specifier: workspace:*
-        version: link:../../packages/ox-mf2-napi
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.13.2
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.10.0(@types/node@24.13.2)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.1)(jiti@2.7.0)(playwright@1.65.2)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.0)
 
   tools/mf-parser-bench:
     dependencies:

@@ -28,8 +28,6 @@ const packageFiles = [
   'packages/ox-mf2-napi/package.json',
   'packages/ox-mf2-wasm/package.json',
   'packages/ox-mf2-shared/package.json',
-  'packages/format-napi/package.json',
-  'packages/format-wasm/package.json',
   'packages/cli/package.json',
   'packages/cli-native/package.json'
 ]
@@ -49,15 +47,11 @@ await assertHtmlRootUrl('crates/ox_mf2_parser/src/lib.rs', 'ox_mf2_parser', expe
 await assertCargoLockVersions(releaseCargoLockPackages, expectedVersion)
 await assertPublicPackageMetadata('packages/ox-mf2-napi/package.json')
 await assertPublicPackageMetadata('packages/ox-mf2-wasm/package.json')
-await assertPublicPackageMetadata('packages/format-napi/package.json')
-await assertPublicPackageMetadata('packages/format-wasm/package.json')
 await assertPublicPackageMetadata('packages/cli/package.json')
 await assertPublicPackageMetadata('packages/cli-native/package.json')
 await assertCliPackageConsistency(expectedVersion)
 await assertInternalRustCrate('crates/intlify_cli/Cargo.toml')
 await assertInternalRustCrate('crates/intlify_format/Cargo.toml')
-await assertInternalRustCrate('crates/intlify_format_napi/Cargo.toml')
-await assertInternalRustCrate('crates/intlify_format_wasm/Cargo.toml')
 await assertReleaseBumpTargets()
 
 async function assertPublicPackageMetadata(relativePath) {
@@ -113,12 +107,7 @@ async function assertInternalRustCrate(relativePath) {
 async function assertReleaseBumpTargets() {
   const pkg = await readJson('package.json')
   const releaseScript = pkg.scripts?.release ?? ''
-  for (const relativePath of [
-    'packages/format-napi/package.json',
-    'packages/format-wasm/package.json',
-    'packages/cli/package.json',
-    'packages/cli-native/package.json'
-  ]) {
+  for (const relativePath of ['packages/cli/package.json', 'packages/cli-native/package.json']) {
     if (!releaseScript.includes(`"${relativePath}"`)) {
       throw new Error(`package.json release script must bump ${relativePath}`)
     }

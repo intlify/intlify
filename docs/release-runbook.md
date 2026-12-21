@@ -31,15 +31,3 @@ Prerelease tags such as `v0.14.0-alpha.12` are published with the npm prerelease
 If publication and smoke tests succeeded but GitHub Release creation failed, use `workflow_dispatch` with `job: release-notes` and the existing tag. The retry verifies that the remote tag exists and skips cleanly when the Release already exists. It does not republish packages or modify `main`.
 
 Partial npm / crates.io publication failures use the existing job-specific retry policy. Resolve registry state before retrying a publish job.
-
-## Formatter Packages
-
-The formatter release flow publishes generated N-API native packages before the wrapper package, then publishes the WASM package:
-
-1. `@intlify/format-napi-*` platform packages
-2. `@intlify/format-napi`
-3. `@intlify/format-wasm`
-
-New `@intlify/format-*` npm packages may need token-based bootstrap publishing for the first release because npm Trusted Publishing can only be configured after the packages exist. After bootstrap, configure the `npm-release` trusted publisher for this repository workflow and use the normal trusted publishing release path.
-
-Published release smoke tests install `@intlify/format-napi` and `@intlify/format-wasm` for the release tag and verify `formatMessage` / `checkFormat` behavior.

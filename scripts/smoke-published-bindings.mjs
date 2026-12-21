@@ -51,50 +51,6 @@ const smokeCases = [
         ],
         { cwd: tempDir }
       )
-  },
-  {
-    packageName: '@intlify/format-napi',
-    smoke: tempDir =>
-      run(
-        'node',
-        [
-          '--input-type=module',
-          '-e',
-          `
-            import { checkFormat, formatMessage } from '@intlify/format-napi'
-            const source = '.input   {$count   :number}\\n{{Value {$count   :number}}}'
-            const formatted = formatMessage(source)
-            if (!formatted.ok || formatted.code !== '.input {$count :number}\\n{{Value {$count :number}}}') {
-              throw new Error('formatter N-API formatMessage smoke failed')
-            }
-            const checked = checkFormat(source)
-            if (!checked.ok || checked.changed !== true) throw new Error('formatter N-API checkFormat smoke failed')
-            console.log('@intlify/format-napi smoke ok')
-          `
-        ],
-        { cwd: tempDir }
-      )
-  },
-  {
-    packageName: '@intlify/format-wasm',
-    smoke: tempDir =>
-      run(
-        'node',
-        [
-          '--input-type=module',
-          '-e',
-          `
-            import { init, formatMessage } from '@intlify/format-wasm'
-            await init()
-            const result = formatMessage('.input   {$count   :number}\\n{{Value {$count   :number}}}')
-            if (!result.ok || result.code !== '.input {$count :number}\\n{{Value {$count :number}}}') {
-              throw new Error('formatter WASM smoke failed')
-            }
-            console.log('@intlify/format-wasm smoke ok')
-          `
-        ],
-        { cwd: tempDir }
-      )
   }
 ]
 const selectedSmokeCases =

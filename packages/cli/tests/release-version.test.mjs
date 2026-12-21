@@ -115,8 +115,7 @@ async function writeFixture(fixtureRoot) {
     version: '0.14.0',
     private: true,
     scripts: {
-      release:
-        'bumpp "package.json" "packages/format-napi/package.json" "packages/format-wasm/package.json" "packages/cli/package.json" "packages/cli-native/package.json"'
+      release: 'bumpp "package.json" "packages/cli/package.json" "packages/cli-native/package.json"'
     }
   })
 
@@ -134,16 +133,6 @@ async function writeFixture(fixtureRoot) {
     name: '@intlify/ox-mf2-shared',
     version: '0.14.0',
     private: true
-  })
-  await writePackageJson(fixtureRoot, 'packages/format-napi/package.json', {
-    name: '@intlify/format-napi',
-    version: '0.14.0',
-    repository: { directory: 'packages/format-napi' }
-  })
-  await writePackageJson(fixtureRoot, 'packages/format-wasm/package.json', {
-    name: '@intlify/format-wasm',
-    version: '0.14.0',
-    repository: { directory: 'packages/format-wasm' }
   })
   await writePackageJson(fixtureRoot, 'packages/cli/package.json', {
     name: '@intlify/cli',
@@ -165,22 +154,6 @@ async function writeFixture(fixtureRoot) {
   await writeCargoToml(fixtureRoot, 'crates/intlify_format/Cargo.toml', 'intlify_format', {
     publishFalse: true
   })
-  await writeCargoToml(
-    fixtureRoot,
-    'crates/intlify_format_napi/Cargo.toml',
-    'intlify_format_napi',
-    {
-      publishFalse: true
-    }
-  )
-  await writeCargoToml(
-    fixtureRoot,
-    'crates/intlify_format_wasm/Cargo.toml',
-    'intlify_format_wasm',
-    {
-      publishFalse: true
-    }
-  )
   await writeCargoToml(fixtureRoot, 'crates/intlify_cli/Cargo.toml', 'intlify_cli', {
     publishFalse: true
   })
@@ -190,7 +163,7 @@ async function writeFixture(fixtureRoot) {
   )
   await writeText(
     join(fixtureRoot, 'Cargo.lock'),
-    `${cargoLockPackage('ox_mf2_parser')}${cargoLockPackage('ox_mf2_napi')}${cargoLockPackage('ox_mf2_wasm')}${cargoLockPackage('intlify_format')}${cargoLockPackage('intlify_format_napi')}${cargoLockPackage('intlify_format_wasm')}${cargoLockPackage('intlify_cli')}`
+    `${cargoLockPackage('ox_mf2_parser')}${cargoLockPackage('ox_mf2_napi')}${cargoLockPackage('ox_mf2_wasm')}${cargoLockPackage('intlify_format')}${cargoLockPackage('intlify_cli')}`
   )
 }
 
