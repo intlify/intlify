@@ -390,6 +390,8 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
     .with("identity", verification.manifest.identity.as_str())
     .noting("Build again, and keep every file the build writes together.");
     for problem in problems {
+        // A name the manifest gives is shown with its control characters
+        // escaped, so that it cannot change how the report looks.
         let (field, code, message) = match problem {
             Problem::Identity { .. } => (
                 "identity",
@@ -402,27 +404,30 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
             Problem::Outside(file) => (
                 file.as_str(),
                 reason::FILE_OUTSIDE,
-                format!("{file} is outside {directory}"),
+                format!("{} is outside {directory}", printable(file)),
             ),
             Problem::Missing(file) => (
                 file.as_str(),
                 reason::FILE_MISSING,
-                format!("{file} is missing"),
+                format!("{} is missing", printable(file)),
             ),
             Problem::NotAFile(file) => (
                 file.as_str(),
                 reason::FILE_UNREADABLE,
-                format!("{file} can't be read: it is not a regular file"),
+                format!(
+                    "{} can't be read: it is not a regular file",
+                    printable(file)
+                ),
             ),
             Problem::Unreadable(file, kind) => (
                 file.as_str(),
                 reason::FILE_UNREADABLE,
-                format!("{file} can't be read: {}", refusal(*kind)),
+                format!("{} can't be read: {}", printable(file), refusal(*kind)),
             ),
             Problem::Changed(file) => (
                 file.as_str(),
                 reason::FILE_CHANGED,
-                format!("{file} differs from its digest"),
+                format!("{} differs from its digest", printable(file)),
             ),
         };
         let mut issue = json!({ "field": field, "reason": code, "message": message });
@@ -435,6 +440,31 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
         failure.details.push(message);
     }
     failure
+}
+
+/// `text` with each character that changes how a terminal shows what
+/// follows it, a control character or a bidirectional format character,
+/// written as its escape, such as `\u{1b}`.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            // The marks, embeddings, overrides, and isolates of bidirectional
+            // text.
+            let format = matches!(
+                ch,
+                '\u{61c}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+            );
+            if ch.is_control() || format {
+                ch.escape_unicode().to_string()
+            } else {
+                ch.to_string()
+            }
+        })
+        .collect()
 }
 
 /// What the file system refusing an operation means, in words.
@@ -1217,6 +1247,64 @@ mod tests {
         );
         assert_eq!(next.json()["command"], next.line());
         assert_eq!(next.placeholders, [3]);
+    }
+
+    #[test]
+    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
+        use crate::release::{self, Basis, Manifest, Specification};
+        let digest = release::digest(b"");
+        let manifest = Manifest {
+            format: release::FORMAT.to_owned(),
+            revision: release::REVISION.to_owned(),
+            identity: digest.clone(),
+            link: digest.clone(),
+            basis: Basis {
+                configuration: digest.clone(),
+                registry: digest.clone(),
+                store: digest.clone(),
+                sources: digest,
+            },
+            specification: Specification::current(),
+            source_locale: "en".to_owned(),
+            locales: vec!["en".to_owned()],
+            selections: Vec::new(),
+            outputs: Vec::new(),
+        };
+        let name = "a\u{1b}[2J.js".to_owned();
+        let problems = vec![
+            release::Problem::Outside(name.clone()),
+            release::Problem::Missing(name.clone()),
+            release::Problem::NotAFile(name.clone()),
+            release::Problem::Unreadable(name.clone(), io::ErrorKind::PermissionDenied),
+            release::Problem::Changed(name.clone()),
+        ];
+        let failure = release_mismatch("dist", &Verification { manifest, problems });
+        assert_eq!(failure.details.len(), 5);
+        for (detail, issue) in failure.details.iter().zip(&failure.issues) {
+            assert!(detail.starts_with(r"a\u{1b}[2J.js "), "{detail}");
+            assert_eq!(issue["message"], detail.as_str());
+            assert_eq!(issue["field"], name.as_str());
+        }
+    }
+
+    #[test]
+    fn a_name_a_manifest_gives_is_shown_without_its_control_characters() {
+        assert_eq!(
+            printable("\u{7}a\u{1b}[2Jb\u{202e}c\nd e/日本.js"),
+            r"\u{7}a\u{1b}[2Jb\u{202e}c\u{a}d e/日本.js"
+        );
+        for format in [
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{2066}', '\u{2069}',
+        ] {
+            assert!(
+                printable(&format.to_string()).starts_with(r"\u{"),
+                "{format:?}"
+            );
+        }
+        assert_eq!(
+            printable("\u{2070}\u{2065}\u{202f}"),
+            "\u{2070}\u{2065}\u{202f}"
+        );
     }
 
     #[test]
