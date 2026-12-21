@@ -15,11 +15,18 @@ import {
   scheduleReload
 } from '../src/watch.ts'
 
-import type { FailurePlace, NativeBinding } from '../src/native.ts'
+import type { BuildBasis, FailurePlace, NativeBinding } from '../src/native.ts'
 import type { DevServer, PendingReload } from '../src/watch.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
+/** What the binding says a production build read. */
+const basis: BuildBasis = {
+  configuration: 'sha256:c',
+  registry: 'sha256:r',
+  store: 'sha256:s',
+  sources: 'sha256:u'
+}
 
 function plugin(
   options: { devUpdates?: boolean } = {},
@@ -27,6 +34,7 @@ function plugin(
   at = root
 ) {
   const native = {
+    buildBasis: vi.fn<NativeBinding['buildBasis']>(() => basis),
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
     ),
@@ -69,13 +77,15 @@ function plugin(
   }
   hook('configResolved')({ root: at, command })
   hook('configureServer')(server)
+  // Vite begins a build, and the dev server, with this hook.
+  hook('buildStart')()
   // The dev server tells each of its environments, the page's first.
   const update = (
     file: string,
     type: 'create' | 'update' | 'delete' = 'update',
     environment = 'client'
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
-  return { native, hook, update, server, invalidated, logged, sent }
+  return { instance, native, hook, update, server, invalidated, logged, sent }
 }
 
 /**
@@ -325,6 +335,30 @@ describe('resolveId', () => {
   })
 })
 
+describe('buildStart', () => {
+  test('a build begins from what the binding says it read', () => {
+    const { native } = plugin()
+    expect(native.buildBasis).toHaveBeenCalledOnce()
+    expect(native.buildBasis).toHaveBeenCalledWith(config, 'web-app')
+  })
+
+  test('the dev server begins from no basis', () => {
+    const { native } = plugin({}, 'serve')
+    expect(native.buildBasis).not.toHaveBeenCalled()
+  })
+
+  test('a build that cannot begin shows the failure by its message', () => {
+    const { native, hook } = plugin()
+    const thrownByBinding = failure(declared)
+    native.buildBasis.mockImplementation(() => {
+      throw thrownByBinding
+    })
+    const error = thrown(() => hook('buildStart')())
+    expect(error).toBe(thrownByBinding)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+  })
+})
+
 describe('load', () => {
   test('the catalog is the binding’s catalog module', () => {
     const { hook } = plugin()
@@ -340,13 +374,13 @@ describe('load', () => {
   test("a build loads a locale's module built for production", () => {
     const { native, hook } = plugin()
     expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false, basis)
   })
 
   test("the dev server loads a locale's module built for development", () => {
     const { native, hook } = plugin({}, 'serve')
     hook('load')('\0virtual:intlify/locale/ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true)
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true, undefined)
   })
 
   test('another module is left to Vite', () => {
@@ -388,7 +422,7 @@ describe('load', () => {
     expect(code).toBe('catalog')
     // One preparation gives the catalog and its warnings.
     expect(native.catalogModule).toHaveBeenCalledOnce()
-    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false)
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false, basis)
     expect(warned).toEqual([
       "1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
@@ -412,7 +446,7 @@ describe('load', () => {
     }))
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
-    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true)
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true, undefined)
     expect(logged).toEqual([
       "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
@@ -451,7 +485,8 @@ describe('transform', () => {
       'web-app',
       'src/app.ts',
       'code',
-      false
+      false,
+      basis
     )
   })
 

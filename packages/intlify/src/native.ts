@@ -21,9 +21,34 @@ export interface FailurePlace {
 }
 
 /**
+ * What a production build read, each part as a `sha256:` digest. Each call
+ * of the build after {@link NativeBinding.buildBasis} passes it back, and
+ * fails, naming what changed, when the project is no longer in that state.
+ */
+export interface BuildBasis {
+  /** The members of the configuration the build read. */
+  readonly configuration: string
+  /** The files of the identity registry. */
+  readonly registry: string
+  /** The Store file of each requested locale. */
+  readonly store: string
+  /** The bytes of each source unit. */
+  readonly sources: string
+}
+
+/**
  * The functions of the experimental N-API binding.
  */
 export interface NativeBinding {
+  /**
+   * Begin a production build: prepare it from the project's files, and say
+   * what it read.
+   *
+   * @param config - The configuration file's path.
+   * @param profile - The profile to use, or `null` when the file declares one.
+   * @returns The basis each later call of the build passes.
+   */
+  buildBasis(config: string, profile: string | null): BuildBasis
   /**
    * Lower one source unit.
    *
@@ -32,6 +57,7 @@ export interface NativeBinding {
    * @param path - The unit's path below the project root, with `/` separators.
    * @param code - The unit's current code.
    * @param development - Whether this is a development build.
+   * @param basis - What the production build began from.
    * @returns The lowered code, or `null` when the unit uses no intrinsic.
    */
   transformUnit(
@@ -39,7 +65,8 @@ export interface NativeBinding {
     profile: string | null,
     path: string,
     code: string,
-    development: boolean
+    development: boolean,
+    basis?: BuildBasis
   ): string | null
   /**
    * Generate one locale's module.
@@ -48,9 +75,16 @@ export interface NativeBinding {
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param locale - A requested locale.
    * @param development - Whether an untranslated message formats its source text.
+   * @param basis - What the production build began from.
    * @returns The module's code.
    */
-  localeModule(config: string, profile: string | null, locale: string, development: boolean): string
+  localeModule(
+    config: string,
+    profile: string | null,
+    locale: string,
+    development: boolean,
+    basis?: BuildBasis
+  ): string
   /**
    * Generate the module of the locale services the locale modules share.
    *
@@ -65,12 +99,14 @@ export interface NativeBinding {
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param development - Whether this is a development build.
+   * @param basis - What the production build began from.
    * @returns The module's code, and one line per warning: the place and text it is about, and what it reports.
    */
   catalogModule(
     config: string,
     profile: string | null,
-    development: boolean
+    development: boolean,
+    basis?: BuildBasis
   ): { readonly code: string; readonly warnings: string[] }
   /**
    * List what a development build shows as source text.

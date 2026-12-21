@@ -15,15 +15,18 @@
 //! fails for a declaration in another. Such a failure carries the place of
 //! the first declaration it names as `place`, for the build tool to show it
 //! there.
+//!
+//! A production build begins with `buildBasis`, which says what the build
+//! read, and passes that basis to each later call of the same build: a call
+//! that reads another state of the project fails, naming what changed.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use intlify_workflow::build::{
-    prepare_for, transform_unit as transform, Build, BuildFailure, Mode,
-};
+use intlify_workflow::build::{prepare_for, prepare_pinned, Build, BuildFailure, Mode};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
+use intlify_workflow::release::Basis;
 use napi::{Env, Error, JsValue, Result};
 use napi_derive::napi;
 
@@ -38,6 +41,42 @@ pub struct FailurePlace {
     pub column: u32,
 }
 
+/// What a production build read, each part as a `sha256:` digest. Each
+/// call of the build after `buildBasis` passes it back unchanged.
+#[napi(object)]
+pub struct BuildBasis {
+    /// The members of the configuration the build read.
+    pub configuration: String,
+    /// The files of the identity registry.
+    pub registry: String,
+    /// The Store file of each requested locale.
+    pub store: String,
+    /// The bytes of each source unit.
+    pub sources: String,
+}
+
+impl From<BuildBasis> for Basis {
+    fn from(basis: BuildBasis) -> Self {
+        Self {
+            configuration: basis.configuration,
+            registry: basis.registry,
+            store: basis.store,
+            sources: basis.sources,
+        }
+    }
+}
+
+impl From<&Basis> for BuildBasis {
+    fn from(basis: &Basis) -> Self {
+        Self {
+            configuration: basis.configuration.clone(),
+            registry: basis.registry.clone(),
+            store: basis.store.clone(),
+            sources: basis.sources.clone(),
+        }
+    }
+}
+
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
     read_config(Path::new(config), profile).map_err(|failure| reason(&failure))
 }
@@ -50,17 +89,20 @@ fn mode_of(development: Option<bool>) -> Mode {
     }
 }
 
+/// The build of `config` in the mode `development` says; a production build
+/// with `basis` has to read that basis.
 fn prepared(
     env: &Env,
     config: &str,
     profile: Option<&str>,
     development: Option<bool>,
+    basis: Option<BuildBasis>,
 ) -> Result<Build> {
-    prepare_for(
-        &config_of(config, profile)?,
-        &BTreeMap::new(),
-        mode_of(development),
-    )
+    let config = config_of(config, profile)?;
+    match (mode_of(development), basis) {
+        (Mode::Production, Some(basis)) => prepare_pinned(&config, &basis.into()),
+        (mode, _) => prepare_for(&config, &BTreeMap::new(), mode),
+    }
     .map_err(|failure| failed(env, &failure))
 }
 
@@ -89,6 +131,17 @@ fn failed(env: &Env, failure: &BuildFailure) -> Error {
     placed().unwrap_or_else(|_| reason(failure))
 }
 
+/// Begin a production build: prepare it from the project's files, and say
+/// what it read, for each later call of the build to pass back.
+#[napi]
+pub fn build_basis(env: Env, config: String, profile: Option<String>) -> Result<BuildBasis> {
+    let build = prepared(&env, &config, profile.as_deref(), Some(false), None)?;
+    let release = build
+        .release()
+        .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
+    Ok(BuildBasis::from(&release.basis))
+}
+
 /// Lower one source unit of the project for the Web target.
 ///
 /// `path` is the unit's path below the project root with `/` separators, and
@@ -103,14 +156,11 @@ pub fn transform_unit(
     path: String,
     code: String,
     development: Option<bool>,
+    basis: Option<BuildBasis>,
 ) -> Result<Option<String>> {
-    transform(
-        &config_of(&config, profile.as_deref())?,
-        &path,
-        &code,
-        mode_of(development),
-    )
-    .map_err(|failure| failed(&env, &failure))
+    prepared(&env, &config, profile.as_deref(), development, basis)?
+        .transform(&path, &code)
+        .map_err(|failure| failed(&env, &failure))
 }
 
 /// The generated module that formats the project's messages in `locale`.
@@ -122,8 +172,9 @@ pub fn locale_module(
     profile: Option<String>,
     locale: String,
     development: Option<bool>,
+    basis: Option<BuildBasis>,
 ) -> Result<String> {
-    let build = prepared(&env, &config, profile.as_deref(), development)?;
+    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
     build
         .locale_module(&locale)
         .map(str::to_owned)
@@ -158,8 +209,9 @@ pub fn catalog_module(
     config: String,
     profile: Option<String>,
     development: Option<bool>,
+    basis: Option<BuildBasis>,
 ) -> Result<CatalogModule> {
-    let build = prepared(&env, &config, profile.as_deref(), development)?;
+    let build = prepared(&env, &config, profile.as_deref(), development, basis)?;
     Ok(CatalogModule {
         code: build.catalog_module(),
         warnings: build.warnings().iter().map(ToString::to_string).collect(),
@@ -170,7 +222,7 @@ pub fn catalog_module(
 /// named by the place and text of their declaration.
 #[napi]
 pub fn untranslated(env: Env, config: String, profile: Option<String>) -> Result<Vec<String>> {
-    let build = prepared(&env, &config, profile.as_deref(), Some(true))?;
+    let build = prepared(&env, &config, profile.as_deref(), Some(true), None)?;
     Ok(build
         .untranslated()
         .iter()

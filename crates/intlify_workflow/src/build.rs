@@ -33,8 +33,9 @@ use intlify_planning::{
 use intlify_store::{Store, StoreFailure};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
-    emit_locale_module, emit_services_module, imports_values_from, lower_module, Export,
-    ImportBinding, Links, LocaleMessage, LoweringFailure, Site, UnitMap,
+    emit_locale_module, emit_services_module, imports_values_from, lower_module,
+    lower_module_for_release, Admission, Export, ImportBinding, Links, LocaleMessage,
+    LoweringFailure, Site, UnitMap,
 };
 
 use crate::analysis::{self, Analysis, DOM_INTRINSICS_MODULE, INTRINSICS_MODULE};
@@ -47,6 +48,7 @@ use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warnings,
 };
+use crate::release::{self, Basis, Release, Selection, Unreadable};
 use crate::sources::{CapturedUnit, UnitKind};
 use crate::sync::read_store;
 
@@ -73,6 +75,9 @@ pub struct Build {
     untranslated: Vec<Requirement>,
     places: BTreeMap<String, Place>,
     warnings: Vec<Warning>,
+    /// What a production build's outputs carry; a development build has
+    /// none.
+    release: Option<Release>,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +121,13 @@ pub enum BuildFailure {
     Lowering(Box<Refused>),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
+    /// A file of the identity registry or the Store cannot be read for the
+    /// build's basis.
+    Unreadable(Unreadable),
+    /// What the build reads changed since the build began, or while it read
+    /// it: the configuration, the identity registry, the Store, or the
+    /// sources.
+    Changed(&'static str),
 }
 
 /// A module lowering refused, and where in it.
@@ -294,22 +306,15 @@ impl fmt::Display for BuildFailure {
                 write!(f, "{}: {}", refused.place.location(), refused.failure.reason)
             }
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
+            Self::Unreadable(unreadable) => {
+                write!(f, "cannot read {}: {}", unreadable.path, unreadable.kind)
+            }
+            Self::Changed(part) => write!(
+                f,
+                "the {part} changed during the build; build again from one state of the project"
+            ),
         }
     }
-}
-
-/// Lower the unit at `path` from `code`, the build tool's code of that unit,
-/// in a build of `mode` prepared from the project's files. The generated
-/// modules come from the files too, so code that differs from the unit's
-/// file is refused as stale rather than lowered against messages it does not
-/// have.
-pub fn transform_unit(
-    config: &ProjectConfig,
-    path: &str,
-    code: &str,
-    mode: Mode,
-) -> Result<Option<String>, BuildFailure> {
-    prepare_for(config, &BTreeMap::new(), mode)?.transform(path, code)
 }
 
 /// One declaration the registry does not establish, by its place and why.
@@ -510,6 +515,28 @@ pub fn prepare_for(
     overrides: &BTreeMap<String, Vec<u8>>,
     mode: Mode,
 ) -> Result<Build, BuildFailure> {
+    prepare_with(config, overrides, mode, None)
+}
+
+/// Prepare a production build of the project from `pinned`, the basis the
+/// build began from: a build whose configuration, identity registry, Store,
+/// or sources are no longer that basis stops, naming what changed, so that
+/// the outputs of one build never mix two states of the project.
+pub fn prepare_pinned(config: &ProjectConfig, pinned: &Basis) -> Result<Build, BuildFailure> {
+    prepare_with(config, &BTreeMap::new(), Mode::Production, Some(pinned))
+}
+
+fn prepare_with(
+    config: &ProjectConfig,
+    overrides: &BTreeMap<String, Vec<u8>>,
+    mode: Mode,
+    pinned: Option<&Basis>,
+) -> Result<Build, BuildFailure> {
+    // The registry and the Store as a production build begins to read them.
+    let before = match mode {
+        Mode::Production => Some(release::basis_of(config, &[]).map_err(BuildFailure::Unreadable)?),
+        Mode::Development => None,
+    };
     let Compiled {
         units,
         analysis,
@@ -540,6 +567,9 @@ pub fn prepare_for(
         })
         .collect();
     let store = read_store(config).map_err(BuildFailure::Store)?;
+    let basis = before
+        .map(|before| basis_read(config, &units, before, pinned))
+        .transpose()?;
     // Where each message is declared, to name it for a reader.
     let located = Places::new(&units);
     let places: BTreeMap<String, Place> = intents
@@ -555,13 +585,14 @@ pub fn prepare_for(
     let kinds = message_kinds(&messages, &config.default_source_locale, &places)?;
     alternatives_agree(inventory, &handles, &messages, &kinds, &located)?;
     let (linked, untranslated) = link_in(mode, config, &messages, &store, &places)?;
-    let modules = locale_modules(&linked, &messages, &kinds, &places)?;
+    let mut modules = locale_modules(&linked, &messages, &kinds, &places)?;
     warnings.extend(translations_agree(
         &linked,
         &messages,
         &places,
         &config.default_source_locale,
     )?);
+    let release = basis.map(|basis| released(basis, &linked, &messages, &mut modules));
     let mut units = sites_by_unit(&units, inventory, &handles)?;
     link_units(&mut units)?;
     Ok(Build {
@@ -572,7 +603,72 @@ pub fn prepare_for(
         untranslated,
         places,
         warnings,
+        release,
     })
+}
+
+/// The basis of a production build that captured `units`. The registry and
+/// the Store have to be as they were before the build read them, `before`,
+/// and the whole basis has to be `pinned`, the basis the build began from,
+/// when it has one.
+fn basis_read(
+    config: &ProjectConfig,
+    units: &[CapturedUnit],
+    before: Basis,
+    pinned: Option<&Basis>,
+) -> Result<Basis, BuildFailure> {
+    let basis = release::basis_of(config, units).map_err(BuildFailure::Unreadable)?;
+    let read = Basis {
+        sources: basis.sources.clone(),
+        ..before
+    };
+    match basis
+        .changed_from(&read)
+        .or_else(|| pinned.and_then(|pinned| basis.changed_from(pinned)))
+    {
+        Some(part) => Err(BuildFailure::Changed(part)),
+        None => Ok(basis),
+    }
+}
+
+/// The Release of a production build from `basis`: the definition each
+/// requirement selected and the link identity, which each locale module
+/// then exports as `release`. The link identity follows what the modules
+/// and the lowered units agree on, the selected definitions and the
+/// generated modules, so a build that changes neither keeps it.
+fn released(
+    basis: Basis,
+    linked: &Linked,
+    messages: &[Message],
+    modules: &mut BTreeMap<String, String>,
+) -> Release {
+    let selections: Vec<Selection> = linked
+        .locales
+        .iter()
+        .zip(&linked.definitions)
+        .flat_map(|(locale, definitions)| {
+            messages
+                .iter()
+                .zip(definitions)
+                .map(move |(message, definition)| Selection {
+                    intent_id: message.intent_id.clone(),
+                    revision: message.revision.clone(),
+                    locale: locale.clone(),
+                    definition_locale: definition.locale.clone(),
+                    definition: release::definition_digest(&definition.message),
+                })
+        })
+        .collect();
+    let link = release::link_identity(&selections, modules);
+    let exported = serde_json::to_string(&link).expect("a string serializes");
+    for module in modules.values_mut() {
+        let _ = writeln!(module, "export const release = {exported}");
+    }
+    Release {
+        basis,
+        selections,
+        link,
+    }
 }
 
 /// Decide across units which exports need a Localizer, and give each unit
@@ -1193,9 +1289,18 @@ impl Build {
         &self.warnings
     }
 
+    /// What the outputs of a production build carry; `None` for a
+    /// development build.
+    pub fn release(&self) -> Option<&Release> {
+        self.release.as_ref()
+    }
+
     /// The lowered code of the unit at `path`, when it uses the intrinsics
     /// or imports them; `None` for a unit that does neither, or a path that
-    /// is no unit.
+    /// is no unit. `code` is the build tool's code of the unit; the build
+    /// was prepared from the unit's file, so code that differs from it is
+    /// refused as stale rather than lowered against messages it does not
+    /// have.
     pub fn transform(&self, path: &str, code: &str) -> Result<Option<String>, BuildFailure> {
         let Some(unit) = self.units.get(path) else {
             return Ok(None);
@@ -1212,9 +1317,22 @@ impl Build {
         {
             return Ok(None);
         }
-        lower_module(code, source_type, &modules, &unit.sites, &unit.links)
-            .map(Some)
-            .map_err(|failure| refused(path, code, failure))
+        match &self.release {
+            Some(release) => lower_module_for_release(
+                code,
+                source_type,
+                &modules,
+                &unit.sites,
+                &unit.links,
+                Admission {
+                    release: &release.link,
+                    unit: path,
+                },
+            ),
+            None => lower_module(code, source_type, &modules, &unit.sites, &unit.links),
+        }
+        .map(Some)
+        .map_err(|failure| refused(path, code, failure))
     }
 
     /// The generated module of `locale`.
@@ -1223,16 +1341,22 @@ impl Build {
     }
 
     /// The module listing each locale's module, for the runtime to load,
-    /// and what a Localizer does with a value failure unless the
-    /// application says: a development build throws it, and a production
-    /// build reports it and shows the fallback value.
+    /// what a Localizer does with a value failure unless the application
+    /// says: a development build throws it, and a production build reports
+    /// it and shows the fallback value, and the link identity every module
+    /// of a production build carries, `null` in a development build, whose
+    /// modules carry none.
     pub fn catalog_module(&self) -> String {
         let errors = match self.mode {
             Mode::Development => "throw",
             Mode::Production => "report",
         };
+        let release = self.release.as_ref().map_or_else(
+            || "null".to_owned(),
+            |release| serde_json::to_string(&release.link).expect("a string serializes"),
+        );
         let mut out = format!(
-            "// Generated by intlify. Do not edit.\nexport const errors = \"{errors}\"\nexport const locales = {{\n"
+            "// Generated by intlify. Do not edit.\nexport const errors = \"{errors}\"\nexport const release = {release}\nexport const locales = {{\n"
         );
         for locale in &self.locales {
             let name = serde_json::to_string(locale).expect("a string serializes");
@@ -2207,12 +2331,12 @@ mod tests {
     #[test]
     fn a_unit_lowers_only_from_the_code_of_its_file() {
         let (_dir, config) = project(APP);
-        assert!(transform_unit(&config, "src/app.ts", APP, Mode::Production)
-            .unwrap()
-            .is_some());
+        let production = prepare(&config, &BTreeMap::new()).unwrap();
+        assert!(production.transform("src/app.ts", APP).unwrap().is_some());
         let edited = APP.replace("'Save'", "'Save changes'");
+        let development = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
         assert_eq!(
-            transform_unit(&config, "src/app.ts", &edited, Mode::Development),
+            development.transform("src/app.ts", &edited),
             Err(BuildFailure::Stale("src/app.ts".to_owned()))
         );
     }
@@ -2764,15 +2888,180 @@ mod tests {
     fn a_development_build_throws_value_failures_and_a_production_build_reports_them() {
         let (_dir, config) = project(APP);
         let production = prepare(&config, &BTreeMap::new()).unwrap();
-        assert!(production.catalog_module().starts_with(concat!(
-            "// Generated by intlify. Do not edit.\n",
-            "export const errors = \"report\"\n",
-            "export const locales = {\n",
+        assert!(production.catalog_module().starts_with(&format!(
+            concat!(
+                "// Generated by intlify. Do not edit.\n",
+                "export const errors = \"report\"\n",
+                "export const release = \"{}\"\n",
+                "export const locales = {{\n",
+            ),
+            production.release().unwrap().link
         )));
         let development = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
         assert!(development
             .catalog_module()
-            .contains("\nexport const errors = \"throw\"\n"));
+            .contains("\nexport const errors = \"throw\"\nexport const release = null\n"));
+    }
+
+    /// A Japanese definition of each message of [`APP`].
+    fn in_japanese(message: &SourceMessage) -> String {
+        if message.parameters.is_empty() {
+            "訳".to_owned()
+        } else {
+            "こんにちは {$name}".to_owned()
+        }
+    }
+
+    #[test]
+    fn a_production_build_gives_its_modules_and_units_one_link_identity() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, in_japanese);
+        let build = prepare(&config, &BTreeMap::new()).unwrap();
+        let release = build.release().unwrap();
+        let exported = format!("export const release = \"{}\"\n", release.link);
+        assert!(build.catalog_module().contains(&exported));
+        for locale in ["en", "ja"] {
+            assert!(build.locale_module(locale).unwrap().ends_with(&exported));
+        }
+        let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
+        assert!(
+            lowered.contains(&format!(".admit(\"{}\", \"src/app.ts\")\n", release.link)),
+            "{lowered}"
+        );
+        // Each requested locale selects one definition of each message,
+        // written in that locale.
+        let messages = source_messages(&config).unwrap();
+        assert_eq!(release.selections.len(), messages.len() * 2);
+        for selection in &release.selections {
+            assert_eq!(selection.definition_locale, selection.locale);
+            assert!(messages.iter().any(|message| {
+                message.intent_id == selection.intent_id && message.revision == selection.revision
+            }));
+        }
+        let ja: Vec<&str> = release
+            .selections
+            .iter()
+            .filter(|selection| selection.locale == "ja")
+            .map(|selection| selection.intent_id.as_str())
+            .collect();
+        assert_eq!(ja.len(), messages.len());
+    }
+
+    #[test]
+    fn a_development_build_carries_no_link_identity() {
+        let (_dir, config) = project(APP);
+        let build = prepare_for(&config, &BTreeMap::new(), Mode::Development).unwrap();
+        assert!(build.release().is_none());
+        assert!(!build
+            .locale_module("en")
+            .unwrap()
+            .contains("export const release"));
+        let lowered = build.transform("src/app.ts", APP).unwrap().unwrap();
+        assert!(!lowered.contains(".admit("), "{lowered}");
+    }
+
+    #[test]
+    fn the_link_identity_follows_the_messages_and_not_the_rest_of_the_sources() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, in_japanese);
+        let built = |config: &ProjectConfig| prepare(config, &BTreeMap::new()).unwrap();
+        let first = built(&config);
+        fs::write(dir.path().join("src/main.ts"), format!("{MAIN}// end\n")).unwrap();
+        let edited = built(&config);
+        let release = |build: &Build| build.release().unwrap().clone();
+        assert_ne!(
+            release(&edited).basis.sources,
+            release(&first).basis.sources
+        );
+        assert_eq!(release(&edited).link, release(&first).link);
+        assert_eq!(edited.locale_module("ja"), first.locale_module("ja"));
+        translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
+        let retranslated = built(&config);
+        assert_ne!(release(&retranslated).link, release(&first).link);
+        assert_ne!(
+            release(&retranslated).selections,
+            release(&first).selections
+        );
+    }
+
+    #[test]
+    fn a_pinned_build_stops_naming_what_changed_since_the_build_began() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, in_japanese);
+        let pinned = prepare(&config, &BTreeMap::new())
+            .unwrap()
+            .release()
+            .unwrap()
+            .basis
+            .clone();
+        assert!(prepare_pinned(&config, &pinned).is_ok());
+        let changed = |config: &ProjectConfig| match prepare_pinned(config, &pinned) {
+            Err(BuildFailure::Changed(part)) => part,
+            other => panic!("the change is not named: {other:?}"),
+        };
+        translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
+        assert_eq!(changed(&config), "Store");
+        translated_into_ja(&dir, in_japanese);
+        let main = dir.path().join("src/main.ts");
+        fs::write(&main, format!("{MAIN}// end\n")).unwrap();
+        assert_eq!(changed(&config), "sources");
+        fs::write(&main, MAIN).unwrap();
+        let mut other = config.clone();
+        other.default_requested_locale = "ja".to_owned();
+        assert_eq!(changed(&other), "configuration");
+        fs::write(dir.path().join(".intlify/registry/other.json"), "{}").unwrap();
+        assert_eq!(changed(&config), "identity registry");
+        assert_eq!(
+            prepare_pinned(&config, &pinned).unwrap_err().to_string(),
+            "the identity registry changed during the build; build again from one state of the project"
+        );
+    }
+
+    #[test]
+    fn a_production_build_of_a_project_without_a_registry_says_to_keep_one() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("intlify.config.json"), CONFIG).unwrap();
+        fs::create_dir_all(dir.path().join("src")).unwrap();
+        fs::write(dir.path().join("src/app.ts"), APP).unwrap();
+        let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            matches!(
+                failure,
+                BuildFailure::Identity(IdentityFailure::Uninitialized(_))
+            ),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_production_build_names_a_store_file_it_cannot_read() {
+        let (dir, config) = project(APP);
+        fs::create_dir_all(dir.path().join(".intlify/store/en.json")).unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert!(
+            matches!(&failure, BuildFailure::Unreadable(unreadable) if unreadable.path == ".intlify/store/en.json"),
+            "{failure}"
+        );
+        assert!(
+            failure
+                .to_string()
+                .starts_with("cannot read .intlify/store/en.json: "),
+            "{failure}"
+        );
+    }
+
+    #[test]
+    fn a_build_stops_when_the_store_changed_while_it_read_it() {
+        let (dir, _config) = project(APP);
+        let config = translated_into_ja(&dir, in_japanese);
+        let before = release::basis_of(&config, &[]).unwrap();
+        translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
+        let failure = basis_read(&config, &[], before.clone(), None).unwrap_err();
+        assert_eq!(failure, BuildFailure::Changed("Store"));
+        // Unchanged files give the basis, whatever sources were captured.
+        let now = release::basis_of(&config, &[]).unwrap();
+        assert_eq!(basis_read(&config, &[], now.clone(), None), Ok(now));
     }
 
     #[test]

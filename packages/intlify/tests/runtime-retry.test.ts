@@ -4,6 +4,7 @@ const attempts = vi.hoisted(() => ({ count: 0 }))
 
 vi.mock('virtual:intlify/locales', () => ({
   errors: 'throw',
+  release: null,
   locales: {
     en: () => {
       attempts.count += 1

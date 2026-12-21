@@ -26,6 +26,14 @@
  * regenerates the modules, lowers the units again and reloads the page, once
  * for a burst of changes such as the files one update writes.
  *
+ * A production build is made from one state of the project. It begins by
+ * reading the configuration, the identity registry, the Store and the
+ * sources, and every module and unit it generates is made from that state:
+ * a build during which any of them changes stops, naming what changed. The
+ * catalog, each locale module and each lowered unit carry the same link
+ * identity, and the runtime refuses a module of another build. The dev
+ * server's modules carry no identity.
+ *
  * On the dev server, a message without a translation shows its source text,
  * and the server log lists them. With `devUpdates`, the dev server is an
  * explicitly enabled development session: when a source unit is created,
@@ -54,7 +62,7 @@ import {
   warned
 } from './watch.ts'
 
-import type { FailurePlace, NativeBinding } from './native.ts'
+import type { BuildBasis, FailurePlace, NativeBinding } from './native.ts'
 import type { DevServer, PendingReload } from './watch.ts'
 import type { Plugin } from 'vite'
 
@@ -106,6 +114,8 @@ export default function intlify(
   }
   let devServer: DevServer | undefined
   const reload: PendingReload = { timer: undefined }
+  // What the production build being made began from.
+  let basis: BuildBasis | undefined
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -120,6 +130,9 @@ export default function intlify(
     },
     configureServer(server) {
       devServer = server as unknown as DevServer
+    },
+    buildStart() {
+      basis = development ? undefined : built(() => native().buildBasis(config, profile))
     },
     resolveId(id, importer, resolveOptions) {
       if (id === CATALOG || id === SERVICES || id.startsWith(LOCALE)) {
@@ -152,7 +165,12 @@ export default function intlify(
     load(id) {
       if (id === RESOLVED + CATALOG) {
         return built(() => {
-          const { code, warnings: lines } = native().catalogModule(config, profile, development)
+          const { code, warnings: lines } = native().catalogModule(
+            config,
+            profile,
+            development,
+            basis
+          )
           if (development) {
             warnedAbout = reportWarnings(devServer, lines, warnedAbout)
           } else if (lines.length > 0) {
@@ -168,7 +186,7 @@ export default function intlify(
       if (id.startsWith(RESOLVED + LOCALE)) {
         const locale = id.slice(RESOLVED.length + LOCALE.length)
         return built(() => {
-          const code = native().localeModule(config, profile, locale, development)
+          const code = native().localeModule(config, profile, locale, development, basis)
           if (development) {
             reported = reportUntranslated(
               devServer,
@@ -186,8 +204,10 @@ export default function intlify(
       if (path === undefined) {
         return undefined
       }
-      const lowered = built(() => native().transformUnit(config, profile, path, code, development))
-      return lowered === null ? undefined : { code: lowered, map: null }
+      const unit = built(() =>
+        native().transformUnit(config, profile, path, code, development, basis)
+      )
+      return unit === null ? undefined : { code: unit, map: null }
     },
     hotUpdate({ file, server }) {
       // Every environment of the dev server is told; the page's is the one

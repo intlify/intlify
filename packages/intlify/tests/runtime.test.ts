@@ -20,6 +20,7 @@ function name(value: string | null | undefined, context: Context): string {
 vi.mock('virtual:intlify/locales', () => ({
   // As the development server's build decides.
   errors: 'throw',
+  release: null,
   locales: {
     en: () =>
       Promise.resolve({
@@ -255,6 +256,7 @@ describe('createLocalizer, when a value fails', () => {
     vi.resetModules()
     vi.doMock('virtual:intlify/locales', () => ({
       errors: 'report',
+      release: null,
       locales: {
         en: () =>
           Promise.resolve({
@@ -385,6 +387,19 @@ describe('createLocalizer, instances', () => {
     } as never) as { later: string }
     current = 'second'
     expect(instance.later).toBe('second')
+  })
+
+  test('refuses a unit of a production build in a development build', async () => {
+    const en = await createLocalizer({ locale: 'en' })
+    const released = {
+      createApplication(binding: { admit: (identity: string, unit: string) => void }) {
+        binding.admit('sha256:a', 'src/app.ts')
+        return {}
+      }
+    }
+    expect(() => en.instantiate(released as never)).toThrow(
+      'the module src/app.ts is from another build: it carries sha256:a, and this build none; serve every file from one build'
+    )
   })
 
   test('gives the factory a binding it cannot change', async () => {

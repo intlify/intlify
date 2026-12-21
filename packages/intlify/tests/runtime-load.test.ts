@@ -17,6 +17,7 @@ function module(locale: string, text: string) {
 
 vi.mock('virtual:intlify/locales', () => ({
   errors: 'throw',
+  release: null,
   locales: {
     en: () => {
       state.loads.en += 1

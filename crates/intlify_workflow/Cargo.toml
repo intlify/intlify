@@ -32,8 +32,10 @@ intlify_sync = { path = "../intlify_sync" }
 # generates the Web target's modules and lowers the application.
 intlify_execution = { path = "../intlify_execution" }
 intlify_target_web = { path = "../intlify_target_web" }
-# Source snapshots name their bytes by digest.
+# Source snapshots name their bytes by digest, and so does a Release what
+# its build read and wrote.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
+serde = { workspace = true }
 serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
 
 [dev-dependencies]
