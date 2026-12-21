@@ -448,15 +448,6 @@ importers:
         specifier: 4.0.0
         version: 4.0.0
 
-  tools/resource-bench:
-    devDependencies:
-      '@types/node':
-        specifier: 'catalog:'
-        version: 24.13.2
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.10.0(@types/node@24.13.2)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.1)(jiti@2.7.0)(playwright@1.65.2)(tsx@4.22.4)(typescript@6.0.3)(yaml@2.9.0)
-
   tools/shared-json-vectors:
     devDependencies:
       '@types/node':
