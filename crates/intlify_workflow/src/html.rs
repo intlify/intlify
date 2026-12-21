@@ -15,6 +15,7 @@
 //! content, and an element whose end tag is left out ends where HTML ends
 //! it, such as a `p` before a `div` or an `li` before the next.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read as _};
 use std::path::Path;
@@ -266,14 +267,13 @@ fn read_page(root: &Path) -> Result<Option<String>, &'static str> {
 /// white space, and the run with its white space collapsed.
 fn texts(source: &str) -> Vec<(usize, String)> {
     let mut found = Vec::new();
-    // Each open element's name, and whether its text is translated.
-    let mut open: Vec<(String, bool)> = Vec::new();
+    let mut open = Open::default();
     let mut start = 0;
     let mut at = 0;
     while let Some(offset) = source[at..].find('<') {
         let tag = at + offset;
         let rest = &source[tag..];
-        let translated = translating(&open);
+        let translated = open.translating();
         // Where the text after the markup starts, and the text the markup
         // holds as text, with whether it is translated.
         let markup = if rest.starts_with("<!--") {
@@ -282,7 +282,7 @@ fn texts(source: &str) -> Vec<(usize, String)> {
             Some((after(source, tag + 2, ">"), None))
         } else if let Some(name) = rest.strip_prefix("</").and_then(tag_name) {
             let name = name.to_ascii_lowercase();
-            if let Some(index) = open.iter().rposition(|(open, _)| *open == name) {
+            if let Some(index) = open.innermost(&name) {
                 open.truncate(index);
             }
             Some((after(source, tag + 2, ">"), None))
@@ -290,7 +290,7 @@ fn texts(source: &str) -> Vec<(usize, String)> {
             let name = name.to_ascii_lowercase();
             let (end, translate) = start_tag(source, tag + 1 + name.len());
             end_implied(&mut open, &name);
-            let own = translate.unwrap_or_else(|| translating(&open));
+            let own = translate.unwrap_or_else(|| open.translating());
             if RAW.contains(&name.as_str()) {
                 // What it holds runs to its end tag, after a `/>` too.
                 Some((end_tag(source, end, &name).1, None))
@@ -301,7 +301,7 @@ fn texts(source: &str) -> Vec<(usize, String)> {
             } else {
                 // A `/>` ends no element that has content.
                 if !VOID.contains(&name.as_str()) {
-                    open.push((name, own));
+                    open.push(name, own);
                 }
                 Some((end, None))
             }
@@ -323,15 +323,61 @@ fn texts(source: &str) -> Vec<(usize, String)> {
             None => at = tag + 1,
         }
     }
-    if translating(&open) {
+    if open.translating() {
         collect(source, start, source.len(), &mut found);
     }
     found
 }
 
-/// Whether the text in the innermost of `open` is translated.
-fn translating(open: &[(String, bool)]) -> bool {
-    open.last().is_none_or(|(_, translated)| *translated)
+/// The elements open at a point of the page, innermost last, with where
+/// each name is open, so that what a tag ends is found without walking
+/// them.
+#[derive(Default)]
+struct Open {
+    /// Each open element's name, and whether its text is translated.
+    elements: Vec<(String, bool)>,
+    /// The index in `elements` of each open element of each name, in order.
+    at: HashMap<String, Vec<usize>>,
+}
+
+impl Open {
+    fn push(&mut self, name: String, translated: bool) {
+        self.at
+            .entry(name.clone())
+            .or_default()
+            .push(self.elements.len());
+        self.elements.push((name, translated));
+    }
+
+    /// End the element at `index`, and each element open in it.
+    fn truncate(&mut self, index: usize) {
+        while self.elements.len() > index {
+            if let Some((name, _)) = self.elements.pop() {
+                if let Some(indexes) = self.at.get_mut(&name) {
+                    indexes.pop();
+                }
+            }
+        }
+    }
+
+    /// The index of the innermost open element named `name`.
+    fn innermost(&self, name: &str) -> Option<usize> {
+        self.at
+            .get(name)
+            .and_then(|indexes| indexes.last().copied())
+    }
+
+    /// The name of the innermost open element.
+    fn top(&self) -> Option<&str> {
+        self.elements.last().map(|(name, _)| name.as_str())
+    }
+
+    /// Whether the text in the innermost open element is translated.
+    fn translating(&self) -> bool {
+        self.elements
+            .last()
+            .is_none_or(|(_, translated)| *translated)
+    }
 }
 
 /// End what the start tag of `name` ends, as HTML reads it: an open `li`
@@ -339,17 +385,16 @@ fn translating(open: &[(String, bool)]) -> bool {
 /// `option` or an `optgroup`, an `optgroup` before another, a row or cell
 /// before the next, a ruby annotation before the next, and an open `p`
 /// before a block.
-fn end_implied(open: &mut Vec<(String, bool)>, name: &str) {
-    let top = |open: &Vec<(String, bool)>| open.last().map(|(open, _)| open.clone());
+fn end_implied(open: &mut Open, name: &str) {
     match name {
         "li" => end_within(open, &["li"], &ITEM_SCOPE),
         "dd" | "dt" => end_within(open, &["dd", "dt"], &ITEM_SCOPE),
         "option" | "optgroup" => {
-            if top(open).as_deref() == Some("option") {
-                open.pop();
+            if open.top() == Some("option") {
+                open.truncate(open.elements.len() - 1);
             }
-            if name == "optgroup" && top(open).as_deref() == Some("optgroup") {
-                open.pop();
+            if name == "optgroup" && open.top() == Some("optgroup") {
+                open.truncate(open.elements.len() - 1);
             }
         }
         "tr" => end_within(open, &["tr"], &["table"]),
@@ -363,17 +408,15 @@ fn end_implied(open: &mut Vec<(String, bool)>, name: &str) {
 }
 
 /// End the innermost open element named one of `names`, with the elements
-/// open in it, unless one of `bounds` is open inside it first.
-fn end_within(open: &mut Vec<(String, bool)>, names: &[&str], bounds: &[&str]) {
-    for index in (0..open.len()).rev() {
-        let element = open[index].0.as_str();
-        if names.contains(&element) {
-            open.truncate(index);
-            return;
-        }
-        if bounds.contains(&element) {
-            return;
-        }
+/// open in it, unless one of `bounds` is open inside it. An element named
+/// in both is the one to end.
+fn end_within(open: &mut Open, names: &[&str], bounds: &[&str]) {
+    let Some(target) = names.iter().filter_map(|name| open.innermost(name)).max() else {
+        return;
+    };
+    let bound = bounds.iter().filter_map(|name| open.innermost(name)).max();
+    if bound.is_none_or(|bound| bound <= target) {
+        open.truncate(target);
     }
 }
 
@@ -669,9 +712,36 @@ mod tests {
         // A new `li` ends the one before, and the `b` and `p` open in it.
         let page = "<ul><li translate=\"no\">Acme <b>bold <p>note<li>Inbox</ul>";
         assert_eq!(shown(page), ["Inbox"]);
+        // An item that has ended ends nothing after it.
+        let ended = "<li>Acme</li><div translate=\"no\"><li>Inbox</li></div>";
+        assert_eq!(shown(ended), ["Acme"]);
+        // A new term ends the description open in the list inside the term
+        // before it, not that term.
+        let nested = "<dl><dt>Acme<ul><dd translate=\"no\">Labs<dt>Inbox</ul></dl>";
+        assert_eq!(shown(nested), ["Acme", "Inbox"]);
         // But not one in a list inside it.
         let nested = "<ul><li translate=\"no\">Acme<ul><li>Mail</ul>Labs</ul>";
         assert_eq!(shown(nested), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_page_that_opens_many_elements_is_read_without_walking_them() {
+        // Each `div` would walk every `div` before it for an open `p`, and
+        // each `li` the `div`s for an open `li`: billions of steps.
+        let page = format!(
+            "<p><button>{}{}",
+            "<div>".repeat(50_000),
+            "<li>Inbox</li>".repeat(20_000)
+        );
+        assert!(page.len() < 1024 * 1024);
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(texts(&page).len());
+        });
+        let found = receive
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the page is read in time");
+        assert_eq!(found, 20_000);
     }
 
     #[test]
