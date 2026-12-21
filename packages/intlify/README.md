@@ -35,7 +35,26 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it; with `--check`, it also exits `1` when a translation is missing, stale, or invalid, or a warning remains, such as of text in `index.html` (a warning of the configuration does not count), so a script or a coding agent can stop on it.
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`, which checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. An item of a count, filled in Japanese, which has no `one` form:
+
+   ```json
+   {
+     "intentId": "3f7b5f6aca3b7830382a1ffcaaa3b92e",
+     "intentRevision": "sha256:c9fd35b425f94092930251b43f4bf03f1b7845d30345fd874b7efa44fa2e58be",
+     "locale": "ja",
+     "sourceLocale": "en",
+     "place": "src/inbox.ts:9:20",
+     "text": "mf2`.input {$count :number}\\n.match $count\\n0 {{No…",
+     "source": ".input {$count :number}\n.match $count\n0 {{No messages}}\none {{{$count} message}}\n* {{{$count} messages}}",
+     "parameters": [{ "name": "count", "kind": "number" }],
+     "description": "How many messages the inbox holds",
+     "candidate": ".input {$count :number}\n.match $count\n0 {{メッセージはありません}}\n* {{{$count} 件のメッセージ}}"
+   }
+   ```
+
+   Write only `candidate`. The rest says what to translate: `source` is the message in MF2, `parameters` what it takes and of which kind, `description` what the source says the message is for, and `place` and `text` where it is written. A message of several lines, such as one with `.match`, is still one JSON string, with each line break written as `\n`, as in `source`.
+
+   `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it; with `--check`, it also exits `1` when a translation is missing, stale, or invalid, or a warning remains, such as of text in `index.html` (a warning of the configuration does not count), so a script or a coding agent can stop on it.
 
 6. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It is made from one state of the project: when the configuration, the identity registry, the Store, or a source changes while it runs, it stops and names what changed, such as `the Store changed during the build`. Beside its output, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
 
@@ -68,6 +87,96 @@ A warning stops nothing. `noIntent(value, reason)` keeps text as written without
 | `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
 
 Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. A page that is there and not read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`), since its text is not checked. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
+
+## A small application
+
+One page that shows a count, a price, a date, and a sentence with a link, in English and Japanese. `index.html` keeps its title, a brand name, as written:
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title translate="no">Acme Mail</title>
+  </head>
+  <body>
+    <h1 id="inbox"></h1>
+    <p id="plan"></p>
+    <p id="backup"></p>
+    <p id="help"></p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
+```
+
+`src/page.ts` writes each text with a message: the count chooses its form with `.match`, the price is an `Amount`, the date of the backup is the server's, which keeps its days in UTC, and the link is an element of the sentence:
+
+```ts
+import { intent, mf2 } from 'intlify'
+import { intentNodes } from 'intlify/dom'
+
+import type { Amount } from 'intlify'
+
+const inboxCount = mf2`.input {$count :number}
+.match $count
+0 {{No messages}}
+one {{{$count} message}}
+* {{{$count} messages}}`
+
+const helpLine = mf2`Read the {#link}guide{/link} before you start.`
+
+export function render(count: number, price: Amount, backedUp: Date): void {
+  const inbox = document.querySelector('#inbox')!
+  const plan = document.querySelector('#plan')!
+  const backup = document.querySelector('#backup')!
+  const help = document.querySelector('#help')!
+  const guide = document.createElement('a')
+  guide.href = '/guide'
+
+  inbox.textContent = intent(inboxCount, { count })
+  plan.textContent = intent('Your plan costs {$price :currency} a month.', { price })
+  // The day of the backup on the server, which keeps its days in UTC.
+  backup.textContent = intent('Last backup: {$when :date length=long timeZone=UTC}', {
+    when: backedUp
+  })
+  help.replaceChildren(intentNodes(helpLine, { link: () => guide }))
+}
+```
+
+`src/main.ts`, the entry module, chooses the locale, sets the document's language, and waits for the locale's module with a top-level `await` before it renders:
+
+```ts
+import { createLocalizer } from 'intlify/runtime'
+
+import * as page from './page'
+
+const requested = ['en', 'ja']
+const asked = new URLSearchParams(location.search).get('locale')
+const locale = asked !== null && requested.includes(asked) ? asked : 'en'
+document.documentElement.lang = locale
+
+const localizer = await createLocalizer({ locale })
+localizer
+  .instantiate(page)
+  .render(3, { value: 12, currency: 'USD' }, new Date(Date.UTC(2026, 11, 20, 23, 30)))
+```
+
+After `intlify registry update` and `intlify sync`, the four Japanese items are filled in with:
+
+```text
+.input {$count :number}
+.match $count
+0 {{メッセージはありません}}
+* {{{$count} 件のメッセージ}}
+
+月額 {$price :currency} のプランです。
+
+最終バックアップ: {$when :date length=long timeZone=UTC}
+
+始める前に{#link}ガイド{/link}を読んでください。
+```
+
+Once `intlify import` takes them, a build shows `3 messages`, `Your plan costs $12.00 a month.`, `Last backup: December 20, 2026`, and `Read the guide before you start.` in English, and `3 件のメッセージ`, `月額 $12.00 のプランです。`, `最終バックアップ: 2026年12月20日`, and `始める前にガイドを読んでください。` with `?locale=ja`, `guide` and `ガイド` each in the link. The backup, at 23:30 UTC, is on December 20 wherever the page is read.
 
 ## Numbers and plural forms
 
@@ -185,6 +294,43 @@ A value without an offset, such as `2026-12-24` or a `Temporal.PlainDate`, is fl
 The options that shape the text, such as `fields`, `length`, `precision`, and `timeZoneStyle`, take only a literal. `timeZone`, `hour12`, and `calendar` also take a variable, whose value is text: `hour12=$h` takes `'true'` or `'false'`. A literal time zone the build does not know stops the build; one a call gives that the browser does not know is a `bad-option` failure, and the expression is shown in the message's or the Localizer's time zone. A translation keeps the function and the time zone its source gives each date, so it may add the weekday or change the length but not move the moment shown; `intlify import` refuses one that does.
 
 Dates and times need the browser's `Intl.DateTimeFormat` to accept IANA time zone names and offsets such as `+09:00`, and to name a time zone by its offset (`timeZoneName: 'longOffset'`), which placing a floating value uses.
+
+## From `Intl` to MF2
+
+Code that formats with `Intl` and joins the result to text becomes one message, which a translation can reorder, with the value as a parameter. Each of these writes in a message what the `Intl` call beside it writes, in every locale:
+
+| With `Intl` | In a message |
+| --- | --- |
+| `new Intl.NumberFormat(locale).format(n)` | `{$n :number}` |
+| `new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n)` | `{$n :number maximumFractionDigits=0}`, or `{$n :integer}` |
+| `new Intl.NumberFormat(locale, { style: 'percent' }).format(n)` | `{$n :percent}` |
+| `new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(n)` | `{$n :currency currency=EUR}`, or `{$n :currency}` given an `Amount` |
+| `new Intl.PluralRules(locale).select(count)`, then a text for each form | `.input {$count :number}`, `.match $count`, and a variant for each form, `*` for the rest |
+| `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(d)` | `{$d :date}` |
+| `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date length=long}` |
+| `new Intl.DateTimeFormat(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date fields=year-month-day-weekday length=long}` |
+| `new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d)` | `{$d :time}` |
+| `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)` | `{$d :datetime}` |
+| `timeZone: 'UTC'` in the options | `timeZone=UTC` in the expression |
+
+`dateStyle` and `timeStyle` have no counterpart: in Japanese, for one, `dateStyle: 'medium'` writes `2026/12/20` where `{$d :date}` writes `2026年12月20日`. So instead of
+
+```ts
+const price = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(total)
+summary.textContent = `${count} items, ${price}`
+```
+
+write the whole text as one message, whose forms a translation chooses for itself:
+
+```ts
+summary.textContent = intent(
+  mf2`.input {$count :number}
+.match $count
+one {{{$count} item, {$total :currency currency=EUR}}}
+* {{{$count} items, {$total :currency currency=EUR}}}`,
+  { count, total }
+)
+```
 
 ## Loading a locale
 
