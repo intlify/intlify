@@ -915,13 +915,34 @@ fn listed_text(
                 format!("{missing} messages lack")
             }
         );
-        stderr.push_str(&text::next_steps(&[(
-            "To translate, write the work set, fill each candidate in it, and import it".to_owned(),
-            vec![
-                intlify_line("sync", context.options),
-                intlify_line("import", context.options),
-            ],
-        )]));
+        // A translation into a locale `Intl` does not accept needs another
+        // locale; any other that a message lacks, a translation.
+        let mut steps = Vec::new();
+        let translatable = messages.iter().any(|listed| {
+            listed.locales.iter().any(|(_, state)| {
+                matches!(
+                    state,
+                    sync::LocaleState::Missing
+                        | sync::LocaleState::Stale
+                        | sync::LocaleState::Invalid
+                )
+            })
+        });
+        if translatable {
+            steps.push((
+                "To translate, write the work set, fill each candidate in it, and import it"
+                    .to_owned(),
+                vec![
+                    intlify_line("sync", context.options),
+                    intlify_line("import", context.options),
+                ],
+            ));
+        }
+        let refused = report::refused_locales(messages);
+        if !refused.is_empty() {
+            steps.push((report::refused_locales_fix(&refused), Vec::new()));
+        }
+        stderr.push_str(&text::next_steps(&steps));
     }
     // What fails a check comes last, after what the table shows.
     let exit_code = match checked(check, messages, warnings) {
@@ -1096,7 +1117,7 @@ fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
         "translated": count(sync::LocaleState::Translated),
         "missing": count(sync::LocaleState::Missing),
         "stale": count(sync::LocaleState::Stale),
-        "invalid": count(sync::LocaleState::Invalid),
+        "invalid": count(sync::LocaleState::Invalid) + count(sync::LocaleState::LocaleRefused),
     })
 }
 
@@ -2969,6 +2990,29 @@ mod tests {
                 ("'{$n :number} drafts'".to_owned(), json!("invalid")),
             ])
         );
+        assert_eq!(listed["summary"]["invalid"], 1);
+        // No new translation mends it, so the check asks for another
+        // locale, not for sync.
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        assert!(!text.stderr.contains("intlify sync"), "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("  `Intl` does not accept `x-demo`, so a translation into it cannot"),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["next"], json!([]));
+        assert_eq!(error["issues"][0]["reason"], "translation_invalid");
+        assert_eq!(
+            error["issues"][0]["message"],
+            "'{$n :number} drafts' has a translation in x-demo, which `Intl` does not accept"
+        );
+        assert!(error["issues"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .ends_with("such as `en-x-demo` rather than `x-demo`."));
     }
 
     #[test]

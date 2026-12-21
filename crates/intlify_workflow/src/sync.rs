@@ -177,10 +177,15 @@ pub enum LocaleState {
     /// it.
     Translated,
     /// A translation of the current message is selected, and a build refuses
-    /// it, as when the Store was edited by hand, or when it formats a number
-    /// or finds a plural category for a locale the engine's `Intl` does not
-    /// accept.
+    /// it, as when the Store was edited by hand; another translation mends
+    /// it.
     Invalid,
+    /// A translation of the current message is selected and passes what
+    /// `intlify import` checks, and a build refuses it: it formats a number
+    /// or finds a plural category for a locale the engine's `Intl` does not
+    /// accept. A report spells it `invalid` too; no other translation mends
+    /// it, a locale `Intl` accepts does.
+    LocaleRefused,
     /// Only a translation of an earlier revision of the message is selected.
     Stale,
     /// No translation is selected.
@@ -194,7 +199,7 @@ impl LocaleState {
         match self {
             Self::Source => "source",
             Self::Translated => "translated",
-            Self::Invalid => "invalid",
+            Self::Invalid | Self::LocaleRefused => "invalid",
             Self::Stale => "stale",
             Self::Missing => "missing",
         }
@@ -259,7 +264,7 @@ fn state(
             let refused = prepare(&projection, &message.parameters, &message.kinds)
                 .is_ok_and(|prepared| refuses_locale(&prepared, locale));
             if refused {
-                LocaleState::Invalid
+                LocaleState::LocaleRefused
             } else {
                 LocaleState::Translated
             }
