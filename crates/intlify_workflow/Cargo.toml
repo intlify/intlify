@@ -35,6 +35,9 @@ intlify_target_web = { path = "../intlify_target_web" }
 # Source snapshots name their bytes by digest, and so does a Release what
 # its build read and wrote.
 intlify_shared_json = { path = "../intlify_shared_json", features = ["digest"] }
+# The names of the character references HTML 4 defines, which the text of
+# a project's index.html may write.
+oxc_syntax = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order"] }
 

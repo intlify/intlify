@@ -6,18 +6,21 @@
 //! Vite serves `index.html` as it is, so the text of its elements, the
 //! title among them, is shown as written in every locale. What `<script>`
 //! and `<style>` hold is not text a reader sees, nor are comments, nor is a
-//! run without a letter, such as `×`. An element marked `translate="no"`,
-//! and what it holds unless an element in it says `translate="yes"`, keeps
-//! its text as written on purpose. The page is read as HTML reads it in
-//! these respects: a `/>` ends no element that has content, and an `li`, a
-//! `p`, or an `option` whose end tag is left out ends where the next one
-//! starts.
+//! run without a letter, such as `×` or `&copy; 2024`, its character
+//! references read as what they write. An element marked
+//! `translate="no"`, and what it holds unless an element in it says
+//! `translate="yes"`, keeps its text as written on purpose. The page is
+//! read as HTML reads it where that decides which element holds a run: what
+//! `<title>` and `<textarea>` hold is text, a `/>` ends no element that has
+//! content, and an element whose end tag is left out ends where HTML ends
+//! it, such as a `p` before a `div` or an `li` before the next.
 
 use std::fs;
 use std::io::Read as _;
 use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
+use oxc_syntax::xml_entities::XML_ENTITIES;
 
 use crate::identity::{Explained, Warning};
 use crate::place::Place;
@@ -40,10 +43,123 @@ const VOID: [&str; 14] = [
 /// The elements whose content is not text a reader sees.
 const RAW: [&str; 2] = ["script", "style"];
 
-/// The elements whose end tag may be left out before another of the same
-/// name, such as an `li` before the next `li`.
-const SIBLINGS: [&str; 11] = [
-    "dd", "dt", "li", "optgroup", "option", "p", "rp", "rt", "td", "th", "tr",
+/// The elements whose content is text, which holds no element.
+const RCDATA: [&str; 2] = ["textarea", "title"];
+
+/// The elements whose start tag ends an open `p`, as HTML reads it.
+const CLOSES_P: [&str; 41] = [
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "center",
+    "dd",
+    "details",
+    "dialog",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "hr",
+    "li",
+    "listing",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "p",
+    "plaintext",
+    "pre",
+    "search",
+    "section",
+    "summary",
+    "table",
+    "ul",
+    "xmp",
+];
+
+/// The elements past which a block's start tag does not end an open `p`:
+/// those that bound the scope of a button in HTML.
+const BUTTON_SCOPE: [&str; 10] = [
+    "applet", "button", "caption", "html", "marquee", "object", "table", "td", "template", "th",
+];
+
+/// The elements past which a new `li`, `dd`, or `dt` does not end an open
+/// one: HTML's special elements that can hold others, but `address`, `div`,
+/// and `p`.
+const ITEM_SCOPE: [&str; 59] = [
+    "applet",
+    "article",
+    "aside",
+    "blockquote",
+    "body",
+    "button",
+    "caption",
+    "center",
+    "colgroup",
+    "dd",
+    "details",
+    "dir",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hgroup",
+    "html",
+    "iframe",
+    "li",
+    "listing",
+    "main",
+    "marquee",
+    "menu",
+    "nav",
+    "noembed",
+    "noframes",
+    "noscript",
+    "object",
+    "ol",
+    "plaintext",
+    "pre",
+    "search",
+    "section",
+    "select",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "template",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+    "xmp",
+    "ruby",
 ];
 
 /// What the warning of text in the page means, and what to do about it.
@@ -111,42 +227,47 @@ fn texts(source: &str) -> Vec<(usize, String)> {
         let tag = at + offset;
         let rest = &source[tag..];
         let translated = translating(&open);
-        let next = if rest.starts_with("<!--") {
-            Some(after(source, tag + 4, "-->"))
+        // Where the text after the markup starts, and the text the markup
+        // holds as text, with whether it is translated.
+        let markup = if rest.starts_with("<!--") {
+            Some((after(source, tag + 4, "-->"), None))
         } else if rest.starts_with("<!") || rest.starts_with("<?") {
-            Some(after(source, tag + 2, ">"))
+            Some((after(source, tag + 2, ">"), None))
         } else if let Some(name) = rest.strip_prefix("</").and_then(tag_name) {
             let name = name.to_ascii_lowercase();
             if let Some(index) = open.iter().rposition(|(open, _)| *open == name) {
                 open.truncate(index);
             }
-            Some(after(source, tag + 2, ">"))
+            Some((after(source, tag + 2, ">"), None))
         } else if let Some(name) = rest.strip_prefix('<').and_then(tag_name) {
             let name = name.to_ascii_lowercase();
             let (end, translate) = start_tag(source, tag + 1 + name.len());
+            end_implied(&mut open, &name);
+            let own = translate.unwrap_or_else(|| translating(&open));
             if RAW.contains(&name.as_str()) {
                 // What it holds runs to its end tag, after a `/>` too.
-                Some(raw_end(source, end, &name))
+                Some((end_tag(source, end, &name).1, None))
+            } else if RCDATA.contains(&name.as_str()) {
+                // What it holds is text, whatever it looks like.
+                let (close, next) = end_tag(source, end, &name);
+                Some((next, Some((end, close, own))))
             } else {
-                if SIBLINGS.contains(&name.as_str())
-                    && open.last().is_some_and(|(last, _)| *last == name)
-                {
-                    open.pop();
-                }
                 // A `/>` ends no element that has content.
                 if !VOID.contains(&name.as_str()) {
-                    let inherited = translating(&open);
-                    open.push((name, translate.unwrap_or(inherited)));
+                    open.push((name, own));
                 }
-                Some(end)
+                Some((end, None))
             }
         } else {
             None
         };
-        match next {
-            Some(next) => {
+        match markup {
+            Some((next, held)) => {
                 if translated {
                     collect(source, start, tag, &mut found);
+                }
+                if let Some((from, to, true)) = held {
+                    collect(source, from, to, &mut found);
                 }
                 start = next;
                 at = next;
@@ -166,6 +287,49 @@ fn translating(open: &[(String, bool)]) -> bool {
     open.last().is_none_or(|(_, translated)| *translated)
 }
 
+/// End what the start tag of `name` ends, as HTML reads it: an open `li`
+/// before a new one, a `dd` or `dt` before either, an `option` before an
+/// `option` or an `optgroup`, an `optgroup` before another, a row or cell
+/// before the next, a ruby annotation before the next, and an open `p`
+/// before a block.
+fn end_implied(open: &mut Vec<(String, bool)>, name: &str) {
+    let top = |open: &Vec<(String, bool)>| open.last().map(|(open, _)| open.clone());
+    match name {
+        "li" => end_within(open, &["li"], &ITEM_SCOPE),
+        "dd" | "dt" => end_within(open, &["dd", "dt"], &ITEM_SCOPE),
+        "option" | "optgroup" => {
+            if top(open).as_deref() == Some("option") {
+                open.pop();
+            }
+            if name == "optgroup" && top(open).as_deref() == Some("optgroup") {
+                open.pop();
+            }
+        }
+        "tr" => end_within(open, &["tr"], &["table"]),
+        "td" | "th" => end_within(open, &["td", "th"], &["tr", "table"]),
+        "rb" | "rp" | "rt" | "rtc" => end_within(open, &["rb", "rp", "rt", "rtc"], &["ruby"]),
+        _ => {}
+    }
+    if CLOSES_P.contains(&name) {
+        end_within(open, &["p"], &BUTTON_SCOPE);
+    }
+}
+
+/// End the innermost open element named one of `names`, with the elements
+/// open in it, unless one of `bounds` is open inside it first.
+fn end_within(open: &mut Vec<(String, bool)>, names: &[&str], bounds: &[&str]) {
+    for index in (0..open.len()).rev() {
+        let element = open[index].0.as_str();
+        if names.contains(&element) {
+            open.truncate(index);
+            return;
+        }
+        if bounds.contains(&element) {
+            return;
+        }
+    }
+}
+
 /// The offset after the first `end` at or after `from`, or the end of
 /// `source`.
 fn after(source: &str, from: usize, end: &str) -> usize {
@@ -175,24 +339,26 @@ fn after(source: &str, from: usize, end: &str) -> usize {
         .map_or(source.len(), |index| from + index + end.len())
 }
 
-/// The offset after the end tag of the element `name` whose content starts
-/// at `from`, written in any case, or the end of `source`.
-fn raw_end(source: &str, from: usize, name: &str) -> usize {
+/// Where the end tag of the element `name`, whose content starts at `from`,
+/// starts, and the offset after it, its name written in any case and ended
+/// as HTML ends a tag's name; the end of `source` for both without one.
+fn end_tag(source: &str, from: usize, name: &str) -> (usize, usize) {
     let mut at = from;
     while let Some(offset) = source.get(at..).and_then(|rest| rest.find("</")) {
-        let word = at + offset + 2;
+        let tag = at + offset;
+        let word = tag + 2;
         let named = source
             .get(word..word + name.len())
             .is_some_and(|word| word.eq_ignore_ascii_case(name));
-        let ended = source
-            .get(word + name.len()..)
-            .is_some_and(|rest| !rest.starts_with(|ch: char| ch.is_ascii_alphanumeric()));
+        let ended = source.get(word + name.len()..).is_some_and(|rest| {
+            rest.is_empty() || rest.starts_with(['\t', '\n', '\u{c}', '\r', ' ', '/', '>'])
+        });
         if named && ended {
-            return after(source, word + name.len(), ">");
+            return (tag, after(source, word + name.len(), ">"));
         }
         at = word;
     }
-    source.len()
+    (source.len(), source.len())
 }
 
 /// The name a tag starts with, when `rest`, what follows its `<` or `</`,
@@ -273,11 +439,11 @@ fn attribute_value(source: &str, from: usize) -> (String, usize) {
     (rest[..end].to_owned(), from + end)
 }
 
-/// Add the text of `source[start..end]`, when it holds a letter outside its
-/// character references, such as `&nbsp;`.
+/// Add the text of `source[start..end]`, when it holds a letter, its
+/// character references read as what they write.
 fn collect(source: &str, start: usize, end: usize, found: &mut Vec<(usize, String)>) {
     let text = &source[start..end];
-    if !without_references(text).chars().any(char::is_alphabetic) {
+    if !decoded(text).chars().any(char::is_alphabetic) {
         return;
     }
     let first = text.len() - text.trim_start().len();
@@ -285,18 +451,18 @@ fn collect(source: &str, start: usize, end: usize, found: &mut Vec<(usize, Strin
     found.push((start + first, collapsed));
 }
 
-/// `text` without its character references, such as `&nbsp;` or `&#169;`.
-fn without_references(text: &str) -> String {
+/// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
+/// `&#xA9;`, as the character it writes; a named one HTML 4 does not name
+/// writes nothing.
+fn decoded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(index) = rest.find('&') {
         out.push_str(&rest[..index]);
         let after = &rest[index + 1..];
-        let name = after
-            .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '#'))
-            .unwrap_or(after.len());
-        if name > 0 && after[name..].starts_with(';') {
-            rest = &after[name + 1..];
+        if let Some((written, length)) = reference(after) {
+            out.extend(written);
+            rest = &after[length..];
         } else {
             out.push('&');
             rest = after;
@@ -304,6 +470,43 @@ fn without_references(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// What the character reference `text` starts with, after its `&`, writes,
+/// and how long it is; `None` when `text` starts none. A number is read
+/// with or without its `;`, and so is a name HTML 4 names, as a page writes
+/// `&copy 2024`.
+fn reference(text: &str) -> Option<(Option<char>, usize)> {
+    if let Some(number) = text.strip_prefix('#') {
+        let (digits, radix, mark) = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => (hex, 16, 2),
+            None => (number, 10, 1),
+        };
+        let length = digits
+            .find(|ch: char| !ch.is_digit(radix))
+            .unwrap_or(digits.len());
+        if length == 0 {
+            return None;
+        }
+        let written = u32::from_str_radix(&digits[..length], radix)
+            .ok()
+            .and_then(char::from_u32)
+            .unwrap_or('\u{fffd}');
+        let semicolon = usize::from(digits[length..].starts_with(';'));
+        return Some((Some(written), mark + length + semicolon));
+    }
+    let length = text
+        .find(|ch: char| !ch.is_ascii_alphanumeric())
+        .unwrap_or(text.len());
+    if length == 0 {
+        return None;
+    }
+    let semicolon = text[length..].starts_with(';');
+    match XML_ENTITIES.get(&text[..length]) {
+        Some(written) => Some((Some(*written), length + usize::from(semicolon))),
+        None if semicolon => Some((None, length + 1)),
+        None => None,
+    }
 }
 
 fn shortened(text: &str) -> String {
@@ -360,6 +563,7 @@ mod tests {
             "  <script type=\"module\">document.title = 'Script'</script>\n",
             "  <SCRIPT>if (a < b) { x = '</p>' }</SCRIPT>\n",
             "  <script src=\"/main.js\" />document</scriptx>.title</script>\n",
+            "  <script>const sample = \"</script-x>\"; const label = \"Read\";</script>\n",
             "  <style>p::before { content: 'Style' }</style>\n",
             "  <p>&nbsp;</p><br><img alt=\"Logo\" src=\"/logo.svg\" />\n",
             "</body>\n",
@@ -402,9 +606,56 @@ mod tests {
         let page = concat!(
             "<ul><li translate=\"no\">Acme<li>Inbox</ul>",
             "<select><option translate=\"no\">USD<option>Euro</select>",
-            "<div><p translate=\"no\">Acme<div>Read</div></div>",
+            "<select><optgroup translate=\"no\"><option>USD<optgroup><option>Yen</select>",
+            "<dl><dt translate=\"no\">Acme<dd>Mail</dl>",
+            "<table><tr translate=\"no\"><td>Acme<tr><td>Sent</table>",
+            "<table><tr><td translate=\"no\">Acme<td>Draft</table>",
         );
-        assert_eq!(shown(page), ["Inbox", "Euro"]);
+        assert_eq!(
+            shown(page),
+            ["Inbox", "Euro", "Yen", "Mail", "Sent", "Draft"]
+        );
+    }
+
+    #[test]
+    fn an_item_ends_with_what_is_open_in_it() {
+        // A new `li` ends the one before, and the `b` and `p` open in it.
+        let page = "<ul><li translate=\"no\">Acme <b>bold <p>note<li>Inbox</ul>";
+        assert_eq!(shown(page), ["Inbox"]);
+        // But not one in a list inside it.
+        let nested = "<ul><li translate=\"no\">Acme<ul><li>Mail</ul>Labs</ul>";
+        assert_eq!(shown(nested), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_block_ends_an_open_paragraph_unless_a_button_is_open_in_it() {
+        let page = concat!(
+            "<div><p translate=\"no\">Acme<div>Read</div></div>",
+            "<p translate=\"no\">Acme<hr>Sent",
+            "<p translate=\"no\">Acme<ul><li>Mail</ul>",
+            "<p translate=\"no\"><button>Acme<div>Labs</div></button></p>",
+        );
+        assert_eq!(shown(page), ["Read", "Sent", "Mail"]);
+    }
+
+    #[test]
+    fn a_title_or_a_text_area_holds_text_however_it_reads() {
+        let page = concat!(
+            "<title><span translate=\"no\">Inbox</span></title>",
+            "<textarea>Note <b>here</b></TEXTAREA>",
+            "<title translate=\"no\">Acme</title>",
+            "<div translate=\"no\"><textarea>Labs</textarea></div>",
+            "<textarea>Draft</textarea-x></textarea>After",
+        );
+        assert_eq!(
+            shown(page),
+            [
+                "<span translate=\"no\">Inbox</span>",
+                "Note <b>here</b>",
+                "Draft</textarea-x>",
+                "After",
+            ]
+        );
     }
 
     #[test]
@@ -412,8 +663,36 @@ mod tests {
         let page = concat!(
             "<button>×</button><footer>&copy; 2024 &nbsp;|&nbsp; 12:00 &#169;</footer>",
             "<p>&copy; 2024 Acme</p><p>AT&amp;T</p><p>& 1</p><p>日本</p>",
+            "<p>&copy 2024</p><p>&hearts; &unknown; &#; &#1114112;</p>",
         );
         assert_eq!(shown(page), ["&copy; 2024 Acme", "AT&amp;T", "日本"]);
+    }
+
+    #[test]
+    fn a_character_reference_is_read_as_what_it_writes() {
+        let page = concat!(
+            "<p>&#72;&#101;&#108;&#108;&#111;</p>",
+            "<p>&#x48;&#X69;</p>",
+            "<p>&eacute;</p>",
+            "<p>&#72</p>",
+            // A reference without a digit writes nothing: it is shown as
+            // written, an x and all.
+            "<p>&#x;</p>",
+        );
+        assert_eq!(
+            shown(page),
+            [
+                "&#72;&#101;&#108;&#108;&#111;",
+                "&#x48;&#X69;",
+                "&eacute;",
+                "&#72",
+                "&#x;",
+            ]
+        );
+        assert_eq!(
+            decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;"),
+            "a & b <c> © © "
+        );
     }
 
     #[test]

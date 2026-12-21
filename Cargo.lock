@@ -903,6 +903,7 @@ dependencies = [
  "intlify_store",
  "intlify_sync",
  "intlify_target_web",
+ "oxc_syntax",
  "serde",
  "serde_json",
  "tempfile",
