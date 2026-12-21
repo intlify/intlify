@@ -105,4 +105,15 @@ describe('a production build', () => {
     expect(message).toContain('    intlify sync\n')
     expect(message).toContain('    intlify import')
   }, 60_000)
+
+  test('warns of a member of the configuration it does not read', async () => {
+    const warnings = await changing(
+      'intlify.config.json',
+      text => text.replace('"projectId"', '"coverage": {},\n      "projectId"'),
+      built
+    )
+    const warned = warnings.join('\n')
+    expect(warned).toContain('intlify.config.json:5:7  "coverage"')
+    expect(warned).toContain('This version does not read `coverage` yet')
+  }, 60_000)
 })

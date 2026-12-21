@@ -123,6 +123,8 @@ pub(crate) const BUILD_WARNING: &str = "build_warning";
 /// diagnostic's code.
 pub(crate) const BUILD_ERROR: &str = "build_error";
 
+/// The configuration declares a member this version does not read yet.
+pub(crate) const CONFIG_UNREAD: &str = "config_unread";
 /// A Release manifest's identity is not the digest of its content.
 pub(crate) const IDENTITY_CHANGED: &str = "identity_changed";
 /// A Release manifest names a file outside the output.
@@ -145,6 +147,7 @@ pub(crate) const DETAILS: &[&str] = &[
     NUMBER_FUNCTION_ON_TEXT,
     BUILD_WARNING,
     BUILD_ERROR,
+    CONFIG_UNREAD,
     IDENTITY_CHANGED,
     FILE_OUTSIDE,
     FILE_MISSING,

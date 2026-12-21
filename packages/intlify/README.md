@@ -78,7 +78,7 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `release_invalid` | 1 | The Release manifest is not JSON, is too large, is not a regular file inside the directory, or is not one this version reads |
 | Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
 
-An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
+An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), `config_unread` (a member of the configuration this version does not read yet), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
 
 ### What Intlify follows
 
@@ -122,7 +122,7 @@ A warning stops nothing. `noIntent(value, reason)` keeps text as written without
 | `defaultRequestedLocale` | One of `requestedLocales`. Nothing else reads it yet. |
 | `defaultSourceLocale` | The locale UI text is written in. |
 
-A profile needs all five. It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `coverage`, `delivery`, `localeNegotiation`, and `messageFallback`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
+A profile needs all five. It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `coverage`, `delivery`, `localeNegotiation`, and `messageFallback`, which nothing reads yet; any other member is refused. A build and `intlify status` warn of `messageFallback` and `coverage` (`config_unread`), which would change what a build selects: a build uses only the direct translation of each message into each requested locale. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
 The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify registry update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
 

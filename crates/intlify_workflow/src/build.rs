@@ -46,7 +46,8 @@ use crate::imports::resolve_unit;
 use crate::limits::identity_limits;
 use crate::place::{place_in, Place, Places};
 use crate::project::{
-    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warnings,
+    capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir,
+    warnings as analysis_warnings,
 };
 use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
@@ -434,7 +435,11 @@ pub fn source_messages(config: &ProjectConfig) -> Result<Vec<SourceMessage>, Bui
 /// `intlify status` shows. Nothing is written.
 pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning>), BuildFailure> {
     let compiled = compile_project(config, &BTreeMap::new())?;
-    let found = warnings(&compiled.units, &compiled.analysis.diagnostics);
+    let mut found = config.unread_warnings();
+    found.extend(analysis_warnings(
+        &compiled.units,
+        &compiled.analysis.diagnostics,
+    ));
     Ok((messages_of(config, &compiled)?, found))
 }
 
@@ -577,7 +582,8 @@ fn prepare_with(
         scope,
     } = compile_project(config, overrides)?;
     let inventory = analysis.inventory.inventory();
-    let mut warnings = warnings(&units, &analysis.diagnostics);
+    let mut warnings = config.unread_warnings();
+    warnings.extend(analysis_warnings(&units, &analysis.diagnostics));
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -3214,6 +3220,26 @@ mod tests {
             unusable(2, 1, 3),
             "2 translations are missing, 1 is stale, and 3 are not valid."
         );
+    }
+
+    #[test]
+    fn a_build_warns_of_a_member_of_the_configuration_it_does_not_read() {
+        let config = CONFIG.replace(
+            "\"deploymentGroups\": {}",
+            "\"deploymentGroups\": {},\n      \"coverage\": {}",
+        );
+        let (_dir, config) = project_in(&config, APP);
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            let unread: Vec<&Warning> = build
+                .warnings()
+                .iter()
+                .filter(|warning| warning.reason == "config_unread")
+                .collect();
+            assert_eq!(unread.len(), 1, "{mode:?}");
+            assert_eq!(unread[0].place.path, "intlify.config.json");
+            assert_eq!(unread[0].place.text, "\"coverage\"");
+        }
     }
 
     #[test]

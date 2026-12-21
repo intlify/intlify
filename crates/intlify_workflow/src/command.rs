@@ -2623,6 +2623,40 @@ mod tests {
     }
 
     #[test]
+    fn status_warns_of_a_member_of_the_configuration_a_build_does_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "export function render(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n}\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "registry update",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(DEFAULT_CONFIG);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let written = text.replacen(
+            "\"projectId\"",
+            "\"messageFallback\": {},\n      \"projectId\"",
+            1,
+        );
+        assert_ne!(written, text);
+        std::fs::write(&path, written).unwrap();
+        let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
+        let warning = &listed["warnings"][0];
+        assert_eq!(warning["reason"], "config_unread");
+        assert_eq!(warning["about"], "messageFallback");
+        assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
+        let text = run(&args("status"), dir.path()).unwrap().stderr;
+        assert!(text.contains("config_unread (messageFallback): "), "{text}");
+    }
+
+    #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is

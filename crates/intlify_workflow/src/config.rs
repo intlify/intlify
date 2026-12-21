@@ -22,6 +22,10 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::{OwnerIdentity, OwnerKind, Token};
 use serde_json::{Map, Value};
 
+use crate::identity::{Explained, Warning};
+use crate::place::Place;
+use crate::reason;
+
 /// The largest configuration file read.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
@@ -43,6 +47,40 @@ pub struct ProjectConfig {
     pub default_requested_locale: String,
     /// The locale message text is written in.
     pub default_source_locale: String,
+    /// Each member of the profile that would change what a build does, but
+    /// that this version does not read yet, where the file writes it.
+    pub unread: Vec<Place>,
+}
+
+/// The members of a profile that would change what a build selects, which
+/// this version does not read yet.
+const UNREAD: [&str; 2] = ["messageFallback", "coverage"];
+
+impl ProjectConfig {
+    /// A warning for each member of the profile this version does not read
+    /// yet, at the place the file writes it.
+    #[must_use]
+    pub fn unread_warnings(&self) -> Vec<Warning> {
+        self.unread
+            .iter()
+            .map(|place| {
+                let member = place.text.trim_matches('"').to_owned();
+                Warning {
+                    place: place.clone(),
+                    reason: reason::CONFIG_UNREAD.to_owned(),
+                    explained: Some(Explained {
+                        about: Some(member.clone()),
+                        meaning: format!(
+                            "This version does not read `{member}` yet, so a build uses only the direct translation of each message into each requested locale."
+                        ),
+                        fix: format!(
+                            "Translate each message into each requested locale; remove `{member}`, or keep it for a version that reads it."
+                        ),
+                    }),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Why the configuration cannot be used.
@@ -116,7 +154,61 @@ pub fn read_config(path: &Path, profile: Option<&str>) -> Result<ProjectConfig, 
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| ConfigFailure::NotJson(path.to_owned()))?;
-    parse(&value, profile, root)
+    let mut config = parse(&value, profile, root)?;
+    config.unread = unread(
+        &value,
+        &String::from_utf8_lossy(&bytes),
+        &config.profile,
+        path,
+    );
+    Ok(config)
+}
+
+/// The members of `profile` that this version does not read yet, each where
+/// `text`, the file at `path`, writes it: the first time after the
+/// profile's name, or at line 0 when it is written otherwise, as with an
+/// escape in its name.
+fn unread(value: &Value, text: &str, profile: &str, path: &Path) -> Vec<Place> {
+    let Some(declaration) = value
+        .get("profiles")
+        .and_then(|profiles| profiles.get(profile))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let file = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let after = text.find(&format!("\"{profile}\"")).unwrap_or(0);
+    UNREAD
+        .iter()
+        .filter(|member| declaration.contains_key(**member))
+        .map(|member| {
+            let quoted = format!("\"{member}\"");
+            let (line, column) = text[after..]
+                .find(&quoted)
+                .map_or((0, 0), |at| line_and_column(text, after + at));
+            Place {
+                path: file.clone(),
+                line,
+                column,
+                text: quoted,
+            }
+        })
+        .collect()
+}
+
+/// The line and the column, both from 1, of the byte offset `at` of `text`,
+/// the column counted in characters.
+fn line_and_column(text: &str, at: usize) -> (usize, usize) {
+    let before = &text[..at];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |last| last.chars().count())
+        + 1;
+    (line, column)
 }
 
 pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
@@ -323,6 +415,7 @@ fn parse(
             requested_locales,
             default_requested_locale,
             default_source_locale,
+            unread: Vec::new(),
         }),
         _ => Err(shape(problems)),
     }
@@ -488,6 +581,83 @@ mod tests {
         assert_eq!(config.requested_locales, ["en", "ja"]);
         assert_eq!(config.default_requested_locale, "en");
         assert_eq!(config.default_source_locale, "en");
+    }
+
+    #[test]
+    fn a_member_a_build_does_not_read_yet_is_kept_where_the_file_writes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("intlify.config.json");
+        let text = concat!(
+            "{\n",
+            "  \"schemaVersion\": \"0\",\n",
+            "  \"profiles\": {\n",
+            "    \"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
+            "    \"web-app\": {\n",
+            "      \"projectId\": \"storefront\",\n",
+            "      \"selectionScope\": \"storefront.web\",\n",
+            "      \"requestedLocales\": [\"en\"],\n",
+            "      \"defaultRequestedLocale\": \"en\",\n",
+            "      \"defaultSourceLocale\": \"en\",\n",
+            "      \"messageFallback\": {}\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        );
+        fs::write(
+            &path,
+            text.replace(
+                "\"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
+                "",
+            ),
+        )
+        .unwrap();
+        let config = read_config(&path, None).unwrap();
+        assert_eq!(
+            config.unread,
+            [Place {
+                path: "intlify.config.json".to_owned(),
+                line: 10,
+                column: 7,
+                text: "\"messageFallback\"".to_owned(),
+            }]
+        );
+        let warnings = config.unread_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].reason, "config_unread");
+        assert_eq!(
+            warnings[0]
+                .explained
+                .as_ref()
+                .and_then(|explained| explained.about.as_deref()),
+            Some("messageFallback")
+        );
+        // Another profile's member is not this profile's, and one this
+        // profile shares is placed in this profile.
+        fs::write(&path, text).unwrap();
+        let config = read_config(&path, Some("web-app")).unwrap();
+        assert_eq!(config.unread.len(), 1);
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+        // A member whose name is written with an escape is kept at line 0.
+        fs::write(
+            &path,
+            text.replace(
+                "      \"messageFallback\": {}",
+                "      \"message\\u0046allback\": {}",
+            ),
+        )
+        .unwrap();
+        let config = read_config(&path, Some("web-app")).unwrap();
+        assert_eq!(config.unread.len(), 1);
+        assert_eq!((config.unread[0].line, config.unread[0].column), (0, 0));
+        let config = read_config(&path, Some("other"));
+        assert!(config.is_err(), "the other profile is not complete");
+    }
+
+    #[test]
+    fn a_profile_without_such_members_warns_of_nothing() {
+        let config = parsed(&config(&json!({ "web-app": profile() })), None).unwrap();
+        assert!(config.unread.is_empty());
+        assert!(config.unread_warnings().is_empty());
     }
 
     #[test]
