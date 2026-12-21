@@ -60,6 +60,17 @@ impl Opt {
     }
 }
 
+/// A word a command takes after its own words, such as a directory.
+#[derive(Debug)]
+pub(crate) struct Operand {
+    /// Its name, as the usage line and help show it.
+    pub(crate) name: &'static str,
+    /// What it is when it is not given.
+    pub(crate) default: &'static str,
+    /// What it is, in one line, as its help shows it.
+    pub(crate) summary: &'static str,
+}
+
 /// One command.
 #[derive(Debug)]
 pub(crate) struct Command {
@@ -69,6 +80,8 @@ pub(crate) struct Command {
     pub(crate) summary: &'static str,
     /// What follows its words in its usage line.
     pub(crate) usage: &'static str,
+    /// The word it takes after its own words, if any.
+    pub(crate) operand: Option<&'static Operand>,
     /// Its own options; every command also takes the global ones.
     pub(crate) options: &'static [&'static Opt],
     /// The global options it does not take, by name.
@@ -327,11 +340,19 @@ pub(crate) const RESTORE: Opt = Opt {
 };
 
 /// Every command, each group before the commands below it.
-pub(crate) const COMMANDS: [Command; 8] = [
+/// The directory of a build's output.
+pub(crate) const DIR: Operand = Operand {
+    name: "dir",
+    default: "dist",
+    summary: "The directory the build wrote its output to",
+};
+
+pub(crate) const COMMANDS: [Command; 10] = [
     Command {
         path: &["init"],
         summary: "Create the configuration file and an empty identity registry",
         usage: "[options]",
+        operand: None,
         options: &[&AGENTS, &PROJECT, &SOURCE_LOCALE, &TARGET_LOCALE],
         without: &["profile"],
         examples: &[
@@ -352,6 +373,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["registry"],
         summary: "Keep the project's identity registry",
         usage: "<command> [options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify registry update"],
@@ -361,6 +383,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["registry", "init"],
         summary: "Create an empty identity registry",
         usage: "[options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify registry init"],
@@ -370,6 +393,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["registry", "update"],
         summary: "Update the identity registry from the sources",
         usage: "[options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify registry update", "intlify registry update --json"],
@@ -384,6 +408,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["registry", "confirm"],
         summary: "Choose IDs for the declarations an update stopped at, and update",
         usage: "<choice>... [options]",
+        operand: None,
         options: &[&ALLOCATE, &CONTINUE, &FROM, &REASON, &RESTORE],
         without: &[],
         examples: &[
@@ -401,6 +426,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["sync"],
         summary: "Write the untranslated messages to a work set",
         usage: "[options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify sync"],
@@ -414,6 +440,7 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["import"],
         summary: "Import the filled work set into the Store",
         usage: "[options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify import"],
@@ -427,12 +454,42 @@ pub(crate) const COMMANDS: [Command; 8] = [
         path: &["status"],
         summary: "Show each message and the state of its translations",
         usage: "[options]",
+        operand: None,
         options: &[],
         without: &[],
         examples: &["intlify status", "intlify status --json"],
         notes: &[
             "A translation is source, translated, missing, stale (only an earlier revision \
              is translated), or invalid. Nothing is written.",
+        ],
+    },
+    Command {
+        path: &["release"],
+        summary: "Check the Release a production build writes",
+        usage: "<command> [options]",
+        operand: None,
+        options: &[],
+        without: &["config", "profile"],
+        examples: &["intlify release verify"],
+        notes: &[],
+    },
+    Command {
+        path: &["release", "verify"],
+        summary: "Check a build's output against its Release manifest",
+        usage: "[dir] [options]",
+        operand: Some(&DIR),
+        options: &[],
+        without: &["config", "profile"],
+        examples: &[
+            "intlify release verify",
+            "intlify release verify build --json",
+        ],
+        notes: &[
+            "Reads intlify-release.json, which a production build writes at the top of \
+             its output, recomputes the manifest's identity, and compares each file it \
+             names with the digest of the file's bytes. It names each file that is \
+             missing or differs, and an identity that is not the digest of the \
+             manifest's content. It reads no configuration file, and writes nothing.",
         ],
     },
 ];
@@ -536,7 +593,7 @@ mod tests {
         }
         assert_eq!(
             top().map(|command| command.path[0]).collect::<Vec<_>>(),
-            ["init", "registry", "sync", "import", "status"]
+            ["init", "registry", "sync", "import", "status", "release"]
         );
         assert_eq!(
             find(&["registry"])
@@ -546,12 +603,35 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["init", "update", "confirm"]
         );
+        assert_eq!(
+            find(&["release"])
+                .unwrap()
+                .children()
+                .map(|child| child.path[1])
+                .collect::<Vec<_>>(),
+            ["verify"]
+        );
         assert!(find(&["registry", "init"])
             .unwrap()
             .children()
             .next()
             .is_none());
         assert!(find(&["fmt"]).is_none());
+    }
+
+    #[test]
+    fn only_a_command_without_commands_below_it_takes_an_operand() {
+        for command in &COMMANDS {
+            if command.operand.is_some() {
+                assert!(command.children().next().is_none(), "{}", command.name());
+                assert!(command.usage.starts_with('['), "{}", command.name());
+            }
+        }
+        let verify = find(&["release", "verify"]).unwrap();
+        assert_eq!(verify.operand.map(|operand| operand.default), Some("dist"));
+        // It reads a build's output, not the project's configuration.
+        assert!(verify.option("config").is_none() && verify.option("profile").is_none());
+        assert!(verify.option("cwd").is_some() && verify.option("json").is_some());
     }
 
     #[test]

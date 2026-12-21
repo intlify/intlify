@@ -1,8 +1,8 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `init`, `registry`, `sync`, `import` and `status`
-//! commands, from command-line arguments to output text.
+//! The experimental `init`, `registry`, `sync`, `import`, `status` and
+//! `release` commands, from command-line arguments to output text.
 //!
 //! `intlify init` writes what a project needs before its first update: the
 //! configuration file, an empty registry, and a section of `AGENTS.md` for
@@ -16,8 +16,10 @@
 //! it. Each reads the configuration file named by
 //! `--config`, or `intlify.config.json` in the working directory or the one
 //! `--cwd` names, and the profile named by `--profile` when the file
-//! declares more than one. The commands, their options and their help come
-//! from one table.
+//! declares more than one. `intlify release verify` reads no configuration:
+//! it checks the output a production build wrote, in `dist` or the
+//! directory it is given, against the Release manifest there. The commands,
+//! their options and their help come from one table.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -32,6 +34,7 @@ use crate::identity::{
     UpdateOutcome, UpdateReport, Warning,
 };
 use crate::project::STATE_DIR;
+use crate::release::{self, Verification, MANIFEST_FILE};
 use crate::report::{self, next_json, Context, Failure, Next};
 use crate::scaffold::{self, AgentsChange, Request, AGENTS_FILE};
 use crate::sync::{self, SyncError, STORE_DIR, WORK_SET};
@@ -211,6 +214,9 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         Some(dir) => cwd.join(dir),
         None => cwd.to_path_buf(),
     };
+    if command.path == ["release", "verify"] {
+        return verify_release(given, &root, dir, reporter, terminal);
+    }
     let config = PathBuf::from(given.value_or_default(&table::CONFIG).unwrap_or_default());
     let profile = given.value(&table::PROFILE);
     let options = suggested_options(dir, &config, profile);
@@ -253,6 +259,99 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         reporter,
         terminal,
     )
+}
+
+/// Check the output in the directory `given` names, `dist` unless it names
+/// one, below `root`, against its Release manifest; `cwd` is `--cwd` as it
+/// was given, which a command the output suggests repeats.
+fn verify_release(
+    given: &Given,
+    root: &Path,
+    cwd: Option<&str>,
+    reporter: Reporter,
+    terminal: Terminal,
+) -> CommandOutput {
+    let directory = given.operand.as_deref().unwrap_or(table::DIR.default);
+    let options = cwd.map_or_else(Vec::new, |dir| option_words("--cwd", dir));
+    let failure = match release::verify(&root.join(directory)) {
+        Err(unverifiable) => report::release_unverifiable(directory, &unverifiable, &options),
+        Ok(verification) if verification.problems.is_empty() => {
+            return match reporter {
+                Reporter::Json => succeeded(&verified_json(directory, &verification)),
+                Reporter::Text => receipted(
+                    terminal,
+                    Some(&verification.manifest.identity),
+                    verified_text(directory, &verification),
+                ),
+            };
+        }
+        Ok(verification) => report::release_mismatch(directory, &verification),
+    };
+    match reporter {
+        Reporter::Json => failed(&failure),
+        Reporter::Text => CommandOutput {
+            exit_code: failure.exit_code(),
+            stdout: String::new(),
+            stderr: text::error(&failure, &verify_line(given.operand.as_deref(), &options)),
+        },
+    }
+}
+
+/// `intlify release verify` with `operand`, if any, and `options`, as JSON:
+/// the command that shows every problem it finds. An operand that starts
+/// with `-` comes after `--`.
+fn verify_line(operand: Option<&str>, options: &[String]) -> Vec<String> {
+    let mut argv: Vec<String> = ["intlify", "release", "verify"].map(str::to_owned).to_vec();
+    let last = match operand {
+        Some(operand) if operand.starts_with('-') => vec!["--".to_owned(), operand.to_owned()],
+        Some(operand) => {
+            argv.push(operand.to_owned());
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
+    argv.extend(options.iter().cloned());
+    argv.push("--json".to_owned());
+    argv.extend(last);
+    argv
+}
+
+/// What `intlify release verify` checked in `directory`, for a reader.
+fn verified_text(directory: &str, verification: &Verification) -> String {
+    format!(
+        "Verified {} in {directory} against {MANIFEST_FILE}\nThe Release's identity is {}\n",
+        text::count(verification.manifest.outputs.len(), "file", "files"),
+        verification.manifest.identity
+    )
+}
+
+/// What `intlify release verify` checked in `directory`, as one JSON
+/// document: the Release's identities and each file, by its path below
+/// `directory`.
+fn verified_json(directory: &str, verification: &Verification) -> serde_json::Value {
+    let manifest = &verification.manifest;
+    let files: Vec<serde_json::Value> = manifest
+        .outputs
+        .iter()
+        .map(|output| {
+            json!({
+                "path": output.file,
+                "roles": output.roles,
+                "locales": output.locales,
+                "integrity": output.integrity,
+            })
+        })
+        .collect();
+    json!({
+        "release": {
+            "directory": directory,
+            "identity": manifest.identity,
+            "link": manifest.link,
+            "files": files,
+        },
+        "warnings": [],
+        "next": [],
+    })
 }
 
 /// The directory of the configuration file at `config`, which the paths of
@@ -3450,6 +3549,279 @@ mod tests {
                 .ends_with("\n    intlify import --profile=-web\n"),
             "{}",
             sync.stderr
+        );
+    }
+
+    /// A build's output in `dir`: two files, and the manifest that names
+    /// them, as a build writes it.
+    fn release_output(dir: &Path) -> release::Manifest {
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        let outputs = [("assets/index.js", "index"), ("assets/ja.js", "ja")]
+            .iter()
+            .map(|(file, code)| {
+                std::fs::write(dir.join(file), code).unwrap();
+                release::Output {
+                    file: (*file).to_owned(),
+                    roles: vec!["unit".to_owned()],
+                    locales: Vec::new(),
+                    integrity: release::digest(code.as_bytes()),
+                }
+            })
+            .collect();
+        let mut manifest = release::Manifest {
+            format: release::FORMAT.to_owned(),
+            revision: release::REVISION.to_owned(),
+            identity: String::new(),
+            link: release::digest(b"link"),
+            basis: release::Basis {
+                configuration: release::digest(b"configuration"),
+                registry: release::digest(b"registry"),
+                store: release::digest(b"store"),
+                sources: release::digest(b"sources"),
+            },
+            specification: release::Specification::current(),
+            source_locale: "en".to_owned(),
+            locales: vec!["en".to_owned(), "ja".to_owned()],
+            selections: Vec::new(),
+            outputs,
+        };
+        manifest.identity = release::identity_of(&manifest).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
+        manifest
+    }
+
+    fn ran(line: &str, cwd: &Path) -> CommandOutput {
+        run(&args(line), cwd).unwrap()
+    }
+
+    #[test]
+    fn a_release_as_its_manifest_names_it_is_verified() {
+        let root = tempfile::tempdir().unwrap();
+        let manifest = release_output(&root.path().join("dist"));
+        let output = ran("release verify", root.path());
+        assert_eq!(output.exit_code, 0, "{}", output.stderr);
+        assert_eq!(output.stdout, format!("{}\n", manifest.identity));
+        assert_eq!(
+            output.stderr,
+            format!(
+                "Verified 2 files in dist against intlify-release.json\nThe Release's identity is {}\n",
+                manifest.identity
+            )
+        );
+        assert_eq!(
+            json_of(&ran("release verify --json", root.path())),
+            json!({
+                "release": {
+                    "directory": "dist",
+                    "identity": manifest.identity,
+                    "link": manifest.link,
+                    "files": [
+                        { "path": "assets/index.js", "roles": ["unit"], "locales": [], "integrity": manifest.outputs[0].integrity },
+                        { "path": "assets/ja.js", "roles": ["unit"], "locales": [], "integrity": manifest.outputs[1].integrity },
+                    ],
+                },
+                "warnings": [],
+                "next": [],
+            })
+        );
+    }
+
+    #[test]
+    fn a_release_is_verified_in_the_directory_named_below_the_working_one() {
+        let root = tempfile::tempdir().unwrap();
+        release_output(&root.path().join("app/build"));
+        assert_eq!(
+            ran("release verify build --cwd app", root.path()).exit_code,
+            0
+        );
+        let output = ran("--cwd app release verify", root.path());
+        assert_eq!(output.exit_code, 2, "{}", output.stderr);
+        assert_eq!(
+            output.stderr,
+            concat!(
+                "Error: Couldn't find the Release manifest dist/intlify-release.json.\n",
+                "\n",
+                "To check the output in another directory, run:\n",
+                "    intlify release verify <DIR> --cwd app\n",
+                "A production build writes intlify-release.json at the top of its output, so build first.\n",
+            )
+        );
+        let error = error_of(&ran("release verify --json", root.path()));
+        assert_eq!(error["reason"], "release_missing");
+        assert_eq!(error["data"], json!({ "directory": "dist" }));
+        assert_eq!(
+            error["next"],
+            json!([{
+                "command": "intlify release verify <DIR>",
+                "argv": ["intlify", "release", "verify", "<DIR>"],
+                "when": "To check the output in another directory",
+            }])
+        );
+    }
+
+    #[test]
+    fn a_release_that_differs_from_its_manifest_names_each_file() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        let manifest = release_output(&dir);
+        std::fs::write(dir.join("assets/index.js"), "indey").unwrap();
+        std::fs::remove_file(dir.join("assets/ja.js")).unwrap();
+        let output = ran("release verify", root.path());
+        assert_eq!(output.exit_code, 1);
+        assert_eq!(output.stdout, "");
+        assert_eq!(
+            output.stderr,
+            concat!(
+                "Error: The output in dist doesn't match its Release manifest. It has 2 problems.\n",
+                "  assets/index.js differs from its digest\n",
+                "  assets/ja.js is missing\n",
+                "\n",
+                "Build again, and keep every file the build writes together.\n",
+            )
+        );
+        let error = error_of(&ran("release verify --json", root.path()));
+        assert_eq!(error["reason"], "release_mismatch");
+        assert_eq!(
+            error["data"],
+            json!({ "directory": "dist", "identity": manifest.identity })
+        );
+        assert_eq!(
+            error["issues"],
+            json!([
+                { "field": "assets/index.js", "reason": "file_changed", "message": "assets/index.js differs from its digest" },
+                { "field": "assets/ja.js", "reason": "file_missing", "message": "assets/ja.js is missing" },
+            ])
+        );
+        assert_eq!(error["next"], json!([]));
+    }
+
+    #[test]
+    fn a_release_whose_manifest_was_changed_names_its_identity() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        let manifest = release_output(&dir);
+        let written = release::digest(b"another");
+        let text = release::manifest_text(&manifest).replace(&manifest.identity, &written);
+        std::fs::write(dir.join(MANIFEST_FILE), text).unwrap();
+        let error = error_of(&ran("release verify --json", root.path()));
+        assert_eq!(
+            error["issues"],
+            json!([{
+                "field": "identity",
+                "reason": "identity_changed",
+                "message": "intlify-release.json was changed after the build: its identity is not the digest of its content",
+                "written": written,
+                "computed": manifest.identity,
+            }])
+        );
+    }
+
+    #[test]
+    fn a_manifest_that_cannot_be_read_is_a_failure_of_the_file_system() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("dist").join(MANIFEST_FILE)).unwrap();
+        let error = error_of(&ran("release verify --json", root.path()));
+        assert_eq!(error["reason"], "io_failed");
+        assert_eq!(error["data"], json!({ "directory": "dist" }));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_or_lies_outside_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        let mut manifest = release_output(&dir);
+        std::fs::remove_file(dir.join("assets/ja.js")).unwrap();
+        std::fs::create_dir(dir.join("assets/ja.js")).unwrap();
+        manifest.outputs.push(release::Output {
+            file: "../secret.js".to_owned(),
+            roles: vec!["unit".to_owned()],
+            locales: Vec::new(),
+            integrity: release::digest(b"secret"),
+        });
+        manifest.identity = release::identity_of(&manifest).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
+        let error = error_of(&ran("release verify --json", root.path()));
+        let reasons: Vec<(&str, &str)> = error["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| {
+                (
+                    issue["field"].as_str().unwrap(),
+                    issue["reason"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                ("assets/ja.js", "file_unreadable"),
+                ("../secret.js", "file_outside")
+            ]
+        );
+        let text = ran("release verify", root.path()).stderr;
+        assert!(text.contains("  assets/ja.js can't be read: "), "{text}");
+        assert!(text.contains("  ../secret.js is outside dist\n"), "{text}");
+    }
+
+    #[test]
+    fn a_manifest_this_version_does_not_read_is_named() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("dist");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), "not json").unwrap();
+        let output = ran("release verify", root.path());
+        assert_eq!(output.exit_code, 1);
+        assert_eq!(
+            output.stderr,
+            "Error: Can't use the Release manifest dist/intlify-release.json. It is not JSON.\n"
+        );
+        assert_eq!(
+            error_of(&ran("release verify --json", root.path()))["reason"],
+            "release_invalid"
+        );
+    }
+
+    #[test]
+    fn the_problems_past_the_first_few_are_shown_by_the_same_command_as_json() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("-out");
+        let mut manifest = release_output(&dir);
+        for index in 0..6 {
+            manifest.outputs.push(release::Output {
+                file: format!("assets/gone{index}.js"),
+                roles: vec!["unit".to_owned()],
+                locales: Vec::new(),
+                integrity: release::digest(b"gone"),
+            });
+        }
+        manifest.identity = release::identity_of(&manifest).unwrap();
+        std::fs::write(dir.join(MANIFEST_FILE), release::manifest_text(&manifest)).unwrap();
+        let output = ran("release verify -- -out", root.path());
+        assert_eq!(output.exit_code, 1);
+        assert!(
+            output.stderr.contains(
+                "  and 1 more; to see them all, run:\n    intlify release verify --json -- -out\n"
+            ),
+            "{}",
+            output.stderr
+        );
+    }
+
+    #[test]
+    fn the_command_that_shows_every_problem_keeps_the_directory_and_the_working_one() {
+        let words = |operand: Option<&str>, options: &[&str]| {
+            let options: Vec<String> = options.iter().map(|word| (*word).to_owned()).collect();
+            verify_line(operand, &options).join(" ")
+        };
+        assert_eq!(words(None, &[]), "intlify release verify --json");
+        assert_eq!(
+            words(Some("build"), &["--cwd", "app"]),
+            "intlify release verify build --cwd app --json"
+        );
+        assert_eq!(
+            words(Some("-out"), &[]),
+            "intlify release verify --json -- -out"
         );
     }
 }

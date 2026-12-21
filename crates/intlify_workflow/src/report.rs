@@ -30,6 +30,7 @@ use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
+use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE};
 use crate::scaffold::ScaffoldFailure;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
@@ -298,6 +299,116 @@ fn blocking(item: &Blocking) -> Value {
         item.explained.as_ref(),
         reason::BUILD_ERROR,
     )
+}
+
+/// The manifest of the output in `directory`, as the command line named
+/// the directory.
+fn manifest_path(directory: &str) -> String {
+    format!("{}/{MANIFEST_FILE}", directory.trim_end_matches('/'))
+}
+
+/// Why `intlify release verify` cannot check the output in `directory`, as
+/// the command line named it. A command it suggests is given `options`.
+pub(crate) fn release_unverifiable(
+    directory: &str,
+    unverifiable: &Unverifiable,
+    options: &[String],
+) -> Failure {
+    let manifest = manifest_path(directory);
+    let unusable = |why: &str| {
+        Failure::new(
+            &reason::RELEASE_INVALID,
+            &format!("Can't use the Release manifest {manifest}. {why}"),
+        )
+    };
+    match unverifiable {
+        Unverifiable::Missing => {
+            let mut argv: Vec<String> = ["intlify", "release", "verify", "<DIR>"]
+                .map(str::to_owned)
+                .to_vec();
+            argv.extend(options.iter().cloned());
+            Failure::new(
+                &reason::RELEASE_MISSING,
+                &format!("Couldn't find the Release manifest {manifest}."),
+            )
+            .then(Next::words(
+                argv,
+                "To check the output in another directory",
+            ))
+            .noting(
+                "A production build writes intlify-release.json at the top of its output, \
+                 so build first.",
+            )
+        }
+        Unverifiable::Unreadable(kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't read the Release manifest {manifest}: {}.",
+                refusal(*kind)
+            ),
+        ),
+        Unverifiable::TooLarge => unusable("It is larger than 64 MiB."),
+        Unverifiable::Invalid(why) => unusable(&format!("{}.", sentence(why))),
+    }
+    .with("directory", directory)
+}
+
+/// What `intlify release verify` found wrong with the output in
+/// `directory`, as the command line named it: each problem as an issue,
+/// and as a line for a reader.
+pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> Failure {
+    let problems = &verification.problems;
+    let mut failure = Failure::new(
+        &reason::RELEASE_MISMATCH,
+        &format!(
+            "The output in {directory} doesn't match its Release manifest. It has {}.",
+            count(problems.len(), "problem", "problems")
+        ),
+    )
+    .with("directory", directory)
+    .with("identity", verification.manifest.identity.as_str())
+    .noting("Build again, and keep every file the build writes together.");
+    for problem in problems {
+        let (field, code, message) = match problem {
+            Problem::Identity { .. } => (
+                "identity",
+                reason::IDENTITY_CHANGED,
+                format!(
+                    "{MANIFEST_FILE} was changed after the build: its identity is not the \
+                     digest of its content"
+                ),
+            ),
+            Problem::Outside(file) => (
+                file.as_str(),
+                reason::FILE_OUTSIDE,
+                format!("{file} is outside {directory}"),
+            ),
+            Problem::Missing(file) => (
+                file.as_str(),
+                reason::FILE_MISSING,
+                format!("{file} is missing"),
+            ),
+            Problem::Unreadable(file, kind) => (
+                file.as_str(),
+                reason::FILE_UNREADABLE,
+                format!("{file} can't be read: {}", refusal(*kind)),
+            ),
+            Problem::Changed(file) => (
+                file.as_str(),
+                reason::FILE_CHANGED,
+                format!("{file} differs from its digest"),
+            ),
+        };
+        let mut issue = json!({ "field": field, "reason": code, "message": message });
+        if let Problem::Identity { written, computed } = problem {
+            issue["written"] = json!(written);
+            issue["computed"] = json!(computed);
+        }
+        failure.issues.push(issue);
+        // Each starts with a file's name, which keeps its case.
+        failure.details.push(message);
+    }
+    failure
 }
 
 /// What the file system refusing an operation means, in words.

@@ -69,13 +69,16 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `identity_update_required` | 2 | A message has no ID yet; run `intlify registry update` |
 | `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
 | `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
+| `release_missing` | 2 | `intlify release verify` finds no Release manifest in the directory; build for production first, or name the build's output directory |
 | `invalid_config` | 1 | The configuration file is not one; `issues` names each member that is not right, and is empty when the file is not JSON, is too large, or is not a file |
 | `blocking_diagnostics` | 1 | The sources cannot be read as they are; `issues` names each place |
 | `candidates_rejected` | 1 | A candidate of the work set is missing or not valid; `issues` names each item |
 | `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |
+| `release_mismatch` | 1 | A file the Release manifest names is missing or differs, or the manifest's identity is not the digest of its content; `issues` names each |
+| `release_invalid` | 1 | The Release manifest is not JSON, is too large, or is not one this version reads |
 | Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
 
-An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), or `build_warning` or `build_error` (what the build says in a sentence).
+An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
 
 ### What Intlify follows
 

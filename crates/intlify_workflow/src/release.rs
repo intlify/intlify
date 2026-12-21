@@ -19,6 +19,11 @@
 //! each output, and the Release identity is the digest of the whole
 //! manifest without that identity. Nothing in a manifest names a place on
 //! disk or a time, so the same inputs give the same bytes.
+//!
+//! A copy of the outputs, such as a deployment, is checked against its
+//! manifest by [`verify`]: the manifest's identity has to be the digest of
+//! its content, and each file it names has to be there with the bytes of
+//! its digest.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -40,6 +45,12 @@ use crate::sources::CapturedUnit;
 
 /// What a Release manifest is.
 pub const FORMAT: &str = "intlify-web-release";
+
+/// The manifest's file, at the top of a build's output.
+pub const MANIFEST_FILE: &str = "intlify-release.json";
+
+/// The largest manifest [`verify`] reads.
+const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 
 /// The revision of the manifest's form and of the generated modules' form.
 /// Both stay at `0` until Intlify works end to end.
@@ -513,6 +524,145 @@ pub fn identity_of(manifest: &Manifest) -> Result<String, ReleaseFailure> {
     hashed("web-release-identity", &value)
 }
 
+/// What [`verify`] found in a build's output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verification {
+    /// The manifest, as it is written.
+    pub manifest: Manifest,
+    /// Each problem, the identity's first and then each file's in the
+    /// manifest's order; none when the output is the Release it names.
+    pub problems: Vec<Problem>,
+}
+
+/// One way the output differs from its manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// The manifest's identity is not the digest of its content, so the
+    /// manifest was changed after the build wrote it.
+    Identity {
+        /// The identity the manifest holds.
+        written: String,
+        /// The digest of its content.
+        computed: String,
+    },
+    /// The manifest names a file outside the output, by this path.
+    Outside(String),
+    /// A file the manifest names is not there.
+    Missing(String),
+    /// A file the manifest names cannot be read.
+    Unreadable(String, io::ErrorKind),
+    /// A file's bytes are not the bytes of its digest.
+    Changed(String),
+}
+
+/// Why [`verify`] cannot check an output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unverifiable {
+    /// No manifest is there.
+    Missing,
+    /// The manifest cannot be read.
+    Unreadable(io::ErrorKind),
+    /// The manifest is larger than any build writes.
+    TooLarge,
+    /// The manifest is not one this version reads, for this reason.
+    Invalid(String),
+}
+
+/// Check the build output in `dir` against its manifest: its identity, and
+/// the bytes of each file it names. Nothing is written.
+///
+/// # Errors
+///
+/// Returns [`Unverifiable`] when the manifest is not there, cannot be read,
+/// or is not one this version reads.
+pub fn verify(dir: &Path) -> Result<Verification, Unverifiable> {
+    verify_within(dir, MAX_MANIFEST_BYTES)
+}
+
+fn verify_within(dir: &Path, limit: u64) -> Result<Verification, Unverifiable> {
+    let manifest = read_manifest(&dir.join(MANIFEST_FILE), limit)?;
+    let mut problems = Vec::new();
+    let computed = identity_of(&manifest).map_err(|failure| match failure {
+        ReleaseFailure::Encoding(why) => {
+            Unverifiable::Invalid(format!("its content cannot be digested: {why}"))
+        }
+        ReleaseFailure::Unreadable(_) => Unverifiable::Invalid(failure.to_string()),
+    })?;
+    if computed != manifest.identity {
+        problems.push(Problem::Identity {
+            written: manifest.identity.clone(),
+            computed,
+        });
+    }
+    for output in &manifest.outputs {
+        if let Some(problem) = checked(dir, output) {
+            problems.push(problem);
+        }
+    }
+    Ok(Verification { manifest, problems })
+}
+
+/// The manifest at `path`, read whole when it is at most `limit` bytes.
+fn read_manifest(path: &Path, limit: u64) -> Result<Manifest, Unverifiable> {
+    let file = fs::File::open(path).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => Unverifiable::Missing,
+        kind => Unverifiable::Unreadable(kind),
+    })?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| Unverifiable::Unreadable(error.kind()))?;
+    if bytes.len() as u64 > limit {
+        return Err(Unverifiable::TooLarge);
+    }
+    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|error| {
+        Unverifiable::Invalid(if error.is_syntax() || error.is_eof() {
+            "it is not JSON".to_owned()
+        } else {
+            error.to_string()
+        })
+    })?;
+    if manifest.format != FORMAT {
+        return Err(Unverifiable::Invalid(format!(
+            "its format is {:?}, not {FORMAT:?}",
+            manifest.format
+        )));
+    }
+    if manifest.revision != REVISION {
+        return Err(Unverifiable::Invalid(format!(
+            "its revision is {:?}; this version reads revision {REVISION:?}",
+            manifest.revision
+        )));
+    }
+    Ok(manifest)
+}
+
+/// What is wrong with `output` in `dir`, if anything.
+fn checked(dir: &Path, output: &Output) -> Option<Problem> {
+    if !inside(&output.file) {
+        return Some(Problem::Outside(output.file.clone()));
+    }
+    match fs::read(dir.join(&output.file)) {
+        Ok(bytes) => {
+            (digest(&bytes) != output.integrity).then(|| Problem::Changed(output.file.clone()))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Some(Problem::Missing(output.file.clone()))
+        }
+        Err(error) => Some(Problem::Unreadable(output.file.clone(), error.kind())),
+    }
+}
+
+/// Whether `file`, a path a manifest names, stays below the output: each
+/// of its parts, between `/`, is a name, and none is `.` or `..` or holds a
+/// `\` or a `:`.
+fn inside(file: &str) -> bool {
+    !file.is_empty()
+        && file.split('/').all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':'])
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use intlify_store::Store;
@@ -806,5 +956,169 @@ mod tests {
         let read: Manifest = serde_json::from_str(&text).unwrap();
         assert_eq!(read, made);
         assert_eq!(identity_of(&read).unwrap(), made.identity);
+    }
+
+    /// A build output in `dir` with two files and the manifest that names
+    /// them, as a build writes it.
+    fn output(dir: &Path, config: &ProjectConfig) -> Manifest {
+        fs::create_dir_all(dir.join("assets")).unwrap();
+        let files = [("assets/index.js", "index"), ("assets/ja.js", "ja")];
+        let outputs = files
+            .iter()
+            .map(|(file, code)| {
+                fs::write(dir.join(file), code).unwrap();
+                Output {
+                    file: (*file).to_owned(),
+                    roles: vec!["unit".to_owned()],
+                    locales: Vec::new(),
+                    integrity: digest(code.as_bytes()),
+                }
+            })
+            .collect();
+        let made = manifest(config, &release_of(config), outputs).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        made
+    }
+
+    fn problems(dir: &Path) -> Vec<Problem> {
+        verify(dir).unwrap().problems
+    }
+
+    #[test]
+    fn an_output_as_its_manifest_names_it_verifies() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        let made = output(&dir, &config);
+        let verification = verify(&dir).unwrap();
+        assert_eq!(verification.manifest, made);
+        assert_eq!(verification.problems, []);
+    }
+
+    #[test]
+    fn a_changed_missing_or_unreadable_file_is_named() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        output(&dir, &config);
+        fs::write(dir.join("assets/index.js"), "indey").unwrap();
+        assert_eq!(
+            problems(&dir),
+            [Problem::Changed("assets/index.js".to_owned())]
+        );
+        fs::remove_file(dir.join("assets/ja.js")).unwrap();
+        fs::create_dir(dir.join("assets/ja.js")).unwrap();
+        assert!(matches!(
+            &problems(&dir)[1],
+            Problem::Unreadable(file, _) if file == "assets/ja.js"
+        ));
+        fs::remove_dir(dir.join("assets/ja.js")).unwrap();
+        assert_eq!(
+            problems(&dir),
+            [
+                Problem::Changed("assets/index.js".to_owned()),
+                Problem::Missing("assets/ja.js".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_manifest_changed_after_the_build_names_its_identity_first() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        let made = output(&dir, &config);
+        // A digest written over, to admit a changed file.
+        let changed = digest(b"indey");
+        let text = manifest_text(&made).replace(&made.outputs[0].integrity, &changed);
+        fs::write(dir.join(MANIFEST_FILE), text).unwrap();
+        fs::write(dir.join("assets/index.js"), "indey").unwrap();
+        let mut edited = made.clone();
+        edited.outputs[0].integrity = changed;
+        assert_eq!(
+            problems(&dir),
+            [Problem::Identity {
+                written: made.identity.clone(),
+                computed: identity_of(&edited).unwrap(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_file_outside_the_output_is_named_and_not_read() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(project_dir.path().join("secret.js"), "secret").unwrap();
+        let outside = [
+            "../secret.js",
+            "/secret.js",
+            "a\\b.js",
+            "c:secret.js",
+            "./a.js",
+            "a//b.js",
+            "",
+        ];
+        let outputs = outside
+            .iter()
+            .map(|file| Output {
+                file: (*file).to_owned(),
+                roles: vec!["unit".to_owned()],
+                locales: Vec::new(),
+                integrity: digest(b"secret"),
+            })
+            .collect();
+        let made = manifest(&config, &release_of(&config), outputs).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        let mut expected: Vec<Problem> = outside
+            .iter()
+            .map(|file| Problem::Outside((*file).to_owned()))
+            .collect();
+        expected.sort_by(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
+        let mut found = problems(&dir);
+        found.sort_by(|left, right| format!("{left:?}").cmp(&format!("{right:?}")));
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn an_output_without_a_readable_manifest_cannot_be_verified() {
+        let (project_dir, _config) = project();
+        let dir = project_dir.path().join("dist");
+        assert_eq!(verify(&dir), Err(Unverifiable::Missing));
+        fs::create_dir_all(dir.join(MANIFEST_FILE)).unwrap();
+        assert!(matches!(verify(&dir), Err(Unverifiable::Unreadable(_))));
+    }
+
+    #[test]
+    fn a_manifest_this_version_does_not_read_is_named_invalid() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        let made = output(&dir, &config);
+        let text = manifest_text(&made);
+        let invalid = |text: &str| {
+            fs::write(dir.join(MANIFEST_FILE), text).unwrap();
+            match verify(&dir) {
+                Err(Unverifiable::Invalid(reason)) => reason,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(invalid("not json"), "it is not JSON");
+        assert_eq!(invalid(&text[..text.len() / 2]), "it is not JSON");
+        assert!(invalid(&text.replacen('{', "{\n  \"extra\": \"x\",", 1)).contains("extra"));
+        assert_eq!(
+            invalid(&text.replace("\"intlify-web-release\"", "\"intlify-other\"")),
+            "its format is \"intlify-other\", not \"intlify-web-release\""
+        );
+        assert_eq!(
+            invalid(&text.replacen("\"revision\": \"0\"", "\"revision\": \"1\"", 1)),
+            "its revision is \"1\"; this version reads revision \"0\""
+        );
+    }
+
+    #[test]
+    fn a_manifest_past_the_limit_is_not_read() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        let made = output(&dir, &config);
+        let size = manifest_text(&made).len() as u64;
+        assert!(verify_within(&dir, size).is_ok());
+        assert_eq!(verify_within(&dir, size - 1), Err(Unverifiable::TooLarge));
     }
 }
