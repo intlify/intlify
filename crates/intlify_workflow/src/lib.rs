@@ -21,13 +21,15 @@
 //! - [`place`] says where a declaration is, for a reader.
 //! - [`build`] prepares a Web build without writing anything: the lowered
 //!   modules and each locale's generated module.
+//! - [`release`] pins what a production build reads, gives its modules one
+//!   identity, makes its Release manifest, and checks an output against it.
 //! - [`sync`] writes the untranslated messages as a work set, and imports
 //!   a filled one into the Store.
 //! - [`scaffold`] writes what a project needs before its first update: the
 //!   configuration file, an empty registry, and a section of `AGENTS.md`.
-//! - [`command`] runs the experimental `init`, `registry`, `sync`, `import`
-//!   and `status` commands from command-line arguments, read from one table
-//!   of the commands and their options.
+//! - [`command`] runs the experimental `init`, `registry`, `sync`, `import`,
+//!   `status` and `release` commands from command-line arguments, read from
+//!   one table of the commands and their options.
 //! - [`help`] makes the help of those commands, as text and as JSON, from
 //!   the same table.
 
