@@ -1,13 +1,10 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! Path helpers that input selection, the formatter, configuration loading and
-//! the project inventory share: lexical normalization, exact slash-separated
-//! labels, native directory order, glob matching options, and the physical
-//! identity of a selected file.
-//!
-//! The project inventory depends on these, so `build.rs` hashes this file into
-//! the resource definition revision along with `src/messages`.
+//! Path helpers that input selection, the formatter, and configuration
+//! loading share: lexical normalization, exact slash-separated labels, native
+//! directory order, glob matching options, and the physical identity of a
+//! selected file.
 
 use std::cmp::Ordering;
 use std::ffi::OsStr;
