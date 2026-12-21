@@ -152,6 +152,17 @@ inbox.textContent = intent(inboxCount, { count })
 
 The source message decides what each parameter takes. A placeholder the message formats with `:number` or `:integer` takes a finite `number`, one it formats with `:string` takes a string, and one it leaves unannotated takes either and writes it by its type: a string as it is, and a number in the locale's digits, without grouping. A translation keeps those kinds but chooses its own forms; Russian, for example, adds `few` and `many`. Numbers are written, and forms chosen, with the browser's `Intl.NumberFormat` and `Intl.PluralRules` for the locale the message is written in. Each is created the first time a message uses it, and the modules of every locale share it. That locale has to be one `Intl` accepts, such as `en` or `en-x-demo` but not `x-demo`; the build stops at a message that may format a number in a locale it would refuse, which includes one with a placeholder left unannotated.
 
+A translation is a message of its own with its source's parameters, and need not repeat the source's `.input` or `.match`. Japanese, which has no `one` form, can write the count in one pattern, `{$count :number} 件のメッセージ`, or keep only the case for zero:
+
+```text
+.input {$count :number}
+.match $count
+0 {{メッセージはありません}}
+* {{{$count} 件のメッセージ}}
+```
+
+A `.match` in a translation needs its selector declared with a function, by `.input` as above or by `.local`, as in any message; `intlify import` refuses one that is not (`missing-selector-annotation`). A placeholder is formatted as the translation annotates it, so a count written `{$count}`, neither annotated nor declared with `:number`, is not grouped.
+
 Since a number given for an unannotated placeholder is not grouped, a year or an identifier keeps its digits together in every locale, such as `2026` rather than `2,026`; only the locale's digits and decimal separator apply. Annotate a count that should be grouped with `:number` or `:integer`:
 
 ```ts
@@ -231,6 +242,8 @@ An instant is shown in the time zone the expression's `timeZone` names, such as 
 ```ts
 const localizer = await createLocalizer({ locale: 'ja', timeZone: 'Asia/Tokyo' })
 ```
+
+A time zone of letters alone, such as `UTC`, needs no quotes (`timeZone=UTC`); one with `/`, such as `America/New_York`, is quoted with `|…|`. Name a time zone in a message only when the text is about that place, such as a shop's opening hours in its city: `Opens at {$open :time timeZone=|Europe/Paris|}`. Leave it out otherwise, so that the Localizer's time zone, the reader's unless the application names one, applies to every message alike.
 
 A value without an offset, such as `2026-12-24` or a `Temporal.PlainDate`, is floating: it reads the same in every time zone, as a due date or a birthday should. Shown with the name of a time zone, under `timeZoneStyle`, it is first placed at that zone's wall-clock time: a time the zone skips moves forward by the skip, and one it repeats takes the earlier instant. `timeZone=input` shows an instant in its own time zone, the offset its string writes or a `ZonedDateTime`'s, and reports a floating value, which has none, as a `bad-operand` failure while showing it in the Localizer's.
 
