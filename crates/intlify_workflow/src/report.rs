@@ -366,6 +366,8 @@ pub(crate) fn release_unverifiable(
                 refusal(*kind)
             ),
         ),
+        Unverifiable::NotAFile => unusable("It is not a regular file."),
+        Unverifiable::Outside => unusable(&format!("It leads outside {directory} through a link.")),
         Unverifiable::TooLarge => unusable("It is larger than 64 MiB."),
         Unverifiable::Invalid(why) => unusable(&format!("{}.", sentence(why))),
     }
@@ -406,6 +408,11 @@ pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> 
                 file.as_str(),
                 reason::FILE_MISSING,
                 format!("{file} is missing"),
+            ),
+            Problem::NotAFile(file) => (
+                file.as_str(),
+                reason::FILE_UNREADABLE,
+                format!("{file} can't be read: it is not a regular file"),
             ),
             Problem::Unreadable(file, kind) => (
                 file.as_str(),

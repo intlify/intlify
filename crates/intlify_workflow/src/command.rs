@@ -3719,10 +3719,35 @@ mod tests {
     #[test]
     fn a_manifest_that_cannot_be_read_is_a_failure_of_the_file_system() {
         let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(root.path().join("dist").join(MANIFEST_FILE)).unwrap();
+        let manifest = root.path().join("dist").join(MANIFEST_FILE);
+        // A link that leads to itself leads nowhere the file system can say.
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(root.path().join("dist")).unwrap();
+            std::os::unix::fs::symlink(MANIFEST_FILE, &manifest).unwrap();
+            let error = error_of(&ran("release verify --json", root.path()));
+            assert_eq!(error["reason"], "io_failed");
+            assert_eq!(error["data"], json!({ "directory": "dist" }));
+            std::fs::remove_file(&manifest).unwrap();
+            // A manifest that leads out of the directory is not one to use.
+            std::fs::write(root.path().join("elsewhere.json"), "{}").unwrap();
+            std::os::unix::fs::symlink(root.path().join("elsewhere.json"), &manifest).unwrap();
+            let error = error_of(&ran("release verify --json", root.path()));
+            assert_eq!(error["reason"], "release_invalid");
+            assert_eq!(
+                error["message"],
+                "Can't use the Release manifest dist/intlify-release.json. It leads outside dist through a link."
+            );
+            std::fs::remove_file(&manifest).unwrap();
+        }
+        // A manifest that is not a regular file is not one to use.
+        std::fs::create_dir_all(&manifest).unwrap();
         let error = error_of(&ran("release verify --json", root.path()));
-        assert_eq!(error["reason"], "io_failed");
-        assert_eq!(error["data"], json!({ "directory": "dist" }));
+        assert_eq!(error["reason"], "release_invalid");
+        assert_eq!(
+            error["message"],
+            "Can't use the Release manifest dist/intlify-release.json. It is not a regular file."
+        );
     }
 
     #[test]
@@ -3760,7 +3785,10 @@ mod tests {
             ]
         );
         let text = ran("release verify", root.path()).stderr;
-        assert!(text.contains("  assets/ja.js can't be read: "), "{text}");
+        assert!(
+            text.contains("  assets/ja.js can't be read: it is not a regular file\n"),
+            "{text}"
+        );
         assert!(text.contains("  ../secret.js is outside dist\n"), "{text}");
     }
 

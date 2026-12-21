@@ -545,10 +545,14 @@ pub enum Problem {
         /// The digest of its content.
         computed: String,
     },
-    /// The manifest names a file outside the output, by this path.
+    /// The manifest names a file outside the output, by this path, or one
+    /// that leads out of it through a link.
     Outside(String),
     /// A file the manifest names is not there.
     Missing(String),
+    /// A file the manifest names is not a regular file, such as a
+    /// directory or a pipe, and is not read.
+    NotAFile(String),
     /// A file the manifest names cannot be read.
     Unreadable(String, io::ErrorKind),
     /// A file's bytes are not the bytes of its digest.
@@ -562,6 +566,12 @@ pub enum Unverifiable {
     Missing,
     /// The manifest cannot be read.
     Unreadable(io::ErrorKind),
+    /// The manifest is not a regular file, such as a directory or a pipe,
+    /// and is not read.
+    NotAFile,
+    /// The manifest leads out of the directory through a link, and is not
+    /// read.
+    Outside,
     /// The manifest is larger than any build writes.
     TooLarge,
     /// The manifest is not one this version reads, for this reason.
@@ -580,7 +590,20 @@ pub fn verify(dir: &Path) -> Result<Verification, Unverifiable> {
 }
 
 fn verify_within(dir: &Path, limit: u64) -> Result<Verification, Unverifiable> {
-    let manifest = read_manifest(&dir.join(MANIFEST_FILE), limit)?;
+    // Every file is read where its path leads, and only below the directory
+    // as its own path leads, so that a link cannot make another file count.
+    let base = fs::canonicalize(dir).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => Unverifiable::Missing,
+        kind => Unverifiable::Unreadable(kind),
+    })?;
+    let path = match resolved(&base, &base.join(MANIFEST_FILE)) {
+        Resolved::File(path) => path,
+        Resolved::Missing => return Err(Unverifiable::Missing),
+        Resolved::Outside => return Err(Unverifiable::Outside),
+        Resolved::NotAFile => return Err(Unverifiable::NotAFile),
+        Resolved::Unreadable(kind) => return Err(Unverifiable::Unreadable(kind)),
+    };
+    let manifest = read_manifest(&path, limit)?;
     let mut problems = Vec::new();
     let computed = identity_of(&manifest).map_err(|failure| match failure {
         ReleaseFailure::Encoding(why) => {
@@ -595,11 +618,39 @@ fn verify_within(dir: &Path, limit: u64) -> Result<Verification, Unverifiable> {
         });
     }
     for output in &manifest.outputs {
-        if let Some(problem) = checked(dir, output) {
+        if let Some(problem) = checked(&base, output) {
             problems.push(problem);
         }
     }
     Ok(Verification { manifest, problems })
+}
+
+/// Where a path leads.
+enum Resolved {
+    /// A regular file below the directory, by its resolved path.
+    File(std::path::PathBuf),
+    /// Nothing.
+    Missing,
+    /// Something outside the directory.
+    Outside,
+    /// Something other than a regular file.
+    NotAFile,
+    /// What the file system does not say.
+    Unreadable(io::ErrorKind),
+}
+
+/// Where `path` leads, as it resolves, from `base`, the resolved directory.
+fn resolved(base: &Path, path: &Path) -> Resolved {
+    match fs::canonicalize(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Resolved::Missing,
+        Err(error) => Resolved::Unreadable(error.kind()),
+        Ok(real) if !real.starts_with(base) => Resolved::Outside,
+        Ok(real) => match fs::metadata(&real) {
+            Ok(metadata) if metadata.is_file() => Resolved::File(real),
+            Ok(_) => Resolved::NotAFile,
+            Err(error) => Resolved::Unreadable(error.kind()),
+        },
+    }
 }
 
 /// The manifest at `path`, read whole when it is at most `limit` bytes.
@@ -637,19 +688,24 @@ fn read_manifest(path: &Path, limit: u64) -> Result<Manifest, Unverifiable> {
     Ok(manifest)
 }
 
-/// What is wrong with `output` in `dir`, if anything.
-fn checked(dir: &Path, output: &Output) -> Option<Problem> {
+/// What is wrong with `output` below `base`, the resolved directory, if
+/// anything.
+fn checked(base: &Path, output: &Output) -> Option<Problem> {
+    let file = output.file.clone();
     if !inside(&output.file) {
-        return Some(Problem::Outside(output.file.clone()));
+        return Some(Problem::Outside(file));
     }
-    match fs::read(dir.join(&output.file)) {
-        Ok(bytes) => {
-            (digest(&bytes) != output.integrity).then(|| Problem::Changed(output.file.clone()))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            Some(Problem::Missing(output.file.clone()))
-        }
-        Err(error) => Some(Problem::Unreadable(output.file.clone(), error.kind())),
+    let path = match resolved(base, &base.join(&output.file)) {
+        Resolved::File(path) => path,
+        Resolved::Missing => return Some(Problem::Missing(file)),
+        Resolved::Outside => return Some(Problem::Outside(file)),
+        Resolved::NotAFile => return Some(Problem::NotAFile(file)),
+        Resolved::Unreadable(kind) => return Some(Problem::Unreadable(file, kind)),
+    };
+    match fs::read(path) {
+        Ok(bytes) => (digest(&bytes) != output.integrity).then_some(Problem::Changed(file)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Problem::Missing(file)),
+        Err(error) => Some(Problem::Unreadable(file, error.kind())),
     }
 }
 
@@ -1006,11 +1062,21 @@ mod tests {
         );
         fs::remove_file(dir.join("assets/ja.js")).unwrap();
         fs::create_dir(dir.join("assets/ja.js")).unwrap();
-        assert!(matches!(
-            &problems(&dir)[1],
-            Problem::Unreadable(file, _) if file == "assets/ja.js"
-        ));
+        assert_eq!(
+            problems(&dir)[1],
+            Problem::NotAFile("assets/ja.js".to_owned())
+        );
         fs::remove_dir(dir.join("assets/ja.js")).unwrap();
+        // A link that leads to itself leads nowhere the file system can say.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("ja.js", dir.join("assets/ja.js")).unwrap();
+            assert!(matches!(
+                &problems(&dir)[1],
+                Problem::Unreadable(file, _) if file == "assets/ja.js"
+            ));
+            fs::remove_file(dir.join("assets/ja.js")).unwrap();
+        }
         assert_eq!(
             problems(&dir),
             [
@@ -1082,8 +1148,109 @@ mod tests {
         let (project_dir, _config) = project();
         let dir = project_dir.path().join("dist");
         assert_eq!(verify(&dir), Err(Unverifiable::Missing));
+        // A directory without a manifest has none to verify against.
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(verify(&dir), Err(Unverifiable::Missing));
         fs::create_dir_all(dir.join(MANIFEST_FILE)).unwrap();
-        assert!(matches!(verify(&dir), Err(Unverifiable::Unreadable(_))));
+        assert_eq!(verify(&dir), Err(Unverifiable::NotAFile));
+        let file = project_dir.path().join("file");
+        fs::write(&file, "").unwrap();
+        assert!(matches!(verify(&file), Err(Unverifiable::Unreadable(_))));
+    }
+
+    fn output_of(file: &str, bytes: &[u8]) -> Output {
+        Output {
+            file: file.to_owned(),
+            roles: vec!["unit".to_owned()],
+            locales: Vec::new(),
+            integrity: digest(bytes),
+        }
+    }
+
+    #[test]
+    fn an_output_that_is_not_a_regular_file_is_not_read() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        fs::create_dir_all(dir.join("a.js")).unwrap();
+        let made = manifest(&config, &release_of(&config), vec![output_of("a.js", b"")]).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        assert_eq!(problems(&dir), [Problem::NotAFile("a.js".to_owned())]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_followed_only_to_a_file_inside_the_output() {
+        use std::os::unix::fs::symlink;
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        let outside = project_dir.path().join("outside");
+        fs::create_dir_all(dir.join("inner")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("a.js"), "secret").unwrap();
+        fs::write(dir.join("inner/b.js"), "inner").unwrap();
+        // A file that leads out, a directory that leads out, and a file that
+        // leads to another inside.
+        symlink(outside.join("a.js"), dir.join("a.js")).unwrap();
+        symlink(&outside, dir.join("assets")).unwrap();
+        symlink(dir.join("inner/b.js"), dir.join("b.js")).unwrap();
+        let outputs = vec![
+            output_of("a.js", b"secret"),
+            output_of("assets/a.js", b"secret"),
+            output_of("b.js", b"inner"),
+        ];
+        let made = manifest(&config, &release_of(&config), outputs).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        let expected = [
+            Problem::Outside("a.js".to_owned()),
+            Problem::Outside("assets/a.js".to_owned()),
+        ];
+        assert_eq!(problems(&dir), expected);
+        // The directory named may itself be a link.
+        let linked = project_dir.path().join("linked");
+        symlink(&dir, &linked).unwrap();
+        assert_eq!(problems(&linked), expected);
+        // A manifest that leads out is not read.
+        fs::rename(dir.join(MANIFEST_FILE), outside.join(MANIFEST_FILE)).unwrap();
+        symlink(outside.join(MANIFEST_FILE), dir.join(MANIFEST_FILE)).unwrap();
+        assert_eq!(verify(&dir), Err(Unverifiable::Outside));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_is_not_read_so_nothing_waits_for_its_writer() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        fs::create_dir_all(&dir).unwrap();
+        let made = manifest(&config, &release_of(&config), vec![output_of("a.js", b"")]).unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        for path in [dir.join("a.js"), project_dir.path().join("pipe")] {
+            let status = std::process::Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let (output, manifest_dir) = (dir.clone(), project_dir.path().join("piped"));
+        fs::create_dir_all(&manifest_dir).unwrap();
+        std::os::unix::fs::symlink(project_dir.path().join("pipe"), manifest_dir.join("x"))
+            .unwrap();
+        fs::rename(
+            project_dir.path().join("pipe"),
+            manifest_dir.join(MANIFEST_FILE),
+        )
+        .unwrap();
+        std::thread::spawn(move || {
+            let _ = send.send((verify(&output), verify(&manifest_dir)));
+        });
+        let (output, manifest) = receive
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("verify waits on a pipe");
+        assert_eq!(
+            output.unwrap().problems,
+            [Problem::NotAFile("a.js".to_owned())]
+        );
+        assert_eq!(manifest, Err(Unverifiable::NotAFile));
     }
 
     #[test]
