@@ -224,6 +224,7 @@ mod tests {
             requested_locales: vec!["en".to_owned()],
             default_requested_locale: "en".to_owned(),
             default_source_locale: "en".to_owned(),
+            unread: Vec::new(),
         }
     }
 

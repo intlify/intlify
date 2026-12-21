@@ -240,7 +240,9 @@ fn run_given(given: &Given, cwd: &Path, reporter: Reporter, terminal: Terminal) 
         ["registry", "confirm"] => Operation::Confirm,
         ["sync"] => Operation::Sync,
         ["import"] => Operation::Import,
-        _ => Operation::Status,
+        _ => Operation::Status {
+            check: given.switch(&table::CHECK),
+        },
     };
     let choices = if operation == Operation::Confirm {
         match choices(given) {
@@ -594,7 +596,11 @@ enum Operation {
     Confirm,
     Sync,
     Import,
-    Status,
+    /// With `check`, a translation that is not current or a warning of the
+    /// analysis fails the command.
+    Status {
+        check: bool,
+    },
 }
 
 /// One choice as the command line names it, before its parts are checked.
@@ -740,8 +746,8 @@ fn execute(
             Ok(imported) => receipted(terminal, Some(STORE_DIR), imported_text(&imported, context)),
             Err(failure) => sync_failed(&failure),
         },
-        Operation::Status => match sync::list(&config) {
-            Ok((messages, warnings)) => listed_text(&messages, &warnings, context, terminal),
+        Operation::Status { check } => match sync::list(&config) {
+            Ok((messages, warnings)) => listed_text(&messages, &warnings, context, terminal, check),
             Err(failure) => sync_failed(&failure),
         },
     }
@@ -825,6 +831,7 @@ fn listed_text(
     warnings: &[Warning],
     context: &Context<'_>,
     terminal: Terminal,
+    check: bool,
 ) -> CommandOutput {
     let mut sorted: Vec<&sync::Listed> = messages.iter().collect();
     sorted.sort_by_key(|listed| place_key(&listed.message.place));
@@ -908,19 +915,79 @@ fn listed_text(
                 format!("{missing} messages lack")
             }
         );
-        stderr.push_str(&text::next_steps(&[(
-            "To translate, write the work set, fill each candidate in it, and import it".to_owned(),
-            vec![
-                intlify_line("sync", context.options),
-                intlify_line("import", context.options),
-            ],
-        )]));
+        // A translation into a locale `Intl` does not accept needs another
+        // locale; any other that a message lacks, a translation.
+        let mut steps = Vec::new();
+        let translatable = messages.iter().any(|listed| {
+            listed.locales.iter().any(|(_, state)| {
+                matches!(
+                    state,
+                    sync::LocaleState::Missing
+                        | sync::LocaleState::Stale
+                        | sync::LocaleState::Invalid
+                )
+            })
+        });
+        if translatable {
+            steps.push((
+                "To translate, write the work set, fill each candidate in it, and import it"
+                    .to_owned(),
+                vec![
+                    intlify_line("sync", context.options),
+                    intlify_line("import", context.options),
+                ],
+            ));
+        }
+        let refused = report::refused_locales(messages);
+        if !refused.is_empty() {
+            steps.push((report::refused_locales_fix(&refused), Vec::new()));
+        }
+        stderr.push_str(&text::next_steps(&steps));
     }
+    // What fails a check comes last, after what the table shows.
+    let exit_code = match checked(check, messages, warnings) {
+        Some(headline) => {
+            let _ = writeln!(stderr, "\nError: {headline}");
+            1
+        }
+        None => 0,
+    };
     CommandOutput {
-        exit_code: 0,
+        exit_code,
         stdout,
         stderr,
     }
+}
+
+/// What fails `intlify status --check`, as one sentence: the messages that
+/// lack a current translation and the warnings that remain, of the sources
+/// or of the page; `None` without `check`, or when nothing fails it. A
+/// warning of the configuration does not.
+fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Option<String> {
+    if !check {
+        return None;
+    }
+    let lacking = messages.iter().filter(|listed| lacking(listed)).count();
+    let warned = warnings
+        .iter()
+        .filter(|warning| warning.reason != crate::reason::CONFIG_UNREAD)
+        .count();
+    let mut parts = Vec::new();
+    if lacking > 0 {
+        parts.push(if lacking == 1 {
+            "1 message lacks a current translation".to_owned()
+        } else {
+            format!("{lacking} messages lack a current translation")
+        });
+    }
+    if warned > 0 {
+        parts.push(if warned == 1 {
+            "1 warning remains".to_owned()
+        } else {
+            format!("{warned} warnings remain")
+        });
+    }
+    (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
 }
 
 /// The order of a place written as `path:line:column`: by its path, then
@@ -987,8 +1054,17 @@ fn execute_json(
             })),
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
-        Operation::Status => match sync::list(&config) {
-            Ok((messages, warnings)) => succeeded(&listed_json(&messages, &warnings, options)),
+        Operation::Status { check } => match sync::list(&config) {
+            Ok((messages, warnings)) => match checked(check, &messages, &warnings) {
+                Some(headline) => failed(&report::check_failure(
+                    &messages,
+                    &warnings,
+                    listed_summary(&messages),
+                    &headline,
+                    options,
+                )),
+                None => succeeded(&listed_json(&messages, &warnings, options)),
+            },
             Err(failure) => failed(&report::sync_failure(&failure, context)),
         },
     }
@@ -1041,7 +1117,7 @@ fn listed_summary(messages: &[sync::Listed]) -> serde_json::Value {
         "translated": count(sync::LocaleState::Translated),
         "missing": count(sync::LocaleState::Missing),
         "stale": count(sync::LocaleState::Stale),
-        "invalid": count(sync::LocaleState::Invalid),
+        "invalid": count(sync::LocaleState::Invalid) + count(sync::LocaleState::LocaleRefused),
     })
 }
 
@@ -1386,7 +1462,7 @@ mod tests {
             concat!(
                 "The identity registry is up to date\n",
                 "\n",
-                "Warning: The sources have 3 diagnostics that stop nothing\n",
+                "Warning: The project has 3 diagnostics that stop nothing\n",
                 "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic: It is kept.\n    fix: Wrap it.\n",
                 "  src/search.ts:9:17  'record.name'\n    parameter-extra ($size): It is extra.\n    fix: Remove it.\n",
                 "  src/search.ts:12:17  'record.name'\n    the ja translation formats $count differently\n",
@@ -2623,11 +2699,218 @@ mod tests {
     }
 
     #[test]
+    fn status_warns_of_a_member_of_the_configuration_a_build_does_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            "export function render(): void {\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n}\n",
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "registry update",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let path = dir.path().join(DEFAULT_CONFIG);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let written = text.replacen(
+            "\"projectId\"",
+            "\"messageFallback\": {},\n      \"projectId\"",
+            1,
+        );
+        assert_ne!(written, text);
+        std::fs::write(&path, written).unwrap();
+        let listed = json_of(&run(&args("status --json"), dir.path()).unwrap());
+        let warning = &listed["warnings"][0];
+        assert_eq!(warning["reason"], "config_unread");
+        assert_eq!(warning["about"], "messageFallback");
+        assert_eq!(warning["place"]["path"], DEFAULT_CONFIG);
+        let text = run(&args("status"), dir.path()).unwrap().stderr;
+        assert!(text.contains("config_unread (messageFallback): "), "{text}");
+    }
+
+    /// A project in a new directory whose one message, `'Team inbox'`, has
+    /// an ID and no translation into `ja`; `unit` adds lines to the function
+    /// that shows it.
+    fn checked_project(unit: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/app.ts"),
+            format!("export function render(): void {{\n  const heading = document.querySelector('#heading')!\n  heading.textContent = 'Team inbox'\n{unit}}}\n"),
+        )
+        .unwrap();
+        for line in [
+            "init --project mail --target-locale ja --no-agents",
+            "registry update",
+        ] {
+            let output = run(&args(line), dir.path()).unwrap();
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        dir
+    }
+
+    /// Translate each message of the project in `dir` through the work set.
+    fn translate_all(dir: &Path) {
+        assert_eq!(run(&args("sync"), dir).unwrap().exit_code, 0);
+        let path = dir.join(WORK_SET);
+        let mut work: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for item in work["items"].as_array_mut().unwrap() {
+            item["candidate"] = json!("受信トレイ");
+        }
+        std::fs::write(&path, work.to_string()).unwrap();
+        let imported = run(&args("import"), dir).unwrap();
+        assert_eq!(imported.exit_code, 0, "{}", imported.stderr);
+    }
+
+    #[test]
+    fn a_status_check_fails_on_a_translation_that_is_not_current() {
+        let dir = checked_project("");
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        // The table is written as without the check, and the failure last.
+        assert!(
+            text.stdout.ends_with("\tsource\tmissing\n"),
+            "{}",
+            text.stdout
+        );
+        assert!(
+            text.stderr.ends_with(
+                "    intlify import\n\nError: The check failed: 1 message lacks a current translation.\n"
+            ),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["reason"], "check_failed");
+        assert_eq!(
+            error["message"],
+            "The check failed: 1 message lacks a current translation."
+        );
+        let issue = &error["issues"][0];
+        assert_eq!(issue["reason"], "translation_missing");
+        assert_eq!(issue["locale"], "ja");
+        assert_eq!(issue["message"], "'Team inbox' has no translation in ja");
+        assert_eq!(issue["place"]["path"], "src/app.ts");
+        assert_eq!(error["data"]["summary"]["missing"], 1);
+        assert_eq!(error["next"][0]["argv"], json!(["intlify", "sync"]));
+        // Without the check, status succeeds as before.
+        assert_eq!(run(&args("status"), dir.path()).unwrap().exit_code, 0);
+        assert_eq!(
+            run(&args("status --check=false"), dir.path())
+                .unwrap()
+                .exit_code,
+            0
+        );
+    }
+
+    #[test]
+    fn a_status_check_passes_when_everything_is_translated_and_nothing_warns() {
+        let dir = checked_project("");
+        translate_all(dir.path());
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 0, "{}", text.stderr);
+        assert!(!text.stderr.contains("Error:"), "{}", text.stderr);
+        let listed = json_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(listed["summary"]["translated"], 1);
+    }
+
+    #[test]
+    fn a_status_check_fails_on_a_warning_of_the_analysis_and_not_of_the_configuration() {
+        let dir = checked_project("  heading.innerHTML = 'Read the <b>docs</b>'\n");
+        translate_all(dir.path());
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        assert!(
+            text.stderr
+                .ends_with("Error: The check failed: 1 warning remains.\n"),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["issues"], json!([]));
+        assert_eq!(error["warnings"][0]["reason"], "text-unfollowed");
+        // Nothing to translate, so no sync to run.
+        assert_eq!(error["next"], json!([]));
+        // A member of the configuration a build does not read is a warning
+        // too, but no reason to stop.
+        let dir = checked_project("");
+        translate_all(dir.path());
+        let path = dir.path().join(DEFAULT_CONFIG);
+        let config = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            config.replacen("\"projectId\"", "\"coverage\": {},\n      \"projectId\"", 1),
+        )
+        .unwrap();
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 0, "{}", text.stderr);
+        assert!(
+            text.stderr.contains("config_unread (coverage)"),
+            "{}",
+            text.stderr
+        );
+    }
+
+    #[test]
+    fn text_in_the_page_is_warned_of_until_it_is_marked_to_stay_as_written() {
+        let dir = checked_project("");
+        translate_all(dir.path());
+        let page = dir.path().join(crate::html::PAGE);
+        std::fs::write(
+            &page,
+            "<!doctype html>\n<title>Inbox</title>\n<nav translate=\"no\">English</nav>\n",
+        )
+        .unwrap();
+        let updated = run(&args("registry update"), dir.path()).unwrap();
+        assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+        assert!(
+            updated.stderr.contains("index.html:2:8  'Inbox'"),
+            "{}",
+            updated.stderr
+        );
+        assert!(updated.stderr.contains("page-text"), "{}", updated.stderr);
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        assert!(
+            text.stderr
+                .ends_with("Error: The check failed: 1 warning remains.\n"),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["warnings"][0]["reason"], "page-text");
+        assert_eq!(error["warnings"][0]["place"]["path"], "index.html");
+        assert_eq!(error["warnings"].as_array().unwrap().len(), 1);
+        // Marked to stay as written, the title is not warned of.
+        std::fs::write(&page, "<title translate=\"no\">Inbox</title>\n").unwrap();
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 0, "{}", text.stderr);
+        assert!(!text.stderr.contains("page-text"), "{}", text.stderr);
+        // A page that is there and not read fails the check too, as its
+        // text is not checked.
+        std::fs::write(&page, b"<title>Inbox\xff</title>\n").unwrap();
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1, "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("  index.html:1:1  it is not UTF-8 text\n    page-unread: "),
+            "{}",
+            text.stderr
+        );
+    }
+
+    #[test]
     fn status_says_so_when_the_sources_declare_no_message() {
         let messages: Vec<sync::Listed> = Vec::new();
         // Piped, the table keeps its header; on a terminal, nothing is
         // printed but the sentence on standard error.
-        let piped = in_context(|context| listed_text(&messages, &[], context, Terminal::default()));
+        let piped =
+            in_context(|context| listed_text(&messages, &[], context, Terminal::default(), false));
         assert_eq!(
             (
                 piped.exit_code,
@@ -2636,8 +2919,9 @@ mod tests {
             ),
             (0, "Place\tText\tID\n", "No messages in the sources\n")
         );
-        let shown =
-            in_context(|context| listed_text(&messages, &[], context, Terminal { stdout: true }));
+        let shown = in_context(|context| {
+            listed_text(&messages, &[], context, Terminal { stdout: true }, false)
+        });
         assert_eq!(
             (shown.stdout.as_str(), shown.stderr.as_str()),
             ("", "No messages in the sources\n")
@@ -2706,6 +2990,29 @@ mod tests {
                 ("'{$n :number} drafts'".to_owned(), json!("invalid")),
             ])
         );
+        assert_eq!(listed["summary"]["invalid"], 1);
+        // No new translation mends it, so the check asks for another
+        // locale, not for sync.
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        assert!(!text.stderr.contains("intlify sync"), "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("  `Intl` does not accept `x-demo`, so a translation into it cannot"),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["next"], json!([]));
+        assert_eq!(error["issues"][0]["reason"], "translation_invalid");
+        assert_eq!(
+            error["issues"][0]["message"],
+            "'{$n :number} drafts' has a translation in x-demo, which `Intl` does not accept"
+        );
+        assert!(error["issues"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .ends_with("such as `en-x-demo` rather than `x-demo`."));
     }
 
     #[test]
@@ -2865,7 +3172,7 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
-            .find("\nWarning: The sources have 1 diagnostic that stops nothing\n  src/app.ts:4:23")
+            .find("\nWarning: The project has 1 diagnostic that stops nothing\n  src/app.ts:4:23")
             .expect("the warning follows the blocking diagnostics");
         assert!(
             text.stderr[..warning].contains("sink-value-dynamic"),
@@ -3098,6 +3405,69 @@ mod tests {
     }
 
     #[test]
+    fn the_check_says_how_many_messages_lack_a_translation_and_how_many_warnings_remain() {
+        let warning = |reason: &str| Warning {
+            place: crate::place::Place {
+                path: "index.html".to_owned(),
+                line: 1,
+                column: 8,
+                text: "'Inbox'".to_owned(),
+            },
+            reason: reason.to_owned(),
+            explained: None,
+        };
+        let with = |state: sync::LocaleState| {
+            let mut listed = listed_at("src/a.ts:1:1", "0a");
+            listed.locales[1].1 = state;
+            listed
+        };
+        let check =
+            |messages: &[sync::Listed], warnings: &[Warning]| checked(true, messages, warnings);
+        // Without --check, nothing fails.
+        assert_eq!(
+            checked(
+                false,
+                &[with(sync::LocaleState::Missing)],
+                &[warning("page-text")]
+            ),
+            None
+        );
+        // A warning of the configuration is no reason to stop.
+        assert_eq!(
+            check(
+                &[with(sync::LocaleState::Translated)],
+                &[warning(crate::reason::CONFIG_UNREAD)]
+            ),
+            None
+        );
+        assert_eq!(
+            check(&[with(sync::LocaleState::Missing)], &[]).as_deref(),
+            Some("The check failed: 1 message lacks a current translation.")
+        );
+        // A stale or invalid translation is not current either.
+        assert_eq!(
+            check(
+                &[
+                    with(sync::LocaleState::Missing),
+                    with(sync::LocaleState::Stale),
+                    with(sync::LocaleState::Invalid),
+                ],
+                &[warning("page-text"), warning("text-unfollowed")]
+            )
+            .as_deref(),
+            Some("The check failed: 3 messages lack a current translation and 2 warnings remain.")
+        );
+        assert_eq!(
+            check(
+                &[with(sync::LocaleState::Translated)],
+                &[warning("page-text")]
+            )
+            .as_deref(),
+            Some("The check failed: 1 warning remains.")
+        );
+    }
+
+    #[test]
     fn the_status_lists_each_message_in_the_order_of_its_place() {
         let messages = [
             listed_at("src/b.ts:1:1", "0a"),
@@ -3105,8 +3475,9 @@ mod tests {
             listed_at("src/app.ts:9:30", "2c"),
             listed_at("src/app.ts:9:4", "3d"),
         ];
-        let output =
-            in_context(|context| listed_text(&messages, &[], context, Terminal { stdout: false }));
+        let output = in_context(|context| {
+            listed_text(&messages, &[], context, Terminal { stdout: false }, false)
+        });
         let places: Vec<&str> = output
             .stdout
             .lines()
@@ -3139,7 +3510,14 @@ mod tests {
         let messages = [listed_at("src/app.ts:2:5", "0a")];
         let status = |warnings: &[Warning]| {
             in_context(|context| {
-                listed_text(&messages, warnings, context, Terminal { stdout: false }).stderr
+                listed_text(
+                    &messages,
+                    warnings,
+                    context,
+                    Terminal { stdout: false },
+                    false,
+                )
+                .stderr
             })
         };
         let one = status(&[warning(5)]);
@@ -3162,19 +3540,28 @@ mod tests {
         let mut done = listed_at("src/app.ts:2:5", "0a");
         done.locales[1].1 = sync::LocaleState::Translated;
         let stderr = in_context(|context| {
-            listed_text(&[done], &[warning(5)], context, Terminal { stdout: false }).stderr
+            listed_text(
+                &[done],
+                &[warning(5)],
+                context,
+                Terminal { stdout: false },
+                false,
+            )
+            .stderr
         });
         assert!(
             stderr.ends_with("\n\nEvery message has a current translation in each requested locale; 1 warning above needs a look\n"),
             "{stderr}"
         );
         // No messages: nothing on a terminal, the header alone when piped.
-        let none = in_context(|context| listed_text(&[], &[], context, Terminal { stdout: true }));
+        let none =
+            in_context(|context| listed_text(&[], &[], context, Terminal { stdout: true }, false));
         assert_eq!(
             (none.stdout.as_str(), none.stderr.as_str()),
             ("", "No messages in the sources\n")
         );
-        let none = in_context(|context| listed_text(&[], &[], context, Terminal { stdout: false }));
+        let none =
+            in_context(|context| listed_text(&[], &[], context, Terminal { stdout: false }, false));
         assert_eq!(
             (none.stdout.as_str(), none.stderr.as_str()),
             ("Place\tText\tID\n", "No messages in the sources\n")

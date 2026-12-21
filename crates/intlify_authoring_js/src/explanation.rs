@@ -201,7 +201,7 @@ pub const DETAILS: [Explanation; 67] = [
     explained(
         "sink-value-dynamic",
         "A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message.",
-        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts; or keep the value as written with `noIntent(value, reason)`.",
+        "Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.",
     ),
     explained(
         "attribute-value-dynamic",
@@ -391,6 +391,28 @@ mod tests {
                 kind.as_str()
             );
         }
+    }
+
+    #[test]
+    fn the_fix_of_a_computed_text_says_intent_first_and_no_intent_only_for_text_kept_as_written() {
+        let fix = DETAILS
+            .iter()
+            .find(|explanation| explanation.code == "sink-value-dynamic")
+            .unwrap()
+            .fix;
+        assert!(
+            fix.starts_with(
+                "Write the whole text as one message with placeholders, such as `intent("
+            ),
+            "{fix}"
+        );
+        let no_intent = fix.find("noIntent(value, reason)").unwrap();
+        assert!(fix.find("intent(").unwrap() < no_intent, "{fix}");
+        assert!(
+            fix[no_intent..]
+                .starts_with("noIntent(value, reason)` only when it must not be translated"),
+            "{fix}"
+        );
     }
 
     #[test]

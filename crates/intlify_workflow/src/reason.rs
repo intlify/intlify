@@ -103,6 +103,7 @@ reasons! {
     WORK_SET_TOO_LARGE = "work_set_too_large", Failed;
     CANDIDATES_REJECTED = "candidates_rejected", Failed;
     RELEASE_INVALID = "release_invalid", Failed;
+    CHECK_FAILED = "check_failed", Failed;
     RELEASE_MISMATCH = "release_mismatch", Failed;
     IO_FAILED = "io_failed", Failed;
 }
@@ -123,6 +124,14 @@ pub(crate) const BUILD_WARNING: &str = "build_warning";
 /// diagnostic's code.
 pub(crate) const BUILD_ERROR: &str = "build_error";
 
+/// A requested locale has no translation of a message.
+pub(crate) const TRANSLATION_MISSING: &str = "translation_missing";
+/// Only a translation of an earlier revision of a message is selected.
+pub(crate) const TRANSLATION_STALE: &str = "translation_stale";
+/// A translation of a message is selected, and a build refuses it.
+pub(crate) const TRANSLATION_INVALID: &str = "translation_invalid";
+/// The configuration declares a member this version does not read yet.
+pub(crate) const CONFIG_UNREAD: &str = "config_unread";
 /// A Release manifest's identity is not the digest of its content.
 pub(crate) const IDENTITY_CHANGED: &str = "identity_changed";
 /// A Release manifest names a file outside the output.
@@ -145,6 +154,10 @@ pub(crate) const DETAILS: &[&str] = &[
     NUMBER_FUNCTION_ON_TEXT,
     BUILD_WARNING,
     BUILD_ERROR,
+    CONFIG_UNREAD,
+    TRANSLATION_MISSING,
+    TRANSLATION_STALE,
+    TRANSLATION_INVALID,
     IDENTITY_CHANGED,
     FILE_OUTSIDE,
     FILE_MISSING,

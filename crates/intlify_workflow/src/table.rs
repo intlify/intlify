@@ -339,6 +339,16 @@ pub(crate) const RESTORE: Opt = Opt {
     shared: false,
 };
 
+pub(crate) const CHECK: Opt = Opt {
+    name: "check",
+    short: None,
+    takes: Takes::Switch,
+    hint: "",
+    default: None,
+    summary: "Exit 1 when a translation is missing, stale, or not valid, or a warning remains",
+    shared: false,
+};
+
 /// The directory of a build's output.
 pub(crate) const DIR: Operand = Operand {
     name: "dir",
@@ -455,12 +465,20 @@ pub(crate) const COMMANDS: [Command; 10] = [
         summary: "Show each message and the state of its translations",
         usage: "[options]",
         operand: None,
-        options: &[],
+        options: &[&CHECK],
         without: &[],
-        examples: &["intlify status", "intlify status --json"],
+        examples: &[
+            "intlify status",
+            "intlify status --json",
+            "intlify status --check",
+        ],
         notes: &[
             "A translation is source, translated, missing, stale (only an earlier revision \
              is translated), or invalid. Nothing is written.",
+            "With --check, it exits 1 when a translation is missing, stale, or invalid, or \
+             a warning remains, such as of text in index.html, and says so last; with --json, \
+             it then writes the error, with each translation as an issue. A warning of the \
+             configuration does not fail it.",
         ],
     },
     Command {

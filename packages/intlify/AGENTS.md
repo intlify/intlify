@@ -11,6 +11,7 @@ Intlify localizes an application's UI text when it builds, through its Vite plug
 - Write numbers, plural forms, currencies, and dates in MF2: `{$count :number}`, `.match`, `{$price :currency currency=USD}`, `{$date :date length=long}`. Declare a long message once with `` mf2`…` `` and use it with `intent(declaration, parameters)`.
 - Write a sentence that holds a link or other markup with `intentNodes()` from `intlify/dom`: ``intentNodes(mf2`Read the {#link}guide{/link}.`, { link: () => anchor })``, and put the nodes in the element with `replaceChildren()`.
 - Keep text that must not be translated, such as a brand name, with `noIntent('Acme Mail', 'Brand name')`; the reason is required.
+- Text in `index.html`, such as its `<title>`, is not localized, and is warned of (`page-text`). Write UI text from code instead, such as `document.title = intent('Inbox')`, and mark text that stays as written in every locale, such as a language's own name in a language switcher, with `translate="no"` on its element.
 - Code that formats a message runs inside a function. The entry module creates a Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls what it gets from `localizer.instantiate(module)`. It also sets `document.documentElement.lang` to that locale, so that the browser and assistive technology read the page in it. A statement at the top of a module that formats a message stops the build.
 
 ## The commands
@@ -22,14 +23,14 @@ Run them from the directory of `intlify.config.json`, or name that directory wit
    - When it stops at blocking diagnostics, fix each at the place it names, as its `fix:` line says. The Diagnostics section of the README lists every code.
    - When it stops because an edit may have moved a message, run one of the `intlify registry confirm` commands it prints: `--continue` when the message moved or only changed, `--allocate` when it is a new one.
 3. To translate, run `intlify sync`, then edit `.intlify/work-set.json` (running `intlify sync` again keeps what you filled): fill each item's `candidate` with the translation in MF2, using the parameters of its `source`. A translation may choose its own plural forms, and need not repeat the source's `.input` or `.match`; a `.match` it writes needs its selector declared, such as with `.input {$count :number}`. Change no other field. Then run `intlify import`. When it refuses, fix each item it names and run it again; it imports nothing until every item is right.
-4. Build for production. The build stops while a requested locale lacks a translation, and names each message and locale. It writes `intlify-release.json` beside its output; `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it.
+4. Build for production. The build stops while a translation it needs is missing, stale (the message changed since it was translated; translate it again), or not valid, and names each by its message and locale. It writes `intlify-release.json` beside its output; `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it.
 5. `intlify status` shows each message, its ID, and the state of its translation into each requested locale, whenever you need to know what is left.
 
 ## Checking the result
 
 - A production build passes.
 - Open the page in each requested locale and read its text. Every placeholder's value is wrapped in U+2068 and U+2069, so compare displayed text with them removed.
-- `intlify registry update` reports no warning you have not acted on. A warning names text left as written; text in an HTML file, a `data-` attribute, or a field's `value` is not read at all.
+- `intlify registry update` reports no warning you have not acted on. A warning names text left as written; text in `index.html` is warned of until it is written from code or marked `translate="no"`, and text in another HTML file, a `data-` attribute, or a field's `value` is not read at all.
 
 ## Do not
 

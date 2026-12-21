@@ -40,6 +40,7 @@ pub mod command;
 pub mod config;
 mod describe;
 pub mod help;
+pub mod html;
 pub mod identity;
 pub mod imports;
 mod limits;

@@ -57,6 +57,10 @@ name = "release"
 required-features = ["experimental"]
 
 [[test]]
+name = "status"
+required-features = ["experimental"]
+
+[[test]]
 name = "sync"
 required-features = ["experimental"]
 

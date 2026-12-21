@@ -321,6 +321,111 @@ fn blocking(item: &Blocking) -> Value {
     )
 }
 
+/// Why `intlify status --check` failed, `headline`: each translation that
+/// is missing, stale, or invalid as an issue, the warnings, `summary`, and
+/// the sync to run, given `options`.
+pub(crate) fn check_failure(
+    messages: &[crate::sync::Listed],
+    warnings: &[Warning],
+    summary: Value,
+    headline: &str,
+    options: &[String],
+) -> Failure {
+    use crate::sync::LocaleState;
+    let mut failure = Failure::new(&reason::CHECK_FAILED, headline).with("summary", summary);
+    let mut translatable = false;
+    for listed in messages {
+        let message = &listed.message;
+        for (locale, state) in &listed.locales {
+            let (code, said) = match state {
+                LocaleState::Missing => (
+                    reason::TRANSLATION_MISSING,
+                    format!("{} has no translation in {locale}", message.text),
+                ),
+                LocaleState::Stale => (
+                    reason::TRANSLATION_STALE,
+                    format!(
+                        "{} has only a translation of an earlier revision in {locale}",
+                        message.text
+                    ),
+                ),
+                LocaleState::Invalid => (
+                    reason::TRANSLATION_INVALID,
+                    format!(
+                        "{} has a translation a build refuses in {locale}",
+                        message.text
+                    ),
+                ),
+                LocaleState::LocaleRefused => (
+                    reason::TRANSLATION_INVALID,
+                    format!(
+                        "{} has a translation in {locale}, which `Intl` does not accept",
+                        message.text
+                    ),
+                ),
+                LocaleState::Source | LocaleState::Translated => continue,
+            };
+            let mut issue = json!({
+                "field": format!("{}/{}", message.intent_id, locale),
+                "reason": code,
+                "message": said,
+                "intentId": message.intent_id,
+                "revision": message.revision,
+                "locale": locale,
+                "place": place_of(&message.place, &message.text),
+            });
+            if *state == LocaleState::LocaleRefused {
+                issue["fix"] = json!(refused_locales_fix(&[locale.as_str()]));
+            } else {
+                translatable = true;
+            }
+            failure.issues.push(issue);
+        }
+    }
+    // Only a translation can mend what sync lists; a locale `Intl` does
+    // not accept needs another locale.
+    if translatable {
+        failure = failure.then(Next::of(
+            "sync",
+            options,
+            "To translate each message that lacks a current translation",
+        ));
+    }
+    let refused = refused_locales(messages);
+    if !refused.is_empty() {
+        failure = failure.noting(&refused_locales_fix(&refused));
+    }
+    failure.warnings = warnings.iter().map(warning).collect();
+    failure
+}
+
+/// Each requested locale, in the order `messages` first give it, that a
+/// translation formats for while `Intl` does not accept it.
+pub(crate) fn refused_locales(messages: &[crate::sync::Listed]) -> Vec<&str> {
+    let mut refused: Vec<&str> = Vec::new();
+    for (locale, state) in messages.iter().flat_map(|listed| listed.locales.iter()) {
+        if *state == crate::sync::LocaleState::LocaleRefused && !refused.contains(&locale.as_str())
+        {
+            refused.push(locale);
+        }
+    }
+    refused
+}
+
+/// What mends a translation into each of `locales`, which `Intl` does not
+/// accept, as a sentence.
+pub(crate) fn refused_locales_fix(locales: &[&str]) -> String {
+    let named = locales
+        .iter()
+        .map(|locale| format!("`{locale}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let them = if locales.len() == 1 { "it" } else { "them" };
+    format!(
+        "`Intl` does not accept {named}, so a translation into {them} cannot format a number or choose a plural form; request a locale it accepts instead, such as `en-x-demo` rather than `x-demo`."
+    )
+}
+
 /// The manifest of the output in `directory`, as the command line named
 /// the directory.
 fn manifest_path(directory: &str) -> String {
@@ -1181,6 +1286,146 @@ mod tests {
 
     fn commands(failure: &Failure) -> Vec<String> {
         failure.next.iter().map(Next::line).collect()
+    }
+
+    #[test]
+    fn a_failed_check_names_each_translation_that_is_not_current_as_an_issue() {
+        use crate::sync::{Listed, LocaleState};
+        let listed = |id: &str, line: usize, locales: Vec<(&str, LocaleState)>| Listed {
+            message: intlify_sync::SourceMessage {
+                intent_id: id.to_owned(),
+                revision: "r1".to_owned(),
+                mf2_source: "Hi".to_owned(),
+                parameters: Vec::new(),
+                kinds: Vec::new(),
+                description: None,
+                usage: None,
+                place: format!("src/a.ts:{line}:7"),
+                text: "'Hi'".to_owned(),
+                assembled: false,
+            },
+            locales: locales
+                .into_iter()
+                .map(|(locale, state)| (locale.to_owned(), state))
+                .collect(),
+        };
+        let messages = [
+            listed(
+                "0a",
+                1,
+                vec![
+                    ("en", LocaleState::Source),
+                    ("ja", LocaleState::Missing),
+                    ("fr", LocaleState::Stale),
+                ],
+            ),
+            listed(
+                "1b",
+                2,
+                vec![
+                    ("en", LocaleState::Source),
+                    ("ja", LocaleState::Invalid),
+                    ("fr", LocaleState::Translated),
+                ],
+            ),
+        ];
+        let failure = check_failure(
+            &messages,
+            &[],
+            json!({ "missing": 1, "stale": 1, "invalid": 1 }),
+            "The check failed: 2 messages lack a current translation.",
+            &["--profile".to_owned(), "web".to_owned()],
+        );
+        assert_eq!(failure.reason.name, "check_failed");
+        let issues: Vec<(&str, &str, &str)> = failure
+            .issues
+            .iter()
+            .map(|issue| {
+                (
+                    issue["field"].as_str().unwrap(),
+                    issue["reason"].as_str().unwrap(),
+                    issue["message"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            issues,
+            [
+                (
+                    "0a/ja",
+                    "translation_missing",
+                    "'Hi' has no translation in ja"
+                ),
+                (
+                    "0a/fr",
+                    "translation_stale",
+                    "'Hi' has only a translation of an earlier revision in fr"
+                ),
+                (
+                    "1b/ja",
+                    "translation_invalid",
+                    "'Hi' has a translation a build refuses in ja"
+                ),
+            ]
+        );
+        assert_eq!(failure.issues[2]["intentId"], "1b");
+        assert_eq!(failure.issues[2]["revision"], "r1");
+        assert_eq!(failure.issues[2]["locale"], "ja");
+        assert_eq!(failure.issues[2]["place"]["path"], "src/a.ts");
+        assert_eq!(failure.issues[2]["place"]["line"], 2);
+        assert_eq!(commands(&failure), ["intlify sync --profile web"]);
+        // A translation into a locale `Intl` does not accept asks for
+        // another locale, which sync does not give.
+        let refused = check_failure(
+            &[
+                listed(
+                    "2c",
+                    3,
+                    vec![
+                        ("en", LocaleState::Source),
+                        ("x-demo", LocaleState::LocaleRefused),
+                    ],
+                ),
+                listed(
+                    "3d",
+                    4,
+                    vec![
+                        ("en", LocaleState::Source),
+                        ("x-demo", LocaleState::LocaleRefused),
+                    ],
+                ),
+            ],
+            &[],
+            json!({}),
+            "The check failed: 2 messages lack a current translation.",
+            &[],
+        );
+        assert!(refused.next.is_empty());
+        assert_eq!(refused.issues.len(), 2);
+        assert_eq!(refused.issues[0]["reason"], "translation_invalid");
+        assert_eq!(
+            refused.issues[0]["message"],
+            "'Hi' has a translation in x-demo, which `Intl` does not accept"
+        );
+        assert_eq!(
+            refused.issues[0]["fix"],
+            json!(refused_locales_fix(&["x-demo"]))
+        );
+        assert_eq!(refused.note, Some(refused_locales_fix(&["x-demo"])));
+        assert_eq!(
+            refused_locales_fix(&["x-demo", "x-test"]),
+            "`Intl` does not accept `x-demo`, `x-test`, so a translation into them cannot format a number or choose a plural form; request a locale it accepts instead, such as `en-x-demo` rather than `x-demo`."
+        );
+        // Only warnings leave nothing to translate, so no sync to run.
+        let warned = check_failure(
+            &[],
+            &[],
+            json!({}),
+            "The check failed: 1 warning remains.",
+            &[],
+        );
+        assert!(warned.issues.is_empty());
+        assert!(warned.next.is_empty());
     }
 
     #[test]

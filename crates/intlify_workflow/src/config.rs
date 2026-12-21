@@ -22,6 +22,10 @@ use std::path::{Path, PathBuf};
 use intlify_authoring::{OwnerIdentity, OwnerKind, Token};
 use serde_json::{Map, Value};
 
+use crate::identity::{Explained, Warning};
+use crate::place::Place;
+use crate::reason;
+
 /// The largest configuration file read.
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
@@ -43,6 +47,40 @@ pub struct ProjectConfig {
     pub default_requested_locale: String,
     /// The locale message text is written in.
     pub default_source_locale: String,
+    /// Each member of the profile that would change what a build does, but
+    /// that this version does not read yet, where the file writes it.
+    pub unread: Vec<Place>,
+}
+
+/// The members of a profile that would change what a build selects, which
+/// this version does not read yet.
+const UNREAD: [&str; 2] = ["messageFallback", "coverage"];
+
+impl ProjectConfig {
+    /// A warning for each member of the profile this version does not read
+    /// yet, at the place the file writes it.
+    #[must_use]
+    pub fn unread_warnings(&self) -> Vec<Warning> {
+        self.unread
+            .iter()
+            .map(|place| {
+                let member = place.text.trim_matches('"').to_owned();
+                Warning {
+                    place: place.clone(),
+                    reason: reason::CONFIG_UNREAD.to_owned(),
+                    explained: Some(Explained {
+                        about: Some(member.clone()),
+                        meaning: format!(
+                            "This version does not read `{member}` yet, so a build uses only the direct translation of each message into each requested locale."
+                        ),
+                        fix: format!(
+                            "Translate each message into each requested locale; remove `{member}`, or keep it for a version that reads it."
+                        ),
+                    }),
+                }
+            })
+            .collect()
+    }
 }
 
 /// Why the configuration cannot be used.
@@ -116,7 +154,214 @@ pub fn read_config(path: &Path, profile: Option<&str>) -> Result<ProjectConfig, 
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| ConfigFailure::NotJson(path.to_owned()))?;
-    parse(&value, profile, root)
+    let mut config = parse(&value, profile, root)?;
+    config.unread = unread(
+        &value,
+        &String::from_utf8_lossy(&bytes),
+        &config.profile,
+        path,
+    );
+    Ok(config)
+}
+
+/// The members of `profile` that this version does not read yet, each where
+/// `text`, the file at `path`, writes its key in the profile, or at line 0
+/// when the text does not say.
+fn unread(value: &Value, text: &str, profile: &str, path: &Path) -> Vec<Place> {
+    let Some(declaration) = value
+        .get("profiles")
+        .and_then(|profiles| profiles.get(profile))
+        .and_then(Value::as_object)
+    else {
+        return Vec::new();
+    };
+    let file = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    UNREAD
+        .iter()
+        .filter(|member| declaration.contains_key(**member))
+        .map(|member| {
+            let (line, column) = key_offset(text, &["profiles", profile, member])
+                .map_or((0, 0), |at| line_and_column(text, at));
+            Place {
+                path: file.clone(),
+                line,
+                column,
+                text: format!("\"{member}\""),
+            }
+        })
+        .collect()
+}
+
+/// The byte offset at which `text`, a JSON document, writes the key of the
+/// member at `path`, each name a member of an object in the one before it.
+fn key_offset(text: &str, path: &[&str]) -> Option<usize> {
+    KeyReader { text, at: 0 }.find(path)
+}
+
+/// A reader of JSON text that finds where an object writes a member's key,
+/// reading each key with its escapes decoded.
+struct KeyReader<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl KeyReader<'_> {
+    fn byte(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn skip_space(&mut self) {
+        while matches!(self.byte(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+
+    /// The offset of the key at `path` in the value at the reader, which is
+    /// read past when `path` is not in it.
+    fn find(&mut self, path: &[&str]) -> Option<usize> {
+        let (name, below) = path.split_first()?;
+        self.skip_space();
+        if self.byte()? != b'{' {
+            self.skip_value()?;
+            return None;
+        }
+        self.at += 1;
+        loop {
+            self.skip_space();
+            match self.byte()? {
+                b'}' => {
+                    self.at += 1;
+                    return None;
+                }
+                b',' => {
+                    self.at += 1;
+                    continue;
+                }
+                b'"' => {}
+                _ => return None,
+            }
+            let key_at = self.at;
+            let key = self.string()?;
+            self.skip_space();
+            if self.byte()? != b':' {
+                return None;
+            }
+            self.at += 1;
+            if key == *name {
+                if below.is_empty() {
+                    return Some(key_at);
+                }
+                if let Some(found) = self.find(below) {
+                    return Some(found);
+                }
+            } else {
+                self.skip_value()?;
+            }
+        }
+    }
+
+    /// Read past the value at the reader.
+    fn skip_value(&mut self) -> Option<()> {
+        self.skip_space();
+        match self.byte()? {
+            b'"' => {
+                self.string()?;
+            }
+            open @ (b'{' | b'[') => {
+                let close = if open == b'{' { b'}' } else { b']' };
+                self.at += 1;
+                loop {
+                    self.skip_space();
+                    match self.byte()? {
+                        byte if byte == close => {
+                            self.at += 1;
+                            break;
+                        }
+                        b',' | b':' => self.at += 1,
+                        _ => self.skip_value()?,
+                    }
+                }
+            }
+            _ => {
+                let start = self.at;
+                while !matches!(
+                    self.byte(),
+                    None | Some(b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+                ) {
+                    self.at += 1;
+                }
+                // What is not a value, such as a bracket that closes another,
+                // ends the reading rather than holding it in place.
+                if self.at == start {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Read the string at the reader, and give its value.
+    fn string(&mut self) -> Option<String> {
+        self.at += 1;
+        let mut value = String::new();
+        loop {
+            let rest = self.text.get(self.at..)?;
+            let end = rest.find(['"', '\\'])?;
+            value.push_str(&rest[..end]);
+            self.at += end + 1;
+            if rest.as_bytes()[end] == b'"' {
+                return Some(value);
+            }
+            let escaped = self.byte()?;
+            self.at += 1;
+            match escaped {
+                b'"' => value.push('"'),
+                b'\\' => value.push('\\'),
+                b'/' => value.push('/'),
+                b'b' => value.push('\u{8}'),
+                b'f' => value.push('\u{c}'),
+                b'n' => value.push('\n'),
+                b'r' => value.push('\r'),
+                b't' => value.push('\t'),
+                b'u' => {
+                    let unit = self.hex4()?;
+                    let code = if (0xD800..0xDC00).contains(&unit)
+                        && self.text[self.at..].starts_with("\\u")
+                    {
+                        self.at += 2;
+                        let low = self.hex4()?;
+                        0x10000 + ((unit - 0xD800) << 10) + low.checked_sub(0xDC00)?
+                    } else {
+                        unit
+                    };
+                    value.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let digits = self.text.get(self.at..self.at + 4)?;
+        let unit = u32::from_str_radix(digits, 16).ok()?;
+        self.at += 4;
+        Some(unit)
+    }
+}
+
+/// The line and the column, both from 1, of the byte offset `at` of `text`,
+/// the column counted in characters.
+fn line_and_column(text: &str, at: usize) -> (usize, usize) {
+    let before = &text[..at];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |last| last.chars().count())
+        + 1;
+    (line, column)
 }
 
 pub(crate) fn read_bounded(path: &Path) -> Result<Vec<u8>, ConfigFailure> {
@@ -323,6 +568,7 @@ fn parse(
             requested_locales,
             default_requested_locale,
             default_source_locale,
+            unread: Vec::new(),
         }),
         _ => Err(shape(problems)),
     }
@@ -488,6 +734,155 @@ mod tests {
         assert_eq!(config.requested_locales, ["en", "ja"]);
         assert_eq!(config.default_requested_locale, "en");
         assert_eq!(config.default_source_locale, "en");
+    }
+
+    #[test]
+    fn a_member_a_build_does_not_read_yet_is_kept_where_the_file_writes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("intlify.config.json");
+        let text = concat!(
+            "{\n",
+            "  \"schemaVersion\": \"0\",\n",
+            "  \"profiles\": {\n",
+            "    \"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
+            "    \"web-app\": {\n",
+            "      \"projectId\": \"storefront\",\n",
+            "      \"selectionScope\": \"storefront.web\",\n",
+            "      \"requestedLocales\": [\"en\"],\n",
+            "      \"defaultRequestedLocale\": \"en\",\n",
+            "      \"defaultSourceLocale\": \"en\",\n",
+            "      \"messageFallback\": {}\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        );
+        fs::write(
+            &path,
+            text.replace(
+                "\"other\": { \"coverage\": {}, \"messageFallback\": {} },\n",
+                "",
+            ),
+        )
+        .unwrap();
+        let config = read_config(&path, None).unwrap();
+        assert_eq!(
+            config.unread,
+            [Place {
+                path: "intlify.config.json".to_owned(),
+                line: 10,
+                column: 7,
+                text: "\"messageFallback\"".to_owned(),
+            }]
+        );
+        let warnings = config.unread_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].reason, "config_unread");
+        assert_eq!(
+            warnings[0]
+                .explained
+                .as_ref()
+                .and_then(|explained| explained.about.as_deref()),
+            Some("messageFallback")
+        );
+        // Another profile's member is not this profile's, and one this
+        // profile shares is placed in this profile.
+        fs::write(&path, text).unwrap();
+        let config = read_config(&path, Some("web-app")).unwrap();
+        assert_eq!(config.unread.len(), 1);
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+        // A member whose name is written with an escape is found too.
+        fs::write(
+            &path,
+            text.replace(
+                "      \"messageFallback\": {}",
+                "      \"message\\u0046allback\": {}",
+            ),
+        )
+        .unwrap();
+        let config = read_config(&path, Some("web-app")).unwrap();
+        assert_eq!(config.unread.len(), 1);
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+        let config = read_config(&path, Some("other"));
+        assert!(config.is_err(), "the other profile is not complete");
+        // Another profile that writes this profile's name as a value, and
+        // the member too, is not where this profile's member is.
+        let shadowed = concat!(
+            "{\n",
+            "  \"schemaVersion\": \"0\",\n",
+            "  \"profiles\": {\n",
+            "    \"admin\": { \"projectId\": \"app\", \"coverage\": {} },\n",
+            "    \"app\": {\n",
+            "      \"projectId\": \"storefront\",\n",
+            "      \"selectionScope\": \"storefront.web\",\n",
+            "      \"requestedLocales\": [\"en\"],\n",
+            "      \"defaultRequestedLocale\": \"en\",\n",
+            "      \"defaultSourceLocale\": \"en\",\n",
+            "      \"coverage\": {}\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        );
+        fs::write(&path, shadowed).unwrap();
+        let config = read_config(&path, Some("app")).unwrap();
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+    }
+
+    #[test]
+    fn a_key_is_found_by_its_path_through_the_objects_of_a_document() {
+        let text = r#"{ "a": ["{", {"b": 1}], "s": "\"}",
+  "b": { "c": true, "x": null } }"#;
+        // The first `b` at the top, past an array and a string that hold
+        // braces and quotes.
+        assert_eq!(
+            key_offset(text, &["b"]),
+            Some(text.find(r#""b": {"#).unwrap())
+        );
+        assert_eq!(
+            key_offset(text, &["b", "x"]),
+            Some(text.find(r#""x""#).unwrap())
+        );
+        assert_eq!(key_offset(text, &["a"]), Some(text.find(r#""a""#).unwrap()));
+        // A name with an escape, and one past a surrogate pair, are read as
+        // they decode.
+        let escaped = r#"{ "\u0062": { "\ud83d\ude00": 2, "d": -1.5e3 } }"#;
+        assert_eq!(
+            key_offset(escaped, &["b", "d"]),
+            Some(escaped.find(r#""d""#).unwrap())
+        );
+        assert_eq!(
+            key_offset(escaped, &["b", "😀"]),
+            Some(escaped.find(r#""\ud83d"#).unwrap())
+        );
+        // A name that holds an escaped quote or backslash.
+        let quoted = r#"{ "a\"b\\c": { "d": 1 } }"#;
+        assert_eq!(
+            key_offset(quoted, &["a\"b\\c", "d"]),
+            Some(quoted.find(r#""d""#).unwrap())
+        );
+        // A member that is not there, or one below a value that is no object.
+        assert_eq!(key_offset(text, &["c"]), None);
+        assert_eq!(key_offset(text, &["b", "d"]), None);
+        assert_eq!(key_offset(text, &["a", "b"]), None);
+        assert_eq!(key_offset(text, &["s", "b"]), None);
+        assert_eq!(key_offset(text, &[]), None);
+        assert_eq!(key_offset("[1, 2]", &["a"]), None);
+        // A document that is not JSON ends the reading too.
+        for broken in [
+            r#"{"a": [}"#,
+            r#"{"a": {]}"#,
+            r#"{"a": ["#,
+            r#"{"a" 1}"#,
+            "{",
+        ] {
+            assert_eq!(key_offset(broken, &["b"]), None, "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_profile_without_such_members_warns_of_nothing() {
+        let config = parsed(&config(&json!({ "web-app": profile() })), None).unwrap();
+        assert!(config.unread.is_empty());
+        assert!(config.unread_warnings().is_empty());
     }
 
     #[test]
