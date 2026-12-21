@@ -165,9 +165,8 @@ pub fn read_config(path: &Path, profile: Option<&str>) -> Result<ProjectConfig, 
 }
 
 /// The members of `profile` that this version does not read yet, each where
-/// `text`, the file at `path`, writes it: the first time after the
-/// profile's name, or at line 0 when it is written otherwise, as with an
-/// escape in its name.
+/// `text`, the file at `path`, writes its key in the profile, or at line 0
+/// when the text does not say.
 fn unread(value: &Value, text: &str, profile: &str, path: &Path) -> Vec<Place> {
     let Some(declaration) = value
         .get("profiles")
@@ -179,23 +178,177 @@ fn unread(value: &Value, text: &str, profile: &str, path: &Path) -> Vec<Place> {
     let file = path
         .file_name()
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    let after = text.find(&format!("\"{profile}\"")).unwrap_or(0);
     UNREAD
         .iter()
         .filter(|member| declaration.contains_key(**member))
         .map(|member| {
-            let quoted = format!("\"{member}\"");
-            let (line, column) = text[after..]
-                .find(&quoted)
-                .map_or((0, 0), |at| line_and_column(text, after + at));
+            let (line, column) = key_offset(text, &["profiles", profile, member])
+                .map_or((0, 0), |at| line_and_column(text, at));
             Place {
                 path: file.clone(),
                 line,
                 column,
-                text: quoted,
+                text: format!("\"{member}\""),
             }
         })
         .collect()
+}
+
+/// The byte offset at which `text`, a JSON document, writes the key of the
+/// member at `path`, each name a member of an object in the one before it.
+fn key_offset(text: &str, path: &[&str]) -> Option<usize> {
+    KeyReader { text, at: 0 }.find(path)
+}
+
+/// A reader of JSON text that finds where an object writes a member's key,
+/// reading each key with its escapes decoded.
+struct KeyReader<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+impl KeyReader<'_> {
+    fn byte(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn skip_space(&mut self) {
+        while matches!(self.byte(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+
+    /// The offset of the key at `path` in the value at the reader, which is
+    /// read past when `path` is not in it.
+    fn find(&mut self, path: &[&str]) -> Option<usize> {
+        let (name, below) = path.split_first()?;
+        self.skip_space();
+        if self.byte()? != b'{' {
+            self.skip_value()?;
+            return None;
+        }
+        self.at += 1;
+        loop {
+            self.skip_space();
+            match self.byte()? {
+                b'}' => {
+                    self.at += 1;
+                    return None;
+                }
+                b',' => {
+                    self.at += 1;
+                    continue;
+                }
+                b'"' => {}
+                _ => return None,
+            }
+            let key_at = self.at;
+            let key = self.string()?;
+            self.skip_space();
+            if self.byte()? != b':' {
+                return None;
+            }
+            self.at += 1;
+            if key == *name {
+                if below.is_empty() {
+                    return Some(key_at);
+                }
+                if let Some(found) = self.find(below) {
+                    return Some(found);
+                }
+            } else {
+                self.skip_value()?;
+            }
+        }
+    }
+
+    /// Read past the value at the reader.
+    fn skip_value(&mut self) -> Option<()> {
+        self.skip_space();
+        match self.byte()? {
+            b'"' => {
+                self.string()?;
+            }
+            open @ (b'{' | b'[') => {
+                let close = if open == b'{' { b'}' } else { b']' };
+                self.at += 1;
+                loop {
+                    self.skip_space();
+                    match self.byte()? {
+                        byte if byte == close => {
+                            self.at += 1;
+                            break;
+                        }
+                        b',' | b':' => self.at += 1,
+                        _ => self.skip_value()?,
+                    }
+                }
+            }
+            _ => {
+                let start = self.at;
+                while !matches!(
+                    self.byte(),
+                    None | Some(b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+                ) {
+                    self.at += 1;
+                }
+                // What is not a value, such as a bracket that closes another,
+                // ends the reading rather than holding it in place.
+                if self.at == start {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+
+    /// Read the string at the reader, and give its value.
+    fn string(&mut self) -> Option<String> {
+        self.at += 1;
+        let mut value = String::new();
+        loop {
+            let rest = self.text.get(self.at..)?;
+            let end = rest.find(['"', '\\'])?;
+            value.push_str(&rest[..end]);
+            self.at += end + 1;
+            if rest.as_bytes()[end] == b'"' {
+                return Some(value);
+            }
+            let escaped = self.byte()?;
+            self.at += 1;
+            match escaped {
+                b'"' => value.push('"'),
+                b'\\' => value.push('\\'),
+                b'/' => value.push('/'),
+                b'b' => value.push('\u{8}'),
+                b'f' => value.push('\u{c}'),
+                b'n' => value.push('\n'),
+                b'r' => value.push('\r'),
+                b't' => value.push('\t'),
+                b'u' => {
+                    let unit = self.hex4()?;
+                    let code = if (0xD800..0xDC00).contains(&unit)
+                        && self.text[self.at..].starts_with("\\u")
+                    {
+                        self.at += 2;
+                        let low = self.hex4()?;
+                        0x10000 + ((unit - 0xD800) << 10) + low.checked_sub(0xDC00)?
+                    } else {
+                        unit
+                    };
+                    value.push(char::from_u32(code).unwrap_or('\u{fffd}'));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let digits = self.text.get(self.at..self.at + 4)?;
+        let unit = u32::from_str_radix(digits, 16).ok()?;
+        self.at += 4;
+        Some(unit)
+    }
 }
 
 /// The line and the column, both from 1, of the byte offset `at` of `text`,
@@ -637,7 +790,7 @@ mod tests {
         let config = read_config(&path, Some("web-app")).unwrap();
         assert_eq!(config.unread.len(), 1);
         assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
-        // A member whose name is written with an escape is kept at line 0.
+        // A member whose name is written with an escape is found too.
         fs::write(
             &path,
             text.replace(
@@ -648,9 +801,81 @@ mod tests {
         .unwrap();
         let config = read_config(&path, Some("web-app")).unwrap();
         assert_eq!(config.unread.len(), 1);
-        assert_eq!((config.unread[0].line, config.unread[0].column), (0, 0));
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
         let config = read_config(&path, Some("other"));
         assert!(config.is_err(), "the other profile is not complete");
+        // Another profile that writes this profile's name as a value, and
+        // the member too, is not where this profile's member is.
+        let shadowed = concat!(
+            "{\n",
+            "  \"schemaVersion\": \"0\",\n",
+            "  \"profiles\": {\n",
+            "    \"admin\": { \"projectId\": \"app\", \"coverage\": {} },\n",
+            "    \"app\": {\n",
+            "      \"projectId\": \"storefront\",\n",
+            "      \"selectionScope\": \"storefront.web\",\n",
+            "      \"requestedLocales\": [\"en\"],\n",
+            "      \"defaultRequestedLocale\": \"en\",\n",
+            "      \"defaultSourceLocale\": \"en\",\n",
+            "      \"coverage\": {}\n",
+            "    }\n",
+            "  }\n",
+            "}\n",
+        );
+        fs::write(&path, shadowed).unwrap();
+        let config = read_config(&path, Some("app")).unwrap();
+        assert_eq!((config.unread[0].line, config.unread[0].column), (11, 7));
+    }
+
+    #[test]
+    fn a_key_is_found_by_its_path_through_the_objects_of_a_document() {
+        let text = r#"{ "a": ["{", {"b": 1}], "s": "\"}",
+  "b": { "c": true, "x": null } }"#;
+        // The first `b` at the top, past an array and a string that hold
+        // braces and quotes.
+        assert_eq!(
+            key_offset(text, &["b"]),
+            Some(text.find(r#""b": {"#).unwrap())
+        );
+        assert_eq!(
+            key_offset(text, &["b", "x"]),
+            Some(text.find(r#""x""#).unwrap())
+        );
+        assert_eq!(key_offset(text, &["a"]), Some(text.find(r#""a""#).unwrap()));
+        // A name with an escape, and one past a surrogate pair, are read as
+        // they decode.
+        let escaped = r#"{ "\u0062": { "\ud83d\ude00": 2, "d": -1.5e3 } }"#;
+        assert_eq!(
+            key_offset(escaped, &["b", "d"]),
+            Some(escaped.find(r#""d""#).unwrap())
+        );
+        assert_eq!(
+            key_offset(escaped, &["b", "😀"]),
+            Some(escaped.find(r#""\ud83d"#).unwrap())
+        );
+        // A name that holds an escaped quote or backslash.
+        let quoted = r#"{ "a\"b\\c": { "d": 1 } }"#;
+        assert_eq!(
+            key_offset(quoted, &["a\"b\\c", "d"]),
+            Some(quoted.find(r#""d""#).unwrap())
+        );
+        // A member that is not there, or one below a value that is no object.
+        assert_eq!(key_offset(text, &["c"]), None);
+        assert_eq!(key_offset(text, &["b", "d"]), None);
+        assert_eq!(key_offset(text, &["a", "b"]), None);
+        assert_eq!(key_offset(text, &["s", "b"]), None);
+        assert_eq!(key_offset(text, &[]), None);
+        assert_eq!(key_offset("[1, 2]", &["a"]), None);
+        // A document that is not JSON ends the reading too.
+        for broken in [
+            r#"{"a": [}"#,
+            r#"{"a": {]}"#,
+            r#"{"a": ["#,
+            r#"{"a" 1}"#,
+            "{",
+        ] {
+            assert_eq!(key_offset(broken, &["b"]), None, "{broken}");
+        }
     }
 
     #[test]
