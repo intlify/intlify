@@ -2870,6 +2870,17 @@ mod tests {
         let text = run(&args("status --check"), dir.path()).unwrap();
         assert_eq!(text.exit_code, 0, "{}", text.stderr);
         assert!(!text.stderr.contains("page-text"), "{}", text.stderr);
+        // A page that is there and not read fails the check too, as its
+        // text is not checked.
+        std::fs::write(&page, b"<title>Inbox\xff</title>\n").unwrap();
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1, "{}", text.stderr);
+        assert!(
+            text.stderr
+                .contains("  index.html:1:1  it is not UTF-8 text\n    page-unread: "),
+            "{}",
+            text.stderr
+        );
     }
 
     #[test]

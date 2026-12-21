@@ -16,7 +16,7 @@
 //! it, such as a `p` before a `div` or an `li` before the next.
 
 use std::fs;
-use std::io::Read as _;
+use std::io::{self, Read as _};
 use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
@@ -169,49 +169,96 @@ pub const PAGE_TEXT: Explanation = Explanation {
     fix: "Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate=\"no\"`.",
 };
 
+/// What the warning of a page that is there and not read means, and what
+/// to do about it.
+pub const PAGE_UNREAD: Explanation = Explanation {
+    code: "page-unread",
+    meaning: "`index.html` is not read, so its text is not checked; a page is read when it is a regular file of UTF-8 text of at most 1 MiB in the project.",
+    fix: "Keep `index.html` a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files.",
+};
+
 /// A warning for each run of text a reader sees in the page of the project
 /// at `root`, outside an element marked `translate="no"`; none without a
-/// page, or with one that is not a regular file of UTF-8 text of at most
-/// [`MAX_PAGE_BYTES`], a link followed.
+/// page, and one that says why for a page that is there and not read.
 pub(crate) fn page_warnings(root: &Path) -> Vec<Warning> {
-    let Some(source) = read_page(&root.join(PAGE)) else {
-        return Vec::new();
+    let source = match read_page(root) {
+        Ok(Some(source)) => source,
+        Ok(None) => return Vec::new(),
+        Err(why) => {
+            return vec![warning(
+                Place {
+                    path: PAGE.to_owned(),
+                    line: 1,
+                    column: 1,
+                    text: why.to_owned(),
+                },
+                &PAGE_UNREAD,
+            )];
+        }
     };
     texts(&source)
         .into_iter()
         .map(|(at, text)| {
             let (line, column) = line_and_column(&source, at);
-            Warning {
-                place: Place {
-                    path: PAGE.to_owned(),
-                    line,
-                    column,
-                    text: format!("'{}'", shortened(&text)),
-                },
-                reason: PAGE_TEXT.code.to_owned(),
-                explained: Some(Explained {
-                    about: None,
-                    meaning: PAGE_TEXT.meaning.to_owned(),
-                    fix: PAGE_TEXT.fix.to_owned(),
-                }),
-            }
+            let place = Place {
+                path: PAGE.to_owned(),
+                line,
+                column,
+                text: format!("'{}'", shortened(&text)),
+            };
+            warning(place, &PAGE_TEXT)
         })
         .collect()
 }
 
-fn read_page(path: &Path) -> Option<String> {
-    let metadata = fs::metadata(path).ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_PAGE_BYTES {
-        return None;
+fn warning(place: Place, explanation: &Explanation) -> Warning {
+    Warning {
+        place,
+        reason: explanation.code.to_owned(),
+        explained: Some(Explained {
+            about: None,
+            meaning: explanation.meaning.to_owned(),
+            fix: explanation.fix.to_owned(),
+        }),
+    }
+}
+
+/// The page of the project at `root`: none when there is none, and why it
+/// is not read when it is not a regular file of UTF-8 text of at most
+/// [`MAX_PAGE_BYTES`] in the project. A link is read where it leads, when
+/// that is in the project.
+fn read_page(root: &Path) -> Result<Option<String>, &'static str> {
+    const UNREADABLE: &str = "it cannot be read";
+    const TOO_LARGE: &str = "it is larger than 1 MiB";
+    let path = root.join(PAGE);
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(UNREADABLE),
+        Ok(_) => {}
+    }
+    let (Ok(real), Ok(base)) = (fs::canonicalize(&path), fs::canonicalize(root)) else {
+        return Err(UNREADABLE);
+    };
+    if !real.starts_with(&base) {
+        return Err("it leads outside the project");
+    }
+    let metadata = fs::metadata(&real).map_err(|_| UNREADABLE)?;
+    if !metadata.is_file() {
+        return Err("it is not a regular file");
+    }
+    if metadata.len() > MAX_PAGE_BYTES {
+        return Err(TOO_LARGE);
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
+    fs::File::open(&real)
         .and_then(|file| file.take(MAX_PAGE_BYTES + 1).read_to_end(&mut bytes))
-        .ok()?;
+        .map_err(|_| UNREADABLE)?;
     if bytes.len() as u64 > MAX_PAGE_BYTES {
-        return None;
+        return Err(TOO_LARGE);
     }
-    String::from_utf8(bytes).ok()
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| "it is not UTF-8 text")
 }
 
 /// Each run of text a reader sees in `source`, outside an element marked
@@ -749,13 +796,34 @@ mod tests {
             ]
         );
         assert!(warnings.iter().all(|warning| warning.reason == "page-text"));
-        // A page that is not UTF-8 text is not read.
+        // A page that is not UTF-8 text is not read, and says so.
         fs::write(dir.path().join(PAGE), b"<title>Inbox\xff</title>").unwrap();
-        assert!(page_warnings(dir.path()).is_empty());
-        // Nor is one larger than the bound.
+        assert_eq!(unread(dir.path()), ["index.html:1:1  it is not UTF-8 text"]);
+        // So does one larger than the bound, and one that is a directory.
         let large = format!("<title>Inbox</title>{}", " ".repeat(1024 * 1024));
         fs::write(dir.path().join(PAGE), large).unwrap();
-        assert!(page_warnings(dir.path()).is_empty());
+        assert_eq!(
+            unread(dir.path()),
+            ["index.html:1:1  it is larger than 1 MiB"]
+        );
+        fs::remove_file(dir.path().join(PAGE)).unwrap();
+        fs::create_dir(dir.path().join(PAGE)).unwrap();
+        assert_eq!(
+            unread(dir.path()),
+            ["index.html:1:1  it is not a regular file"]
+        );
+    }
+
+    /// The places of the warnings that `root`'s page is not read.
+    fn unread(root: &Path) -> Vec<String> {
+        let warnings = page_warnings(root);
+        assert!(warnings
+            .iter()
+            .all(|warning| warning.reason == "page-unread"));
+        warnings
+            .iter()
+            .map(|warning| warning.place.to_string())
+            .collect()
     }
 
     #[test]
@@ -768,13 +836,29 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_page_is_read_through_a_link_and_a_pipe_is_not_waited_on() {
+    fn a_page_is_read_through_a_link_in_the_project_and_a_pipe_is_not_waited_on() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real.html");
+        let root = dir.path().join("app");
+        fs::create_dir(&root).unwrap();
+        let real = root.join("real.html");
         fs::write(&real, "<title>Inbox</title>").unwrap();
-        std::os::unix::fs::symlink(&real, dir.path().join(PAGE)).unwrap();
-        assert_eq!(page_warnings(dir.path()).len(), 1);
-        fs::remove_file(dir.path().join(PAGE)).unwrap();
+        std::os::unix::fs::symlink(&real, root.join(PAGE)).unwrap();
+        assert_eq!(page_warnings(&root)[0].reason, "page-text");
+        // A link out of the project is not read, and says so.
+        let outside = dir.path().join("outside.html");
+        fs::write(&outside, "<title>Secret</title>").unwrap();
+        fs::remove_file(root.join(PAGE)).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join(PAGE)).unwrap();
+        assert_eq!(
+            unread(&root),
+            ["index.html:1:1  it leads outside the project"]
+        );
+        // Nor is a link that leads nowhere.
+        fs::remove_file(root.join(PAGE)).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("gone.html"), root.join(PAGE)).unwrap();
+        assert_eq!(unread(&root), ["index.html:1:1  it cannot be read"]);
+        fs::remove_file(root.join(PAGE)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let status = std::process::Command::new("mkfifo")
             .arg(dir.path().join(PAGE))
             .status()
@@ -783,11 +867,11 @@ mod tests {
         let (send, receive) = std::sync::mpsc::channel();
         let root = dir.path().to_owned();
         std::thread::spawn(move || {
-            let _ = send.send(page_warnings(&root).len());
+            let _ = send.send(unread(&root));
         });
         let found = receive
             .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the page waits on a pipe");
-        assert_eq!(found, 0);
+        assert_eq!(found, ["index.html:1:1  it is not a regular file"]);
     }
 }

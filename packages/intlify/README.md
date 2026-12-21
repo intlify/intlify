@@ -136,7 +136,7 @@ The registry keeps `projectId` and `selectionScope` from when it is made, and `d
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
 | `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
 
-Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
+Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. A page that is there and not read, such as one larger than 1 MiB, one that is not UTF-8 text, or a link that leads out of the project, is warned of as such (`page-unread`), since its text is not checked. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
 
 ## Numbers and plural forms
 
@@ -536,6 +536,7 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `origin-argument-unsupported` | Text is written to an element found by something other than one string literal. | Find the element with one string literal, such as `document.querySelector('#title')`, or write the text with `intent()`. |
 | `origin-scope-dynamic` | Text is written to an element found in a function that `with` or a direct `eval` makes dynamically scoped. | Remove the `with` statement or the direct `eval`, or write the text with `intent()`. |
 | `page-text` | Text in `index.html` is not read, so it is shown as written in every locale. | Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate="no"`. |
+| `page-unread` | `index.html` is not read, so its text is not checked; a page is read when it is a regular file of UTF-8 text of at most 1 MiB in the project. | Keep `index.html` a regular file of UTF-8 text of at most 1 MiB in the project, with its UI text written in source files. |
 | `parameter-accessor` | A parameter is a getter, a setter or a method. | Give each parameter as a value. |
 | `parameter-bindings` | One call passes more parameters than the analysis reads. | Pass fewer parameters, or split the message. |
 | `parameter-duplicate` | The call passes the same parameter more than once. | Pass each parameter once. |
