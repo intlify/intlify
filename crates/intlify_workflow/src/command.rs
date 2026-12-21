@@ -939,9 +939,9 @@ fn listed_text(
 }
 
 /// What fails `intlify status --check`, as one sentence: the messages that
-/// lack a current translation and the warnings of the analysis; `None`
-/// without `check`, or when nothing fails it. A warning of the
-/// configuration does not.
+/// lack a current translation and the warnings that remain, of the sources
+/// or of the page; `None` without `check`, or when nothing fails it. A
+/// warning of the configuration does not.
 fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Option<String> {
     if !check {
         return None;
@@ -960,10 +960,11 @@ fn checked(check: bool, messages: &[sync::Listed], warnings: &[Warning]) -> Opti
         });
     }
     if warned > 0 {
-        parts.push(format!(
-            "the analysis gives {}",
-            text::count(warned, "warning", "warnings")
-        ));
+        parts.push(if warned == 1 {
+            "1 warning remains".to_owned()
+        } else {
+            format!("{warned} warnings remain")
+        });
     }
     (!parts.is_empty()).then(|| format!("The check failed: {}.", parts.join(" and ")))
 }
@@ -1440,7 +1441,7 @@ mod tests {
             concat!(
                 "The identity registry is up to date\n",
                 "\n",
-                "Warning: The sources have 3 diagnostics that stop nothing\n",
+                "Warning: The project has 3 diagnostics that stop nothing\n",
                 "  src/search.ts:4:17  'record.name'\n    attribute-value-dynamic: It is kept.\n    fix: Wrap it.\n",
                 "  src/search.ts:9:17  'record.name'\n    parameter-extra ($size): It is extra.\n    fix: Remove it.\n",
                 "  src/search.ts:12:17  'record.name'\n    the ja translation formats $count differently\n",
@@ -2805,13 +2806,15 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         assert!(
             text.stderr
-                .ends_with("Error: The check failed: the analysis gives 1 warning.\n"),
+                .ends_with("Error: The check failed: 1 warning remains.\n"),
             "{}",
             text.stderr
         );
         let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
         assert_eq!(error["issues"], json!([]));
         assert_eq!(error["warnings"][0]["reason"], "text-unfollowed");
+        // Nothing to translate, so no sync to run.
+        assert_eq!(error["next"], json!([]));
         // A member of the configuration a build does not read is a warning
         // too, but no reason to stop.
         let dir = checked_project("");
@@ -2830,6 +2833,43 @@ mod tests {
             "{}",
             text.stderr
         );
+    }
+
+    #[test]
+    fn text_in_the_page_is_warned_of_until_it_is_marked_to_stay_as_written() {
+        let dir = checked_project("");
+        translate_all(dir.path());
+        let page = dir.path().join(crate::html::PAGE);
+        std::fs::write(
+            &page,
+            "<!doctype html>\n<title>Inbox</title>\n<nav translate=\"no\">English</nav>\n",
+        )
+        .unwrap();
+        let updated = run(&args("registry update"), dir.path()).unwrap();
+        assert_eq!(updated.exit_code, 0, "{}", updated.stderr);
+        assert!(
+            updated.stderr.contains("index.html:2:8  'Inbox'"),
+            "{}",
+            updated.stderr
+        );
+        assert!(updated.stderr.contains("page-text"), "{}", updated.stderr);
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 1);
+        assert!(
+            text.stderr
+                .ends_with("Error: The check failed: 1 warning remains.\n"),
+            "{}",
+            text.stderr
+        );
+        let error = error_of(&run(&args("status --check --json"), dir.path()).unwrap());
+        assert_eq!(error["warnings"][0]["reason"], "page-text");
+        assert_eq!(error["warnings"][0]["place"]["path"], "index.html");
+        assert_eq!(error["warnings"].as_array().unwrap().len(), 1);
+        // Marked to stay as written, the title is not warned of.
+        std::fs::write(&page, "<title translate=\"no\">Inbox</title>\n").unwrap();
+        let text = run(&args("status --check"), dir.path()).unwrap();
+        assert_eq!(text.exit_code, 0, "{}", text.stderr);
+        assert!(!text.stderr.contains("page-text"), "{}", text.stderr);
     }
 
     #[test]
@@ -3077,7 +3117,7 @@ mod tests {
         assert_eq!(text.exit_code, 1);
         let warning = text
             .stderr
-            .find("\nWarning: The sources have 1 diagnostic that stops nothing\n  src/app.ts:4:23")
+            .find("\nWarning: The project has 1 diagnostic that stops nothing\n  src/app.ts:4:23")
             .expect("the warning follows the blocking diagnostics");
         assert!(
             text.stderr[..warning].contains("sink-value-dynamic"),
@@ -3307,6 +3347,69 @@ mod tests {
                 ("ja".to_owned(), sync::LocaleState::Missing),
             ],
         }
+    }
+
+    #[test]
+    fn the_check_says_how_many_messages_lack_a_translation_and_how_many_warnings_remain() {
+        let warning = |reason: &str| Warning {
+            place: crate::place::Place {
+                path: "index.html".to_owned(),
+                line: 1,
+                column: 8,
+                text: "'Inbox'".to_owned(),
+            },
+            reason: reason.to_owned(),
+            explained: None,
+        };
+        let with = |state: sync::LocaleState| {
+            let mut listed = listed_at("src/a.ts:1:1", "0a");
+            listed.locales[1].1 = state;
+            listed
+        };
+        let check =
+            |messages: &[sync::Listed], warnings: &[Warning]| checked(true, messages, warnings);
+        // Without --check, nothing fails.
+        assert_eq!(
+            checked(
+                false,
+                &[with(sync::LocaleState::Missing)],
+                &[warning("page-text")]
+            ),
+            None
+        );
+        // A warning of the configuration is no reason to stop.
+        assert_eq!(
+            check(
+                &[with(sync::LocaleState::Translated)],
+                &[warning(crate::reason::CONFIG_UNREAD)]
+            ),
+            None
+        );
+        assert_eq!(
+            check(&[with(sync::LocaleState::Missing)], &[]).as_deref(),
+            Some("The check failed: 1 message lacks a current translation.")
+        );
+        // A stale or invalid translation is not current either.
+        assert_eq!(
+            check(
+                &[
+                    with(sync::LocaleState::Missing),
+                    with(sync::LocaleState::Stale),
+                    with(sync::LocaleState::Invalid),
+                ],
+                &[warning("page-text"), warning("text-unfollowed")]
+            )
+            .as_deref(),
+            Some("The check failed: 3 messages lack a current translation and 2 warnings remain.")
+        );
+        assert_eq!(
+            check(
+                &[with(sync::LocaleState::Translated)],
+                &[warning("page-text")]
+            )
+            .as_deref(),
+            Some("The check failed: 1 warning remains.")
+        );
     }
 
     #[test]

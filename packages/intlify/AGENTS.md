@@ -11,6 +11,7 @@ Intlify localizes an application's UI text when it builds, through its Vite plug
 - Write numbers, plural forms, currencies, and dates in MF2: `{$count :number}`, `.match`, `{$price :currency currency=USD}`, `{$date :date length=long}`. Declare a long message once with `` mf2`…` `` and use it with `intent(declaration, parameters)`.
 - Write a sentence that holds a link or other markup with `intentNodes()` from `intlify/dom`: ``intentNodes(mf2`Read the {#link}guide{/link}.`, { link: () => anchor })``, and put the nodes in the element with `replaceChildren()`.
 - Keep text that must not be translated, such as a brand name, with `noIntent('Acme Mail', 'Brand name')`; the reason is required.
+- Text in `index.html`, such as its `<title>`, is not localized, and is warned of (`page-text`). Write UI text from code instead, such as `document.title = intent('Inbox')`, and mark text that stays as written in every locale, such as a language's own name in a language switcher, with `translate="no"` on its element.
 - Code that formats a message runs inside a function. The entry module creates a Localizer with `createLocalizer({ locale })` from `intlify/runtime` and calls what it gets from `localizer.instantiate(module)`. It also sets `document.documentElement.lang` to that locale, so that the browser and assistive technology read the page in it. A statement at the top of a module that formats a message stops the build.
 
 ## The commands
@@ -29,7 +30,7 @@ Run them from the directory of `intlify.config.json`, or name that directory wit
 
 - A production build passes.
 - Open the page in each requested locale and read its text. Every placeholder's value is wrapped in U+2068 and U+2069, so compare displayed text with them removed.
-- `intlify registry update` reports no warning you have not acted on. A warning names text left as written; text in an HTML file, a `data-` attribute, or a field's `value` is not read at all.
+- `intlify registry update` reports no warning you have not acted on. A warning names text left as written; text in `index.html` is warned of until it is written from code or marked `translate="no"`, and text in another HTML file, a `data-` attribute, or a field's `value` is not read at all.
 
 ## Do not
 

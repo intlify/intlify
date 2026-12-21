@@ -58,3 +58,36 @@ fn the_check_passes_on_the_example_and_fails_on_a_missing_translation() {
     // Without --check, status lists the same and succeeds.
     assert_eq!(intlify(dir.path(), &["status"]).exit_code, 0);
 }
+
+#[test]
+fn the_check_fails_on_text_in_index_html_until_it_is_marked_to_stay_as_written() {
+    let dir = example_project();
+    let page = dir.path().join("index.html");
+    fs::write(&page, "<!doctype html>\n<title>Inbox</title>\n").unwrap();
+    let warned = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(warned.exit_code, 1);
+    assert!(
+        warned
+            .stderr
+            .contains("  index.html:2:8  'Inbox'\n    page-text: "),
+        "{}",
+        warned.stderr
+    );
+    assert!(
+        warned
+            .stderr
+            .ends_with("\nError: The check failed: 1 warning remains.\n"),
+        "{}",
+        warned.stderr
+    );
+    let error = error_of(&intlify(dir.path(), &["status", "--check", "--json"]));
+    assert_eq!(error["issues"], json!([]));
+    assert_eq!(error["warnings"][0]["reason"], "page-text");
+    fs::write(
+        &page,
+        "<!doctype html>\n<title translate=\"no\">Inbox</title>\n",
+    )
+    .unwrap();
+    let passed = intlify(dir.path(), &["status", "--check"]);
+    assert_eq!(passed.exit_code, 0, "{}", passed.stderr);
+}

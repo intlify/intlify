@@ -440,6 +440,7 @@ pub fn listed(config: &ProjectConfig) -> Result<(Vec<SourceMessage>, Vec<Warning
         &compiled.units,
         &compiled.analysis.diagnostics,
     ));
+    found.extend(crate::html::page_warnings(&config.root));
     Ok((messages_of(config, &compiled)?, found))
 }
 
@@ -584,6 +585,7 @@ fn prepare_with(
     let inventory = analysis.inventory.inventory();
     let mut warnings = config.unread_warnings();
     warnings.extend(analysis_warnings(&units, &analysis.diagnostics));
+    warnings.extend(crate::html::page_warnings(&config.root));
 
     // Handles in Intent ID order.
     let intents = intents_in_id_order(&scope, inventory)?;
@@ -3239,6 +3241,26 @@ mod tests {
             assert_eq!(unread.len(), 1, "{mode:?}");
             assert_eq!(unread[0].place.path, "intlify.config.json");
             assert_eq!(unread[0].place.text, "\"coverage\"");
+        }
+    }
+
+    #[test]
+    fn a_build_warns_of_text_in_the_page_it_does_not_read() {
+        let (dir, config) = project(APP);
+        fs::write(
+            dir.path().join(crate::html::PAGE),
+            "<title>Inbox</title>\n<p translate=\"no\">Acme</p>\n",
+        )
+        .unwrap();
+        for mode in [Mode::Production, Mode::Development] {
+            let build = prepare_for(&config, &BTreeMap::new(), mode).unwrap();
+            let page: Vec<String> = build
+                .warnings()
+                .iter()
+                .filter(|warning| warning.reason == "page-text")
+                .map(|warning| warning.place.to_string())
+                .collect();
+            assert_eq!(page, ["index.html:1:8  'Inbox'"], "{mode:?}");
         }
     }
 

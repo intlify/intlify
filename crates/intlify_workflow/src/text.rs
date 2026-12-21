@@ -90,14 +90,15 @@ pub(crate) fn error(failure: &Failure, all: &[String]) -> String {
     out
 }
 
-/// The diagnostics that stop nothing, as a warning for a reader, with the
-/// command `all` that shows them all.
+/// The diagnostics that stop nothing, of the sources, the configuration,
+/// or the page, as a warning for a reader, with the command `all` that
+/// shows them all.
 pub(crate) fn warnings(warned: &[String], all: &[String]) -> String {
     if warned.is_empty() {
         return String::new();
     }
     let mut out = format!(
-        "Warning: The sources have {} that stop{} nothing\n",
+        "Warning: The project has {} that stop{} nothing\n",
         count(warned.len(), "diagnostic", "diagnostics"),
         if warned.len() == 1 { "s" } else { "" }
     );
@@ -225,7 +226,7 @@ mod tests {
         noted.warned = vec!["src/a.ts:1:1  'a'\n  text-unfollowed: It is not followed.".to_owned()];
         assert_eq!(
             error(&noted, &words("intlify sync --json")),
-            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The sources have 1 diagnostic that stops nothing\n  src/a.ts:1:1  'a'\n    text-unfollowed: It is not followed.\n"
+            "Error: Couldn't read a.json.\n\nFix it.\n\nWarning: The project has 1 diagnostic that stops nothing\n  src/a.ts:1:1  'a'\n    text-unfollowed: It is not followed.\n"
         );
     }
 
@@ -246,7 +247,7 @@ mod tests {
         assert_eq!(warnings(&[], &[]), "");
         assert_eq!(
             warnings(&["a".to_owned(), "b".to_owned()], &[]),
-            "Warning: The sources have 2 diagnostics that stop nothing\n  a\n  b\n"
+            "Warning: The project has 2 diagnostics that stop nothing\n  a\n  b\n"
         );
     }
 

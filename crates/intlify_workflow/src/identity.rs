@@ -897,7 +897,8 @@ fn update_in(
     grant(&host)?;
 
     let (units, analysis) = capture_and_analyze(config, &context, &BTreeMap::new())?;
-    let warnings = warnings(&units, &analysis.diagnostics);
+    let mut warnings = warnings(&units, &analysis.diagnostics);
+    warnings.extend(crate::html::page_warnings(&config.root));
 
     let (edits, retained) = edits_from_kept(&kept, &units)?;
     let retained = RetainedSources::new(retained).map_err(IdentityFailure::RetainedSources)?;

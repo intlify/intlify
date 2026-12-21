@@ -345,7 +345,7 @@ pub(crate) const CHECK: Opt = Opt {
     takes: Takes::Switch,
     hint: "",
     default: None,
-    summary: "Exit 1 when a translation is missing, stale, or not valid, or the analysis warns",
+    summary: "Exit 1 when a translation is missing, stale, or not valid, or a warning remains",
     shared: false,
 };
 
@@ -476,8 +476,9 @@ pub(crate) const COMMANDS: [Command; 10] = [
             "A translation is source, translated, missing, stale (only an earlier revision \
              is translated), or invalid. Nothing is written.",
             "With --check, it exits 1 when a translation is missing, stale, or invalid, or \
-             the analysis of the sources gives a warning, and says so last; with --json, it \
-             then writes the error, with each translation as an issue.",
+             a warning remains, such as of text in index.html, and says so last; with --json, \
+             it then writes the error, with each translation as an issue. A warning of the \
+             configuration does not fail it.",
         ],
     },
     Command {

@@ -21,6 +21,7 @@ fn the_readme_lists_every_code_with_what_a_report_says() {
         .iter()
         .chain(DETAILS.iter())
         .chain(FAMILIES.iter())
+        .chain([&intlify_workflow::html::PAGE_TEXT])
         .map(|explanation| {
             format!(
                 "| `{}` | {} | {} |",

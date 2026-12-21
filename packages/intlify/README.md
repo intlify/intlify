@@ -35,7 +35,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
 
-5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it; with `--check`, it also exits `1` when a translation is missing, stale, or invalid, or the analysis gives a warning, so a script or a coding agent can stop on it.
+5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it; with `--check`, it also exits `1` when a translation is missing, stale, or invalid, or a warning remains, such as of text in `index.html` (a warning of the configuration does not count), so a script or a coding agent can stop on it.
 
 6. Build. A production build stops while a translation it needs is missing, stale (the message changed since it was translated), or not valid, and names each by its message and locale, with the commands that make it. It is made from one state of the project: when the configuration, the identity registry, the Store, or a source changes while it runs, it stops and names what changed, such as `the Store changed during the build`. Beside its output, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit; two builds of the same project write the same manifest. `intlify release verify <dir>` checks a copy of the output, such as a deployment, against it (`dir` is `dist` unless named): it names each file that is missing, differs, or is not a regular file inside the directory, as a link that leads out of it, and a manifest changed after the build, and exits `1`.
 
@@ -76,7 +76,7 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |
 | `release_mismatch` | 1 | A file the Release manifest names is missing or differs, or the manifest's identity is not the digest of its content; `issues` names each |
 | `release_invalid` | 1 | The Release manifest is not JSON, is too large, is not a regular file inside the directory, or is not one this version reads |
-| `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning of the analysis; `issues` names each translation, and `warnings` each warning |
+| `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning other than `config_unread`; `issues` names each translation, and `warnings` each warning |
 | Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
 
 An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), `config_unread` (a member of the configuration this version does not read yet), `translation_missing`, `translation_stale`, or `translation_invalid` (a translation `intlify status --check` finds), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
@@ -92,7 +92,7 @@ An issue or a warning not from the analysis names `invalid_value` (a member of t
 | A string, or a value computed at run time, written without `intent()` or `noIntent()` to `textContent` or `innerText` of any other element or object, or a literal written to an attribute of something else found through the document | Left as written, with a warning (`receiver-unproven`) |
 | A literal shown through `innerHTML`, `outerHTML`, `insertAdjacentHTML()`, `insertAdjacentText()`, `document.createTextNode()`, `document.title`, an `aria-` attribute other than `aria-label`, `alert()`, `confirm()`, or `prompt()`, or through `append()`, `prepend()`, `before()`, `after()`, `replaceWith()`, or `replaceChildren()` on something found through the document, or set as an attribute on it with an optional call (`?.`) of `setAttribute()` | Left as written, with a warning (`text-unfollowed`) |
 | A literal written to `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as one of those attributes, of something not found through the document, such as an element reached through an object, an array, or a parameter | Left as written, without a warning: objects that are no elements have these names too |
-| Text in an HTML file, a `data-` attribute, or a field's `value` | Not read |
+| Text in an HTML file, a `data-` attribute, or a field's `value` | Not read; each run of text in `index.html` is warned of (`page-text`) unless its element, or one it is in, is marked `translate="no"` |
 
 A warning stops nothing. `noIntent(value, reason)` keeps text as written without one, and an empty string, which clears text, is never warned of.
 
@@ -136,7 +136,7 @@ The registry keeps `projectId` and `selectionScope` from when it is made, and `d
 | `.intlify/store/` | The imported translations, one file for each locale | Yes |
 | `.intlify/work-set.json` | The work set `intlify sync` writes; a successful `intlify import` removes it | No |
 
-Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. Write such text from code, or keep it the same in every locale.
+Intlify reads the source files under `src`, not HTML files: text in `index.html`, such as its `<title>`, is not localized. `intlify registry update`, `intlify status`, and a build warn of each run of it (`page-text`), unless its element, or one it is in, is marked `translate="no"`. Write UI text from code, such as `document.title = intent('Inbox')`, and mark text that stays the same in every locale, such as a language's own name, with `translate="no"`.
 
 ## Numbers and plural forms
 
@@ -535,6 +535,7 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `occurrence-role-invalid` | A place was given a role other than a declaration's. | This is not caused by the source; report it to Intlify with the code that shows it. |
 | `origin-argument-unsupported` | Text is written to an element found by something other than one string literal. | Find the element with one string literal, such as `document.querySelector('#title')`, or write the text with `intent()`. |
 | `origin-scope-dynamic` | Text is written to an element found in a function that `with` or a direct `eval` makes dynamically scoped. | Remove the `with` statement or the direct `eval`, or write the text with `intent()`. |
+| `page-text` | Text in `index.html` is not read, so it is shown as written in every locale. | Write UI text in a source file with `intent()`, such as `document.title = intent('Inbox')`; mark text that stays as written, such as a language's own name, with `translate="no"`. |
 | `parameter-accessor` | A parameter is a getter, a setter or a method. | Give each parameter as a value. |
 | `parameter-bindings` | One call passes more parameters than the analysis reads. | Pass fewer parameters, or split the message. |
 | `parameter-duplicate` | The call passes the same parameter more than once. | Pass each parameter once. |

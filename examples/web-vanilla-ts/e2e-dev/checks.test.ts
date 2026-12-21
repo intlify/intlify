@@ -116,4 +116,17 @@ describe('a production build', () => {
     expect(warned).toContain('intlify.config.json:5:7  "coverage"')
     expect(warned).toContain('This version does not read `coverage` yet')
   }, 60_000)
+
+  test('warns of text in index.html unless it is marked to stay as written', async () => {
+    // The example marks its title, so it warns of nothing in the page.
+    expect((await built()).join('\n')).not.toContain('index.html')
+    const warnings = await changing(
+      'index.html',
+      text => text.replace('<title translate="no">', '<title>'),
+      built
+    )
+    const warned = warnings.join('\n')
+    expect(warned).toContain("index.html:6:12  'Intlify example: vanilla TypeScript'")
+    expect(warned).toContain('Text in `index.html` is not read')
+  }, 60_000)
 })
