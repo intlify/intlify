@@ -196,11 +196,18 @@ fn given(
 /// Take `arg`, a word after the words of `given.command`, as its operand,
 /// when it takes one and has none yet.
 fn operand(given: &mut Given, arg: &str) -> Result<(), Misuse> {
-    if given.command.operand.is_some() && given.operand.is_none() {
-        given.operand = Some(arg.to_owned());
-        Ok(())
-    } else {
-        Err(unexpected(given.command, arg))
+    match given.command.operand {
+        Some(operand) if given.operand.is_none() => {
+            if arg.is_empty() {
+                return Err(Misuse::new(
+                    given.command,
+                    format!("Can't use an empty {}.", operand.name),
+                ));
+            }
+            given.operand = Some(arg.to_owned());
+            Ok(())
+        }
+        _ => Err(unexpected(given.command, arg)),
     }
 }
 
@@ -498,6 +505,17 @@ mod tests {
             run("release verify -- -out").operand.as_deref(),
             Some("-out")
         );
+        // An empty word, such as an unset variable gives, names nothing.
+        for words in [
+            &["release", "verify", ""][..],
+            &["release", "verify", "--", ""],
+        ] {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            match read(&words) {
+                Some(Err(misuse)) => assert_eq!(misuse.message, "Can't use an empty dir."),
+                other => panic!("{words:?}: {other:?}"),
+            }
+        }
         for text in [
             "release verify build other",
             "release verify build -- other",
