@@ -32,14 +32,6 @@ pub(crate) fn reserved_command(name: &'static str) -> ReservedCommand {
     }
 }
 
-pub(crate) const fn reserved_messages_prune() -> ReservedCommand {
-    ReservedCommand {
-        name: "messages.prune",
-        required_phase: "M5",
-        requires: &[],
-    }
-}
-
 /// The help of the command line, with the experimental commands from their
 /// table of commands and options.
 #[cfg(feature = "experimental")]
@@ -52,7 +44,6 @@ pub(crate) fn top_level_help() -> String {
 #[cfg(feature = "experimental")]
 pub(crate) const OTHERS: intlify_workflow::help::Others<'static> = intlify_workflow::help::Others {
     commands: &[
-        ("messages", "Analyze and emit project message resources"),
         ("fmt", "Format source and resource files"),
         ("lint", "Lint source and resource files (not available yet)"),
         ("check", "Run project checks (not available yet)"),
@@ -67,7 +58,6 @@ pub(crate) fn top_level_help() -> String {
         "Usage: intlify [options] [command]\n",
         "\n",
         "Commands:\n",
-        "  messages                    Analyze and emit project message resources.\n",
         "  fmt                         Format source and resource files.\n",
         "  lint                        Lint source and resource files (not available yet).\n",
         "  check                       Run project checks (not available yet).\n",
@@ -78,38 +68,6 @@ pub(crate) fn top_level_help() -> String {
         "  -V, --version              Show version.\n",
         "      --config <path>        Use an explicit project config path.\n",
         "      --reporter <text|json> Select the output reporter.\n"
-    )
-    .to_owned()
-}
-
-pub(crate) fn messages_help() -> String {
-    concat!(
-        "Usage: intlify messages <command> [options]\n",
-        "\n",
-        "Commands:\n",
-        "  emit                        Analyze and emit configured delivery targets.\n",
-        "  prune                       Reserved for future catalog pruning.\n",
-        "\n",
-        "Options:\n",
-        "      --config <path>        Use an explicit project config path.\n",
-        "      --reporter <text|json> Select the output reporter.\n",
-        "  -h, --help                 Show help.\n",
-        "  -V, --version              Show version.\n"
-    )
-    .to_owned()
-}
-
-pub(crate) fn messages_emit_help() -> String {
-    concat!(
-        "Usage: intlify messages emit [options]\n",
-        "\n",
-        "Options:\n",
-        "      --target <name>        Emit one exact configured delivery target.\n",
-        "      --check                Check output freshness without mutation.\n",
-        "      --config <path>        Use an explicit project config path.\n",
-        "      --reporter <text|json> Select the output reporter.\n",
-        "  -h, --help                 Show help.\n",
-        "  -V, --version              Show version.\n"
     )
     .to_owned()
 }

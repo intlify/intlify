@@ -95,7 +95,6 @@ fn remove_nullable_schema_metadata(value: &mut Value) {
     remove_property_null_variant(properties, "fmt");
     remove_property_null_variant(properties, "lint");
     remove_property_null_variant(properties, "resources");
-    remove_property_null_variant(properties, "messages");
 }
 
 fn remove_property_null_variant(properties: &mut serde_json::Map<String, Value>, property: &str) {

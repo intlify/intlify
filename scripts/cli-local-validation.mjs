@@ -33,45 +33,6 @@ const formatterSmokeInput = '.input   {$count   :number}\n{{Value {$count   :num
 const formatterSmokeOutput = '.input {$count :number}\n{{Value {$count :number}}}\n'
 const catalogSmokeInput = '{"count":".input   {$count   :number}\\n{{Value {$count   :number}}}"}'
 const catalogSmokeOutput = '{"count":".input {$count :number}\\n{{Value {$count :number}}}"}'
-const messageDeliveryConfig = {
-  resources: {
-    catalogs: [
-      {
-        scope: 'app',
-        include: ['locales/*.json'],
-        locale: { from: 'path', pattern: 'locales/{locale}.json' }
-      }
-    ]
-  },
-  messages: {
-    locales: ['en', 'ja'],
-    coverageBaseline: { app: 'en' },
-    producers: {
-      js: {
-        include: ['src/**/*.ts'],
-        recognizers: {
-          t: {
-            kind: 'lookup',
-            scope: 'app',
-            domain: 'json-pointer',
-            keySyntax: 'dot-path'
-          }
-        }
-      }
-    },
-    delivery: {
-      targets: [
-        {
-          name: 'web',
-          exporter: 'esm',
-          out: 'generated/messages',
-          eagerLocales: ['en']
-        }
-      ]
-    }
-  }
-}
-
 const command = process.argv[2]
 
 try {
@@ -154,7 +115,7 @@ async function checkCliPackages() {
       cliTarball
     })
     await assertInstalledPackagePermissions({ installDirectory, target })
-    await assertInstalledMessageDelivery({ installDirectory, installedBinPath })
+    await assertInstalledFormatter({ installDirectory, installedBinPath })
     console.log(`Created ${nativeTarball}`)
     console.log(`Created ${cliTarball}`)
   } finally {
@@ -163,154 +124,25 @@ async function checkCliPackages() {
   }
 }
 
-async function assertInstalledMessageDelivery({ installDirectory, installedBinPath }) {
-  const projectRoot = join(installDirectory, 'message-delivery-smoke')
-  const outputRoot = join(projectRoot, 'generated', 'messages')
-  const loaderPath = join(outputRoot, 'loader.mjs')
-  await mkdir(join(projectRoot, '.git'), { recursive: true })
-  await mkdir(join(projectRoot, 'locales'), { recursive: true })
-  await mkdir(join(projectRoot, 'src'), { recursive: true })
-  await writeFile(
-    join(projectRoot, 'intlify.config.json'),
-    `${JSON.stringify(messageDeliveryConfig, null, 2)}\n`
-  )
-  await writeFile(join(projectRoot, 'locales', 'en.json'), '{"title":"Title"}\n')
-  await writeFile(join(projectRoot, 'locales', 'ja.json'), '{"title":"タイトル"}\n')
-  await writeFile(join(projectRoot, 'src', 'app.ts'), "t('title')\n")
+async function assertInstalledFormatter({ installDirectory, installedBinPath }) {
+  const projectRoot = join(installDirectory, 'formatter-smoke')
+  await mkdir(projectRoot, { recursive: true })
+  const fixturePath = join(projectRoot, 'count.mf2')
+  await writeFile(fixturePath, formatterSmokeInput)
 
-  if (process.platform === 'win32') {
-    const failedWrite = await run(installedBinPath, ['messages', 'emit', '--reporter=json'], {
-      cwd: projectRoot,
-      capture: true,
-      allowExitCodes: [2]
-    })
-    const failedWriteEnvelope = JSON.parse(failedWrite.stdout)
-    assertEqual(failedWrite.stderr, '', 'installed message Windows write stderr')
-    assertEqual(failedWriteEnvelope.command, 'messages.emit', 'installed message Windows command')
-    assertEqual(
-      failedWriteEnvelope.summary?.status,
-      'error',
-      'installed message Windows write status'
-    )
-    assertEqual(
-      failedWriteEnvelope.summary?.operation,
-      'write',
-      'installed message Windows write operation'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.target,
-      'web',
-      'installed message Windows write target'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.status,
-      'error',
-      'installed message Windows write result'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.outputState,
-      'unchanged',
-      'installed message Windows output state'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.errors?.[0]?.code,
-      'message_output_registration_failed',
-      'installed message Windows error code'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.errors?.[0]?.details?.kind,
-      'unsupported_capability',
-      'installed message Windows error kind'
-    )
-    assertEqual(
-      failedWriteEnvelope.results?.[0]?.errors?.[0]?.details?.evidence?.capability,
-      'durable_flush',
-      'installed message Windows error capability'
-    )
-    assertEqual(existsSync(outputRoot), false, 'installed message Windows output publication')
-
-    const missing = await run(
-      installedBinPath,
-      ['messages', 'emit', '--check', '--reporter=json'],
-      { cwd: projectRoot, capture: true, allowExitCodes: [1] }
-    )
-    const missingEnvelope = JSON.parse(missing.stdout)
-    assertEqual(missing.stderr, '', 'installed message Windows check stderr')
-    assertEqual(
-      missingEnvelope.summary?.status,
-      'failure',
-      'installed message Windows check status'
-    )
-    assertEqual(
-      missingEnvelope.summary?.operation,
-      'check',
-      'installed message Windows check operation'
-    )
-    assertEqual(
-      missingEnvelope.results?.[0]?.status,
-      'different',
-      'installed message Windows check result'
-    )
-    assertEqual(
-      missingEnvelope.results?.[0]?.outputState,
-      'unchanged',
-      'installed message Windows check output state'
-    )
-    assertEqual(
-      missingEnvelope.results?.[0]?.differences?.[0]?.kind,
-      'output_missing',
-      'installed message Windows check difference'
-    )
-    assertEqual(existsSync(outputRoot), false, 'installed message Windows check mutation')
-    return
-  }
-
-  const written = await run(installedBinPath, ['messages', 'emit', '--reporter=json'], {
+  const formatted = await run(installedBinPath, ['fmt', '--reporter=json', 'count.mf2'], {
     cwd: projectRoot,
     capture: true
   })
-  const writtenEnvelope = JSON.parse(written.stdout)
-  assertEqual(written.stderr, '', 'installed message write stderr')
-  assertEqual(writtenEnvelope.command, 'messages.emit', 'installed message write command')
-  assertEqual(writtenEnvelope.summary?.status, 'success', 'installed message write status')
-  assertEqual(writtenEnvelope.summary?.operation, 'write', 'installed message write operation')
-  assertEqual(writtenEnvelope.results?.[0]?.target, 'web', 'installed message write target')
-  assertEqual(writtenEnvelope.results?.[0]?.status, 'written', 'installed message write result')
-
-  const matched = await run(installedBinPath, ['messages', 'emit', '--check', '--reporter=json'], {
-    cwd: projectRoot,
-    capture: true
-  })
-  const matchedEnvelope = JSON.parse(matched.stdout)
-  assertEqual(matched.stderr, '', 'installed message matched stderr')
-  assertEqual(matchedEnvelope.summary?.status, 'success', 'installed message matched status')
-  assertEqual(matchedEnvelope.summary?.operation, 'check', 'installed message matched operation')
-  assertEqual(matchedEnvelope.results?.[0]?.status, 'matched', 'installed message matched result')
-
-  const changedLoader = 'export const changedByPackedSmoke = true\n'
-  await writeFile(loaderPath, changedLoader)
-  const different = await run(
-    installedBinPath,
-    ['messages', 'emit', '--check', '--reporter=json'],
-    { cwd: projectRoot, capture: true, allowExitCodes: [1] }
-  )
-  const differentEnvelope = JSON.parse(different.stdout)
-  assertEqual(different.stderr, '', 'installed message different stderr')
-  assertEqual(differentEnvelope.summary?.status, 'failure', 'installed message different status')
+  const envelope = JSON.parse(formatted.stdout)
+  assertEqual(formatted.stderr, '', 'installed formatter stderr')
+  assertEqual(envelope.command, 'fmt', 'installed formatter command')
+  assertEqual(envelope.summary?.status, 'success', 'installed formatter status')
+  assertEqual(envelope.results?.[0]?.status, 'formatted', 'installed formatter result status')
   assertEqual(
-    differentEnvelope.results?.[0]?.status,
-    'different',
-    'installed message different result'
-  )
-  assertEqual(
-    differentEnvelope.results?.[0]?.differences?.[0]?.kind,
-    'artifact_changed',
-    'installed message difference kind'
-  )
-  assertEqual(
-    await readFile(loaderPath, 'utf8'),
-    changedLoader,
-    'installed message check must not mutate output'
+    await readFile(fixturePath, 'utf8'),
+    formatterSmokeOutput,
+    'installed formatter output'
   )
 }
 

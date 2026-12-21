@@ -96,7 +96,6 @@ fn the_help_as_json_describes_the_command_and_its_options() {
     assert_eq!(
         paths,
         [
-            "intlify messages",
             "intlify fmt",
             "intlify lint",
             "intlify check",
@@ -130,7 +129,7 @@ fn the_version_is_json_when_json_is_asked_for() {
     }
     // The other commands print it as text, as a build without the
     // experimental commands does.
-    for command in ["fmt", "messages", "lint", "check"] {
+    for command in ["fmt", "lint", "check"] {
         assert_eq!(
             intlify(dir.path(), &[command, "--version", "--json"]).stdout,
             format!("{}\n", intlify_cli::version::VERSION),

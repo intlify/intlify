@@ -230,9 +230,7 @@ jobs:
 
   # The benchmark smokes build with the release and bench profiles, which
   # share nothing with the test builds, so they run beside the Test jobs
-  # instead of after them. tools/messages-bench/rs is a workspace of its own
-  # with its own target directory, so the cargo cache lists it next to the
-  # root workspace.
+  # instead of after them.
   bench-smoke:
     runs-on: ubuntu-latest
     name: Benchmark smoke
@@ -265,13 +263,6 @@ jobs:
         with:
           workspaces: |
             . -> target
-            tools/messages-bench/rs -> target
-
-      - name: Run message benchmark smoke
-        run: vp run bench:messages:smoke
-
-      - name: Validate message benchmark result
-        run: vp run bench:messages:validate
 
       - name: Validate minimum project-profile observation records
         if: needs.changes.outputs.config_tests == 'true'

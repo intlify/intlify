@@ -14,7 +14,6 @@ pub mod config;
 mod error;
 mod fmt;
 mod input;
-pub mod messages;
 mod output;
 mod paths;
 mod resource;
@@ -27,7 +26,7 @@ use std::env;
 use std::io::{self, IsTerminal};
 use std::path::Path;
 
-use args::{parse_args, MessagesCommand, ParsedArgs, ParsedCommand};
+use args::{parse_args, ParsedArgs, ParsedCommand};
 use command::{reserved_command, top_level_help};
 use error::CliError;
 use output::{render_error, render_reserved_command};
@@ -95,15 +94,6 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8], stdout_tty: boo
                 Some(ParsedCommand::Reserved(command)) => {
                     CliRunResult::success(command::reserved_help(command))
                 }
-                Some(ParsedCommand::Messages(MessagesCommand::Namespace)) => {
-                    CliRunResult::success(command::messages_help())
-                }
-                Some(ParsedCommand::Messages(MessagesCommand::Emit(_))) => {
-                    CliRunResult::success(command::messages_emit_help())
-                }
-                Some(ParsedCommand::Messages(MessagesCommand::Prune)) => {
-                    CliRunResult::success(command::reserved_help("messages prune"))
-                }
                 Some(ParsedCommand::Unknown(_)) | None => {
                     CliRunResult::success(root_help(raw_args, stdout_tty))
                 }
@@ -147,20 +137,6 @@ fn run_with_slice(raw_args: &[String], cwd: &Path, stdin: &[u8], stdout_tty: boo
         Some(ParsedCommand::Reserved(command)) => {
             render_reserved_command(reserved_command(command), parsed.reporter, &project_root)
         }
-        Some(ParsedCommand::Messages(MessagesCommand::Namespace)) => {
-            CliRunResult::success(command::messages_help())
-        }
-        Some(ParsedCommand::Messages(MessagesCommand::Emit(arguments))) => messages::emit::run(
-            &arguments,
-            parsed.reporter,
-            parsed.config_path.as_deref(),
-            cwd,
-        ),
-        Some(ParsedCommand::Messages(MessagesCommand::Prune)) => render_reserved_command(
-            command::reserved_messages_prune(),
-            parsed.reporter,
-            &project_root,
-        ),
         Some(ParsedCommand::Unknown(command)) => render_error(
             CliError::unknown_command(&command),
             parsed.reporter,
@@ -207,15 +183,11 @@ fn version_output(args: &[String], parsed: &ParsedArgs, stdout_tty: bool) -> Str
     format!("{}\n", version::VERSION)
 }
 
-/// Whether `args` name one of the other commands (`fmt`, `messages`,
-/// `lint`, `check`), which print the version as text in every build.
+/// Whether `args` name one of the other commands (`fmt`, `lint`, `check`),
+/// which print the version as text in every build.
 #[cfg(feature = "experimental")]
 fn names_other_command(args: &[String], parsed: &ParsedArgs) -> bool {
-    fmt::is_fmt_invocation(args)
-        || matches!(
-            parsed.command,
-            Some(ParsedCommand::Reserved(_) | ParsedCommand::Messages(_))
-        )
+    fmt::is_fmt_invocation(args) || matches!(parsed.command, Some(ParsedCommand::Reserved(_)))
 }
 
 /// Whether `args` ask for the version before `--`, after which every

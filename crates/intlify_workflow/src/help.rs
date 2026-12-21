@@ -292,10 +292,7 @@ mod tests {
     use crate::table::{find, COMMANDS};
 
     const OTHERS: Others<'static> = Others {
-        commands: &[
-            ("messages", "Analyze and emit project message resources"),
-            ("fmt", "Format source and resource files"),
-        ],
+        commands: &[("fmt", "Format source and resource files")],
         options: &[(
             "--reporter <text|json>",
             "Report as text, or as one JSON document",
@@ -440,8 +437,7 @@ mod tests {
                 "Usage: intlify [options] <command>\n",
                 "\n",
                 "Commands:\n",
-                "  messages  Analyze and emit project message resources\n",
-                "  fmt       Format source and resource files\n",
+                "  fmt  Format source and resource files\n",
                 "\n",
                 "Translate (experimental):\n",
                 "  init      Create the configuration file and an empty identity registry\n",
@@ -526,10 +522,10 @@ mod tests {
         let root = root_json(OTHERS);
         assert_eq!(
             root["commands"][0],
-            json!({ "path": "intlify messages", "summary": "Analyze and emit project message resources", "lifecycle": null })
+            json!({ "path": "intlify fmt", "summary": "Format source and resource files", "lifecycle": null })
         );
-        assert_eq!(root["commands"][2]["path"], "intlify init");
-        assert_eq!(root["commands"][2]["lifecycle"], "experimental");
+        assert_eq!(root["commands"][1]["path"], "intlify init");
+        assert_eq!(root["commands"][1]["lifecycle"], "experimental");
         assert_eq!(
             names(&root["globalOptions"]),
             [
