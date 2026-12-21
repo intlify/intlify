@@ -211,16 +211,16 @@ mod tests {
     }
 
     #[test]
-    fn the_readme_names_each_reason_with_its_exit_code() {
-        let readme = std::fs::read_to_string(concat!(
+    fn the_commands_document_names_each_reason_with_its_exit_code() {
+        let document = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../packages/intlify/README.md"
+            "/../../packages/intlify/docs/commands.md"
         ))
-        .expect("the package README is readable");
-        let start = readme
+        .expect("the package's document of commands is readable");
+        let start = document
             .find("| `reason` | Exit code | When |")
-            .expect("the README has the table of reasons");
-        let table = &readme[start..];
+            .expect("the document has the table of reasons");
+        let table = &document[start..];
         let mut named = Vec::new();
         for row in table
             .lines()
@@ -232,7 +232,7 @@ mod tests {
                 let reason = REASONS
                     .iter()
                     .find(|reason| reason.name == name)
-                    .unwrap_or_else(|| panic!("the README names no reason `{name}`"));
+                    .unwrap_or_else(|| panic!("the document names no reason `{name}`"));
                 assert_eq!(reason.class.exit_code().to_string(), cells[2], "{name}");
                 named.push(name);
             }
