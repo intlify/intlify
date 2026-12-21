@@ -1153,9 +1153,14 @@ mod tests {
         assert_eq!(verify(&dir), Err(Unverifiable::Missing));
         fs::create_dir_all(dir.join(MANIFEST_FILE)).unwrap();
         assert_eq!(verify(&dir), Err(Unverifiable::NotAFile));
-        let file = project_dir.path().join("file");
-        fs::write(&file, "").unwrap();
-        assert!(matches!(verify(&file), Err(Unverifiable::Unreadable(_))));
+        // Below a file named as the directory, Unix says nothing can be
+        // read; Windows says nothing is there.
+        #[cfg(unix)]
+        {
+            let file = project_dir.path().join("file");
+            fs::write(&file, "").unwrap();
+            assert!(matches!(verify(&file), Err(Unverifiable::Unreadable(_))));
+        }
     }
 
     fn output_of(file: &str, bytes: &[u8]) -> Output {
