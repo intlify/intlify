@@ -217,7 +217,7 @@ const downloads = mf2`{$count :number} downloads`
 total.textContent = intent(downloads, { count: 12345 })
 ```
 
-`:integer` rounds a value to the nearest integer before it formats it or selects by it, taking a value halfway between two integers away from zero, as `:number` rounds by default: `2.5` reads as `3` and selects the variant for 3, and `-2.5` reads as `-3`.
+`:integer` rounds a value to the nearest integer before it formats it or selects by it, taking a value halfway between two integers away from zero, as `:number` rounds by default: `2.5` reads as `3` and selects the variant for 3, and `-2.5` reads as `-3`. A negative value that rounds to zero, such as `-0.1`, reads as `0`, not `-0`.
 
 A literal works as an operand too: `{42 :number}` formats the number 42, and `{|a b|}` the text `a b`. A number literal a numeric function cannot read, such as `{|horse| :number}`, stops the build. Attributes, such as `{$name @translate=no}`, never change the text.
 
@@ -302,15 +302,15 @@ Code that formats with `Intl` and joins the result to text becomes one message, 
 | With `Intl` | In a message |
 | --- | --- |
 | `new Intl.NumberFormat(locale).format(n)` | `{$n :number}` |
-| `new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n)` | `{$n :number maximumFractionDigits=0}`, or `{$n :integer}` |
+| `new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(n)` | `{$n :number maximumFractionDigits=0}` |
 | `new Intl.NumberFormat(locale, { style: 'percent' }).format(n)` | `{$n :percent}` |
 | `new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' }).format(n)` | `{$n :currency currency=EUR}`, or `{$n :currency}` given an `Amount` |
 | `new Intl.PluralRules(locale).select(count)`, then a text for each form | `.input {$count :number}`, `.match $count`, and a variant for each form, `*` for the rest |
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric' }).format(d)` | `{$d :date}` |
 | `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date length=long}` |
 | `new Intl.DateTimeFormat(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }).format(d)` | `{$d :date fields=year-month-day-weekday length=long}` |
-| `new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(d)` | `{$d :time}` |
-| `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d)` | `{$d :datetime}` |
+| `new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: 'numeric' }).format(d)` | `{$d :time}` |
+| `new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric' }).format(d)` | `{$d :datetime}` |
 | `timeZone: 'UTC'` in the options | `timeZone=UTC` in the expression |
 
 `dateStyle` and `timeStyle` have no counterpart: in Japanese, for one, `dateStyle: 'medium'` writes `2026/12/20` where `{$d :date}` writes `2026年12月20日`. So instead of
