@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -399,48 +399,95 @@ const bundle = {
   'assets/style.css': { type: 'asset', fileName: 'assets/style.css', source: 'body {}' }
 }
 
-describe('generateBundle', () => {
-  test('a build writes the Release manifest of the chunks that hold its modules and units', () => {
+/**
+ * The chunks of `bundle` and its stylesheet, written into a new directory
+ * as a build writes them.
+ *
+ * @returns The directory.
+ */
+function writtenBundle(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'intlify-bundle-'))
+  written.push(dir)
+  mkdirSync(join(dir, 'assets'))
+  for (const output of Object.values(bundle)) {
+    writeFileSync(join(dir, output.fileName), 'code' in output ? output.code : output.source)
+  }
+  return dir
+}
+
+describe('writeBundle', () => {
+  test('a build writes the Release manifest of the written files that hold its modules and units', () => {
     const { native, hook } = plugin()
     hook('transform')('code', resolve(root, 'src/app.ts'))
     hook('transform')('code', resolve(root, 'src/main.ts'))
-    const emitted: unknown[] = []
-    hook('generateBundle').call({ emitFile: (file: unknown) => emitted.push(file) }, {}, bundle)
+    const dir = writtenBundle()
+    // What is on disk, not the chunk's code, is what the manifest names.
+    writeFileSync(join(dir, 'assets/ja.js'), 'ja, changed after it was made')
+    hook('writeBundle').call({}, { dir }, bundle)
     expect(native.releaseManifest).toHaveBeenCalledWith(config, 'web-app', basis, [
-      { file: 'assets/index.js', roles: ['catalog', 'unit'], locales: [], code: 'index' },
-      { file: 'assets/ja.js', roles: ['locale'], locales: ['ja'], code: 'ja' },
-      { file: 'assets/services.js', roles: ['services'], locales: [], code: 'services' }
+      {
+        file: 'assets/index.js',
+        roles: ['catalog', 'unit'],
+        locales: [],
+        code: Buffer.from('index')
+      },
+      {
+        file: 'assets/ja.js',
+        roles: ['locale'],
+        locales: ['ja'],
+        code: Buffer.from('ja, changed after it was made')
+      },
+      {
+        file: 'assets/services.js',
+        roles: ['services'],
+        locales: [],
+        code: Buffer.from('services')
+      }
     ])
-    expect(emitted).toEqual([
-      { type: 'asset', fileName: 'intlify-release.json', source: 'manifest' }
-    ])
+    expect(readFileSync(join(dir, 'intlify-release.json'), 'utf8')).toBe('manifest')
   })
 
-  test('the manifest is made after every other plugin changed the chunks', () => {
+  test('the manifest is made once the other plugins wrote, one hook at a time', () => {
     const { instance } = plugin()
-    expect(instance.generateBundle).toHaveProperty('order', 'post')
+    expect(instance.writeBundle).toMatchObject({ order: 'post', sequential: true })
   })
 
-  test('a later build names only the units it lowered', () => {
+  test('a unit lowered in an earlier build of a watch is still named', () => {
     const { native, hook } = plugin()
     hook('transform')('code', resolve(root, 'src/app.ts'))
+    // The next build reuses the lowered unit without lowering it again.
     hook('buildStart')()
-    hook('generateBundle').call({ emitFile: () => undefined }, {}, bundle)
-    const outputs = native.releaseManifest.mock.calls[0]?.[3]
-    expect(outputs?.[0]).toEqual({
+    hook('writeBundle').call({}, { dir: writtenBundle() }, bundle)
+    expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({
       file: 'assets/index.js',
-      roles: ['catalog'],
-      locales: [],
-      code: 'index'
+      roles: ['catalog', 'unit']
+    })
+  })
+
+  test('a unit lowered again to nothing is no longer named', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    native.transformUnit.mockImplementation(() => null)
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    hook('writeBundle').call({}, { dir: writtenBundle() }, bundle)
+    expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({
+      file: 'assets/index.js',
+      roles: ['catalog']
     })
   })
 
   test('the dev server writes no manifest', () => {
     const { native, hook } = plugin({}, 'serve')
-    const emitted: unknown[] = []
-    hook('generateBundle').call({ emitFile: (file: unknown) => emitted.push(file) }, {}, bundle)
+    const dir = writtenBundle()
+    hook('writeBundle').call({}, { dir }, bundle)
     expect(native.releaseManifest).not.toHaveBeenCalled()
-    expect(emitted).toEqual([])
+    expect(readdirSync(dir)).not.toContain('intlify-release.json')
+  })
+
+  test('a build that writes to no directory writes no manifest', () => {
+    const { native, hook } = plugin()
+    hook('writeBundle').call({}, {}, bundle)
+    expect(native.releaseManifest).not.toHaveBeenCalled()
   })
 
   test('a build whose manifest cannot be made shows the failure by its message', () => {
@@ -449,11 +496,11 @@ describe('generateBundle', () => {
     native.releaseManifest.mockImplementation(() => {
       throw thrownByBinding
     })
-    const error = thrown(() =>
-      hook('generateBundle').call({ emitFile: () => undefined }, {}, bundle)
-    )
+    const dir = writtenBundle()
+    const error = thrown(() => hook('writeBundle').call({}, { dir }, bundle))
     expect(error).toBe(thrownByBinding)
     expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(readdirSync(dir)).not.toContain('intlify-release.json')
   })
 })
 

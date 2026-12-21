@@ -24,8 +24,10 @@
  * catalog, each locale module, and each lowered unit, whose factory asks the
  * binding to admit it before it reads a handle. A Localizer refuses a
  * locale module or a unit of another build, whose handles may number other
- * messages, rather than format with it. The dev server's modules carry no
- * identity, and nothing is checked.
+ * messages, rather than format with it, and a unit whose factory asks
+ * nothing, as one lowered before units said their build. A refused locale
+ * module is a load that failed. The dev server's modules carry no identity,
+ * and nothing is checked.
  *
  * A value a message cannot take, such as `undefined` for a name the call
  * gives, fails the expressions that read it. A Localizer either throws the
@@ -134,9 +136,6 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
     throw new IntlifyError('onError is not a function')
   }
   const module = await load(options.locale)
-  if (release !== null && module.release !== release) {
-    throw anotherBuild(`the module of the locale ${JSON.stringify(module.locale)}`, module.release)
-  }
   const timeZone = timeZoneOf(options.timeZone)
   // Each module's instance for this Localizer.
   const instances = new WeakMap<object, object>()
@@ -145,9 +144,16 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
     if (instance === undefined) {
       instance = {}
       // Kept before the factory runs, so that a module whose imports lead
-      // back here finds this instance rather than making another.
+      // back here finds this instance rather than making another, and
+      // dropped when the factory fails, so that the module is never taken
+      // as made.
       instances.set(namespace, instance)
-      fill(instance, namespace, binding)
+      try {
+        fill(instance, namespace, binding)
+      } catch (error) {
+        instances.delete(namespace)
+        throw error
+      }
     }
     return instance
   }
@@ -220,7 +226,21 @@ function fill(instance: object, namespace: object, binding: ApplicationBinding):
   }
   const factory = exports[FACTORY]
   if (typeof factory === 'function') {
-    defineProperties(instance, getOwnPropertyDescriptors(apply(factory, undefined, [binding])))
+    // A production build's factory admits its build before it reads a
+    // handle; one that asks nothing was lowered without saying its build.
+    let admitted = release === null
+    const asked: ApplicationBinding = freeze({
+      ...binding,
+      admit(identity: unknown, unit: unknown) {
+        binding.admit(identity, unit)
+        admitted = true
+      }
+    })
+    const made: object = apply(factory, undefined, [asked])
+    if (!admitted) {
+      throw anotherBuild('a module of the application', undefined)
+    }
+    defineProperties(instance, getOwnPropertyDescriptors(made))
   }
   freeze(instance)
 }
@@ -283,11 +303,27 @@ function load(locale: unknown): Promise<LocaleModule> {
   }
   let module = loads.get(locale)
   if (module === undefined) {
-    module = catalog[locale]().then(undefined, (error: unknown) => {
-      loads.delete(locale)
-      throw error
-    })
+    module = catalog[locale]()
+      .then(admitted)
+      .then(undefined, (error: unknown) => {
+        loads.delete(locale)
+        throw error
+      })
     loads.set(locale, module)
+  }
+  return module
+}
+
+/**
+ * `module`, when it is of the catalog's build.
+ *
+ * @param module - A loaded locale module.
+ * @returns The module.
+ * @throws {IntlifyError} When it is of another build.
+ */
+function admitted(module: LocaleModule): LocaleModule {
+  if (release !== null && module.release !== release) {
+    throw anotherBuild(`the module of the locale ${JSON.stringify(module.locale)}`, module.release)
   }
   return module
 }

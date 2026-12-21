@@ -29,6 +29,7 @@ use intlify_workflow::build::{prepare_for, prepare_pinned, Build, BuildFailure, 
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
 use intlify_workflow::release::{self, Basis, Output};
+use napi::bindgen_prelude::Uint8Array;
 use napi::{Env, Error, JsValue, Result};
 use napi_derive::napi;
 
@@ -89,8 +90,8 @@ pub struct ReleaseOutput {
     pub roles: Vec<String>,
     /// The locales of the locale modules it holds.
     pub locales: Vec<String>,
-    /// Its code, as the build writes it.
-    pub code: String,
+    /// Its bytes, as the build wrote them.
+    pub code: Uint8Array,
 }
 
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
@@ -253,7 +254,7 @@ pub fn release_manifest(
     let outputs = outputs
         .into_iter()
         .map(|output| Output {
-            integrity: release::digest(output.code.as_bytes()),
+            integrity: release::digest(&output.code),
             file: output.file,
             roles: output.roles,
             locales: output.locales,

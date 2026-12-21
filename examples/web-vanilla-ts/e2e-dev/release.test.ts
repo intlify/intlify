@@ -118,6 +118,33 @@ describe('a production build', () => {
     }
   })
 
+  test('names the bytes a later plugin wrote into a chunk', async () => {
+    // A plugin after intlify whose hook also runs last changes the entry.
+    const changing: Plugin = {
+      name: 'change-the-entry',
+      generateBundle: {
+        order: 'post',
+        handler(_options, bundle) {
+          for (const output of Object.values(bundle)) {
+            if (output.type === 'chunk' && output.isEntry) {
+              output.code += '\n// changed after the modules were made\n'
+            }
+          }
+        }
+      }
+    }
+    const dir = await built([changing])
+    const { outputs } = manifestOf(dir)
+    for (const output of outputs) {
+      const bytes = readFileSync(join(dir, output.file))
+      expect(output.integrity).toBe(`sha256:${createHash('sha256').update(bytes).digest('hex')}`)
+    }
+    const entry = outputs.find(output => output.roles.includes('catalog'))
+    expect(readFileSync(join(dir, entry?.file ?? ''), 'utf8')).toContain(
+      '// changed after the modules were made'
+    )
+  }, 60_000)
+
   test('changes its identities when a translation changes', async () => {
     const before = manifestOf(first)
     writeFileSync(store, retranslated)

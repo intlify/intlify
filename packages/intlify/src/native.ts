@@ -37,7 +37,7 @@ export interface BuildBasis {
 }
 
 /**
- * One file a production build writes that holds a generated module or a
+ * One file a production build wrote that holds a generated module or a
  * lowered unit.
  */
 export interface ReleaseOutput {
@@ -47,8 +47,8 @@ export interface ReleaseOutput {
   readonly roles: readonly string[]
   /** The locales of the locale modules it holds. */
   readonly locales: readonly string[]
-  /** Its code, as the build writes it. */
-  readonly code: string
+  /** Its bytes, as the build wrote them. */
+  readonly code: Uint8Array
 }
 
 /**
@@ -129,7 +129,7 @@ export interface NativeBinding {
    * @param config - The configuration file's path.
    * @param profile - The profile to use, or `null` when the file declares one.
    * @param basis - What the build began from.
-   * @param outputs - The files it writes that hold its modules and units.
+   * @param outputs - The files it wrote that hold its modules and units.
    * @returns The manifest's text.
    */
   releaseManifest(

@@ -31,11 +31,12 @@
  * sources, and every module and unit it generates is made from that state:
  * a build during which any of them changes stops, naming what changed. The
  * catalog, each locale module and each lowered unit carry the same link
- * identity, and the runtime refuses a module of another build. Beside its
- * outputs, the build writes `intlify-release.json`, the Release manifest,
- * which records what the build read, the definition each message selected
- * in each locale, and the digest of each file that holds a generated module
- * or a lowered unit. The dev server's modules carry no identity.
+ * identity, and the runtime refuses a module of another build. Once the
+ * build wrote its output, it writes `intlify-release.json` beside it, the
+ * Release manifest, which records what the build read, the definition each
+ * message selected in each locale, and the digest of each written file
+ * that holds a generated module or a lowered unit. The dev server's
+ * modules carry no identity.
  *
  * On the dev server, a message without a translation shows its source text,
  * and the server log lists them. With `devUpdates`, the dev server is an
@@ -49,8 +50,8 @@
  * @module
  */
 
-import { readFileSync } from 'node:fs'
-import { dirname, relative, resolve, sep } from 'node:path'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 
 import { nativeBinding } from './native.ts'
 import {
@@ -121,7 +122,8 @@ export default function intlify(
   let devServer: DevServer | undefined
   const reload: PendingReload = { timer: undefined }
   // What the production build being made began from, and the module IDs of
-  // the units it lowered.
+  // the units lowered, kept across the builds of a watch, which may reuse a
+  // unit lowered before without lowering it again.
   let basis: BuildBasis | undefined
   const lowered = new Set<string>()
   return {
@@ -140,7 +142,6 @@ export default function intlify(
       devServer = server as unknown as DevServer
     },
     buildStart() {
-      lowered.clear()
       basis = development ? undefined : built(() => native().buildBasis(config, profile))
     },
     resolveId(id, importer, resolveOptions) {
@@ -217,31 +218,36 @@ export default function intlify(
         native().transformUnit(config, profile, path, code, development, basis)
       )
       if (unit === null) {
+        lowered.delete(id)
         return undefined
       }
       lowered.add(id)
       return { code: unit, map: null }
     },
-    generateBundle: {
-      // After every other plugin's, since one may still change a chunk's
-      // code, so that the manifest names the bytes the build writes.
+    writeBundle: {
+      // Once the files are written, after the hooks of the plugins without
+      // an order and one at a time, the manifest names the bytes each file
+      // holds, read back from it. A plugin that changes a written file
+      // later is not seen; `intlify release verify` finds it.
       order: 'post',
-      handler(_options, bundle) {
-        if (basis === undefined) {
+      sequential: true,
+      handler(options, bundle) {
+        const dir = options.dir ?? (options.file === undefined ? undefined : dirname(options.file))
+        if (basis === undefined || dir === undefined) {
           return
         }
         const pinned = basis
         const outputs: ReleaseOutput[] = []
         for (const output of Object.values(bundle)) {
           if (output.type === 'chunk') {
-            const held = releaseOutput(output.fileName, output.moduleIds, output.code, lowered)
+            const held = releaseOutput(output.fileName, output.moduleIds, lowered)
             if (held !== undefined) {
-              outputs.push(held)
+              outputs.push({ ...held, code: readFileSync(join(dir, output.fileName)) })
             }
           }
         }
         const source = built(() => native().releaseManifest(config, profile, pinned, outputs))
-        this.emitFile({ type: 'asset', fileName: RELEASE_MANIFEST, source })
+        writeFileSync(join(dir, RELEASE_MANIFEST), source)
       }
     },
     hotUpdate({ file, server }) {
@@ -281,16 +287,15 @@ export default function intlify(
  *
  * @param file - The chunk's file below the output directory.
  * @param ids - The IDs of the modules it holds.
- * @param code - Its code, as the build writes it.
  * @param units - The IDs of the units the build lowered.
- * @returns The output, or `undefined` for a chunk that holds none of them.
+ * @returns The output without its bytes, or `undefined` for a chunk that
+ *   holds none of them.
  */
 function releaseOutput(
   file: string,
   ids: readonly string[],
-  code: string,
   units: ReadonlySet<string>
-): ReleaseOutput | undefined {
+): Omit<ReleaseOutput, 'code'> | undefined {
   const roles = new Set<string>()
   const locales: string[] = []
   for (const id of ids) {
@@ -305,7 +310,7 @@ function releaseOutput(
       roles.add('unit')
     }
   }
-  return roles.size === 0 ? undefined : { file, roles: [...roles], locales, code }
+  return roles.size === 0 ? undefined : { file, roles: [...roles], locales }
 }
 
 /**
