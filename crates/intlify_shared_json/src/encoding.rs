@@ -14,6 +14,8 @@
 //! domain's spelling and frames it; it holds no registry and cannot decide
 //! whether a domain is the right one for a value.
 
+use std::io;
+
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -237,6 +239,29 @@ pub fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher.finalize().into()
+}
+
+/// The bytes [`digest_reader`] reads at a time.
+const READ_BLOCK: usize = 64 * 1024;
+
+/// Compute [`digest_bytes`] over what `reader` yields, a block at a time, so
+/// that bytes larger than memory need no more of it than one block.
+///
+/// # Errors
+///
+/// Returns the error of a read that fails; an interrupted read is tried
+/// again.
+pub fn digest_reader(mut reader: impl io::Read) -> io::Result<[u8; 32]> {
+    let mut hasher = Sha256::new();
+    let mut block = vec![0; READ_BLOCK];
+    loop {
+        match reader.read(&mut block) {
+            Ok(0) => return Ok(hasher.finalize().into()),
+            Ok(read) => hasher.update(&block[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 /// Compute `H(D, V)` over a value with exactly one member removed.
@@ -478,6 +503,49 @@ mod tests {
         let literal =
             crate::json::decode_unique_json(r#"{"$serde_json::private::Number":"hello"}"#).unwrap();
         assert!(encode(&literal).is_ok());
+    }
+
+    #[test]
+    fn a_digest_read_a_block_at_a_time_is_the_digest_of_the_bytes() {
+        // A reader that gives a few bytes at a time, and is interrupted
+        // before each read.
+        struct Trickle<'a> {
+            bytes: &'a [u8],
+            interrupted: bool,
+        }
+        impl io::Read for Trickle<'_> {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                self.interrupted = !self.interrupted;
+                if self.interrupted {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let count = self.bytes.len().min(out.len()).min(7);
+                out[..count].copy_from_slice(&self.bytes[..count]);
+                self.bytes = &self.bytes[count..];
+                Ok(count)
+            }
+        }
+        struct Failing;
+        impl io::Read for Failing {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::PermissionDenied.into())
+            }
+        }
+        let large: Vec<u8> = (0..READ_BLOCK * 2 + 3)
+            .map(|index| u8::try_from(index % 251).unwrap())
+            .collect();
+        for bytes in [&b""[..], &b"abc"[..], &large[..]] {
+            assert_eq!(digest_reader(bytes).unwrap(), digest_bytes(bytes));
+            let trickle = Trickle {
+                bytes,
+                interrupted: false,
+            };
+            assert_eq!(digest_reader(trickle).unwrap(), digest_bytes(bytes));
+        }
+        assert_eq!(
+            digest_reader(Failing).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 
     #[test]

@@ -32,7 +32,9 @@ use std::io::{self, Read as _};
 use std::path::Path;
 
 use intlify_authoring::MessageProjection;
-use intlify_shared_json::encoding::{digest_bytes, encoded_length, hash, Domain, EncodingFailure};
+use intlify_shared_json::encoding::{
+    digest_bytes, digest_reader, encoded_length, hash, Domain, EncodingFailure,
+};
 use intlify_shared_json::token::IntegrityDigest;
 use intlify_store::StoreFile;
 use serde::{Deserialize, Serialize};
@@ -702,8 +704,9 @@ fn checked(base: &Path, output: &Output) -> Option<Problem> {
         Resolved::NotAFile => return Some(Problem::NotAFile(file)),
         Resolved::Unreadable(kind) => return Some(Problem::Unreadable(file, kind)),
     };
-    match fs::read(path) {
-        Ok(bytes) => (digest(&bytes) != output.integrity).then_some(Problem::Changed(file)),
+    // A block at a time, so that a large file needs no more memory.
+    match fs::File::open(path).and_then(digest_reader) {
+        Ok(read) => (presented(read) != output.integrity).then_some(Problem::Changed(file)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Problem::Missing(file)),
         Err(error) => Some(Problem::Unreadable(file, error.kind())),
     }
@@ -1170,6 +1173,29 @@ mod tests {
             locales: Vec::new(),
             integrity: digest(bytes),
         }
+    }
+
+    #[test]
+    fn an_output_larger_than_a_block_is_digested_as_it_is_read() {
+        let (project_dir, config) = project();
+        let dir = project_dir.path().join("dist");
+        fs::create_dir_all(&dir).unwrap();
+        let bytes: Vec<u8> = (0..200_000)
+            .map(|index| u8::try_from(index % 251).unwrap())
+            .collect();
+        fs::write(dir.join("a.js"), &bytes).unwrap();
+        let made = manifest(
+            &config,
+            &release_of(&config),
+            vec![output_of("a.js", &bytes)],
+        )
+        .unwrap();
+        fs::write(dir.join(MANIFEST_FILE), manifest_text(&made)).unwrap();
+        assert_eq!(problems(&dir), Vec::<Problem>::new());
+        let mut changed = bytes;
+        changed[150_000] ^= 1;
+        fs::write(dir.join("a.js"), changed).unwrap();
+        assert_eq!(problems(&dir), [Problem::Changed("a.js".to_owned())]);
     }
 
     #[test]
