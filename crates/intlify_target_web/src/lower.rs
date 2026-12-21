@@ -129,6 +129,41 @@ pub fn lower_module(
     sites: &[Site],
     links: &Links,
 ) -> Result<String, LoweringFailure> {
+    lower(source, source_type, modules, sites, links, None)
+}
+
+/// What a lowered unit of a production build asks a Localizer to admit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Admission<'a> {
+    /// The link identity of the build.
+    pub release: &'a str,
+    /// The unit's path below the project root, for a refusal to name it.
+    pub unit: &'a str,
+}
+
+/// Lower a unit as [`lower_module`] does, for a production build: the
+/// factory first asks the binding it is given to admit the build's link
+/// identity, so that a Localizer of another build refuses the unit rather
+/// than formatting another build's messages by handle.
+pub fn lower_module_for_release(
+    source: &str,
+    source_type: SourceType,
+    modules: &[&str],
+    sites: &[Site],
+    links: &Links,
+    admission: Admission<'_>,
+) -> Result<String, LoweringFailure> {
+    lower(source, source_type, modules, sites, links, Some(admission))
+}
+
+fn lower(
+    source: &str,
+    source_type: SourceType,
+    modules: &[&str],
+    sites: &[Site],
+    links: &Links,
+    admission: Option<Admission<'_>>,
+) -> Result<String, LoweringFailure> {
     let allocator = Allocator::default();
     let program = parse(&allocator, source, source_type)?;
     let semantic = map::semantic(&program);
@@ -179,7 +214,13 @@ pub fn lower_module(
     // but two sites never cross.
     check_nesting(&mut edits).map_err(|at| failure(at as u32, "two sites overlap"))?;
     boundary::keep_apart(&mut edits, &boundary::statement_starts(&program));
-    let mut opening = prologue(&binding, format.as_deref(), nodes.as_deref(), &handles);
+    let mut opening = prologue(
+        &binding,
+        format.as_deref(),
+        nodes.as_deref(),
+        &handles,
+        admission,
+    );
     // A declaration of another unit is this instance's handle of it.
     for (local, handle) in &bound {
         let _ = writeln!(opening, "  const {local} = {handles}[{handle}]");
@@ -465,14 +506,28 @@ fn imports_a_value(import: &ImportDeclaration<'_>) -> bool {
         })
 }
 
-fn prologue(binding: &str, format: Option<&str>, nodes: Option<&str>, handles: &str) -> String {
+fn prologue(
+    binding: &str,
+    format: Option<&str>,
+    nodes: Option<&str>,
+    handles: &str,
+    admission: Option<Admission<'_>>,
+) -> String {
     let entry = |name: Option<&str>, member: &str| {
         name.map_or_else(String::new, |name| {
             format!("  const {name} = {binding}.{member}\n")
         })
     };
+    let quoted = |text: &str| serde_json::to_string(text).expect("a string serializes");
+    let admitted = admission.map_or_else(String::new, |admission| {
+        format!(
+            "  {binding}.admit({}, {})\n",
+            quoted(admission.release),
+            quoted(admission.unit)
+        )
+    });
     format!(
-        "export function createApplication({binding}) {{\n{}{}  const {handles} = {binding}.handles\n",
+        "export function createApplication({binding}) {{\n{admitted}{}{}  const {handles} = {binding}.handles\n",
         entry(format, "format"),
         entry(nodes, "nodes")
     )
@@ -630,6 +685,38 @@ mod tests {
                 call: range(APP, "noIntent('Intlify', 'Product name')"),
             },
         ]
+    }
+
+    #[test]
+    fn a_unit_of_a_release_admits_the_release_before_it_reads_the_binding() {
+        let plain = lower_module(
+            APP,
+            SourceType::ts(),
+            &["intlify"],
+            &sites(),
+            &Links::default(),
+        )
+        .unwrap();
+        let released = lower_module_for_release(
+            APP,
+            SourceType::ts(),
+            &["intlify"],
+            &sites(),
+            &Links::default(),
+            Admission {
+                release: "sha256:00",
+                unit: "src/app.ts",
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            released,
+            plain.replace(
+                "export function createApplication(binding) {\n",
+                "export function createApplication(binding) {\n  binding.admit(\"sha256:00\", \"src/app.ts\")\n"
+            )
+        );
+        assert!(!plain.contains("admit"), "{plain}");
     }
 
     #[test]
