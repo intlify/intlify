@@ -18,7 +18,9 @@
 //!
 //! A production build begins with `buildBasis`, which says what the build
 //! read, and passes that basis to each later call of the same build: a call
-//! that reads another state of the project fails, naming what changed.
+//! that reads another state of the project fails, naming what changed. Its
+//! last call, `releaseManifest`, makes the Release manifest of the outputs
+//! the build tool wrote.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -26,7 +28,7 @@ use std::path::Path;
 use intlify_workflow::build::{prepare_for, prepare_pinned, Build, BuildFailure, Mode};
 use intlify_workflow::config::{read_config, ProjectConfig};
 use intlify_workflow::identity::{options_from_anywhere, update_in_development, UpdateReport};
-use intlify_workflow::release::Basis;
+use intlify_workflow::release::{self, Basis, Output};
 use napi::{Env, Error, JsValue, Result};
 use napi_derive::napi;
 
@@ -75,6 +77,20 @@ impl From<&Basis> for BuildBasis {
             sources: basis.sources.clone(),
         }
     }
+}
+
+/// One file a production build wrote that holds a generated module or a
+/// lowered unit.
+#[napi(object)]
+pub struct ReleaseOutput {
+    /// The file's path below the output directory, with `/` separators.
+    pub file: String,
+    /// What it holds: `catalog`, `locale`, `services`, or `unit`.
+    pub roles: Vec<String>,
+    /// The locales of the locale modules it holds.
+    pub locales: Vec<String>,
+    /// Its code, as the build writes it.
+    pub code: String,
 }
 
 fn config_of(config: &str, profile: Option<&str>) -> Result<ProjectConfig> {
@@ -216,6 +232,36 @@ pub fn catalog_module(
         code: build.catalog_module(),
         warnings: build.warnings().iter().map(ToString::to_string).collect(),
     })
+}
+
+/// The Release manifest of the production build that began from `basis`
+/// and wrote `outputs`, as the text to write beside them.
+#[napi]
+pub fn release_manifest(
+    env: Env,
+    config: String,
+    profile: Option<String>,
+    basis: BuildBasis,
+    outputs: Vec<ReleaseOutput>,
+) -> Result<String> {
+    let project = config_of(&config, profile.as_deref())?;
+    let build =
+        prepare_pinned(&project, &basis.into()).map_err(|failure| failed(&env, &failure))?;
+    let release = build
+        .release()
+        .ok_or_else(|| Error::from_reason("a production build has no Release"))?;
+    let outputs = outputs
+        .into_iter()
+        .map(|output| Output {
+            integrity: release::digest(output.code.as_bytes()),
+            file: output.file,
+            roles: output.roles,
+            locales: output.locales,
+        })
+        .collect();
+    Ok(release::manifest_text(&release::manifest(
+        &project, release, outputs,
+    )))
 }
 
 /// The messages a development build shows as source text, one line each,

@@ -35,6 +35,7 @@ function plugin(
 ) {
   const native = {
     buildBasis: vi.fn<NativeBinding['buildBasis']>(() => basis),
+    releaseManifest: vi.fn<NativeBinding['releaseManifest']>(() => 'manifest'),
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
     ),
@@ -354,6 +355,103 @@ describe('buildStart', () => {
       throw thrownByBinding
     })
     const error = thrown(() => hook('buildStart')())
+    expect(error).toBe(thrownByBinding)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+  })
+})
+
+/**
+ * The chunks of a build: the entry holds the catalog and the lowered unit,
+ * and other chunks hold a unit the build left as it is, a locale module,
+ * the locale services, and a dependency, beside a stylesheet.
+ */
+const bundle = {
+  'assets/index.js': {
+    type: 'chunk',
+    fileName: 'assets/index.js',
+    moduleIds: ['\0virtual:intlify/locales', resolve(root, 'src/app.ts')],
+    code: 'index'
+  },
+  'assets/main.js': {
+    type: 'chunk',
+    fileName: 'assets/main.js',
+    moduleIds: [resolve(root, 'src/main.ts')],
+    code: 'main'
+  },
+  'assets/ja.js': {
+    type: 'chunk',
+    fileName: 'assets/ja.js',
+    moduleIds: ['\0virtual:intlify/locale/ja'],
+    code: 'ja'
+  },
+  'assets/services.js': {
+    type: 'chunk',
+    fileName: 'assets/services.js',
+    moduleIds: ['\0virtual:intlify/services'],
+    code: 'services'
+  },
+  'assets/vendor.js': {
+    type: 'chunk',
+    fileName: 'assets/vendor.js',
+    moduleIds: [resolve(root, 'node_modules/vendor/index.js')],
+    code: 'vendor'
+  },
+  'assets/style.css': { type: 'asset', fileName: 'assets/style.css', source: 'body {}' }
+}
+
+describe('generateBundle', () => {
+  test('a build writes the Release manifest of the chunks that hold its modules and units', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    hook('transform')('code', resolve(root, 'src/main.ts'))
+    const emitted: unknown[] = []
+    hook('generateBundle').call({ emitFile: (file: unknown) => emitted.push(file) }, {}, bundle)
+    expect(native.releaseManifest).toHaveBeenCalledWith(config, 'web-app', basis, [
+      { file: 'assets/index.js', roles: ['catalog', 'unit'], locales: [], code: 'index' },
+      { file: 'assets/ja.js', roles: ['locale'], locales: ['ja'], code: 'ja' },
+      { file: 'assets/services.js', roles: ['services'], locales: [], code: 'services' }
+    ])
+    expect(emitted).toEqual([
+      { type: 'asset', fileName: 'intlify-release.json', source: 'manifest' }
+    ])
+  })
+
+  test('the manifest is made after every other plugin changed the chunks', () => {
+    const { instance } = plugin()
+    expect(instance.generateBundle).toHaveProperty('order', 'post')
+  })
+
+  test('a later build names only the units it lowered', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    hook('buildStart')()
+    hook('generateBundle').call({ emitFile: () => undefined }, {}, bundle)
+    const outputs = native.releaseManifest.mock.calls[0]?.[3]
+    expect(outputs?.[0]).toEqual({
+      file: 'assets/index.js',
+      roles: ['catalog'],
+      locales: [],
+      code: 'index'
+    })
+  })
+
+  test('the dev server writes no manifest', () => {
+    const { native, hook } = plugin({}, 'serve')
+    const emitted: unknown[] = []
+    hook('generateBundle').call({ emitFile: (file: unknown) => emitted.push(file) }, {}, bundle)
+    expect(native.releaseManifest).not.toHaveBeenCalled()
+    expect(emitted).toEqual([])
+  })
+
+  test('a build whose manifest cannot be made shows the failure by its message', () => {
+    const { native, hook } = plugin()
+    const thrownByBinding = new Error('the Store changed during the build')
+    native.releaseManifest.mockImplementation(() => {
+      throw thrownByBinding
+    })
+    const error = thrown(() =>
+      hook('generateBundle').call({ emitFile: () => undefined }, {}, bundle)
+    )
     expect(error).toBe(thrownByBinding)
     expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
   })

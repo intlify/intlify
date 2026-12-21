@@ -31,8 +31,11 @@
  * sources, and every module and unit it generates is made from that state:
  * a build during which any of them changes stops, naming what changed. The
  * catalog, each locale module and each lowered unit carry the same link
- * identity, and the runtime refuses a module of another build. The dev
- * server's modules carry no identity.
+ * identity, and the runtime refuses a module of another build. Beside its
+ * outputs, the build writes `intlify-release.json`, the Release manifest,
+ * which records what the build read, the definition each message selected
+ * in each locale, and the digest of each file that holds a generated module
+ * or a lowered unit. The dev server's modules carry no identity.
  *
  * On the dev server, a message without a translation shows its source text,
  * and the server log lists them. With `devUpdates`, the dev server is an
@@ -62,7 +65,7 @@ import {
   warned
 } from './watch.ts'
 
-import type { BuildBasis, FailurePlace, NativeBinding } from './native.ts'
+import type { BuildBasis, FailurePlace, NativeBinding, ReleaseOutput } from './native.ts'
 import type { DevServer, PendingReload } from './watch.ts'
 import type { Plugin } from 'vite'
 
@@ -86,6 +89,9 @@ export interface IntlifyOptions {
 const CATALOG = 'virtual:intlify/locales'
 const LOCALE = 'virtual:intlify/locale/'
 const SERVICES = 'virtual:intlify/services'
+
+/** The Release manifest's file, at the top of the build's output. */
+const RELEASE_MANIFEST = 'intlify-release.json'
 
 /**
  * Create the integration.
@@ -114,8 +120,10 @@ export default function intlify(
   }
   let devServer: DevServer | undefined
   const reload: PendingReload = { timer: undefined }
-  // What the production build being made began from.
+  // What the production build being made began from, and the module IDs of
+  // the units it lowered.
   let basis: BuildBasis | undefined
+  const lowered = new Set<string>()
   return {
     name: 'intlify',
     enforce: 'pre',
@@ -132,6 +140,7 @@ export default function intlify(
       devServer = server as unknown as DevServer
     },
     buildStart() {
+      lowered.clear()
       basis = development ? undefined : built(() => native().buildBasis(config, profile))
     },
     resolveId(id, importer, resolveOptions) {
@@ -207,7 +216,33 @@ export default function intlify(
       const unit = built(() =>
         native().transformUnit(config, profile, path, code, development, basis)
       )
-      return unit === null ? undefined : { code: unit, map: null }
+      if (unit === null) {
+        return undefined
+      }
+      lowered.add(id)
+      return { code: unit, map: null }
+    },
+    generateBundle: {
+      // After every other plugin's, since one may still change a chunk's
+      // code, so that the manifest names the bytes the build writes.
+      order: 'post',
+      handler(_options, bundle) {
+        if (basis === undefined) {
+          return
+        }
+        const pinned = basis
+        const outputs: ReleaseOutput[] = []
+        for (const output of Object.values(bundle)) {
+          if (output.type === 'chunk') {
+            const held = releaseOutput(output.fileName, output.moduleIds, output.code, lowered)
+            if (held !== undefined) {
+              outputs.push(held)
+            }
+          }
+        }
+        const source = built(() => native().releaseManifest(config, profile, pinned, outputs))
+        this.emitFile({ type: 'asset', fileName: RELEASE_MANIFEST, source })
+      }
     },
     hotUpdate({ file, server }) {
       // Every environment of the dev server is told; the page's is the one
@@ -238,6 +273,39 @@ export default function intlify(
       return []
     }
   }
+}
+
+/**
+ * What a chunk holds of the Release: the catalog, locale modules, the
+ * locale services, and lowered units.
+ *
+ * @param file - The chunk's file below the output directory.
+ * @param ids - The IDs of the modules it holds.
+ * @param code - Its code, as the build writes it.
+ * @param units - The IDs of the units the build lowered.
+ * @returns The output, or `undefined` for a chunk that holds none of them.
+ */
+function releaseOutput(
+  file: string,
+  ids: readonly string[],
+  code: string,
+  units: ReadonlySet<string>
+): ReleaseOutput | undefined {
+  const roles = new Set<string>()
+  const locales: string[] = []
+  for (const id of ids) {
+    if (id === RESOLVED + CATALOG) {
+      roles.add('catalog')
+    } else if (id === RESOLVED + SERVICES) {
+      roles.add('services')
+    } else if (id.startsWith(RESOLVED + LOCALE)) {
+      roles.add('locale')
+      locales.push(id.slice(RESOLVED.length + LOCALE.length))
+    } else if (units.has(id)) {
+      roles.add('unit')
+    }
+  }
+  return roles.size === 0 ? undefined : { file, roles: [...roles], locales, code }
 }
 
 /**

@@ -1289,8 +1289,8 @@ impl Build {
         &self.warnings
     }
 
-    /// What the outputs of a production build carry; `None` for a
-    /// development build.
+    /// What the outputs of a production build carry and its manifest
+    /// records; `None` for a development build.
     pub fn release(&self) -> Option<&Release> {
         self.release.as_ref()
     }

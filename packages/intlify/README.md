@@ -37,7 +37,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it.
 
-6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale.
+6. Build. A production build stops while a requested locale lacks a translation, and names each message and locale. It is made from one state of the project: when the configuration, the identity registry, the Store, or a source changes while it runs, it stops and names what changed, such as `the Store changed during the build`. Beside its output, it writes `intlify-release.json`, the Release manifest, which records what the build read, the definition each message selected in each locale, and the digest of each file that holds a generated module or a lowered unit; two builds of the same project write the same manifest.
 
 ### Options and help
 
@@ -264,6 +264,8 @@ const back = await createLocalizer({ locale: 'en' }) // loads nothing
 ```
 
 Switching to a locale for the first time waits for its module; formatting never loads anything. A load that fails is not kept, so creating the Localizer again loads again, and a locale the build did not request is refused before anything loads.
+
+The modules of a production build, and the files it lowered, carry one identity, the `link` of its Release manifest. A Localizer refuses a locale module or a file from another build, whose messages may be numbered differently, and names it with both identities, so a deployment that mixes the files of two builds fails rather than shows the wrong text. The dev server's modules carry none.
 
 The application chooses the locale. Nothing exports the requested locales at run time yet, so the application lists them, falls back to the default one, and sets the document's language too:
 
