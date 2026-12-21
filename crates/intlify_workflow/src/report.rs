@@ -321,6 +321,55 @@ fn blocking(item: &Blocking) -> Value {
     )
 }
 
+/// Why `intlify status --check` failed, `headline`: each translation that
+/// is missing, stale, or invalid as an issue, the warnings, `summary`, and
+/// the sync to run, given `options`.
+pub(crate) fn check_failure(
+    messages: &[crate::sync::Listed],
+    warnings: &[Warning],
+    summary: Value,
+    headline: &str,
+    options: &[String],
+) -> Failure {
+    use crate::sync::LocaleState;
+    let mut failure = Failure::new(&reason::CHECK_FAILED, headline).with("summary", summary);
+    for listed in messages {
+        let message = &listed.message;
+        for (locale, state) in &listed.locales {
+            let (code, what) = match state {
+                LocaleState::Missing => (reason::TRANSLATION_MISSING, "has no translation"),
+                LocaleState::Stale => (
+                    reason::TRANSLATION_STALE,
+                    "has only a translation of an earlier revision",
+                ),
+                LocaleState::Invalid => (
+                    reason::TRANSLATION_INVALID,
+                    "has a translation a build refuses",
+                ),
+                LocaleState::Source | LocaleState::Translated => continue,
+            };
+            failure.issues.push(json!({
+                "field": format!("{}/{}", message.intent_id, locale),
+                "reason": code,
+                "message": format!("{} {what} in {locale}", message.text),
+                "intentId": message.intent_id,
+                "revision": message.revision,
+                "locale": locale,
+                "place": place_of(&message.place, &message.text),
+            }));
+        }
+    }
+    if !failure.issues.is_empty() {
+        failure = failure.then(Next::of(
+            "sync",
+            options,
+            "To translate each message that lacks a current translation",
+        ));
+    }
+    failure.warnings = warnings.iter().map(warning).collect();
+    failure
+}
+
 /// The manifest of the output in `directory`, as the command line named
 /// the directory.
 fn manifest_path(directory: &str) -> String {
@@ -1181,6 +1230,104 @@ mod tests {
 
     fn commands(failure: &Failure) -> Vec<String> {
         failure.next.iter().map(Next::line).collect()
+    }
+
+    #[test]
+    fn a_failed_check_names_each_translation_that_is_not_current_as_an_issue() {
+        use crate::sync::{Listed, LocaleState};
+        let listed = |id: &str, line: usize, locales: Vec<(&str, LocaleState)>| Listed {
+            message: intlify_sync::SourceMessage {
+                intent_id: id.to_owned(),
+                revision: "r1".to_owned(),
+                mf2_source: "Hi".to_owned(),
+                parameters: Vec::new(),
+                kinds: Vec::new(),
+                description: None,
+                usage: None,
+                place: format!("src/a.ts:{line}:7"),
+                text: "'Hi'".to_owned(),
+                assembled: false,
+            },
+            locales: locales
+                .into_iter()
+                .map(|(locale, state)| (locale.to_owned(), state))
+                .collect(),
+        };
+        let messages = [
+            listed(
+                "0a",
+                1,
+                vec![
+                    ("en", LocaleState::Source),
+                    ("ja", LocaleState::Missing),
+                    ("fr", LocaleState::Stale),
+                ],
+            ),
+            listed(
+                "1b",
+                2,
+                vec![
+                    ("en", LocaleState::Source),
+                    ("ja", LocaleState::Invalid),
+                    ("fr", LocaleState::Translated),
+                ],
+            ),
+        ];
+        let failure = check_failure(
+            &messages,
+            &[],
+            json!({ "missing": 1, "stale": 1, "invalid": 1 }),
+            "The check failed: 2 messages lack a current translation.",
+            &["--profile".to_owned(), "web".to_owned()],
+        );
+        assert_eq!(failure.reason.name, "check_failed");
+        let issues: Vec<(&str, &str, &str)> = failure
+            .issues
+            .iter()
+            .map(|issue| {
+                (
+                    issue["field"].as_str().unwrap(),
+                    issue["reason"].as_str().unwrap(),
+                    issue["message"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            issues,
+            [
+                (
+                    "0a/ja",
+                    "translation_missing",
+                    "'Hi' has no translation in ja"
+                ),
+                (
+                    "0a/fr",
+                    "translation_stale",
+                    "'Hi' has only a translation of an earlier revision in fr"
+                ),
+                (
+                    "1b/ja",
+                    "translation_invalid",
+                    "'Hi' has a translation a build refuses in ja"
+                ),
+            ]
+        );
+        assert_eq!(failure.issues[2]["intentId"], "1b");
+        assert_eq!(failure.issues[2]["revision"], "r1");
+        assert_eq!(failure.issues[2]["locale"], "ja");
+        assert_eq!(failure.issues[2]["place"]["path"], "src/a.ts");
+        assert_eq!(failure.issues[2]["place"]["line"], 2);
+        assert_eq!(commands(&failure), ["intlify sync --profile web"]);
+        // Only warnings leave nothing to translate, so no sync to run.
+        let warned = check_failure(
+            &[],
+            &[],
+            json!({}),
+            "The check failed: 1 warning remains.",
+            &[],
+        );
+        assert!(warned.issues.is_empty());
+        assert!(warned.next.is_empty());
     }
 
     #[test]
