@@ -65,12 +65,7 @@ pub(crate) fn shown(items: &[String], all: &[String]) -> String {
 pub(crate) fn steps(next: &[Next], limit: usize) -> String {
     let mut out = String::new();
     for next in next.iter().take(limit) {
-        let _ = writeln!(
-            out,
-            "{}, run:\n    {}",
-            next.when,
-            crate::report::command_line(&next.argv)
-        );
+        let _ = writeln!(out, "{}, run:\n    {}", next.when, next.line());
     }
     out
 }
@@ -236,19 +231,13 @@ mod tests {
 
     #[test]
     fn a_command_to_run_keeps_a_placeholder_to_replace_as_it_is() {
-        let argv = [
-            "intlify",
-            "init",
-            "--project",
-            "<PROJECT>",
-            "--cwd",
-            "my app",
-        ]
-        .map(str::to_owned)
-        .to_vec();
+        let next = Next::of("init", &[], "To name it")
+            .word("--project")
+            .placeholder("<PROJECT>")
+            .options(&["--cwd".to_owned(), "<APP>".to_owned()]);
         assert_eq!(
-            steps(&[Next::words(argv, "To name it")], 2),
-            "To name it, run:\n    intlify init --project <PROJECT> --cwd 'my app'\n"
+            steps(&[next], 2),
+            "To name it, run:\n    intlify init --project <PROJECT> --cwd '<APP>'\n"
         );
     }
 

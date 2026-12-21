@@ -88,6 +88,8 @@ pub(crate) fn slashed(path: &Path) -> String {
 pub(crate) struct Next {
     /// The words, `intlify` first.
     pub(crate) argv: Vec<String>,
+    /// The index in `argv` of each word to be replaced, such as `<PLACE>`.
+    pub(crate) placeholders: Vec<usize>,
     /// When to run it, or what it does.
     pub(crate) when: String,
 }
@@ -105,36 +107,54 @@ impl Next {
     pub(crate) fn words(argv: Vec<String>, when: &str) -> Self {
         Self {
             argv,
+            placeholders: Vec::new(),
             when: when.to_owned(),
         }
+    }
+
+    /// The command with `word` after its words.
+    pub(crate) fn word(mut self, word: &str) -> Self {
+        self.argv.push(word.to_owned());
+        self
+    }
+
+    /// The command with `word`, a word to be replaced such as `<PLACE>`,
+    /// after its words.
+    pub(crate) fn placeholder(mut self, word: &str) -> Self {
+        self.placeholders.push(self.argv.len());
+        self.argv.push(word.to_owned());
+        self
+    }
+
+    /// The command with `options` after its words.
+    pub(crate) fn options(mut self, options: &[String]) -> Self {
+        self.argv.extend(options.iter().cloned());
+        self
+    }
+
+    /// The command as one line for a shell: each word quoted when the
+    /// shell would split it, and each placeholder as it is, to be replaced.
+    /// A word given as a value is quoted even when it reads as one.
+    pub(crate) fn line(&self) -> String {
+        self.argv
+            .iter()
+            .enumerate()
+            .map(|(index, word)| {
+                if self.placeholders.contains(&index) {
+                    word.clone()
+                } else {
+                    shell_line(std::slice::from_ref(word))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// The command as an entry of `next`: as one line for a shell, as its
     /// words, and when to run it.
     pub(crate) fn json(&self) -> Value {
-        json!({ "command": command_line(&self.argv), "argv": self.argv, "when": self.when })
+        json!({ "command": self.line(), "argv": self.argv, "when": self.when })
     }
-}
-
-/// `argv` as one line for a shell, each word quoted when the shell would
-/// split it, but a placeholder such as `<PLACE>`, which is to be replaced.
-pub(crate) fn command_line(argv: &[String]) -> String {
-    argv.iter()
-        .map(|word| {
-            let placeholder = word.len() > 2
-                && word.starts_with('<')
-                && word.ends_with('>')
-                && word[1..word.len() - 1]
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c == '_');
-            if placeholder {
-                word.clone()
-            } else {
-                shell_line(std::slice::from_ref(word))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The entries of `next`.
@@ -322,24 +342,23 @@ pub(crate) fn release_unverifiable(
         )
     };
     match unverifiable {
-        Unverifiable::Missing => {
-            let mut argv: Vec<String> = ["intlify", "release", "verify", "<DIR>"]
-                .map(str::to_owned)
-                .to_vec();
-            argv.extend(options.iter().cloned());
-            Failure::new(
-                &reason::RELEASE_MISSING,
-                &format!("Couldn't find the Release manifest {manifest}."),
-            )
-            .then(Next::words(
-                argv,
+        Unverifiable::Missing => Failure::new(
+            &reason::RELEASE_MISSING,
+            &format!("Couldn't find the Release manifest {manifest}."),
+        )
+        .then(
+            Next::of(
+                "release verify",
+                &[],
                 "To check the output in another directory",
-            ))
-            .noting(
-                "A production build writes intlify-release.json at the top of its output, \
-                 so build first.",
             )
-        }
+            .placeholder("<DIR>")
+            .options(options),
+        )
+        .noting(
+            "A production build writes intlify-release.json at the top of its output, \
+             so build first.",
+        ),
         Unverifiable::Unreadable(kind) => Failure::new(
             &reason::IO_FAILED,
             &format!(
@@ -789,13 +808,14 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
                     "To keep each candidate ID, which keeps its translations"
                 },
             ),
-            Settle::Choose(mut command) => {
-                command.extend(["--continue", "<PLACE>", "--from", "<ID>"].map(str::to_owned));
-                Next::words(
-                    command,
-                    "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
-                )
-            }
+            Settle::Choose(command) => Next::words(
+                command,
+                "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
+            )
+            .word("--continue")
+            .placeholder("<PLACE>")
+            .word("--from")
+            .placeholder("<ID>"),
             Settle::Allocate { command, .. } => Next::words(
                 command,
                 "To give each declaration a new ID, which starts without translations",
@@ -819,9 +839,9 @@ pub(crate) fn scaffold_failure(
     retry: &[String],
 ) -> Failure {
     let with_project = || {
-        let mut argv = retry.to_vec();
-        argv.extend(["--project", "<PROJECT>"].map(str::to_owned));
-        Next::words(argv, "To name the project's ID")
+        Next::words(retry.to_vec(), "To name the project's ID")
+            .word("--project")
+            .placeholder("<PROJECT>")
     };
     match failure {
         ScaffoldFailure::Config(config) => config_failure(config, context),
@@ -1123,11 +1143,7 @@ mod tests {
     }
 
     fn commands(failure: &Failure) -> Vec<String> {
-        failure
-            .next
-            .iter()
-            .map(|next| command_line(&next.argv))
-            .collect()
+        failure.next.iter().map(Next::line).collect()
     }
 
     #[test]
@@ -1181,22 +1197,19 @@ mod tests {
             })
         );
         assert_eq!(next_json(&[next.clone(), next]).len(), 2);
-        // A placeholder stays as it is, to be replaced; other words in angle
-        // brackets are quoted.
+        // A placeholder stays as it is, to be replaced; any other word is
+        // quoted when the shell would split it, one that reads as a
+        // placeholder too.
+        let next = Next::of("init", &[], "Now")
+            .word("--target-locale")
+            .placeholder("<TARGET_LOCALE>")
+            .options(&["--cwd", "<APP>", "<a>", "<>"].map(str::to_owned));
         assert_eq!(
-            command_line(
-                &[
-                    "intlify",
-                    "init",
-                    "--target-locale",
-                    "<TARGET_LOCALE>",
-                    "<a>",
-                    "<>"
-                ]
-                .map(str::to_owned)
-            ),
-            "intlify init --target-locale <TARGET_LOCALE> '<a>' '<>'"
+            next.line(),
+            "intlify init --target-locale <TARGET_LOCALE> --cwd '<APP>' '<a>' '<>'"
         );
+        assert_eq!(next.json()["command"], next.line());
+        assert_eq!(next.placeholders, [3]);
     }
 
     #[test]
@@ -1718,6 +1731,11 @@ mod tests {
                 "--from",
                 "<ID>"
             ]
+        );
+        // Each placeholder is written as it is, to be replaced.
+        assert_eq!(
+            commands(&chosen)[0],
+            "intlify registry confirm --profile web --continue <PLACE> --from <ID>"
         );
         assert!(chosen.next[0].when.ends_with("for each declaration"));
         // A refused choice is named, and the update runs without it.
