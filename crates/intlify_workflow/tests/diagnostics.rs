@@ -1,9 +1,9 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The package README's table of diagnostics names every code a report can
-//! give, with the sentences the report gives for it, so a reader can look a
-//! code up and find what the command line said.
+//! The package's table of diagnostics names every code a report can give,
+//! with the sentences the report gives for it, so a reader can look a code up
+//! and find what the command line said.
 
 use intlify_authoring::explanation::{DETAILS, FAMILIES};
 
@@ -11,12 +11,12 @@ use intlify_authoring::explanation::{DETAILS, FAMILIES};
 const HEADER: &str = "| Code | What it means | How to fix it |";
 
 #[test]
-fn the_readme_lists_every_code_with_what_a_report_says() {
-    let readme = std::fs::read_to_string(concat!(
+fn the_table_of_diagnostics_lists_every_code_with_what_a_report_says() {
+    let document = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../packages/intlify/README.md"
+        "/../../packages/intlify/docs/diagnostics.md"
     ))
-    .expect("the package README is readable");
+    .expect("the package's document of diagnostics is readable");
     let mut rows: Vec<String> = intlify_authoring_js::explanation::DETAILS
         .iter()
         .chain(DETAILS.iter())
@@ -38,14 +38,14 @@ fn the_readme_lists_every_code_with_what_a_report_says() {
         .chain(rows)
         .collect::<Vec<_>>()
         .join("\n");
-    let start = readme.find(HEADER).expect("the README has the table");
-    let table = readme[start..]
+    let start = document.find(HEADER).expect("the document has the table");
+    let table = document[start..]
         .lines()
         .take_while(|line| line.starts_with('|'))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
         table == expected,
-        "the README's table of diagnostics should read:\n{expected}\n"
+        "the table of docs/diagnostics.md should read:\n{expected}\n"
     );
 }

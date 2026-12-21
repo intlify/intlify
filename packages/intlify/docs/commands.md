@@ -1,0 +1,45 @@
+# Commands
+
+What every command of the `intlify` command line takes and writes. [The README](../README.md) shows the steps they take a project through.
+
+## Options and help
+
+Every command above takes `--config <FILE>` (the configuration file, `intlify.config.json` by default), `--profile <PROFILE>` (the profile, when the file declares several), `--cwd <DIR>` (to run as if started in that directory), and `--json`, before or after the command; `intlify init` takes no `--profile`, since the file it writes has one profile, and `intlify release verify` takes neither `--config` nor `--profile`, since it reads a build's output, not the project. An option's value is written after it or after `=`, and after `=` when it starts with `-`. A list, such as `--target-locale`, takes its values separated by commas (`--target-locale ja,fr`) or given again; a switch, such as `--agents`, is turned off with `--no-agents` or `--agents=false`; and `--` ends the options. `intlify <command> --help` shows what a command takes, with examples, and with `--json` the same as one JSON document. A mistyped option, or a mistyped command below `intlify registry` or `intlify release`, names the one it is close to, and the help to read.
+
+## What a command writes
+
+Without `--json`, a command writes what it did, its warnings and errors, and what to run next on standard error. On standard output it writes only what a script reads: the file or directory it wrote (`intlify.config.json`, `.intlify/registry`, `.intlify/work-set.json`, or `.intlify/store`) when standard output is not a terminal, and the table of `intlify status`, with a tab between its cells when standard output is not a terminal. An error starts with `Error:`, says what failed and why, and ends with the commands that recover, each after what it does; a warning starts with `Warning:`. A list shows five items, says how many more there are, and names the command that shows them all.
+
+## Machine-readable output
+
+Every command above, `intlify status` among them, takes `--json`, before or after the command.
+
+When the command succeeds, it writes one JSON document on standard output, indented when standard output is a terminal and on one line otherwise, and nothing on standard error. The document is keyed by what the command is about: `config`, `registry`, and `agents` for `intlify init`; `registry` for `intlify registry init`, `update`, and `confirm`, with each change and how many of each; `workSet` for `intlify sync`; `store` for `intlify import`; `messages` with a `summary` for `intlify status`; and `release` for `intlify release verify`, with the output's `directory`, the Release's `identity` and `link`, and each of its `files`. A command that changes something says how in `outcome` (`created`, `updated`, `written`, `imported`, `removed` when `intlify sync` finds nothing left to translate and removes the work set that was there, or `unchanged`). Every document has `warnings`, each with its `reason` (a diagnostic's code, or a reason below), `message`, `fix` (`null` when the build gives none), and `place`, and `next`, the commands to run next, each as a line for a shell (`command`), as its words (`argv`), and with `when` to run it. The help and the version, asked for with `--json`, are documents of their own, without `outcome`, `warnings`, or `next`.
+
+When the command fails, it writes nothing on standard output and one JSON document, on one line, on standard error: `status` (`action_required` or `error`), `reason`, `message` (the headline the text starts its error with), `next` (the commands that recover), `data` (what the command found, such as the profiles to choose from, or the declarations and IDs of an update that stopped at a choice), `issues` (each problem that stopped it, with its `field`, `reason`, and `message`; a diagnostic also has its `fix` and `place`, an item of the work set its `intentId`, `revision`, `locale`, and `place`, and a translation `intlify status --check` finds the same, with a `fix` when the locale is one `Intl` does not accept, which no other translation mends), and `retryable`, which is `false`.
+
+In both documents, a path is relative to the directory of the configuration file, except the `config.path` of `intlify init`, which is the configuration file as the command line named it, and the paths of `intlify release verify`, which are relative to the directory it checks, named in `directory` as the command line named it.
+
+The exit code says the same as `status`, with `--json` and without it: `0` when the command did what it was asked, `2` with `action_required`, when the command line names what the command does not take or something it needs is not there, and `1` with `error`, when it found what stops it.
+
+| `reason` | Exit code | When |
+| --- | --- | --- |
+| `unknown_option`, `unknown_command`, `invalid_arguments` | 2 | The command line names an option or command the command does not take, or holds what it cannot read |
+| `config_missing` | 2 | No configuration file is there; run `intlify init` |
+| `profile_required`, `unknown_profile` | 2 | The file declares several profiles, or not the one named; `next` reads each |
+| `missing_project`, `invalid_project`, `invalid_locale` | 2 | `intlify init` cannot name the project, or a value it was given is not one |
+| `registry_missing` | 2 | No identity registry is kept; run `intlify registry init` |
+| `identity_update_required` | 2 | A message has no ID yet; run `intlify registry update` |
+| `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
+| `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
+| `release_missing` | 2 | `intlify release verify` finds no Release manifest in the directory; build for production first, or name the build's output directory |
+| `invalid_config` | 1 | The configuration file is not one; `issues` names each member that is not right, and is empty when the file is not JSON, is too large, or is not a file |
+| `blocking_diagnostics` | 1 | The sources cannot be read as they are; `issues` names each place |
+| `candidates_rejected` | 1 | A candidate of the work set is missing or not valid; `issues` names each item |
+| `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |
+| `release_mismatch` | 1 | A file the Release manifest names is missing or differs, or the manifest's identity is not the digest of its content; `issues` names each |
+| `release_invalid` | 1 | The Release manifest is not JSON, is too large, is not a regular file inside the directory, or is not one this version reads |
+| `check_failed` | 1 | `intlify status --check` finds a translation that is missing, stale, or invalid, or a warning other than `config_unread`; `issues` names each translation, and `warnings` each warning |
+| Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
+
+An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), `build_warning` or `build_error` (what the build says in a sentence), `config_unread` (a member of the configuration this version does not read yet), `translation_missing`, `translation_stale`, or `translation_invalid` (a translation `intlify status --check` finds), or `identity_changed`, `file_outside`, `file_missing`, `file_unreadable`, or `file_changed` (what `intlify release verify` finds).
