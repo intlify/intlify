@@ -94,7 +94,6 @@ fn remove_nullable_schema_metadata(value: &mut Value) {
     schema_property.insert("type".to_owned(), Value::String("string".to_owned()));
     remove_property_null_variant(properties, "fmt");
     remove_property_null_variant(properties, "lint");
-    remove_property_null_variant(properties, "resources");
 }
 
 fn remove_property_null_variant(properties: &mut serde_json::Map<String, Value>, property: &str) {

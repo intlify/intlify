@@ -44,7 +44,7 @@ pub(crate) fn top_level_help() -> String {
 #[cfg(feature = "experimental")]
 pub(crate) const OTHERS: intlify_workflow::help::Others<'static> = intlify_workflow::help::Others {
     commands: &[
-        ("fmt", "Format source and resource files"),
+        ("fmt", "Format MF2 files"),
         ("lint", "Lint source and resource files (not available yet)"),
         ("check", "Run project checks (not available yet)"),
     ],
@@ -58,7 +58,7 @@ pub(crate) fn top_level_help() -> String {
         "Usage: intlify [options] [command]\n",
         "\n",
         "Commands:\n",
-        "  fmt                         Format source and resource files.\n",
+        "  fmt                         Format MF2 files.\n",
         "  lint                        Lint source and resource files (not available yet).\n",
         "  check                       Run project checks (not available yet).\n",
         "  init                        Scaffold project configuration (not available yet).\n",

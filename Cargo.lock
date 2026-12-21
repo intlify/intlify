@@ -682,7 +682,6 @@ dependencies = [
  "intlify_authoring",
  "intlify_config",
  "intlify_format",
- "intlify_resource",
  "intlify_workflow",
  "ox_mf2_parser",
  "schemars",

@@ -2,81 +2,6 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
-    "CatalogConfig": {
-      "additionalProperties": false,
-      "dependencies": {
-        "locale": ["scope"],
-        "scope": ["locale"]
-      },
-      "description": "One validated resource catalog definition.",
-      "properties": {
-        "exclude": {
-          "default": [],
-          "description": "Project-relative patterns removed from this definition's include set.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "format": {
-          "default": null,
-          "description": "Optional shipped host-format override.",
-          "enum": ["json"],
-          "type": "string"
-        },
-        "include": {
-          "description": "Non-empty project-relative resource membership patterns.",
-          "items": {
-            "type": "string"
-          },
-          "minItems": 1,
-          "type": "array"
-        },
-        "locale": {
-          "default": null,
-          "description": "Optional path or fixed locale binding. Must be paired with scope.",
-          "oneOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "from": {
-                  "const": "path"
-                },
-                "pattern": {
-                  "type": "string"
-                }
-              },
-              "required": ["from", "pattern"],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "from": {
-                  "const": "fixed"
-                },
-                "value": {
-                  "maxLength": 255,
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": ["from", "value"],
-              "type": "object"
-            }
-          ]
-        },
-        "scope": {
-          "default": null,
-          "description": "Optional exact linker-participating scope. Must be paired with locale.",
-          "maxLength": 255,
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": ["include"],
-      "type": "object"
-    },
     "EmptyConfig": {
       "additionalProperties": false,
       "type": "object"
@@ -107,20 +32,6 @@
     "FormatterMode": {
       "enum": ["standard", "preserve"],
       "type": "string"
-    },
-    "ResourcesConfig": {
-      "additionalProperties": false,
-      "description": "Validated project resource configuration.",
-      "properties": {
-        "catalogs": {
-          "description": "Project-relative resource catalog definitions. Omission preserves absent policy; an empty array disables catalogs.",
-          "items": {
-            "$ref": "#/definitions/CatalogConfig"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
     }
   },
   "properties": {
@@ -135,10 +46,6 @@
     "lint": {
       "$ref": "#/definitions/EmptyConfig",
       "description": "Linter configuration. Currently accepts only an empty object."
-    },
-    "resources": {
-      "$ref": "#/definitions/ResourcesConfig",
-      "description": "Resource catalog configuration."
     }
   },
   "title": "ProjectConfigFile",

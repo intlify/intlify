@@ -3,8 +3,8 @@
 
 //! CLI-owned error vocabulary and domain-error projection.
 //!
-//! This module normalizes argument, configuration, formatter, and resource
-//! failures into the stable [`OperationalError`] shape consumed by reporters.
+//! This module normalizes argument, configuration, and formatter failures
+//! into the stable [`OperationalError`] shape consumed by reporters.
 //! Rendering and process stream I/O are owned by `output` and the binary entry
 //! point respectively.
 

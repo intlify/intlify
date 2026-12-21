@@ -17,52 +17,14 @@ fn generated_config_schema_matches_design_contract() {
     assert!(json.get("required").is_none());
     assert!(json["definitions"].get("FormatterConfig").is_some());
     assert!(json["definitions"].get("FormatterMode").is_some());
-    assert!(json["definitions"].get("ResourcesConfig").is_some());
-    assert!(json["definitions"].get("CatalogConfig").is_some());
-    assert!(json["properties"].get("messages").is_none());
-
-    let resources = &json["properties"]["resources"];
-    assert_eq!(resources["$ref"], "#/definitions/ResourcesConfig");
-    assert!(resources.get("anyOf").is_none());
-
-    let catalogs = &json["definitions"]["ResourcesConfig"]["properties"]["catalogs"];
-    assert_eq!(catalogs["type"], "array");
-    assert!(catalogs.get("anyOf").is_none());
-    assert!(json["definitions"]["ResourcesConfig"]
-        .get("required")
-        .is_none());
-
-    let catalog = &json["definitions"]["CatalogConfig"];
-    assert_eq!(catalog["required"], serde_json::json!(["include"]));
-    assert_eq!(catalog["properties"]["include"]["minItems"], 1);
-    assert_eq!(catalog["properties"]["exclude"]["type"], "array");
-    assert!(catalog["properties"]["exclude"].get("anyOf").is_none());
-    assert_eq!(catalog["properties"]["format"]["type"], "string");
-    assert_eq!(
-        catalog["properties"]["format"]["enum"],
-        serde_json::json!(["json"])
-    );
-    assert!(catalog["properties"]["format"].get("anyOf").is_none());
-
-    assert_eq!(catalog["properties"]["scope"]["type"], "string");
-    assert_eq!(catalog["properties"]["scope"]["minLength"], 1);
-    assert_eq!(catalog["properties"]["scope"]["maxLength"], 255);
-    assert!(catalog["properties"]["scope"].get("anyOf").is_none());
-    assert!(catalog["properties"]["locale"].get("oneOf").is_some());
-    assert!(catalog["properties"]["locale"].get("anyOf").is_none());
-    assert_eq!(
-        catalog["properties"]["locale"]["oneOf"][1]["properties"]["value"]["maxLength"],
-        255
-    );
-    assert_eq!(
-        catalog["dependencies"]["scope"],
-        serde_json::json!(["locale"])
-    );
-    assert_eq!(
-        catalog["dependencies"]["locale"],
-        serde_json::json!(["scope"])
-    );
-
+    let mut properties = json["properties"]
+        .as_object()
+        .expect("properties")
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    properties.sort();
+    assert_eq!(properties, ["$schema", "fmt", "lint"]);
     assert!(schema.ends_with('\n'));
 }
 
