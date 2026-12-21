@@ -259,9 +259,9 @@ pub fn release_manifest(
             locales: output.locales,
         })
         .collect();
-    Ok(release::manifest_text(&release::manifest(
-        &project, release, outputs,
-    )))
+    let manifest =
+        release::manifest(&project, release, outputs).map_err(|failure| reason(&failure))?;
+    Ok(release::manifest_text(&manifest))
 }
 
 /// The messages a development build shows as source text, one line each,

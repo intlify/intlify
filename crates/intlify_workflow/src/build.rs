@@ -30,7 +30,7 @@ use intlify_execution::{
 use intlify_planning::{
     link, link_for_development, LinkFailure, Linked, Message, Outputs, Requirement,
 };
-use intlify_store::{Store, StoreFailure};
+use intlify_store::{Store, StoreFailure, StoreFile};
 use intlify_sync::SourceMessage;
 use intlify_target_web::{
     emit_locale_module, emit_services_module, imports_values_from, lower_module,
@@ -48,9 +48,9 @@ use crate::place::{place_in, Place, Places};
 use crate::project::{
     capture_and_analyze, edits_from_kept, fits, read_kept, restored, state_dir, warnings,
 };
-use crate::release::{self, Basis, Release, Selection, Unreadable};
+use crate::release::{self, Basis, Release, ReleaseFailure, Selection};
 use crate::sources::{CapturedUnit, UnitKind};
-use crate::sync::read_store;
+use crate::sync::{read_store, store_dir};
 
 /// The prefix of the virtual module of one locale.
 pub const LOCALE_MODULE: &str = "virtual:intlify/locale/";
@@ -121,9 +121,10 @@ pub enum BuildFailure {
     Lowering(Box<Refused>),
     /// The code to transform is not the code the build was prepared from.
     Stale(String),
-    /// A file of the identity registry or the Store cannot be read for the
-    /// build's basis.
-    Unreadable(Unreadable),
+    /// The Release cannot be assembled: a file of the identity registry
+    /// cannot be read for the build's basis, or a record cannot be
+    /// digested.
+    Release(ReleaseFailure),
     /// What the build reads changed since the build began, or while it read
     /// it: the configuration, the identity registry, the Store, or the
     /// sources.
@@ -306,9 +307,7 @@ impl fmt::Display for BuildFailure {
                 write!(f, "{}: {}", refused.place.location(), refused.failure.reason)
             }
             Self::Stale(path) => write!(f, "{path} changed since the build was prepared"),
-            Self::Unreadable(unreadable) => {
-                write!(f, "cannot read {}: {}", unreadable.path, unreadable.kind)
-            }
+            Self::Release(failure) => write!(f, "{failure}"),
             Self::Changed(part) => write!(
                 f,
                 "the {part} changed during the build; build again from one state of the project"
@@ -532,9 +531,9 @@ fn prepare_with(
     mode: Mode,
     pinned: Option<&Basis>,
 ) -> Result<Build, BuildFailure> {
-    // The registry and the Store as a production build begins to read them.
-    let before = match mode {
-        Mode::Production => Some(release::basis_of(config, &[]).map_err(BuildFailure::Unreadable)?),
+    // The registry as a production build begins to read it.
+    let registry = match mode {
+        Mode::Production => Some(release::registry_digest(config).map_err(BuildFailure::Release)?),
         Mode::Development => None,
     };
     let Compiled {
@@ -566,10 +565,18 @@ fn prepare_with(
                 .unwrap_or_default(),
         })
         .collect();
-    let store = read_store(config).map_err(BuildFailure::Store)?;
-    let basis = before
-        .map(|before| basis_read(config, &units, before, pinned))
-        .transpose()?;
+    // A production build reads each Store file once, and makes both the
+    // Store and its basis from the same bytes.
+    let (store, basis) = match registry {
+        Some(registry) => {
+            let files = Store::read_files(&store_dir(&config.root), &config.requested_locales)
+                .map_err(BuildFailure::Store)?;
+            let store = Store::from_files(&config.owner, &files).map_err(BuildFailure::Store)?;
+            let basis = basis_read(config, &units, &files, &registry, pinned)?;
+            (store, Some(basis))
+        }
+        None => (read_store(config).map_err(BuildFailure::Store)?, None),
+    };
     // Where each message is declared, to name it for a reader.
     let located = Places::new(&units);
     let places: BTreeMap<String, Place> = intents
@@ -592,7 +599,9 @@ fn prepare_with(
         &places,
         &config.default_source_locale,
     )?);
-    let release = basis.map(|basis| released(basis, &linked, &messages, &mut modules));
+    let release = basis
+        .map(|basis| released(basis, &linked, &messages, &mut modules))
+        .transpose()?;
     let mut units = sites_by_unit(&units, inventory, &handles)?;
     link_units(&mut units)?;
     Ok(Build {
@@ -607,25 +616,22 @@ fn prepare_with(
     })
 }
 
-/// The basis of a production build that captured `units`. The registry and
-/// the Store have to be as they were before the build read them, `before`,
-/// and the whole basis has to be `pinned`, the basis the build began from,
-/// when it has one.
+/// The basis of a production build that captured `units` and read `store`,
+/// the bytes of the Store files it made its Store from. The registry has to
+/// be as it was before the build read it, `registry`, and the whole basis
+/// has to be `pinned`, the basis the build began from, when it has one.
 fn basis_read(
     config: &ProjectConfig,
     units: &[CapturedUnit],
-    before: Basis,
+    store: &[StoreFile],
+    registry: &str,
     pinned: Option<&Basis>,
 ) -> Result<Basis, BuildFailure> {
-    let basis = release::basis_of(config, units).map_err(BuildFailure::Unreadable)?;
-    let read = Basis {
-        sources: basis.sources.clone(),
-        ..before
-    };
-    match basis
-        .changed_from(&read)
-        .or_else(|| pinned.and_then(|pinned| basis.changed_from(pinned)))
-    {
+    let basis = release::basis_of(config, units, store).map_err(BuildFailure::Release)?;
+    if basis.registry != registry {
+        return Err(BuildFailure::Changed("identity registry"));
+    }
+    match pinned.and_then(|pinned| basis.changed_from(pinned)) {
         Some(part) => Err(BuildFailure::Changed(part)),
         None => Ok(basis),
     }
@@ -641,7 +647,7 @@ fn released(
     linked: &Linked,
     messages: &[Message],
     modules: &mut BTreeMap<String, String>,
-) -> Release {
+) -> Result<Release, BuildFailure> {
     let selections: Vec<Selection> = linked
         .locales
         .iter()
@@ -650,25 +656,28 @@ fn released(
             messages
                 .iter()
                 .zip(definitions)
-                .map(move |(message, definition)| Selection {
-                    intent_id: message.intent_id.clone(),
-                    revision: message.revision.clone(),
-                    locale: locale.clone(),
-                    definition_locale: definition.locale.clone(),
-                    definition: release::definition_digest(&definition.message),
+                .map(move |(message, definition)| {
+                    Ok(Selection {
+                        intent_id: message.intent_id.clone(),
+                        revision: message.revision.clone(),
+                        locale: locale.clone(),
+                        definition_locale: definition.locale.clone(),
+                        definition: release::definition_digest(&definition.message)?,
+                    })
                 })
         })
-        .collect();
-    let link = release::link_identity(&selections, modules);
+        .collect::<Result<_, ReleaseFailure>>()
+        .map_err(BuildFailure::Release)?;
+    let link = release::link_identity(&selections, modules).map_err(BuildFailure::Release)?;
     let exported = serde_json::to_string(&link).expect("a string serializes");
     for module in modules.values_mut() {
         let _ = writeln!(module, "export const release = {exported}");
     }
-    Release {
+    Ok(Release {
         basis,
         selections,
         link,
-    }
+    })
 }
 
 /// Decide across units which exports need a Localizer, and give each unit
@@ -3040,28 +3049,44 @@ mod tests {
         fs::create_dir_all(dir.path().join(".intlify/store/en.json")).unwrap();
         let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
         assert!(
-            matches!(&failure, BuildFailure::Unreadable(unreadable) if unreadable.path == ".intlify/store/en.json"),
-            "{failure}"
-        );
-        assert!(
-            failure
-                .to_string()
-                .starts_with("cannot read .intlify/store/en.json: "),
+            matches!(&failure, BuildFailure::Store(StoreFailure::Unreadable(path, _)) if path.ends_with(".intlify/store/en.json")),
             "{failure}"
         );
     }
 
     #[test]
-    fn a_build_stops_when_the_store_changed_while_it_read_it() {
+    fn a_production_build_names_a_registry_file_it_cannot_read() {
+        let (dir, config) = project(APP);
+        fs::create_dir_all(dir.path().join(".intlify/registry/sources/src.app.ts")).ok();
+        let large = dir.path().join(".intlify/registry/notes.json");
+        fs::File::create(&large)
+            .unwrap()
+            .set_len(crate::limits::STATE_LIMITS.file_bytes + 1)
+            .unwrap();
+        let failure = prepare(&config, &BTreeMap::new()).unwrap_err();
+        assert_eq!(
+            failure.to_string(),
+            "cannot read .intlify/registry/notes.json: it is larger than a build reads"
+        );
+    }
+
+    #[test]
+    fn a_build_stops_when_the_registry_changed_while_it_read_it() {
         let (dir, _config) = project(APP);
         let config = translated_into_ja(&dir, in_japanese);
-        let before = release::basis_of(&config, &[]).unwrap();
-        translated_into_ja(&dir, |message| format!("{}!", in_japanese(message)));
-        let failure = basis_read(&config, &[], before.clone(), None).unwrap_err();
-        assert_eq!(failure, BuildFailure::Changed("Store"));
-        // Unchanged files give the basis, whatever sources were captured.
-        let now = release::basis_of(&config, &[]).unwrap();
-        assert_eq!(basis_read(&config, &[], now.clone(), None), Ok(now));
+        let files = Store::read_files(&store_dir(&config.root), &config.requested_locales).unwrap();
+        let before = release::registry_digest(&config).unwrap();
+        fs::write(dir.path().join(".intlify/registry/notes.json"), "{}").unwrap();
+        assert_eq!(
+            basis_read(&config, &[], &files, &before, None),
+            Err(BuildFailure::Changed("identity registry"))
+        );
+        // An unchanged registry gives the basis of the Store files read.
+        let now = release::registry_digest(&config).unwrap();
+        assert_eq!(
+            basis_read(&config, &[], &files, &now, None),
+            Ok(release::basis_of(&config, &[], &files).unwrap())
+        );
     }
 
     #[test]

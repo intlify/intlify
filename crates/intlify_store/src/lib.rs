@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -161,6 +161,41 @@ pub fn locale_path(dir: &Path, locale: &str) -> PathBuf {
     dir.join(format!("{locale}.json"))
 }
 
+/// The bytes of the file at `path`, when there is one: a regular file of at
+/// most [`MAX_FILE_BYTES`], read whole.
+fn bounded(path: &Path) -> Result<Option<Vec<u8>>, StoreFailure> {
+    let unbounded =
+        || StoreFailure::Unreadable(path.to_owned(), "not a bounded regular file".to_owned());
+    match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(StoreFailure::Io(path.to_owned(), error.kind())),
+        Ok(metadata) if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES => {
+            return Err(unbounded());
+        }
+        Ok(_) => {}
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|error| StoreFailure::Io(path.to_owned(), error.kind()))?;
+    // The file may have grown since its size was read.
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(unbounded());
+    }
+    Ok(Some(bytes))
+}
+
+/// The bytes of one locale's file as [`Store::read_files`] read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreFile {
+    /// The locale.
+    pub locale: String,
+    /// Where the file is.
+    pub path: PathBuf,
+    /// Its bytes, or `None` when the locale has no file.
+    pub bytes: Option<Vec<u8>>,
+}
+
 impl Store {
     /// An empty Store of `owner`'s messages.
     pub fn new(owner: &OwnerIdentity) -> Self {
@@ -177,23 +212,37 @@ impl Store {
         owner: &OwnerIdentity,
         locales: &[String],
     ) -> Result<Self, StoreFailure> {
+        Self::from_files(owner, &Self::read_files(dir, locales)?)
+    }
+
+    /// Read the bytes of the file of each of `locales` from `dir`, without
+    /// reading what they hold, so that a caller can name the bytes the
+    /// Store is made from; [`Store::from_files`] makes it.
+    pub fn read_files(dir: &Path, locales: &[String]) -> Result<Vec<StoreFile>, StoreFailure> {
+        locales
+            .iter()
+            .map(|locale| {
+                let path = locale_path(dir, locale);
+                let bytes = bounded(&path)?;
+                Ok(StoreFile {
+                    locale: locale.clone(),
+                    path,
+                    bytes,
+                })
+            })
+            .collect()
+    }
+
+    /// The Store of `owner` that `files` hold, as [`Store::read_files`]
+    /// read them.
+    pub fn from_files(owner: &OwnerIdentity, files: &[StoreFile]) -> Result<Self, StoreFailure> {
         let mut store = Self::new(owner);
-        for locale in locales {
-            let path = locale_path(dir, locale);
-            let bytes = match fs::metadata(&path) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(StoreFailure::Io(path, error.kind())),
-                Ok(metadata) if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES => {
-                    return Err(StoreFailure::Unreadable(
-                        path,
-                        "not a bounded regular file".to_owned(),
-                    ));
-                }
-                Ok(_) => {
-                    fs::read(&path).map_err(|error| StoreFailure::Io(path.clone(), error.kind()))?
-                }
+        for read in files {
+            let Some(bytes) = &read.bytes else {
+                continue;
             };
-            let file: LocaleFile = serde_json::from_slice(&bytes)
+            let (locale, path) = (&read.locale, read.path.clone());
+            let file: LocaleFile = serde_json::from_slice(bytes)
                 .map_err(|error| StoreFailure::Unreadable(path.clone(), error.to_string()))?;
             if file.format != FORMAT || file.revision != REVISION || file.locale != *locale {
                 return Err(StoreFailure::Unreadable(
@@ -624,6 +673,69 @@ mod tests {
             .contains("\"translations\": []"));
         // No temporary file is left behind.
         assert_eq!(entries(dir.path()), ["fr.json", "ja.json"]);
+    }
+
+    #[test]
+    fn a_store_is_made_from_the_bytes_read_and_not_the_file_after() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::new(&owner());
+        store.select([translation("a", "r1", "ja", "保存")]);
+        store.write(dir.path(), &locales()).unwrap();
+        let files = Store::read_files(dir.path(), &locales()).unwrap();
+        assert_eq!(files[0].locale, "ja");
+        assert_eq!(
+            files[0].bytes.as_deref(),
+            Some(fs::read(locale_path(dir.path(), "ja")).unwrap().as_slice())
+        );
+        // The file changes after it was read; the Store is what was read.
+        store.select([translation("a", "r1", "ja", "保存する")]);
+        store.write(dir.path(), &locales()).unwrap();
+        let made = Store::from_files(&owner(), &files).unwrap();
+        assert_eq!(
+            made.translation(&requirement("a", "r1", "ja"))
+                .unwrap()
+                .mf2_source,
+            "保存"
+        );
+        assert_eq!(
+            Store::read(dir.path(), &owner(), &locales()).unwrap(),
+            Store::from_files(
+                &owner(),
+                &Store::read_files(dir.path(), &locales()).unwrap()
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn a_file_over_the_bound_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::File::create(locale_path(dir.path(), "ja"))
+            .unwrap()
+            .set_len(MAX_FILE_BYTES + 1)
+            .unwrap();
+        assert!(matches!(
+            Store::read_files(dir.path(), &locales()),
+            Err(StoreFailure::Unreadable(path, _)) if path == locale_path(dir.path(), "ja")
+        ));
+    }
+
+    #[test]
+    fn a_locale_without_a_file_is_read_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Store::read_files(dir.path(), &locales()).unwrap();
+        assert!(files.iter().all(|file| file.bytes.is_none()), "{files:?}");
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.locale.as_str())
+                .collect::<Vec<_>>(),
+            ["ja", "fr"]
+        );
+        assert_eq!(
+            Store::from_files(&owner(), &files).unwrap(),
+            Store::new(&owner())
+        );
     }
 
     #[test]

@@ -21,20 +21,22 @@
 //! disk or a time, so the same inputs give the same bytes.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::Path;
 
 use intlify_authoring::MessageProjection;
-use intlify_shared_json::encoding::{digest_bytes, hash, hash_with_excluded_member, Domain};
+use intlify_shared_json::encoding::{digest_bytes, encoded_length, hash, Domain, EncodingFailure};
 use intlify_shared_json::token::IntegrityDigest;
+use intlify_store::StoreFile;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::config::ProjectConfig;
+use crate::limits::STATE_LIMITS;
 use crate::project::STATE_DIR;
 use crate::sources::CapturedUnit;
-use crate::sync::STORE_DIR;
 
 /// What a Release manifest is.
 pub const FORMAT: &str = "intlify-web-release";
@@ -167,13 +169,67 @@ impl Specification {
     }
 }
 
-/// Why the basis cannot be read.
+/// Why a file of the basis cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The file system refused it.
+    Io(io::ErrorKind),
+    /// It is not a regular file.
+    NotAFile,
+    /// It is larger than its reader takes.
+    TooLarge,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(kind) => write!(f, "{kind}"),
+            Self::NotAFile => f.write_str("it is not a regular file"),
+            Self::TooLarge => f.write_str("it is larger than a build reads"),
+        }
+    }
+}
+
+/// A file of the basis that cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unreadable {
     /// The path below the project root of what could not be read.
     pub path: String,
-    /// What went wrong.
-    pub kind: io::ErrorKind,
+    /// Why.
+    pub refusal: Refusal,
+}
+
+/// Why a Release cannot be assembled.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReleaseFailure {
+    /// A file of the basis cannot be read.
+    Unreadable(Unreadable),
+    /// A record cannot be digested, for this reason.
+    Encoding(&'static str),
+}
+
+impl fmt::Display for ReleaseFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(unreadable) => {
+                write!(f, "cannot read {}: {}", unreadable.path, unreadable.refusal)
+            }
+            Self::Encoding(why) => write!(f, "the Release cannot be recorded: {why}"),
+        }
+    }
+}
+
+fn encoding(failure: EncodingFailure) -> ReleaseFailure {
+    ReleaseFailure::Encoding(match failure {
+        EncodingFailure::Number => "a record holds a number",
+        EncodingFailure::Depth => "a record nests too deeply",
+        EncodingFailure::Capacity | EncodingFailure::Overflow | EncodingFailure::Allocation => {
+            "a record is too large"
+        }
+        EncodingFailure::Serialization | EncodingFailure::RecordShape => {
+            "a record cannot be serialized"
+        }
+    })
 }
 
 fn presented(bytes: [u8; 32]) -> String {
@@ -181,12 +237,49 @@ fn presented(bytes: [u8; 32]) -> String {
 }
 
 /// `H(D, V)` of `value` in the `domain` of one release record, presented as
-/// `sha256:`. The records hold strings, arrays, objects, and `null` only.
-fn hashed(domain: &'static str, value: &Value) -> String {
-    presented(
-        hash(Domain::literal(domain), value)
-            .expect("a release record holds no number and nests shallowly"),
-    )
+/// `sha256:`.
+fn hashed(domain: &'static str, value: &Value) -> Result<String, ReleaseFailure> {
+    hash(Domain::literal(domain), value)
+        .map(presented)
+        .map_err(encoding)
+}
+
+/// How many encoded bytes one group of [`hashed_list`] holds at most,
+/// unless one item alone is larger.
+const GROUP_BYTES: u64 = 1024 * 1024;
+
+/// The digest of `items` in `domain`, however many there are: the items are
+/// taken in groups of at most [`GROUP_BYTES`] encoded bytes, each group is
+/// hashed, and then the list of those digests, so that no record is larger
+/// than the shared encoding takes, whatever the size of a project.
+fn hashed_list(domain: &'static str, items: &[Value]) -> Result<String, ReleaseFailure> {
+    let mut groups = Vec::new();
+    let mut group: Vec<Value> = Vec::new();
+    let mut size = 0;
+    for item in items {
+        let length = encoded_length(item).map_err(encoding)?;
+        if !group.is_empty() && size + length > GROUP_BYTES {
+            groups.push(Value::String(hashed(domain, &Value::Array(group))?));
+            group = Vec::new();
+            size = 0;
+        }
+        group.push(item.clone());
+        size += length;
+    }
+    if !group.is_empty() {
+        groups.push(Value::String(hashed(domain, &Value::Array(group))?));
+    }
+    hashed(domain, &json!({ "groups": groups }))
+}
+
+/// `values` as JSON values.
+fn values<T: Serialize>(values: &[T]) -> Result<Vec<Value>, ReleaseFailure> {
+    values
+        .iter()
+        .map(|value| {
+            serde_json::to_value(value).map_err(|_| encoding(EncodingFailure::Serialization))
+        })
+        .collect()
 }
 
 /// The `sha256:` digest of `bytes`.
@@ -195,13 +288,37 @@ pub fn digest(bytes: &[u8]) -> String {
     presented(digest_bytes(bytes))
 }
 
-/// The basis of a build of `config` from `units`, the sources it captured.
+/// The digest of the identity registry of `config`, as its files are now.
 ///
 /// # Errors
 ///
-/// Returns [`Unreadable`] for a file of the registry or the Store that
-/// exists but cannot be read.
-pub fn basis_of(config: &ProjectConfig, units: &[CapturedUnit]) -> Result<Basis, Unreadable> {
+/// Returns [`ReleaseFailure`] for a file of the registry that cannot be
+/// read.
+pub fn registry_digest(config: &ProjectConfig) -> Result<String, ReleaseFailure> {
+    let mut registry = Vec::new();
+    files_below(&config.root, Path::new(STATE_DIR), &mut registry)
+        .map_err(ReleaseFailure::Unreadable)?;
+    registry.sort_by(|left, right| left.0.cmp(&right.0));
+    let registry: Vec<Value> = registry
+        .into_iter()
+        .map(|(path, digest)| json!({ "path": path, "digest": digest }))
+        .collect();
+    hashed_list("web-release-registry", &registry)
+}
+
+/// The basis of a build of `config` from `units`, the sources it captured,
+/// and `store`, the bytes of the Store files the build reads its
+/// translations from.
+///
+/// # Errors
+///
+/// Returns [`ReleaseFailure`] for a file of the registry that cannot be
+/// read.
+pub fn basis_of(
+    config: &ProjectConfig,
+    units: &[CapturedUnit],
+    store: &[StoreFile],
+) -> Result<Basis, ReleaseFailure> {
     let configuration = json!({
         "profile": config.profile,
         "projectId": config.owner.identity().as_str(),
@@ -210,31 +327,13 @@ pub fn basis_of(config: &ProjectConfig, units: &[CapturedUnit]) -> Result<Basis,
         "defaultRequestedLocale": config.default_requested_locale,
         "defaultSourceLocale": config.default_source_locale,
     });
-    let mut registry = Vec::new();
-    files_below(&config.root, Path::new(STATE_DIR), &mut registry)?;
-    registry.sort_by(|left, right| left.0.cmp(&right.0));
-    let registry: Vec<Value> = registry
-        .into_iter()
-        .map(|(path, digest)| json!({ "path": path, "digest": digest }))
-        .collect();
-    let store = config
-        .requested_locales
+    let store: Vec<Value> = store
         .iter()
-        .map(|locale| {
-            let path = format!("{STORE_DIR}/{locale}.json");
-            let digest = match fs::read(config.root.join(&path)) {
-                Ok(bytes) => Value::String(digest(&bytes)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Value::Null,
-                Err(error) => {
-                    return Err(Unreadable {
-                        path,
-                        kind: error.kind(),
-                    });
-                }
-            };
-            Ok(json!({ "locale": locale, "digest": digest }))
+        .map(|file| {
+            let digest = file.bytes.as_deref().map(digest);
+            json!({ "locale": file.locale, "digest": digest })
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect();
     let mut sources: Vec<(&str, String)> = units
         .iter()
         .map(|unit| (unit.path.as_str(), digest(&unit.bytes)))
@@ -245,41 +344,55 @@ pub fn basis_of(config: &ProjectConfig, units: &[CapturedUnit]) -> Result<Basis,
         .map(|(path, digest)| json!({ "path": path, "digest": digest }))
         .collect();
     Ok(Basis {
-        configuration: hashed("web-release-configuration", &configuration),
-        registry: hashed("web-release-registry", &Value::Array(registry)),
-        store: hashed("web-release-store", &Value::Array(store)),
-        sources: hashed("web-release-sources", &Value::Array(sources)),
+        configuration: hashed("web-release-configuration", &configuration)?,
+        registry: registry_digest(config)?,
+        store: hashed_list("web-release-store", &store)?,
+        sources: hashed_list("web-release-sources", &sources)?,
     })
 }
 
 /// Each file below `dir`, a path below `root`, with its path below `root`
-/// and its digest. A missing directory has none.
+/// and its digest, read as the registry's reader reads a file: a regular
+/// file, never through a link, of at most the bytes it reads. A missing
+/// directory has none.
 fn files_below(
     root: &Path,
     dir: &Path,
     found: &mut Vec<(String, String)>,
 ) -> Result<(), Unreadable> {
-    let unreadable = |path: &Path, error: &io::Error| Unreadable {
+    let unreadable = |path: &Path, refusal: Refusal| Unreadable {
         path: slashed(path),
-        kind: error.kind(),
+        refusal,
     };
+    let io = |path: &Path, error: &io::Error| unreadable(path, Refusal::Io(error.kind()));
     let entries = match fs::read_dir(root.join(dir)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(unreadable(dir, &error)),
+        Err(error) => return Err(io(dir, &error)),
     };
     for entry in entries {
-        let entry = entry.map_err(|error| unreadable(dir, &error))?;
+        let entry = entry.map_err(|error| io(dir, &error))?;
         let path = dir.join(entry.file_name());
-        let kind = entry
-            .file_type()
-            .map_err(|error| unreadable(&path, &error))?;
-        if kind.is_dir() {
+        let metadata = fs::symlink_metadata(root.join(&path)).map_err(|error| io(&path, &error))?;
+        if metadata.is_dir() {
             files_below(root, &path, found)?;
-        } else {
-            let bytes = fs::read(root.join(&path)).map_err(|error| unreadable(&path, &error))?;
-            found.push((slashed(&path), digest(&bytes)));
+            continue;
         }
+        if !metadata.is_file() {
+            return Err(unreadable(&path, Refusal::NotAFile));
+        }
+        let limit = STATE_LIMITS.file_bytes;
+        if metadata.len() > limit {
+            return Err(unreadable(&path, Refusal::TooLarge));
+        }
+        let mut bytes = Vec::new();
+        fs::File::open(root.join(&path))
+            .and_then(|file| file.take(limit + 1).read_to_end(&mut bytes))
+            .map_err(|error| io(&path, &error))?;
+        if bytes.len() as u64 > limit {
+            return Err(unreadable(&path, Refusal::TooLarge));
+        }
+        found.push((slashed(&path), digest(&bytes)));
     }
     Ok(())
 }
@@ -294,16 +407,26 @@ fn slashed(path: &Path) -> String {
 /// The digest of `definition`, a selected definition as the build parsed
 /// it, so that a definition written differently with the same meaning has
 /// the same digest.
-#[must_use]
-pub fn definition_digest(definition: &MessageProjection) -> String {
-    let value = serde_json::to_value(definition).expect("a projection serializes");
+///
+/// # Errors
+///
+/// Returns [`ReleaseFailure`] when the definition cannot be digested.
+pub fn definition_digest(definition: &MessageProjection) -> Result<String, ReleaseFailure> {
+    let value =
+        serde_json::to_value(definition).map_err(|_| encoding(EncodingFailure::Serialization))?;
     hashed("web-release-definition", &value)
 }
 
 /// The link identity of a build that selected `selections` and generated
 /// `modules`, each locale's module by locale, before they carry it.
-#[must_use]
-pub fn link_identity(selections: &[Selection], modules: &BTreeMap<String, String>) -> String {
+///
+/// # Errors
+///
+/// Returns [`ReleaseFailure`] when a record cannot be digested.
+pub fn link_identity(
+    selections: &[Selection],
+    modules: &BTreeMap<String, String>,
+) -> Result<String, ReleaseFailure> {
     let modules: Vec<Value> = modules
         .iter()
         .map(|(locale, module)| json!({ "locale": locale, "digest": digest(module.as_bytes()) }))
@@ -311,7 +434,7 @@ pub fn link_identity(selections: &[Selection], modules: &BTreeMap<String, String
     hashed(
         "web-release-link",
         &json!({
-            "selections": selections,
+            "selections": hashed_list("web-release-selections", &values(selections)?)?,
             "modules": modules,
             "specification": Specification::current(),
         }),
@@ -320,8 +443,15 @@ pub fn link_identity(selections: &[Selection], modules: &BTreeMap<String, String
 
 /// The manifest of `release`, the Release of a build of `config`, whose
 /// outputs are `outputs`, ordered by file, with its identity.
-#[must_use]
-pub fn manifest(config: &ProjectConfig, release: &Release, mut outputs: Vec<Output>) -> Manifest {
+///
+/// # Errors
+///
+/// Returns [`ReleaseFailure`] when a record cannot be digested.
+pub fn manifest(
+    config: &ProjectConfig,
+    release: &Release,
+    mut outputs: Vec<Output>,
+) -> Result<Manifest, ReleaseFailure> {
     for output in &mut outputs {
         output.roles.sort();
         output.roles.dedup();
@@ -341,8 +471,8 @@ pub fn manifest(config: &ProjectConfig, release: &Release, mut outputs: Vec<Outp
         selections: release.selections.clone(),
         outputs,
     };
-    manifest.identity = identity_of(&manifest);
-    manifest
+    manifest.identity = identity_of(&manifest)?;
+    Ok(manifest)
 }
 
 /// The text of `manifest` as a build writes it: indented JSON, its members
@@ -354,25 +484,53 @@ pub fn manifest_text(manifest: &Manifest) -> String {
     text
 }
 
-/// The identity of `manifest`: the digest of the manifest without its
-/// `identity` member.
-#[must_use]
-pub fn identity_of(manifest: &Manifest) -> String {
-    presented(
-        hash_with_excluded_member(
-            Domain::literal("web-release-identity"),
-            manifest,
-            &["identity"],
-        )
-        .expect("a manifest holds no number and nests shallowly"),
-    )
+/// The identity of `manifest`: the digest of every member of the manifest
+/// but `identity`, with each of its two lists, the selections and the
+/// outputs, as the digest of the list.
+///
+/// # Errors
+///
+/// Returns [`ReleaseFailure`] when a record cannot be digested.
+pub fn identity_of(manifest: &Manifest) -> Result<String, ReleaseFailure> {
+    let mut value =
+        serde_json::to_value(manifest).map_err(|_| encoding(EncodingFailure::Serialization))?;
+    let members = value
+        .as_object_mut()
+        .ok_or_else(|| encoding(EncodingFailure::RecordShape))?;
+    members.remove("identity");
+    for (member, domain) in [
+        ("selections", "web-release-selections"),
+        ("outputs", "web-release-outputs"),
+    ] {
+        let Some(Value::Array(items)) = members.remove(member) else {
+            return Err(encoding(EncodingFailure::RecordShape));
+        };
+        members.insert(
+            member.to_owned(),
+            Value::String(hashed_list(domain, &items)?),
+        );
+    }
+    hashed("web-release-identity", &value)
 }
 
 #[cfg(test)]
 mod tests {
+    use intlify_store::Store;
+
     use super::*;
     use crate::config::read_config;
+    use crate::sync::{store_dir, STORE_DIR};
     use crate::test_support::CONFIG;
+
+    /// The Store files of `config` as a build reads them.
+    fn store_of(config: &ProjectConfig) -> Vec<StoreFile> {
+        Store::read_files(&store_dir(&config.root), &config.requested_locales).unwrap()
+    }
+
+    /// The basis of `config` with no sources.
+    fn basis(config: &ProjectConfig) -> Result<Basis, ReleaseFailure> {
+        basis_of(config, &[], &store_of(config))
+    }
 
     /// A project that also requests Japanese, with a registry of two files
     /// and no Store file yet.
@@ -402,7 +560,7 @@ mod tests {
     #[test]
     fn the_same_files_give_the_same_basis() {
         let (_root, config) = project();
-        assert_eq!(basis_of(&config, &[]), basis_of(&config, &[]));
+        assert_eq!(basis(&config), basis(&config));
     }
 
     #[test]
@@ -410,13 +568,13 @@ mod tests {
         let (_one, here) = project();
         let (_other, there) = project();
         assert_ne!(here.root, there.root);
-        assert_eq!(basis_of(&here, &[]), basis_of(&there, &[]));
+        assert_eq!(basis(&here), basis(&there));
     }
 
     #[test]
     fn each_member_the_build_reads_is_in_the_configuration_digest() {
         let (dir, config) = project();
-        let pinned = basis_of(&config, &[]).unwrap().configuration;
+        let pinned = basis(&config).unwrap().configuration;
         let base = CONFIG.replace(r#"["en"]"#, r#"["en", "ja"]"#);
         let edits = [
             (r#""web-app""#, r#""web""#),
@@ -437,30 +595,78 @@ mod tests {
             let path = dir.path().join("edited.config.json");
             fs::write(&path, base.replace(from, to)).unwrap();
             let edited = read_config(&path, None).unwrap();
-            let digest = basis_of(&edited, &[]).unwrap().configuration;
+            let digest = basis(&edited).unwrap().configuration;
             assert_ne!(digest, pinned, "{from} -> {to}");
         }
     }
 
     #[test]
-    fn a_store_file_that_cannot_be_read_is_named() {
+    #[cfg(unix)]
+    fn a_registry_file_read_through_a_link_is_named() {
         let (dir, config) = project();
-        fs::create_dir_all(dir.path().join(STORE_DIR).join("ja.json")).unwrap();
-        let unreadable = basis_of(&config, &[]).unwrap_err();
-        assert_eq!(unreadable.path, ".intlify/store/ja.json");
+        let target = dir.path().join("elsewhere.json");
+        fs::write(&target, "{}").unwrap();
+        std::os::unix::fs::symlink(&target, dir.path().join(STATE_DIR).join("linked.json"))
+            .unwrap();
+        assert_eq!(
+            basis(&config),
+            Err(ReleaseFailure::Unreadable(Unreadable {
+                path: ".intlify/registry/linked.json".to_owned(),
+                refusal: Refusal::NotAFile,
+            }))
+        );
+    }
+
+    #[test]
+    fn the_store_of_the_basis_is_the_bytes_the_build_read() {
+        let (dir, config) = project();
+        fs::create_dir_all(dir.path().join(STORE_DIR)).unwrap();
+        let path = dir.path().join(STORE_DIR).join("ja.json");
+        fs::write(&path, "A").unwrap();
+        let read = store_of(&config);
+        // The file changes after the build read it, and changes back.
+        fs::write(&path, "B").unwrap();
+        let changed = store_of(&config);
+        fs::write(&path, "A").unwrap();
+        let from_read = basis_of(&config, &[], &read).unwrap();
+        let from_changed = basis_of(&config, &[], &changed).unwrap();
+        assert_ne!(from_read.store, from_changed.store);
+        assert_eq!(from_read, basis(&config).unwrap());
+    }
+
+    #[test]
+    fn a_list_larger_than_one_record_takes_is_digested_in_groups() {
+        let item = |index: usize| json!(format!("{index}{}", "x".repeat(1024 * 1024)));
+        let items: Vec<Value> = (0..40).map(item).collect();
+        let digest = hashed_list("web-release-selections", &items).unwrap();
+        assert_eq!(
+            digest,
+            hashed_list("web-release-selections", &items).unwrap()
+        );
+        let mut changed = items.clone();
+        changed[39] = json!("changed");
+        assert_ne!(
+            digest,
+            hashed_list("web-release-selections", &changed).unwrap()
+        );
+        assert!(hash(
+            Domain::literal("web-release-selections"),
+            &Value::Array(items)
+        )
+        .is_err());
     }
 
     #[test]
     fn each_part_of_the_basis_names_what_changed() {
         let (dir, config) = project();
         let root = dir.path();
-        let pinned = basis_of(&config, &[]).unwrap();
+        let pinned = basis(&config).unwrap();
         fs::create_dir_all(root.join(STORE_DIR)).unwrap();
         fs::write(root.join(STORE_DIR).join("ja.json"), "{}").unwrap();
-        let after_store = basis_of(&config, &[]).unwrap();
+        let after_store = basis(&config).unwrap();
         assert_eq!(after_store.changed_from(&pinned), Some("Store"));
         fs::write(root.join(STATE_DIR).join("sources/src.app.ts"), "changed").unwrap();
-        let after_registry = basis_of(&config, &[]).unwrap();
+        let after_registry = basis(&config).unwrap();
         assert_eq!(
             after_registry.changed_from(&after_store),
             Some("identity registry")
@@ -474,18 +680,18 @@ mod tests {
 
     #[test]
     fn the_link_identity_follows_each_selected_definition_and_module() {
-        let one = link_identity(&[selection("ja", "こんにちは")], &modules("a"));
+        let one = link_identity(&[selection("ja", "こんにちは")], &modules("a")).unwrap();
         assert_eq!(
             one,
-            link_identity(&[selection("ja", "こんにちは")], &modules("a"))
+            link_identity(&[selection("ja", "こんにちは")], &modules("a")).unwrap()
         );
         assert_ne!(
             one,
-            link_identity(&[selection("ja", "やあ")], &modules("a"))
+            link_identity(&[selection("ja", "やあ")], &modules("a")).unwrap()
         );
         assert_ne!(
             one,
-            link_identity(&[selection("ja", "こんにちは")], &modules("b"))
+            link_identity(&[selection("ja", "こんにちは")], &modules("b")).unwrap()
         );
         assert!(one.starts_with("sha256:"), "{one}");
     }
@@ -493,10 +699,10 @@ mod tests {
     #[test]
     fn a_manifest_orders_its_outputs_and_its_identity_excludes_itself() {
         let (_root, config) = project();
-        let basis = basis_of(&config, &[]).unwrap();
+        let basis = basis(&config).unwrap();
         let selections = vec![selection("ja", "こんにちは")];
         let release = Release {
-            link: link_identity(&selections, &modules("a")),
+            link: link_identity(&selections, &modules("a")).unwrap(),
             basis,
             selections,
         };
@@ -506,23 +712,64 @@ mod tests {
             locales: vec!["ja".to_owned()],
             integrity: digest(file.as_bytes()),
         };
-        let made = manifest(&config, &release, vec![output("b.js"), output("a.js")]);
+        let made = manifest(&config, &release, vec![output("b.js"), output("a.js")]).unwrap();
         let files: Vec<&str> = made.outputs.iter().map(|o| o.file.as_str()).collect();
         assert_eq!(files, ["a.js", "b.js"]);
-        assert_eq!(made.identity, identity_of(&made));
+        assert_eq!(made.identity, identity_of(&made).unwrap());
         let mut tampered = made.clone();
         tampered.outputs[0].integrity = digest(b"other");
-        assert_ne!(identity_of(&tampered), made.identity);
+        assert_ne!(identity_of(&tampered).unwrap(), made.identity);
         let mut renamed = made.clone();
         renamed.identity = "sha256:00".to_owned();
-        assert_eq!(identity_of(&renamed), made.identity);
+        assert_eq!(identity_of(&renamed).unwrap(), made.identity);
+    }
+
+    /// A manifest of fixed members, with no identity yet.
+    fn fixed_manifest() -> Manifest {
+        let sha = |text: &str| digest(text.as_bytes());
+        Manifest {
+            format: FORMAT.to_owned(),
+            revision: REVISION.to_owned(),
+            identity: String::new(),
+            link: sha("link"),
+            basis: Basis {
+                configuration: sha("configuration"),
+                registry: sha("registry"),
+                store: sha("store"),
+                sources: sha("sources"),
+            },
+            specification: Specification {
+                release: "0".to_owned(),
+                target_web: "0".to_owned(),
+                intlify: "0.0.0".to_owned(),
+            },
+            source_locale: "en".to_owned(),
+            locales: vec!["en".to_owned(), "ja".to_owned()],
+            selections: vec![selection("ja", "こんにちは")],
+            outputs: vec![Output {
+                file: "assets/ja.js".to_owned(),
+                roles: vec!["locale".to_owned()],
+                locales: vec!["ja".to_owned()],
+                integrity: sha("ja"),
+            }],
+        }
+    }
+
+    #[test]
+    fn the_identity_of_a_manifest_is_fixed_by_its_content() {
+        // The identity is what `intlify release verify` recomputes, so the
+        // way it is digested only changes on purpose.
+        assert_eq!(
+            identity_of(&fixed_manifest()).unwrap(),
+            "sha256:2c5ed461a922ad62afd353ab51b877974ed322a17c5d4a4347eb3c2997537c3a"
+        );
     }
 
     fn release_of(config: &ProjectConfig) -> Release {
-        let basis = basis_of(config, &[]).unwrap();
+        let basis = basis(config).unwrap();
         let selections = vec![selection("ja", "こんにちは")];
         Release {
-            link: link_identity(&selections, &modules("a")),
+            link: link_identity(&selections, &modules("a")).unwrap(),
             basis,
             selections,
         }
@@ -537,7 +784,7 @@ mod tests {
             locales: vec!["ru".to_owned(), "en".to_owned(), "ru".to_owned()],
             integrity: digest(b"a"),
         };
-        let made = manifest(&config, &release_of(&config), vec![output]);
+        let made = manifest(&config, &release_of(&config), vec![output]).unwrap();
         assert_eq!(made.outputs[0].roles, ["catalog", "unit"]);
         assert_eq!(made.outputs[0].locales, ["en", "ru"]);
     }
@@ -551,13 +798,13 @@ mod tests {
             locales: Vec::new(),
             integrity: digest(b"a"),
         };
-        let made = manifest(&config, &release_of(&config), vec![output]);
+        let made = manifest(&config, &release_of(&config), vec![output]).unwrap();
         let text = manifest_text(&made);
         assert!(text.ends_with("}\n"), "{text}");
         // An output without locales leaves the member out.
         assert!(!text.contains("\"locales\": []"), "{text}");
         let read: Manifest = serde_json::from_str(&text).unwrap();
         assert_eq!(read, made);
-        assert_eq!(identity_of(&read), made.identity);
+        assert_eq!(identity_of(&read).unwrap(), made.identity);
     }
 }
