@@ -36,6 +36,9 @@ pub(crate) struct Given {
     /// Each option given and its value, in the order given: `true` or
     /// `false` for a switch, and one entry for each item of a list.
     pub(crate) options: Vec<(&'static Opt, String)>,
+    /// The word given after the command's own words, for a command that
+    /// takes one.
+    pub(crate) operand: Option<String>,
 }
 
 impl Given {
@@ -159,7 +162,8 @@ fn is_option(arg: &str) -> bool {
 }
 
 /// The options of `args` given to `command`, which its first `depth` words
-/// name; `after` is what follows `--`.
+/// name, and its operand; `after` is what follows `--`, where a word is
+/// never an option.
 fn given(
     command: &'static Command,
     depth: usize,
@@ -169,6 +173,7 @@ fn given(
     let mut given = Given {
         command,
         options: Vec::new(),
+        operand: None,
     };
     let mut words = 0;
     let mut iter = args.iter().peekable();
@@ -178,13 +183,31 @@ fn given(
         } else {
             words += 1;
             if words > depth {
-                return Err(unexpected(command, arg));
+                operand(&mut given, arg)?;
             }
         }
     }
-    match after.first() {
-        Some(arg) => Err(unexpected(command, arg)),
-        None => Ok(given),
+    for arg in after {
+        operand(&mut given, arg)?;
+    }
+    Ok(given)
+}
+
+/// Take `arg`, a word after the words of `given.command`, as its operand,
+/// when it takes one and has none yet.
+fn operand(given: &mut Given, arg: &str) -> Result<(), Misuse> {
+    match given.command.operand {
+        Some(operand) if given.operand.is_none() => {
+            if arg.is_empty() {
+                return Err(Misuse::new(
+                    given.command,
+                    format!("Can't use an empty {}.", operand.name),
+                ));
+            }
+            given.operand = Some(arg.to_owned());
+            Ok(())
+        }
+        _ => Err(unexpected(given.command, arg)),
     }
 }
 
@@ -460,6 +483,64 @@ mod tests {
             .iter()
             .map(|(opt, value)| (opt.name, value.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn a_command_that_takes_an_operand_takes_one_word_after_its_own() {
+        assert_eq!(run("release verify").operand, None);
+        assert_eq!(
+            run("release verify build").operand.as_deref(),
+            Some("build")
+        );
+        assert_eq!(
+            run("release verify --json build").operand.as_deref(),
+            Some("build")
+        );
+        assert_eq!(
+            run("--cwd app release verify build").operand.as_deref(),
+            Some("build")
+        );
+        // After `--`, a word that starts with `-` is the operand too.
+        assert_eq!(
+            run("release verify -- -out").operand.as_deref(),
+            Some("-out")
+        );
+        // An empty word, such as an unset variable gives, names nothing.
+        for words in [
+            &["release", "verify", ""][..],
+            &["release", "verify", "--", ""],
+        ] {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            match read(&words) {
+                Some(Err(misuse)) => assert_eq!(misuse.message, "Can't use an empty dir."),
+                other => panic!("{words:?}: {other:?}"),
+            }
+        }
+        for text in [
+            "release verify build other",
+            "release verify build -- other",
+        ] {
+            assert_eq!(
+                misuse(text),
+                "Unexpected argument other for intlify release verify.",
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_that_takes_no_operand_refuses_a_word_after_its_own() {
+        for text in ["sync dist", "sync -- dist"] {
+            assert_eq!(
+                misuse(text),
+                "Unexpected argument dist for intlify sync.",
+                "{text}"
+            );
+        }
+        assert_eq!(
+            misuse("release vreify"),
+            "Unknown command vreify for intlify release. Did you mean verify?"
+        );
     }
 
     #[test]
@@ -748,6 +829,14 @@ mod tests {
             (
                 "init --profile web",
                 "Unknown option --profile for intlify init.",
+            ),
+            (
+                "release verify --config intlify.config.json",
+                "Unknown option --config for intlify release verify.",
+            ),
+            (
+                "release verify --profile web",
+                "Unknown option --profile for intlify release verify.",
             ),
             (
                 "sync --project mail",

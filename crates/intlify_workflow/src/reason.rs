@@ -76,6 +76,7 @@ reasons! {
     IDENTITY_UPDATE_REQUIRED = "identity_update_required", MissingInput;
     IDENTITY_CHOICE_REQUIRED = "identity_choice_required", MissingInput;
     WORK_SET_MISSING = "work_set_missing", MissingInput;
+    RELEASE_MISSING = "release_missing", MissingInput;
     // What stops a command.
     INVALID_CONFIG = "invalid_config", Failed;
     CONFIG_EXISTS = "config_exists", Failed;
@@ -101,6 +102,8 @@ reasons! {
     WORK_SET_UNREADABLE = "work_set_unreadable", Failed;
     WORK_SET_TOO_LARGE = "work_set_too_large", Failed;
     CANDIDATES_REJECTED = "candidates_rejected", Failed;
+    RELEASE_INVALID = "release_invalid", Failed;
+    RELEASE_MISMATCH = "release_mismatch", Failed;
     IO_FAILED = "io_failed", Failed;
 }
 
@@ -120,6 +123,18 @@ pub(crate) const BUILD_WARNING: &str = "build_warning";
 /// diagnostic's code.
 pub(crate) const BUILD_ERROR: &str = "build_error";
 
+/// A Release manifest's identity is not the digest of its content.
+pub(crate) const IDENTITY_CHANGED: &str = "identity_changed";
+/// A Release manifest names a file outside the output.
+pub(crate) const FILE_OUTSIDE: &str = "file_outside";
+/// A file a Release manifest names is not there.
+pub(crate) const FILE_MISSING: &str = "file_missing";
+/// A file a Release manifest names cannot be read.
+pub(crate) const FILE_UNREADABLE: &str = "file_unreadable";
+/// A file's bytes are not the bytes of the digest its Release manifest
+/// names.
+pub(crate) const FILE_CHANGED: &str = "file_changed";
+
 /// The reasons of one problem an issue or a warning names.
 #[cfg(test)]
 pub(crate) const DETAILS: &[&str] = &[
@@ -130,6 +145,11 @@ pub(crate) const DETAILS: &[&str] = &[
     NUMBER_FUNCTION_ON_TEXT,
     BUILD_WARNING,
     BUILD_ERROR,
+    IDENTITY_CHANGED,
+    FILE_OUTSIDE,
+    FILE_MISSING,
+    FILE_UNREADABLE,
+    FILE_CHANGED,
 ];
 
 #[cfg(test)]

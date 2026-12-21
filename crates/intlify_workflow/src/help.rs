@@ -51,6 +51,17 @@ pub(crate) fn text(command: &Command) -> String {
         })
         .collect();
     section(&mut out, "Commands", &rows(&children));
+    let operands: Vec<(String, String)> = command
+        .operand
+        .iter()
+        .map(|operand| {
+            (
+                operand.name.to_owned(),
+                format!("{} (default: {})", operand.summary, operand.default),
+            )
+        })
+        .collect();
+    section(&mut out, "Arguments", &rows(&operands));
     let options: Vec<(String, String)> = sorted(command.options)
         .into_iter()
         .map(|opt| (shown(opt), described(opt)))
@@ -119,8 +130,8 @@ pub fn root(others: Others<'_>) -> String {
 }
 
 /// The help of `command` as one JSON document: its path, summary, label,
-/// usage, the commands below it, its options and the global ones, and its
-/// examples.
+/// usage, the commands below it, the word it takes after its own words, if
+/// any, its options and the global ones, and its examples.
 pub(crate) fn json(command: &Command) -> Value {
     json!({
         "path": command.name(),
@@ -130,6 +141,18 @@ pub(crate) fn json(command: &Command) -> Value {
         "commands": command
             .children()
             .map(|child| json!({ "path": child.name(), "summary": child.summary }))
+            .collect::<Vec<_>>(),
+        "arguments": command
+            .operand
+            .iter()
+            .map(|operand| {
+                json!({
+                    "name": operand.name,
+                    "required": false,
+                    "default": operand.default,
+                    "summary": operand.summary,
+                })
+            })
             .collect::<Vec<_>>(),
         "options": sorted(command.options).into_iter().map(option_json).collect::<Vec<_>>(),
         "globalOptions": sorted(&command.globals().collect::<Vec<_>>())
@@ -445,6 +468,7 @@ mod tests {
                 "  sync      Write the untranslated messages to a work set\n",
                 "  import    Import the filled work set into the Store\n",
                 "  status    Show each message and the state of its translations\n",
+                "  release   Check the Release a production build writes\n",
                 "\n",
                 "Global Options:\n",
                 "  --config <FILE>  The configuration file (default: intlify.config.json)\n",
@@ -461,6 +485,47 @@ mod tests {
                 "  --reporter <text|json>  Report as text, or as one JSON document\n",
             )
         );
+    }
+
+    #[test]
+    fn the_help_of_a_command_that_takes_an_operand_shows_it() {
+        assert_eq!(
+            text(find(&["release", "verify"]).unwrap()),
+            concat!(
+                "Usage: intlify release verify [dir] [options]\n",
+                "\n",
+                "Check a build's output against its Release manifest\n",
+                "\n",
+                "Arguments:\n",
+                "  dir  The directory the build wrote its output to (default: dist)\n",
+                "\n",
+                "Global Options:\n",
+                "  --cwd, --help, --json, --version (see intlify --help)\n",
+                "\n",
+                "Examples:\n",
+                "    intlify release verify\n",
+                "    intlify release verify build --json\n",
+                "\n",
+                "Notes:\n",
+                "  Reads intlify-release.json, which a production build writes at the top of its\n",
+                "  output, recomputes the manifest's identity, and compares each file it names\n",
+                "  with the digest of the file's bytes. It names each file that is missing or\n",
+                "  differs, and an identity that is not the digest of the manifest's content. It\n",
+                "  reads no configuration file, and writes nothing.\n",
+            )
+        );
+        let verify = json(find(&["release", "verify"]).unwrap());
+        assert_eq!(verify["usage"], "intlify release verify [dir] [options]");
+        assert_eq!(
+            verify["arguments"],
+            json!([{
+                "name": "dir",
+                "required": false,
+                "default": "dist",
+                "summary": "The directory the build wrote its output to",
+            }])
+        );
+        assert_eq!(json(find(&["init"]).unwrap())["arguments"], json!([]));
     }
 
     #[test]

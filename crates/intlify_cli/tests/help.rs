@@ -103,7 +103,8 @@ fn the_help_as_json_describes_the_command_and_its_options() {
             "intlify registry",
             "intlify sync",
             "intlify import",
-            "intlify status"
+            "intlify status",
+            "intlify release"
         ]
     );
     // Without --json, help is text.

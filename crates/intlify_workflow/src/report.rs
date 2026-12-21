@@ -30,6 +30,7 @@ use crate::limits::CONFIRMATIONS;
 use crate::place::Place;
 use crate::project::STATE_DIR;
 use crate::reason::{self, Reason};
+use crate::release::{Problem, Unverifiable, Verification, MANIFEST_FILE};
 use crate::scaffold::ScaffoldFailure;
 use crate::sync::SyncError;
 use crate::sync::STORE_DIR;
@@ -87,6 +88,8 @@ pub(crate) fn slashed(path: &Path) -> String {
 pub(crate) struct Next {
     /// The words, `intlify` first.
     pub(crate) argv: Vec<String>,
+    /// The index in `argv` of each word to be replaced, such as `<PLACE>`.
+    pub(crate) placeholders: Vec<usize>,
     /// When to run it, or what it does.
     pub(crate) when: String,
 }
@@ -104,36 +107,54 @@ impl Next {
     pub(crate) fn words(argv: Vec<String>, when: &str) -> Self {
         Self {
             argv,
+            placeholders: Vec::new(),
             when: when.to_owned(),
         }
+    }
+
+    /// The command with `word` after its words.
+    pub(crate) fn word(mut self, word: &str) -> Self {
+        self.argv.push(word.to_owned());
+        self
+    }
+
+    /// The command with `word`, a word to be replaced such as `<PLACE>`,
+    /// after its words.
+    pub(crate) fn placeholder(mut self, word: &str) -> Self {
+        self.placeholders.push(self.argv.len());
+        self.argv.push(word.to_owned());
+        self
+    }
+
+    /// The command with `options` after its words.
+    pub(crate) fn options(mut self, options: &[String]) -> Self {
+        self.argv.extend(options.iter().cloned());
+        self
+    }
+
+    /// The command as one line for a shell: each word quoted when the
+    /// shell would split it, and each placeholder as it is, to be replaced.
+    /// A word given as a value is quoted even when it reads as one.
+    pub(crate) fn line(&self) -> String {
+        self.argv
+            .iter()
+            .enumerate()
+            .map(|(index, word)| {
+                if self.placeholders.contains(&index) {
+                    word.clone()
+                } else {
+                    shell_line(std::slice::from_ref(word))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// The command as an entry of `next`: as one line for a shell, as its
     /// words, and when to run it.
     pub(crate) fn json(&self) -> Value {
-        json!({ "command": command_line(&self.argv), "argv": self.argv, "when": self.when })
+        json!({ "command": self.line(), "argv": self.argv, "when": self.when })
     }
-}
-
-/// `argv` as one line for a shell, each word quoted when the shell would
-/// split it, but a placeholder such as `<PLACE>`, which is to be replaced.
-pub(crate) fn command_line(argv: &[String]) -> String {
-    argv.iter()
-        .map(|word| {
-            let placeholder = word.len() > 2
-                && word.starts_with('<')
-                && word.ends_with('>')
-                && word[1..word.len() - 1]
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c == '_');
-            if placeholder {
-                word.clone()
-            } else {
-                shell_line(std::slice::from_ref(word))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// The entries of `next`.
@@ -298,6 +319,152 @@ fn blocking(item: &Blocking) -> Value {
         item.explained.as_ref(),
         reason::BUILD_ERROR,
     )
+}
+
+/// The manifest of the output in `directory`, as the command line named
+/// the directory.
+fn manifest_path(directory: &str) -> String {
+    format!("{}/{MANIFEST_FILE}", directory.trim_end_matches('/'))
+}
+
+/// Why `intlify release verify` cannot check the output in `directory`, as
+/// the command line named it. A command it suggests is given `options`.
+pub(crate) fn release_unverifiable(
+    directory: &str,
+    unverifiable: &Unverifiable,
+    options: &[String],
+) -> Failure {
+    let manifest = manifest_path(directory);
+    let unusable = |why: &str| {
+        Failure::new(
+            &reason::RELEASE_INVALID,
+            &format!("Can't use the Release manifest {manifest}. {why}"),
+        )
+    };
+    match unverifiable {
+        Unverifiable::Missing => Failure::new(
+            &reason::RELEASE_MISSING,
+            &format!("Couldn't find the Release manifest {manifest}."),
+        )
+        .then(
+            Next::of(
+                "release verify",
+                &[],
+                "To check the output in another directory",
+            )
+            .placeholder("<DIR>")
+            .options(options),
+        )
+        .noting(
+            "A production build writes intlify-release.json at the top of its output, \
+             so build first.",
+        ),
+        Unverifiable::Unreadable(kind) => Failure::new(
+            &reason::IO_FAILED,
+            &format!(
+                "Couldn't read the Release manifest {manifest}: {}.",
+                refusal(*kind)
+            ),
+        ),
+        Unverifiable::NotAFile => unusable("It is not a regular file."),
+        Unverifiable::Outside => unusable(&format!("It leads outside {directory} through a link.")),
+        Unverifiable::TooLarge => unusable("It is larger than 64 MiB."),
+        Unverifiable::Invalid(why) => unusable(&format!("{}.", sentence(why))),
+    }
+    .with("directory", directory)
+}
+
+/// What `intlify release verify` found wrong with the output in
+/// `directory`, as the command line named it: each problem as an issue,
+/// and as a line for a reader.
+pub(crate) fn release_mismatch(directory: &str, verification: &Verification) -> Failure {
+    let problems = &verification.problems;
+    let mut failure = Failure::new(
+        &reason::RELEASE_MISMATCH,
+        &format!(
+            "The output in {directory} doesn't match its Release manifest. It has {}.",
+            count(problems.len(), "problem", "problems")
+        ),
+    )
+    .with("directory", directory)
+    .with("identity", verification.manifest.identity.as_str())
+    .noting("Build again, and keep every file the build writes together.");
+    for problem in problems {
+        // A name the manifest gives is shown with its control characters
+        // escaped, so that it cannot change how the report looks.
+        let (field, code, message) = match problem {
+            Problem::Identity { .. } => (
+                "identity",
+                reason::IDENTITY_CHANGED,
+                format!(
+                    "{MANIFEST_FILE} was changed after the build: its identity is not the \
+                     digest of its content"
+                ),
+            ),
+            Problem::Outside(file) => (
+                file.as_str(),
+                reason::FILE_OUTSIDE,
+                format!("{} is outside {directory}", printable(file)),
+            ),
+            Problem::Missing(file) => (
+                file.as_str(),
+                reason::FILE_MISSING,
+                format!("{} is missing", printable(file)),
+            ),
+            Problem::NotAFile(file) => (
+                file.as_str(),
+                reason::FILE_UNREADABLE,
+                format!(
+                    "{} can't be read: it is not a regular file",
+                    printable(file)
+                ),
+            ),
+            Problem::Unreadable(file, kind) => (
+                file.as_str(),
+                reason::FILE_UNREADABLE,
+                format!("{} can't be read: {}", printable(file), refusal(*kind)),
+            ),
+            Problem::Changed(file) => (
+                file.as_str(),
+                reason::FILE_CHANGED,
+                format!("{} differs from its digest", printable(file)),
+            ),
+        };
+        let mut issue = json!({ "field": field, "reason": code, "message": message });
+        if let Problem::Identity { written, computed } = problem {
+            issue["written"] = json!(written);
+            issue["computed"] = json!(computed);
+        }
+        failure.issues.push(issue);
+        // Each starts with a file's name, which keeps its case.
+        failure.details.push(message);
+    }
+    failure
+}
+
+/// `text` with each character that changes how a terminal shows what
+/// follows it, a control character or a bidirectional format character,
+/// written as its escape, such as `\u{1b}`.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|ch| {
+            // The marks, embeddings, overrides, and isolates of bidirectional
+            // text.
+            let format = matches!(
+                ch,
+                '\u{61c}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+            );
+            if ch.is_control() || format {
+                ch.escape_unicode().to_string()
+            } else {
+                ch.to_string()
+            }
+        })
+        .collect()
 }
 
 /// What the file system refusing an operation means, in words.
@@ -678,13 +845,14 @@ fn unresolved(items: &[Unestablished], options: &[String], choices: &[Choice]) -
                     "To keep each candidate ID, which keeps its translations"
                 },
             ),
-            Settle::Choose(mut command) => {
-                command.extend(["--continue", "<PLACE>", "--from", "<ID>"].map(str::to_owned));
-                Next::words(
-                    command,
-                    "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
-                )
-            }
+            Settle::Choose(command) => Next::words(
+                command,
+                "To keep a candidate ID, which keeps its translations, give --continue <PLACE> --from <ID> for each declaration",
+            )
+            .word("--continue")
+            .placeholder("<PLACE>")
+            .word("--from")
+            .placeholder("<ID>"),
             Settle::Allocate { command, .. } => Next::words(
                 command,
                 "To give each declaration a new ID, which starts without translations",
@@ -708,9 +876,9 @@ pub(crate) fn scaffold_failure(
     retry: &[String],
 ) -> Failure {
     let with_project = || {
-        let mut argv = retry.to_vec();
-        argv.extend(["--project", "<PROJECT>"].map(str::to_owned));
-        Next::words(argv, "To name the project's ID")
+        Next::words(retry.to_vec(), "To name the project's ID")
+            .word("--project")
+            .placeholder("<PROJECT>")
     };
     match failure {
         ScaffoldFailure::Config(config) => config_failure(config, context),
@@ -1012,11 +1180,7 @@ mod tests {
     }
 
     fn commands(failure: &Failure) -> Vec<String> {
-        failure
-            .next
-            .iter()
-            .map(|next| command_line(&next.argv))
-            .collect()
+        failure.next.iter().map(Next::line).collect()
     }
 
     #[test]
@@ -1070,21 +1234,76 @@ mod tests {
             })
         );
         assert_eq!(next_json(&[next.clone(), next]).len(), 2);
-        // A placeholder stays as it is, to be replaced; other words in angle
-        // brackets are quoted.
+        // A placeholder stays as it is, to be replaced; any other word is
+        // quoted when the shell would split it, one that reads as a
+        // placeholder too.
+        let next = Next::of("init", &[], "Now")
+            .word("--target-locale")
+            .placeholder("<TARGET_LOCALE>")
+            .options(&["--cwd", "<APP>", "<a>", "<>"].map(str::to_owned));
         assert_eq!(
-            command_line(
-                &[
-                    "intlify",
-                    "init",
-                    "--target-locale",
-                    "<TARGET_LOCALE>",
-                    "<a>",
-                    "<>"
-                ]
-                .map(str::to_owned)
-            ),
-            "intlify init --target-locale <TARGET_LOCALE> '<a>' '<>'"
+            next.line(),
+            "intlify init --target-locale <TARGET_LOCALE> --cwd '<APP>' '<a>' '<>'"
+        );
+        assert_eq!(next.json()["command"], next.line());
+        assert_eq!(next.placeholders, [3]);
+    }
+
+    #[test]
+    fn each_problem_shows_a_name_from_a_manifest_escaped_and_keeps_it_as_its_field() {
+        use crate::release::{self, Basis, Manifest, Specification};
+        let digest = release::digest(b"");
+        let manifest = Manifest {
+            format: release::FORMAT.to_owned(),
+            revision: release::REVISION.to_owned(),
+            identity: digest.clone(),
+            link: digest.clone(),
+            basis: Basis {
+                configuration: digest.clone(),
+                registry: digest.clone(),
+                store: digest.clone(),
+                sources: digest,
+            },
+            specification: Specification::current(),
+            source_locale: "en".to_owned(),
+            locales: vec!["en".to_owned()],
+            selections: Vec::new(),
+            outputs: Vec::new(),
+        };
+        let name = "a\u{1b}[2J.js".to_owned();
+        let problems = vec![
+            release::Problem::Outside(name.clone()),
+            release::Problem::Missing(name.clone()),
+            release::Problem::NotAFile(name.clone()),
+            release::Problem::Unreadable(name.clone(), io::ErrorKind::PermissionDenied),
+            release::Problem::Changed(name.clone()),
+        ];
+        let failure = release_mismatch("dist", &Verification { manifest, problems });
+        assert_eq!(failure.details.len(), 5);
+        for (detail, issue) in failure.details.iter().zip(&failure.issues) {
+            assert!(detail.starts_with(r"a\u{1b}[2J.js "), "{detail}");
+            assert_eq!(issue["message"], detail.as_str());
+            assert_eq!(issue["field"], name.as_str());
+        }
+    }
+
+    #[test]
+    fn a_name_a_manifest_gives_is_shown_without_its_control_characters() {
+        assert_eq!(
+            printable("\u{7}a\u{1b}[2Jb\u{202e}c\nd e/日本.js"),
+            r"\u{7}a\u{1b}[2Jb\u{202e}c\u{a}d e/日本.js"
+        );
+        for format in [
+            '\u{61c}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{2066}', '\u{2069}',
+        ] {
+            assert!(
+                printable(&format.to_string()).starts_with(r"\u{"),
+                "{format:?}"
+            );
+        }
+        assert_eq!(
+            printable("\u{2070}\u{2065}\u{202f}"),
+            "\u{2070}\u{2065}\u{202f}"
         );
     }
 
@@ -1607,6 +1826,11 @@ mod tests {
                 "--from",
                 "<ID>"
             ]
+        );
+        // Each placeholder is written as it is, to be replaced.
+        assert_eq!(
+            commands(&chosen)[0],
+            "intlify registry confirm --profile web --continue <PLACE> --from <ID>"
         );
         assert!(chosen.next[0].when.ends_with("for each declaration"));
         // A refused choice is named, and the update runs without it.

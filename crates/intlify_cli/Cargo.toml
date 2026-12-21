@@ -9,9 +9,9 @@ publish = false
 
 [features]
 default = []
-# The experimental `registry`, `sync` and `import` commands. They run under explicitly test-owned
-# authority, so releases, which build the default features, never contain
-# them.
+# The experimental `init`, `registry`, `sync`, `import`, `status` and
+# `release` commands. They run under explicitly test-owned authority, so
+# releases, which build the default features, never contain them.
 experimental = ["dep:intlify_workflow"]
 
 [[bin]]
@@ -50,6 +50,10 @@ required-features = ["experimental"]
 
 [[test]]
 name = "init"
+required-features = ["experimental"]
+
+[[test]]
+name = "release"
 required-features = ["experimental"]
 
 [[test]]
