@@ -44,6 +44,7 @@ mod limits;
 pub mod place;
 mod project;
 mod reason;
+pub mod release;
 mod report;
 pub mod scaffold;
 pub mod sources;

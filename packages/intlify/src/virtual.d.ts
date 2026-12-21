@@ -45,6 +45,11 @@ declare module 'virtual:intlify/locales' {
   export interface LocaleModule {
     /** The locale it formats in. */
     readonly locale: string
+    /**
+     * The link identity of the production build that generated it; absent
+     * in a development build.
+     */
+    readonly release?: string
     /** Each message's canonical parameter names, in handle order. */
     readonly parameters: readonly (readonly string[])[]
     /** The kind of each of those parameters. */
@@ -94,6 +99,12 @@ declare module 'virtual:intlify/locales' {
    * `'throw'` in a development build, `'report'` in a production build.
    */
   export const errors: 'throw' | 'report'
+
+  /**
+   * The link identity every module of a production build carries, or
+   * `null` in a development build, whose modules carry none.
+   */
+  export const release: string | null
 
   /** Each requested locale's module, by locale. */
   export const locales: Readonly<Record<string, () => Promise<LocaleModule>>>

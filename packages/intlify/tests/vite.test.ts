@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -15,11 +15,18 @@ import {
   scheduleReload
 } from '../src/watch.ts'
 
-import type { FailurePlace, NativeBinding } from '../src/native.ts'
+import type { BuildBasis, FailurePlace, NativeBinding } from '../src/native.ts'
 import type { DevServer, PendingReload } from '../src/watch.ts'
 
 const root = resolve('/project')
 const config = resolve(root, 'intlify.config.json')
+/** What the binding says a production build read. */
+const basis: BuildBasis = {
+  configuration: 'sha256:c',
+  registry: 'sha256:r',
+  store: 'sha256:s',
+  sources: 'sha256:u'
+}
 
 function plugin(
   options: { devUpdates?: boolean } = {},
@@ -27,6 +34,8 @@ function plugin(
   at = root
 ) {
   const native = {
+    buildBasis: vi.fn<NativeBinding['buildBasis']>(() => basis),
+    releaseManifest: vi.fn<NativeBinding['releaseManifest']>(() => 'manifest'),
     transformUnit: vi.fn<NativeBinding['transformUnit']>((_config, _profile, path, code) =>
       path === 'src/app.ts' ? `lowered:${code}` : null
     ),
@@ -69,13 +78,15 @@ function plugin(
   }
   hook('configResolved')({ root: at, command })
   hook('configureServer')(server)
+  // Vite begins a build, and the dev server, with this hook.
+  hook('buildStart')()
   // The dev server tells each of its environments, the page's first.
   const update = (
     file: string,
     type: 'create' | 'update' | 'delete' = 'update',
     environment = 'client'
   ) => hook('hotUpdate').call({ environment: { name: environment } }, { type, file, server })
-  return { native, hook, update, server, invalidated, logged, sent }
+  return { instance, native, hook, update, server, invalidated, logged, sent }
 }
 
 /**
@@ -325,6 +336,174 @@ describe('resolveId', () => {
   })
 })
 
+describe('buildStart', () => {
+  test('a build begins from what the binding says it read', () => {
+    const { native } = plugin()
+    expect(native.buildBasis).toHaveBeenCalledOnce()
+    expect(native.buildBasis).toHaveBeenCalledWith(config, 'web-app')
+  })
+
+  test('the dev server begins from no basis', () => {
+    const { native } = plugin({}, 'serve')
+    expect(native.buildBasis).not.toHaveBeenCalled()
+  })
+
+  test('a build that cannot begin shows the failure by its message', () => {
+    const { native, hook } = plugin()
+    const thrownByBinding = failure(declared)
+    native.buildBasis.mockImplementation(() => {
+      throw thrownByBinding
+    })
+    const error = thrown(() => hook('buildStart')())
+    expect(error).toBe(thrownByBinding)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+  })
+})
+
+/**
+ * The chunks of a build: the entry holds the catalog and the lowered unit,
+ * and other chunks hold a unit the build left as it is, a locale module,
+ * the locale services, and a dependency, beside a stylesheet.
+ */
+const bundle = {
+  'assets/index.js': {
+    type: 'chunk',
+    fileName: 'assets/index.js',
+    moduleIds: ['\0virtual:intlify/locales', resolve(root, 'src/app.ts')],
+    code: 'index'
+  },
+  'assets/main.js': {
+    type: 'chunk',
+    fileName: 'assets/main.js',
+    moduleIds: [resolve(root, 'src/main.ts')],
+    code: 'main'
+  },
+  'assets/ja.js': {
+    type: 'chunk',
+    fileName: 'assets/ja.js',
+    moduleIds: ['\0virtual:intlify/locale/ja'],
+    code: 'ja'
+  },
+  'assets/services.js': {
+    type: 'chunk',
+    fileName: 'assets/services.js',
+    moduleIds: ['\0virtual:intlify/services'],
+    code: 'services'
+  },
+  'assets/vendor.js': {
+    type: 'chunk',
+    fileName: 'assets/vendor.js',
+    moduleIds: [resolve(root, 'node_modules/vendor/index.js')],
+    code: 'vendor'
+  },
+  'assets/style.css': { type: 'asset', fileName: 'assets/style.css', source: 'body {}' }
+}
+
+/**
+ * The chunks of `bundle` and its stylesheet, written into a new directory
+ * as a build writes them.
+ *
+ * @returns The directory.
+ */
+function writtenBundle(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'intlify-bundle-'))
+  written.push(dir)
+  mkdirSync(join(dir, 'assets'))
+  for (const output of Object.values(bundle)) {
+    writeFileSync(join(dir, output.fileName), 'code' in output ? output.code : output.source)
+  }
+  return dir
+}
+
+describe('writeBundle', () => {
+  test('a build writes the Release manifest of the written files that hold its modules and units', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    hook('transform')('code', resolve(root, 'src/main.ts'))
+    const dir = writtenBundle()
+    // What is on disk, not the chunk's code, is what the manifest names.
+    writeFileSync(join(dir, 'assets/ja.js'), 'ja, changed after it was made')
+    hook('writeBundle').call({}, { dir }, bundle)
+    expect(native.releaseManifest).toHaveBeenCalledWith(config, 'web-app', basis, [
+      {
+        file: 'assets/index.js',
+        roles: ['catalog', 'unit'],
+        locales: [],
+        code: Buffer.from('index')
+      },
+      {
+        file: 'assets/ja.js',
+        roles: ['locale'],
+        locales: ['ja'],
+        code: Buffer.from('ja, changed after it was made')
+      },
+      {
+        file: 'assets/services.js',
+        roles: ['services'],
+        locales: [],
+        code: Buffer.from('services')
+      }
+    ])
+    expect(readFileSync(join(dir, 'intlify-release.json'), 'utf8')).toBe('manifest')
+  })
+
+  test('the manifest is made once the other plugins wrote, one hook at a time', () => {
+    const { instance } = plugin()
+    expect(instance.writeBundle).toMatchObject({ order: 'post', sequential: true })
+  })
+
+  test('a unit lowered in an earlier build of a watch is still named', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    // The next build reuses the lowered unit without lowering it again.
+    hook('buildStart')()
+    hook('writeBundle').call({}, { dir: writtenBundle() }, bundle)
+    expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({
+      file: 'assets/index.js',
+      roles: ['catalog', 'unit']
+    })
+  })
+
+  test('a unit lowered again to nothing is no longer named', () => {
+    const { native, hook } = plugin()
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    native.transformUnit.mockImplementation(() => null)
+    hook('transform')('code', resolve(root, 'src/app.ts'))
+    hook('writeBundle').call({}, { dir: writtenBundle() }, bundle)
+    expect(native.releaseManifest.mock.calls[0]?.[3][0]).toMatchObject({
+      file: 'assets/index.js',
+      roles: ['catalog']
+    })
+  })
+
+  test('the dev server writes no manifest', () => {
+    const { native, hook } = plugin({}, 'serve')
+    const dir = writtenBundle()
+    hook('writeBundle').call({}, { dir }, bundle)
+    expect(native.releaseManifest).not.toHaveBeenCalled()
+    expect(readdirSync(dir)).not.toContain('intlify-release.json')
+  })
+
+  test('a build that writes to no directory writes no manifest', () => {
+    const { native, hook } = plugin()
+    hook('writeBundle').call({}, {}, bundle)
+    expect(native.releaseManifest).not.toHaveBeenCalled()
+  })
+
+  test('a build whose manifest cannot be made shows the failure by its message', () => {
+    const { native, hook } = plugin()
+    const thrownByBinding = new Error('the Store changed during the build')
+    native.releaseManifest.mockImplementation(() => {
+      throw thrownByBinding
+    })
+    const dir = writtenBundle()
+    const error = thrown(() => hook('writeBundle').call({}, { dir }, bundle))
+    expect(error).toBe(thrownByBinding)
+    expect(error.stack).toBe(`Error: ${thrownByBinding.message}`)
+    expect(readdirSync(dir)).not.toContain('intlify-release.json')
+  })
+})
+
 describe('load', () => {
   test('the catalog is the binding’s catalog module', () => {
     const { hook } = plugin()
@@ -340,13 +519,13 @@ describe('load', () => {
   test("a build loads a locale's module built for production", () => {
     const { native, hook } = plugin()
     expect(hook('load')('\0virtual:intlify/locale/ja')).toBe('module:ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false)
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', false, basis)
   })
 
   test("the dev server loads a locale's module built for development", () => {
     const { native, hook } = plugin({}, 'serve')
     hook('load')('\0virtual:intlify/locale/ja')
-    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true)
+    expect(native.localeModule).toHaveBeenCalledWith(config, 'web-app', 'ja', true, undefined)
   })
 
   test('another module is left to Vite', () => {
@@ -388,7 +567,7 @@ describe('load', () => {
     expect(code).toBe('catalog')
     // One preparation gives the catalog and its warnings.
     expect(native.catalogModule).toHaveBeenCalledOnce()
-    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false)
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', false, basis)
     expect(warned).toEqual([
       "1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
@@ -412,7 +591,7 @@ describe('load', () => {
     }))
     hook('load')('\0virtual:intlify/locales')
     hook('load')('\0virtual:intlify/locales')
-    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true)
+    expect(native.catalogModule).toHaveBeenCalledWith(config, 'web-app', true, undefined)
     expect(logged).toEqual([
       "warn [intlify] 1 diagnostic(s) stop nothing:\n  src/app.ts:3:15  'label'  attribute-value-dynamic"
     ])
@@ -451,7 +630,8 @@ describe('transform', () => {
       'web-app',
       'src/app.ts',
       'code',
-      false
+      false,
+      basis
     )
   })
 

@@ -20,6 +20,15 @@
  * module reads a name it imports from another unit from that unit's
  * instance for the same Localizer, through the binding.
  *
+ * The modules of a production build carry the build's link identity: the
+ * catalog, each locale module, and each lowered unit, whose factory asks the
+ * binding to admit it before it reads a handle. A Localizer refuses a
+ * locale module or a unit of another build, whose handles may number other
+ * messages, rather than format with it, and a unit whose factory asks
+ * nothing, as one lowered before units said their build. A refused locale
+ * module is a load that failed. The dev server's modules carry no identity,
+ * and nothing is checked.
+ *
  * A value a message cannot take, such as `undefined` for a name the call
  * gives, fails the expressions that read it. A Localizer either throws the
  * first such failure, or returns the text with the fallback value of each
@@ -28,7 +37,7 @@
  * @module
  */
 
-import { errors as built, locales as catalog } from 'virtual:intlify/locales'
+import { errors as built, locales as catalog, release } from 'virtual:intlify/locales'
 
 import { bindingFor, IntlifyError } from './binding.ts'
 
@@ -98,11 +107,13 @@ export interface Localizer {
 const FACTORY = 'createApplication'
 
 /**
- * What a lowered module's factory receives: the formatting binding, and the
- * instance of another unit's module for the same Localizer.
+ * What a lowered module's factory receives: the formatting binding, the
+ * instance of another unit's module for the same Localizer, and, for a
+ * unit of a production build, what admits the unit.
  */
 type ApplicationBinding = Binding & {
   readonly instanceOf: (namespace: object) => object
+  readonly admit: (identity: unknown, unit: unknown) => void
 }
 
 // The load of each locale's module, once a Localizer asked for it. A load
@@ -133,15 +144,23 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
     if (instance === undefined) {
       instance = {}
       // Kept before the factory runs, so that a module whose imports lead
-      // back here finds this instance rather than making another.
+      // back here finds this instance rather than making another, and
+      // dropped when the factory fails, so that the module is never taken
+      // as made.
       instances.set(namespace, instance)
-      fill(instance, namespace, binding)
+      try {
+        fill(instance, namespace, binding)
+      } catch (error) {
+        instances.delete(namespace)
+        throw error
+      }
     }
     return instance
   }
   const binding: ApplicationBinding = freeze({
     ...bindingFor(module, { errors, onError }, timeZone),
-    instanceOf
+    instanceOf,
+    admit
   })
   return freeze({
     locale: module.locale,
@@ -155,6 +174,37 @@ export async function createLocalizer(options: LocalizerOptions): Promise<Locali
       return instanceOf(application) as T
     }
   })
+}
+
+/**
+ * Admit a lowered unit of a production build, which says the link identity
+ * of the build that lowered it before it reads a handle.
+ *
+ * @param identity - The unit's link identity.
+ * @param unit - The unit's path below the project root.
+ * @throws {IntlifyError} When the unit is from another build than the
+ *   catalog.
+ */
+function admit(identity: unknown, unit: unknown): void {
+  if (identity !== release) {
+    throw anotherBuild(`the module ${String(unit)}`, identity)
+  }
+}
+
+/**
+ * The failure of a module from another build than the catalog's, which
+ * names the module and both identities, for a reader to find each build's
+ * Release manifest by them.
+ *
+ * @param module - What names the module.
+ * @param carried - The identity the module carries.
+ * @returns The failure.
+ */
+function anotherBuild(module: string, carried: unknown): IntlifyError {
+  const shown = (identity: unknown): string => (typeof identity === 'string' ? identity : 'none')
+  return new IntlifyError(
+    `${module} is from another build: it carries ${shown(carried)}, and this build ${shown(release)}; serve every file from one build`
+  )
 }
 
 /**
@@ -176,7 +226,21 @@ function fill(instance: object, namespace: object, binding: ApplicationBinding):
   }
   const factory = exports[FACTORY]
   if (typeof factory === 'function') {
-    defineProperties(instance, getOwnPropertyDescriptors(apply(factory, undefined, [binding])))
+    // A production build's factory admits its build before it reads a
+    // handle; one that asks nothing was lowered without saying its build.
+    let admitted = release === null
+    const asked: ApplicationBinding = freeze({
+      ...binding,
+      admit(identity: unknown, unit: unknown) {
+        binding.admit(identity, unit)
+        admitted = true
+      }
+    })
+    const made: object = apply(factory, undefined, [asked])
+    if (!admitted) {
+      throw anotherBuild('a module of the application', undefined)
+    }
+    defineProperties(instance, getOwnPropertyDescriptors(made))
   }
   freeze(instance)
 }
@@ -239,11 +303,27 @@ function load(locale: unknown): Promise<LocaleModule> {
   }
   let module = loads.get(locale)
   if (module === undefined) {
-    module = catalog[locale]().then(undefined, (error: unknown) => {
-      loads.delete(locale)
-      throw error
-    })
+    module = catalog[locale]()
+      .then(admitted)
+      .then(undefined, (error: unknown) => {
+        loads.delete(locale)
+        throw error
+      })
     loads.set(locale, module)
+  }
+  return module
+}
+
+/**
+ * `module`, when it is of the catalog's build.
+ *
+ * @param module - A loaded locale module.
+ * @returns The module.
+ * @throws {IntlifyError} When it is of another build.
+ */
+function admitted(module: LocaleModule): LocaleModule {
+  if (release !== null && module.release !== release) {
+    throw anotherBuild(`the module of the locale ${JSON.stringify(module.locale)}`, module.release)
   }
   return module
 }

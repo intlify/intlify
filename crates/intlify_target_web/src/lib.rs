@@ -28,4 +28,6 @@ pub use aot::{
     emit_locale_module, emit_services_module, refuses_locale, LocaleMessage, RefusedLocale,
 };
 pub use lower::map::{Export, Import, ImportBinding, Links, StatementKind, TopStatement, UnitMap};
-pub use lower::{imports_values_from, lower_module, LoweringFailure, Site};
+pub use lower::{
+    imports_values_from, lower_module, lower_module_for_release, Admission, LoweringFailure, Site,
+};
