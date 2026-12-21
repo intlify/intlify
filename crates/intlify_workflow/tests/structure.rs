@@ -71,7 +71,6 @@ const SHARED_STAGES: &[&str] = &[
 const HOST_AND_TARGET: &[&str] = &[
     "intlify_authoring_js",
     "intlify_napi",
-    "intlify_producer_js",
     "intlify_target_web",
     "intlify_workflow",
 ];

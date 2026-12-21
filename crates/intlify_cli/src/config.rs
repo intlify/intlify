@@ -14,15 +14,10 @@ use std::path::{Component, Path, PathBuf};
 
 use intlify_config::json::{decode_unique_json, JsonDecodeError, JsonDecodeErrorKind};
 use intlify_format::FormatMode;
-use intlify_resource::{ResolvedResources, ResourceConfigViolation, ResourcesConfig};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::messages::{
-    validate_messages_config, MessagesConfig, MessagesConfigError, MessagesConfigViolation,
-    ResolvedMessagesConfig,
-};
 use crate::paths::normalize_path;
 
 const CONFIG_JSON: &str = "intlify.config.json";
@@ -33,9 +28,6 @@ const SUPPORTED_EXTENSIONS: [&str; 2] = [".json", ".jsonc"];
 pub struct ProjectConfig {
     pub fmt: FormatterConfig,
     pub lint: EmptyConfig,
-    pub resources: ResourcesConfig,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub messages: Option<MessagesConfig>,
 }
 
 impl Default for ProjectConfig {
@@ -43,8 +35,6 @@ impl Default for ProjectConfig {
         Self {
             fmt: FormatterConfig::default(),
             lint: EmptyConfig {},
-            resources: ResourcesConfig::default(),
-            messages: None,
         }
     }
 }
@@ -107,36 +97,18 @@ pub(crate) struct ProjectConfigFile {
     pub(crate) fmt: Option<FormatterConfig>,
     #[schemars(description = "Linter configuration. Currently accepts only an empty object.")]
     pub(crate) lint: Option<EmptyConfig>,
-    #[schemars(
-        with = "Option<ResourcesConfig>",
-        description = "Resource catalog configuration."
-    )]
-    pub(crate) resources: Option<Value>,
-    #[schemars(
-        with = "Option<MessagesConfig>",
-        description = "Message-link policy and reference-producer configuration."
-    )]
-    pub(crate) messages: Option<Value>,
 }
 
 impl ProjectConfigFile {
-    fn into_project_config(
-        self,
-        resources: ResourcesConfig,
-        messages: Option<MessagesConfig>,
-    ) -> ProjectConfig {
+    fn into_project_config(self) -> ProjectConfig {
         let Self {
             schema: _,
             fmt,
             lint,
-            resources: _,
-            messages: _,
         } = self;
         ProjectConfig {
             fmt: fmt.unwrap_or_default(),
             lint: lint.unwrap_or_default(),
-            resources,
-            messages,
         }
     }
 }
@@ -147,14 +119,6 @@ pub struct LoadedProjectConfig {
     pub config_path: Option<PathBuf>,
     pub source: ConfigSource,
     pub config: ProjectConfig,
-    pub resolved_resources: ResolvedResources,
-    pub resolved_messages: Option<ResolvedMessagesConfig>,
-}
-
-struct LoadedConfigBody {
-    config: ProjectConfig,
-    resolved_resources: ResolvedResources,
-    resolved_messages: Option<ResolvedMessagesConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,46 +175,30 @@ pub fn load_project_config(
 
     if let Some(config_path) = explicit_config_path {
         let path = resolve_explicit_config_path(cwd, config_path);
-        let LoadedConfigBody {
-            config,
-            resolved_resources,
-            resolved_messages,
-        } = load_config_file(&project_root, &path)?;
+        let config = load_config_file(&project_root, &path)?;
         return Ok(LoadedProjectConfig {
             project_root,
             config_path: Some(path),
             source: ConfigSource::Explicit,
             config,
-            resolved_resources,
-            resolved_messages,
         });
     }
 
     if let Some(path) = discover_root_config(&project_root)? {
-        let LoadedConfigBody {
-            config,
-            resolved_resources,
-            resolved_messages,
-        } = load_config_file(&project_root, &path)?;
+        let config = load_config_file(&project_root, &path)?;
         return Ok(LoadedProjectConfig {
             project_root,
             config_path: Some(path),
             source: ConfigSource::Discovered,
             config,
-            resolved_resources,
-            resolved_messages,
         });
     }
 
-    let config = ProjectConfig::default();
-    let resolved_resources = config.resources.clone().resolve();
     Ok(LoadedProjectConfig {
         project_root,
         config_path: None,
         source: ConfigSource::Default,
-        config,
-        resolved_resources,
-        resolved_messages: None,
+        config: ProjectConfig::default(),
     })
 }
 
@@ -320,7 +268,7 @@ pub fn resolve_explicit_config_path(cwd: &Path, config_path: &str) -> PathBuf {
     }
 }
 
-fn load_config_file(project_root: &Path, path: &Path) -> Result<LoadedConfigBody, ConfigError> {
+fn load_config_file(project_root: &Path, path: &Path) -> Result<ProjectConfig, ConfigError> {
     let path_label = config_error_path(project_root, path);
 
     if !path.exists() {
@@ -351,16 +299,11 @@ fn load_config_file(project_root: &Path, path: &Path) -> Result<LoadedConfigBody
     }
 }
 
-fn parse_json_config(source: &str, path_label: &str) -> Result<LoadedConfigBody, ConfigError> {
+fn parse_json_config(source: &str, path_label: &str) -> Result<ProjectConfig, ConfigError> {
     let value =
         decode_unique_json(source).map_err(|error| config_parse_error(path_label, &error))?;
 
-    let ValidatedConfigSections {
-        resources,
-        resolved_resources,
-        messages,
-        resolved_messages,
-    } = validate_config_value(&value, path_label)?;
+    validate_config_value(&value, path_label)?;
 
     let file = serde_json::from_value::<ProjectConfigFile>(value).map_err(|error| {
         ConfigError::new(
@@ -375,11 +318,7 @@ fn parse_json_config(source: &str, path_label: &str) -> Result<LoadedConfigBody,
         )
     })?;
 
-    Ok(LoadedConfigBody {
-        config: file.into_project_config(resources, messages),
-        resolved_resources,
-        resolved_messages,
-    })
+    Ok(file.into_project_config())
 }
 
 fn config_parse_error(path_label: &str, error: &JsonDecodeError) -> ConfigError {
@@ -400,23 +339,12 @@ fn config_parse_error(path_label: &str, error: &JsonDecodeError) -> ConfigError 
     )
 }
 
-struct ValidatedConfigSections {
-    resources: ResourcesConfig,
-    resolved_resources: ResolvedResources,
-    messages: Option<MessagesConfig>,
-    resolved_messages: Option<ResolvedMessagesConfig>,
-}
-
-fn validate_config_value(
-    value: &Value,
-    path_label: &str,
-) -> Result<ValidatedConfigSections, ConfigError> {
+fn validate_config_value(value: &Value, path_label: &str) -> Result<(), ConfigError> {
     let Some(root) = value.as_object() else {
         return validation_error(path_label, "", "expected_object");
     };
 
-    if let Some(key) = first_unknown_key(root, &["$schema", "fmt", "lint", "resources", "messages"])
-    {
+    if let Some(key) = first_unknown_key(root, &["$schema", "fmt", "lint"]) {
         return validation_error(path_label, &json_pointer(&[key]), "unknown_field");
     }
     if let Some(schema) = root.get("$schema") {
@@ -431,19 +359,7 @@ fn validate_config_value(
         validate_empty_section(path_label, "lint", linter)?;
     }
 
-    let resources = ResourcesConfig::validate(root.get("resources"))
-        .map_err(|violation| resource_validation_error(path_label, &violation))?;
-    let resolved_resources = resources.clone().resolve();
-    let messages = validate_messages_config(root.get("messages"), &resolved_resources)
-        .map_err(|error| messages_validation_error(path_label, &error))?;
-    let (messages, resolved_messages) = messages.unzip();
-
-    Ok(ValidatedConfigSections {
-        resources,
-        resolved_resources,
-        messages,
-        resolved_messages,
-    })
+    Ok(())
 }
 
 fn validate_formatter_section(path_label: &str, value: &Value) -> Result<(), ConfigError> {
@@ -534,90 +450,6 @@ fn first_unknown_key<'a>(
         .filter(|field| !known.contains(&field.as_str()))
         .min_by(|left, right| left.as_bytes().cmp(right.as_bytes()))
         .map(String::as_str)
-}
-
-fn resource_validation_error(path_label: &str, violation: &ResourceConfigViolation) -> ConfigError {
-    let mut details = serde_json::Map::new();
-    details.insert("pointer".to_owned(), json!(violation.pointer()));
-    details.insert("reason".to_owned(), json!(violation.reason().as_str()));
-    if let Some(field) = violation.field() {
-        details.insert("field".to_owned(), json!(field));
-    }
-    if let Some(value) = violation.value() {
-        details.insert("value".to_owned(), value.clone());
-    }
-
-    ConfigError::new(
-        "config_validation_failed",
-        format!("Config file is not valid: {path_label}"),
-        Some(path_label.to_owned()),
-        Some(Value::Object(details)),
-    )
-}
-
-fn messages_validation_error(path_label: &str, error: &MessagesConfigError) -> ConfigError {
-    match error {
-        MessagesConfigError::Section(violation) => {
-            messages_section_validation_error(path_label, violation)
-        }
-        MessagesConfigError::CatalogLocaleNotProduction(violation) => ConfigError::new(
-            "config_validation_failed",
-            format!("Config file is not valid: {path_label}"),
-            Some(path_label.to_owned()),
-            Some(json!({
-                "pointer": format!(
-                    "/resources/catalogs/{}/locale/value",
-                    violation.definition_index()
-                ),
-                "reason": "catalog_locale_not_production",
-                "scope": violation.scope().as_str(),
-                "locale": violation.locale().as_str()
-            })),
-        ),
-    }
-}
-
-fn messages_section_validation_error(
-    path_label: &str,
-    violation: &MessagesConfigViolation,
-) -> ConfigError {
-    let mut details = serde_json::Map::new();
-    details.insert("pointer".to_owned(), json!(violation.pointer()));
-    details.insert("reason".to_owned(), json!(violation.reason().as_str()));
-    if let Some(field) = violation.field() {
-        details.insert("field".to_owned(), json!(field));
-    }
-    if let Some(value) = violation.value() {
-        details.insert("value".to_owned(), value.clone());
-    }
-    if let Some(first_pointer) = violation.first_pointer() {
-        details.insert("firstPointer".to_owned(), json!(first_pointer));
-    }
-    if let Some(limit) = violation.limit() {
-        details.insert("limit".to_owned(), json!(limit));
-    }
-    if let Some(observed) = violation.observed() {
-        details.insert("observed".to_owned(), json!(observed));
-    }
-    if let Some(first_target) = violation.first_target() {
-        details.insert("firstTarget".to_owned(), json!(first_target));
-    }
-    if let Some(second_target) = violation.second_target() {
-        details.insert("secondTarget".to_owned(), json!(second_target));
-    }
-    if let Some(first_out_pointer) = violation.first_out_pointer() {
-        details.insert("firstOutPointer".to_owned(), json!(first_out_pointer));
-    }
-    if let Some(second_out_pointer) = violation.second_out_pointer() {
-        details.insert("secondOutPointer".to_owned(), json!(second_out_pointer));
-    }
-
-    ConfigError::new(
-        "config_validation_failed",
-        format!("Config file is not valid: {path_label}"),
-        Some(path_label.to_owned()),
-        Some(Value::Object(details)),
-    )
 }
 
 fn validation_error<T>(

@@ -25,12 +25,7 @@ export default defineConfig({
     ignorePatterns: [
       'CHANGELOG.md',
       'refers/**',
-      'crates/intlify_contract/fixtures/reference/**/*.json',
-      'crates/intlify_contract/fixtures/definition/**/*.json',
-      // ESM exporter fixtures pin canonical source bytes independently of Oxfmt.
-      'crates/intlify_export/fixtures/esm/**',
-      // Producer fixtures are exact parser inputs rather than project source.
-      'crates/intlify_producer_js/fixtures/**',
+      // Authoring fixtures are exact parser inputs rather than project source.
       'crates/intlify_authoring_js/fixtures/**',
       // Locale canonicalization artifacts pin their payloads' exact bytes by digest.
       'crates/intlify_locale_icu4x/fixtures/artifact/**',
@@ -51,13 +46,7 @@ export default defineConfig({
     ]
   }),
   lint: defineLintConfig({
-    ignorePatterns: [
-      'refers/**',
-      '**/.intlify/**',
-      'crates/intlify_export/fixtures/esm/**',
-      'crates/intlify_producer_js/fixtures/**',
-      'crates/intlify_authoring_js/fixtures/**'
-    ],
+    ignorePatterns: ['refers/**', '**/.intlify/**', 'crates/intlify_authoring_js/fixtures/**'],
     jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
     rules: {
       'vite-plus/prefer-vite-plus-imports': 'error'

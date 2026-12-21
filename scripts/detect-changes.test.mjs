@@ -113,7 +113,7 @@ test('skips the configuration tests when none of their inputs change', () => {
     'packages/cli/package.json',
     'examples/web-vanilla-ts/src/app.ts',
     'pnpm-lock.yaml',
-    'tools/messages-bench/package.json',
+    'tools/mf-parser-bench/package.json',
     'scripts/release-npm.mjs',
     '.github/renovate.json'
   ]) {
@@ -163,7 +163,7 @@ test('counts a lock file change only when it reaches what the configuration test
   const committed = await readFile(join(rootDir, 'Cargo.lock'), 'utf8')
   expect(lockChangesConfigTests(committed, committed)).toBe(false)
   expect(lockChangesConfigTests(committed, withChecksumOf(committed, 'serde_json'))).toBe(true)
-  expect(lockChangesConfigTests(committed, withChecksumOf(committed, 'cap-std'))).toBe(false)
+  expect(lockChangesConfigTests(committed, withChecksumOf(committed, 'file-id'))).toBe(false)
 })
 
 test('counts a package.json change only when it changes a script that runs the configuration tests', () => {
