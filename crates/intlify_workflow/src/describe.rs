@@ -154,7 +154,7 @@ fn authorization(failure: &AuthorizationFailure) -> String {
         AuthorizationFailure::UnusedConfirmation => "a confirmation matches no choice of the plan",
         AuthorizationFailure::SessionInactive => "no development session is active",
         AuthorizationFailure::NotAutomatic => {
-            "the update needs an explicit choice, which only `intlify identity confirm` takes"
+            "the update needs an explicit choice, which only `intlify registry confirm` takes"
         }
         AuthorizationFailure::AlreadyInitialized => "the project already has a registry",
         AuthorizationFailure::NotGenesis => "the registry offered is not an empty one",
@@ -439,7 +439,7 @@ mod tests {
     fn a_refusal_says_what_was_not_permitted() {
         assert_eq!(
             host(&HostFailure::Denied(AuthorizationFailure::NotAutomatic)),
-            "not permitted: the update needs an explicit choice, which only `intlify identity confirm` takes"
+            "not permitted: the update needs an explicit choice, which only `intlify registry confirm` takes"
         );
     }
 

@@ -28,7 +28,7 @@ fn the_help_lists_the_experimental_commands() {
     let help = intlify(dir.path(), &["--help"]);
     assert_eq!(help.exit_code, 0);
     let commands = &help.stdout[help.stdout.find("Translate (experimental):").unwrap()..];
-    for name in ["identity", "sync", "import"] {
+    for name in ["registry", "sync", "import"] {
         assert!(
             commands.contains(&format!("\n  {name} ")),
             "{name} in {commands}"
@@ -76,7 +76,7 @@ fn a_new_string_is_listed_untranslated_and_links_once_imported() {
     // The build refuses the new string until the identity is updated.
     let config = read_config(&dir.path().join("intlify.config.json"), None).unwrap();
     assert!(prepare(&config, &BTreeMap::new()).is_err());
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let allocated = update
         .stderr
@@ -157,7 +157,7 @@ fn a_partly_filled_or_wrong_work_set_imports_nothing() {
         ),
     )
     .unwrap();
-    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
     assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
     let store = fs::read(dir.path().join(".intlify/store/ja.json")).unwrap();
 
@@ -228,7 +228,7 @@ fn sync_refuses_a_source_the_registry_does_not_cover() {
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 2);
     assert!(
-        sync.stderr.contains("\n    intlify identity update\n"),
+        sync.stderr.contains("\n    intlify registry update\n"),
         "{}",
         sync.stderr
     );
@@ -255,12 +255,12 @@ fn a_sync_with_nothing_to_translate_removes_the_work_set_that_was_there() {
         ),
     )
     .unwrap();
-    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
     assert_eq!(intlify(dir.path(), &["sync"]).exit_code, 0);
     assert!(dir.path().join(WORK_SET).exists());
     // The new string goes again, so nothing is left to translate.
     fs::write(&path, &text).unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let outcome = |dir: &Path| {
         let sync = intlify(dir, &["sync", "--json"]);
@@ -308,7 +308,7 @@ fn a_count_message_is_translated_with_the_forms_each_locale_needs() {
         ),
     )
     .unwrap();
-    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     let set = work_set(dir.path());
@@ -413,7 +413,7 @@ fn a_translation_declares_only_what_it_selects_by() {
         text.replacen("0 {{No messages}}", "0 {{No mail}}", 1),
     )
     .unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
@@ -467,7 +467,7 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
         with("  hint.textContent = pending ? 'Working' : detail ? 'Stalled' : ''\n"),
     )
     .unwrap();
-    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     let set = work_set(dir.path());
@@ -498,7 +498,7 @@ fn every_text_a_state_may_show_is_listed_and_an_empty_branch_is_not() {
         with("  hint.textContent = pending ? detail : 'Waiting'\n"),
     )
     .unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 1);
     assert!(
         update
@@ -522,7 +522,7 @@ fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
     let with = |line: &str| text.replacen(last, &format!("{last}{line}"), 1);
 
     fs::write(&path, with("  clear.title = 'Clear'\n")).unwrap();
-    assert_eq!(intlify(dir.path(), &["identity", "update"]).exit_code, 0);
+    assert_eq!(intlify(dir.path(), &["registry", "update"]).exit_code, 0);
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);
     let set = work_set(dir.path());
@@ -541,7 +541,7 @@ fn an_attribute_text_is_listed_with_the_attribute_as_its_usage() {
     assert_eq!(listed, [("Clear", "ja", "title"), ("Clear", "ru", "title")]);
 
     fs::write(&path, with("  clear.title = label()\n")).unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     assert!(
         update
@@ -572,7 +572,7 @@ fn a_translation_that_drops_or_unnests_a_link_is_refused() {
     );
     let assembled = format!("import {{ intentNodes }} from 'intlify/dom'\n{assembled}");
     fs::write(&path, assembled).unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     let sync = intlify(dir.path(), &["sync"]);
     assert_eq!(sync.exit_code, 0, "{}", sync.stderr);

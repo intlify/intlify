@@ -89,7 +89,7 @@ impl PartialEq for Command {
 impl Eq for Command {}
 
 impl Command {
-    /// The command as it is typed: `intlify identity update`.
+    /// The command as it is typed: `intlify registry update`.
     pub(crate) fn name(&self) -> String {
         format!("intlify {}", self.path.join(" "))
     }
@@ -343,52 +343,52 @@ pub(crate) const COMMANDS: [Command; 8] = [
              .intlify/registry, and a section for coding agents in AGENTS.md. Nothing is \
              written over an existing configuration file or registry. --config names the \
              file to create.",
-            "Then, after editing UI text, run intlify identity update. To translate, run \
+            "Then, after editing UI text, run intlify registry update. To translate, run \
              intlify sync, fill each candidate in .intlify/work-set.json, and run intlify \
              import; intlify status shows what is left to translate. Then build.",
         ],
     },
     Command {
-        path: &["identity"],
+        path: &["registry"],
         summary: "Keep the project's identity registry",
         usage: "<command> [options]",
         options: &[],
         without: &[],
-        examples: &["intlify identity update"],
+        examples: &["intlify registry update"],
         notes: &[],
     },
     Command {
-        path: &["identity", "init"],
+        path: &["registry", "init"],
         summary: "Create an empty identity registry",
         usage: "[options]",
         options: &[],
         without: &[],
-        examples: &["intlify identity init"],
+        examples: &["intlify registry init"],
         notes: &["intlify init does this too, after it writes the configuration file."],
     },
     Command {
-        path: &["identity", "update"],
+        path: &["registry", "update"],
         summary: "Update the identity registry from the sources",
         usage: "[options]",
         options: &[],
         without: &[],
-        examples: &["intlify identity update", "intlify identity update --json"],
+        examples: &["intlify registry update", "intlify registry update --json"],
         notes: &[
             "Reads the sources under src and gives each new message an ID. It stops on \
              blocking diagnostics, writing nothing, and where an edit may have moved a \
-             message, it prints the intlify identity confirm commands to choose with. \
+             message, it prints the intlify registry confirm commands to choose with. \
              Warnings go to standard error.",
         ],
     },
     Command {
-        path: &["identity", "confirm"],
+        path: &["registry", "confirm"],
         summary: "Choose IDs for the declarations an update stopped at, and update",
         usage: "<choice>... [options]",
         options: &[&ALLOCATE, &CONTINUE, &FROM, &REASON, &RESTORE],
         without: &[],
         examples: &[
-            "intlify identity confirm --continue <PLACE> --from <ID>",
-            "intlify identity confirm --allocate <PLACE> --reason <TEXT>",
+            "intlify registry confirm --continue <PLACE> --from <ID>",
+            "intlify registry confirm --allocate <PLACE> --reason <TEXT>",
         ],
         notes: &[
             "A choice is --continue <PLACE> --from <ID>, --allocate <PLACE>, or --restore \
@@ -536,17 +536,17 @@ mod tests {
         }
         assert_eq!(
             top().map(|command| command.path[0]).collect::<Vec<_>>(),
-            ["init", "identity", "sync", "import", "status"]
+            ["init", "registry", "sync", "import", "status"]
         );
         assert_eq!(
-            find(&["identity"])
+            find(&["registry"])
                 .unwrap()
                 .children()
                 .map(|child| child.path[1])
                 .collect::<Vec<_>>(),
             ["init", "update", "confirm"]
         );
-        assert!(find(&["identity", "init"])
+        assert!(find(&["registry", "init"])
             .unwrap()
             .children()
             .next()
@@ -563,7 +563,7 @@ mod tests {
         assert!(init.option("continue").is_none());
         assert_eq!(init.short('h').unwrap().name, "help");
         assert!(init.short('x').is_none());
-        let confirm = find(&["identity", "confirm"]).unwrap();
+        let confirm = find(&["registry", "confirm"]).unwrap();
         assert_eq!(confirm.option("profile").unwrap().name, "profile");
         assert!(confirm.option("target-locale").is_none());
     }
@@ -585,7 +585,7 @@ mod tests {
         }
         assert_eq!(
             owners("from").map(Command::name).collect::<Vec<_>>(),
-            ["intlify identity confirm"]
+            ["intlify registry confirm"]
         );
         assert_eq!(owners("config").count(), 0);
     }
@@ -606,11 +606,11 @@ mod tests {
 
     #[test]
     fn only_a_top_level_command_carries_the_label() {
-        assert!(find(&["identity"]).unwrap().labeled());
-        assert!(!find(&["identity", "update"]).unwrap().labeled());
+        assert!(find(&["registry"]).unwrap().labeled());
+        assert!(!find(&["registry", "update"]).unwrap().labeled());
         assert_eq!(
-            find(&["identity", "update"]).unwrap().name(),
-            "intlify identity update"
+            find(&["registry", "update"]).unwrap().name(),
+            "intlify registry update"
         );
     }
 }

@@ -226,7 +226,7 @@ impl fmt::Display for BuildFailure {
             Self::Unresolved(items) => {
                 write!(
                     f,
-                    "the identity registry does not cover {} declaration(s); run `intlify identity update`:",
+                    "the identity registry does not cover {} declaration(s); run `intlify registry update`:",
                     items.len()
                 )?;
                 for item in items {

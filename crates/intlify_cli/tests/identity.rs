@@ -1,7 +1,7 @@
 // @license MIT
 // @author kazuya kawaguchi (a.k.a. kazupon)
 
-//! The experimental `identity` commands, run on a copy of the example
+//! The experimental `registry` commands, run on a copy of the example
 //! project with the registry it keeps.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,7 +20,7 @@ use common::example_project;
 const REGISTRY: &str = ".intlify/registry";
 
 fn identity(dir: &Path, command: &str) -> intlify_cli::CliRunResult {
-    intlify_cli::run(["identity", command], dir)
+    intlify_cli::run(["registry", command], dir)
 }
 
 fn edit(dir: &Path, from: &str, to: &str) {
@@ -473,7 +473,7 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
     assert_eq!(
         suggested(&result.stderr),
         [
-            "identity".to_owned(),
+            "registry".to_owned(),
             "confirm".to_owned(),
             "--continue".to_owned(),
             format!("src/app.ts:{line}:{column}"),
@@ -487,11 +487,11 @@ fn a_stopped_update_names_the_id_its_edit_replaced_and_how_to_keep_it() {
 fn a_stopped_update_suggests_the_profile_it_was_given() {
     let dir = example_project();
     edit(dir.path(), "'Save'\n", "intent('Save')\n");
-    let result = intlify_cli::run(["identity", "update", "--profile", "web-app"], dir.path());
+    let result = intlify_cli::run(["registry", "update", "--profile", "web-app"], dir.path());
     assert_eq!(result.exit_code, 2);
     assert_eq!(
         suggested(&result.stderr)[..4],
-        ["identity", "confirm", "--profile", "web-app"]
+        ["registry", "confirm", "--profile", "web-app"]
     );
 }
 
@@ -600,7 +600,7 @@ fn the_suggested_allocation_gives_a_new_id_and_retires_the_replaced_one() {
     assert_eq!(
         command,
         [
-            "identity".to_owned(),
+            "registry".to_owned(),
             "confirm".to_owned(),
             "--allocate".to_owned(),
             format!("src/app.ts:{line}:{column}"),
@@ -633,7 +633,7 @@ fn a_restore_gives_a_retired_id_back() {
     let (at, column) = place(dir.path(), "'Save'");
     let place = format!("src/app.ts:{at}:{column}");
     let result = intlify_cli::run(
-        ["identity", "confirm", "--restore", &place, "--from", &id],
+        ["registry", "confirm", "--restore", &place, "--from", &id],
         dir.path(),
     );
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
@@ -678,7 +678,7 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
     let before = kept(dir.path());
     let result = intlify_cli::run(
         [
-            "identity",
+            "registry",
             "confirm",
             "--continue",
             &save_place,
@@ -694,7 +694,7 @@ fn a_partial_confirmation_suggests_its_choices_with_the_rest() {
     assert_eq!(
         suggested(&result.stderr),
         [
-            "identity",
+            "registry",
             "confirm",
             "--continue",
             &save_place,
@@ -717,7 +717,7 @@ fn the_command_a_partial_confirmation_suggests_keeps_every_id() {
     let [(save, save_place), (greeting, greeting_place)] = two_stopped_edits(dir.path());
     let stopped = intlify_cli::run(
         [
-            "identity",
+            "registry",
             "confirm",
             "--continue",
             &save_place,
@@ -756,7 +756,7 @@ fn a_confirmation_keeps_the_id_an_edit_would_replace() {
     let place = format!("src/app.ts:{line}:{column}");
     let result = intlify_cli::run(
         [
-            "identity",
+            "registry",
             "confirm",
             "--continue",
             &place,
@@ -788,7 +788,7 @@ fn initialization_happens_once_and_only_where_nothing_is_kept() {
     fs::remove_dir_all(dir.path().join(".intlify")).unwrap();
     let result = identity(dir.path(), "update");
     assert_eq!(result.exit_code, 2);
-    assert!(result.stderr.contains("\n    intlify identity init\n"));
+    assert!(result.stderr.contains("\n    intlify registry init\n"));
 
     let result = identity(dir.path(), "init");
     assert_eq!(result.exit_code, 0, "{}", result.stderr);
@@ -872,16 +872,16 @@ fn a_version_request_prints_the_version_unless_help_is_asked_for() {
     let version = intlify_cli::run(["--version"], dir.path());
     assert_eq!(version.exit_code, 0);
     for args in [
-        vec!["identity", "--version"],
-        vec!["identity", "update", "-V"],
+        vec!["registry", "--version"],
+        vec!["registry", "update", "-V"],
     ] {
         let result = intlify_cli::run(args.clone(), dir.path());
         assert_eq!(result.exit_code, 0, "{args:?}: {}", result.stderr);
         assert_eq!(result.stdout, version.stdout, "{args:?}");
     }
-    let result = intlify_cli::run(["identity", "update", "--version", "--help"], dir.path());
+    let result = intlify_cli::run(["registry", "update", "--version", "--help"], dir.path());
     assert_eq!(result.exit_code, 0);
-    assert!(result.stdout.starts_with("Usage: intlify identity"));
+    assert!(result.stdout.starts_with("Usage: intlify registry"));
 }
 
 #[test]
@@ -894,7 +894,7 @@ fn the_configuration_is_read_from_the_named_file_only() {
     assert_eq!(result.exit_code, 2);
     assert!(result.stderr.contains("intlify.config.json"));
     let result = intlify_cli::run(
-        ["identity", "update", "--config", "../intlify.config.json"],
+        ["registry", "update", "--config", "../intlify.config.json"],
         &nested,
     );
     assert_eq!(result.exit_code, 0, "{}", result.stderr);

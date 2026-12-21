@@ -305,7 +305,7 @@ describe('after an edit that needs an explicit decision', () => {
   test('the dev server names the ID the edit replaced and the command that keeps it', () => {
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        String.raw`the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src/app\.ts:${saved}:29 --from [0-9a-f]{32}\n`
+        String.raw`the edit replaced [0-9a-f]{32} here: 'Save now'\n[\s\S]*\n {2}intlify registry confirm .*--continue src/app\.ts:${saved}:29 --from [0-9a-f]{32}\n`
       )
     )
   })
@@ -313,7 +313,7 @@ describe('after an edit that needs an explicit decision', () => {
   test('the dev server also names the command that gives the declaration a new ID instead', () => {
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        String.raw`To give each declaration a new ID instead, run:\n {2}intlify identity confirm .*--allocate src/app\.ts:${saved}:29\n`
+        String.raw`To give each declaration a new ID instead, run:\n {2}intlify registry confirm .*--allocate src/app\.ts:${saved}:29\n`
       )
     )
   })
@@ -323,7 +323,7 @@ describe('after an edit that needs an explicit decision', () => {
     const config = join(root, 'intlify.config.json').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        `\\n {2}intlify identity confirm --config '?${config}'? --profile web-app --continue `
+        `\\n {2}intlify registry confirm --config '?${config}'? --profile web-app --continue `
       )
     )
   })
@@ -372,7 +372,7 @@ describe('after a message moves in one save', () => {
   test('the dev server names the ID the update removed, where it was, and the command that keeps it', () => {
     expect(warnings.join('\n')).toMatch(
       new RegExp(
-        String.raw`the update removed [0-9a-f]{32} from src/app\.ts:${saved}:22: 'Save now'\n[\s\S]*\n {2}intlify identity confirm .*--continue src/app\.ts:${moved}:22 --from [0-9a-f]{32}\n`
+        String.raw`the update removed [0-9a-f]{32} from src/app\.ts:${saved}:22: 'Save now'\n[\s\S]*\n {2}intlify registry confirm .*--continue src/app\.ts:${moved}:22 --from [0-9a-f]{32}\n`
       )
     )
   })

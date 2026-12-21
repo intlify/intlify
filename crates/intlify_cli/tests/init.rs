@@ -46,7 +46,7 @@ fn a_project_is_ready_for_its_first_update_after_init() {
         .unwrap()
         .contains("read `node_modules/intlify/AGENTS.md`"));
 
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 0, "{}", update.stderr);
     assert!(
         update.stderr.contains("allocated  1\n"),
@@ -91,7 +91,7 @@ fn every_configuration_problem_is_reported_in_one_run() {
         r#"{ "profiles": { "app": { "projectId": "mail", "locales": ["en"], "requestedLocales": ["en", "ja_JP"], "defaultRequestedLocale": "en", "defaultSourceLocale": "en" } } }"#,
     )
     .unwrap();
-    let update = intlify(dir.path(), &["identity", "update"]);
+    let update = intlify(dir.path(), &["registry", "update"]);
     assert_eq!(update.exit_code, 1);
     let lines: Vec<&str> = update.stderr.lines().collect();
     assert_eq!(
@@ -137,7 +137,7 @@ fn the_help_shows_init_and_the_order_of_the_commands() {
     assert!(init.stdout.starts_with("Usage: intlify init [options]"));
     // The order of the commands is in the notes of its help.
     assert!(
-        init.stdout.contains("\n  Then, after editing UI text, run intlify identity update. To translate, run\n  intlify sync, fill each candidate in .intlify/work-set.json, and run intlify\n  import;"),
+        init.stdout.contains("\n  Then, after editing UI text, run intlify registry update. To translate, run\n  intlify sync, fill each candidate in .intlify/work-set.json, and run intlify\n  import;"),
         "{}",
         init.stdout
     );
@@ -154,11 +154,11 @@ fn a_json_document_names_what_was_made_and_what_to_run_next() {
     assert_eq!(report["config"]["path"], "intlify.config.json");
     assert_eq!(
         report["next"][0]["argv"],
-        serde_json::json!(["intlify", "identity", "update"])
+        serde_json::json!(["intlify", "registry", "update"])
     );
     // The document names no version: the command line's own says it.
     assert!(report.get("version").is_none());
-    let update = intlify(dir.path(), &["identity", "update", "--json=true"]);
+    let update = intlify(dir.path(), &["registry", "update", "--json=true"]);
     let report: serde_json::Value = serde_json::from_str(&update.stdout).unwrap();
     assert_eq!(report["registry"]["counts"]["allocated"], 1);
     // A failure writes its document on standard error, on one line.

@@ -29,11 +29,11 @@ The commands below are experimental: they exist only in a build of the command l
    })
    ```
 
-   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify identity update` runs. A build never updates the registry.
+   A Vite+ project imports `defineConfig` from `vite-plus` instead. `config` names the configuration file, relative to the Vite root (`intlify.config.json` by default), and `profile` the profile when the file declares several. With `devUpdates`, the dev server updates the registry as source files change; without it, a new message makes its module fail on the dev server until `intlify registry update` runs. A build never updates the registry.
 
 3. Write UI text in the source, in the source locale. A string literal written to `textContent`, `innerText`, `ariaLabel`, `title`, `placeholder`, or `alt`, or set with `setAttribute()` as the `aria-label`, `title`, `placeholder`, or `alt` attribute, of an element from `document.querySelector()`, `document.getElementById()`, or `document.createElement()`, written to directly or through a `const` in the function that found or made it, is localized as it is; write anything else with `intent()`, and text that stays as written with `noIntent()`. Text shown in a way Intlify does not follow, such as through an element reached through an object, an array, or a parameter, is left as written; [What Intlify follows](#what-intlify-follows) lists which of those ways are warned of. Create a Localizer and instantiate the entry module, as [Files and Localizers](#files-and-localizers) shows.
 
-4. After editing UI text, run `intlify identity update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify identity confirm` commands to choose with.
+4. After editing UI text, run `intlify registry update`. It gives each new message an ID. Where the sources cannot be read, it stops and names each place; where an edit may have moved a message, it stops and prints the `intlify registry confirm` commands to choose with.
 
 5. To translate, run `intlify sync`. It writes `.intlify/work-set.json`, one item for each message and locale without a translation; run again, it keeps each candidate already filled for a message whose text has not changed, and says how many it kept and dropped. Fill each item's `candidate` with the translation in MF2, using the parameters of its `source`, and run `intlify import`. It checks every item and writes them all into `.intlify/store`, or writes nothing and names each problem. `intlify status` shows each message, its ID, and whether each requested locale has a current translation of it.
 
@@ -41,7 +41,7 @@ The commands below are experimental: they exist only in a build of the command l
 
 ### Options and help
 
-Every command above takes `--config <FILE>` (the configuration file, `intlify.config.json` by default), `--profile <PROFILE>` (the profile, when the file declares several), `--cwd <DIR>` (to run as if started in that directory), and `--json`, before or after the command; `intlify init` takes no `--profile`, since the file it writes has one profile. An option's value is written after it or after `=`, and after `=` when it starts with `-`. A list, such as `--target-locale`, takes its values separated by commas (`--target-locale ja,fr`) or given again; a switch, such as `--agents`, is turned off with `--no-agents` or `--agents=false`; and `--` ends the options. `intlify <command> --help` shows what a command takes, with examples, and with `--json` the same as one JSON document. A mistyped option, or a mistyped command below `intlify identity`, names the one it is close to, and the help to read.
+Every command above takes `--config <FILE>` (the configuration file, `intlify.config.json` by default), `--profile <PROFILE>` (the profile, when the file declares several), `--cwd <DIR>` (to run as if started in that directory), and `--json`, before or after the command; `intlify init` takes no `--profile`, since the file it writes has one profile. An option's value is written after it or after `=`, and after `=` when it starts with `-`. A list, such as `--target-locale`, takes its values separated by commas (`--target-locale ja,fr`) or given again; a switch, such as `--agents`, is turned off with `--no-agents` or `--agents=false`; and `--` ends the options. `intlify <command> --help` shows what a command takes, with examples, and with `--json` the same as one JSON document. A mistyped option, or a mistyped command below `intlify registry`, names the one it is close to, and the help to read.
 
 ### What a command writes
 
@@ -51,7 +51,7 @@ Without `--json`, a command writes what it did, its warnings and errors, and wha
 
 Every command above, `intlify status` among them, takes `--json`, before or after the command.
 
-When the command succeeds, it writes one JSON document on standard output, indented when standard output is a terminal and on one line otherwise, and nothing on standard error. The document is keyed by what the command is about: `config`, `registry`, and `agents` for `intlify init`; `registry` for `intlify identity init`, `update`, and `confirm`, with each change and how many of each; `workSet` for `intlify sync`; `store` for `intlify import`; and `messages` with a `summary` for `intlify status`. A command that changes something says how in `outcome` (`created`, `updated`, `written`, `imported`, `removed` when `intlify sync` finds nothing left to translate and removes the work set that was there, or `unchanged`). Every document has `warnings`, each with its `reason` (a diagnostic's code, or a reason below), `message`, `fix` (`null` when the build gives none), and `place`, and `next`, the commands to run next, each as a line for a shell (`command`), as its words (`argv`), and with `when` to run it. The help and the version, asked for with `--json`, are documents of their own, without `outcome`, `warnings`, or `next`.
+When the command succeeds, it writes one JSON document on standard output, indented when standard output is a terminal and on one line otherwise, and nothing on standard error. The document is keyed by what the command is about: `config`, `registry`, and `agents` for `intlify init`; `registry` for `intlify registry init`, `update`, and `confirm`, with each change and how many of each; `workSet` for `intlify sync`; `store` for `intlify import`; and `messages` with a `summary` for `intlify status`. A command that changes something says how in `outcome` (`created`, `updated`, `written`, `imported`, `removed` when `intlify sync` finds nothing left to translate and removes the work set that was there, or `unchanged`). Every document has `warnings`, each with its `reason` (a diagnostic's code, or a reason below), `message`, `fix` (`null` when the build gives none), and `place`, and `next`, the commands to run next, each as a line for a shell (`command`), as its words (`argv`), and with `when` to run it. The help and the version, asked for with `--json`, are documents of their own, without `outcome`, `warnings`, or `next`.
 
 When the command fails, it writes nothing on standard output and one JSON document, on one line, on standard error: `status` (`action_required` or `error`), `reason`, `message` (the headline the text starts its error with), `next` (the commands that recover), `data` (what the command found, such as the profiles to choose from, or the declarations and IDs of an update that stopped at a choice), `issues` (each problem that stopped it, with its `field`, `reason`, and `message`; a diagnostic also has its `fix` and `place`, and an item of the work set its `intentId`, `revision`, `locale`, and `place`), and `retryable`, which is `false`.
 
@@ -65,14 +65,14 @@ The exit code says the same as `status`, with `--json` and without it: `0` when 
 | `config_missing` | 2 | No configuration file is there; run `intlify init` |
 | `profile_required`, `unknown_profile` | 2 | The file declares several profiles, or not the one named; `next` reads each |
 | `missing_project`, `invalid_project`, `invalid_locale` | 2 | `intlify init` cannot name the project, or a value it was given is not one |
-| `registry_missing` | 2 | No identity registry is kept; run `intlify identity init` |
-| `identity_update_required` | 2 | A message has no ID yet; run `intlify identity update` |
+| `registry_missing` | 2 | No identity registry is kept; run `intlify registry init` |
+| `identity_update_required` | 2 | A message has no ID yet; run `intlify registry update` |
 | `identity_choice_required` | 2 | An edit may have moved a message; `next` holds each confirmation to choose from |
 | `work_set_missing` | 2 | `intlify import` finds no work set; run `intlify sync` |
 | `invalid_config` | 1 | The configuration file is not one; `issues` names each member that is not right, and is empty when the file is not JSON, is too large, or is not a file |
 | `blocking_diagnostics` | 1 | The sources cannot be read as they are; `issues` names each place |
 | `candidates_rejected` | 1 | A candidate of the work set is missing or not valid; `issues` names each item |
-| `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify identity init` finds what it would write |
+| `config_exists`, `registry_exists` | 1 | `intlify init` or `intlify registry init` finds what it would write |
 | Any other | 1 | The registry, the Store, the work set, or the file system refused the command |
 
 An issue or a warning not from the analysis names `invalid_value` (a member of the configuration), `candidate_missing`, `entry_unsolicited`, or `candidate_invalid` (an item of the work set), `number_function_on_text` (a translation formats as a number a parameter its source leaves as text), or `build_warning` or `build_error` (what the build says in a sentence).
@@ -121,7 +121,7 @@ A warning stops nothing. `noIntent(value, reason)` keeps text as written without
 
 A profile needs all five. It may also declare `policies`, `targetProfiles`, `deploymentGroups`, `coverage`, `delivery`, `localeNegotiation`, and `messageFallback`, which nothing reads yet; any other member is refused. Every problem of the file is reported at once. A locale is checked for its form only, so `jp` is taken as written.
 
-The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify identity update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify identity init` and then `intlify identity update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
+The registry keeps `projectId` and `selectionScope` from when it is made, and `defaultSourceLocale` from the first `intlify registry update`: changing one after that stops the commands until the old value is back. Otherwise remove `.intlify/registry` beside the configuration file and run `intlify registry init` and then `intlify registry update`, each with the `--config` and `--profile` you give the other commands; they give every message a new ID, so no translation in `.intlify/store` applies any more. A locale may be added to `requestedLocales` at any time: `intlify sync` then lists every message to translate into it.
 
 ### What a project keeps
 
@@ -454,11 +454,11 @@ A translation keeps the markup of its source, which it may move: `intlify import
 
 ## Warnings
 
-What stops nothing is reported as a warning, each at its place: by `intlify identity update` and `intlify identity confirm` on standard error, by the dev server in its log, and by a build through Vite's warnings.
+What stops nothing is reported as a warning, each at its place: by `intlify registry update` and `intlify registry confirm` on standard error, by the dev server in its log, and by a build through Vite's warnings.
 
 ## Diagnostics
 
-`intlify identity update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. Each names its place and the text there, then its code, what the code means, and how to fix it:
+`intlify registry update` and a build stop at a diagnostic that blocks the analysis, and report one that stops nothing as a warning. Each names its place and the text there, then its code, what the code means, and how to fix it:
 
 ```text
 src/page.ts:35:26  'Hello, ' + view.name + '!'
@@ -475,8 +475,8 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `ast-nodes` | A source file has more syntax than the analysis reads. | Split the code into smaller functions or files. |
 | `attribute-value-dynamic` | A value computed at run time is written to an attribute Intlify follows, and is left as written. | If it is UI text, write it as one message with `intent()`; otherwise keep it as written with `noIntent(value, reason)`. |
 | `authoring-form-unsupported` | Intlify's functions or a place Intlify follows are used in a form it does not read. | Write the text with `intent()`, `mf2`, `intentNodes()` or `noIntent()` in the forms the README shows. |
-| `authoring-identity-conflict` | Several IDs compete for one message, or the registry conflicts with the sources. | Undo the edit that caused it, or choose with the `intlify identity confirm` commands the update prints. |
-| `authoring-identity-update-required` | A new or moved message has no ID in the registry yet. | Run `intlify identity update`, or start the dev server with `devUpdates`. |
+| `authoring-identity-conflict` | Several IDs compete for one message, or the registry conflicts with the sources. | Undo the edit that caused it, or choose with the `intlify registry confirm` commands the update prints. |
+| `authoring-identity-update-required` | A new or moved message has no ID in the registry yet. | Run `intlify registry update`, or start the dev server with `devUpdates`. |
 | `authoring-input-invalid` | The source or what was read with it is malformed or does not fit together. | Fix the source at this place; if it looks right, report it to Intlify. |
 | `authoring-metadata-invalid` | An `@intlify` annotation is malformed, repeated, misplaced, or redefines a message. | Write one annotation as a block comment directly before the statement that declares the message. |
 | `authoring-parameter-mismatch` | The parameters a call passes do not match the parameters the message uses. | Pass exactly the parameters the message's placeholders name, each once. |

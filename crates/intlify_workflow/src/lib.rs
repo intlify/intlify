@@ -25,7 +25,7 @@
 //!   a filled one into the Store.
 //! - [`scaffold`] writes what a project needs before its first update: the
 //!   configuration file, an empty registry, and a section of `AGENTS.md`.
-//! - [`command`] runs the experimental `init`, `identity`, `sync`, `import`
+//! - [`command`] runs the experimental `init`, `registry`, `sync`, `import`
 //!   and `status` commands from command-line arguments, read from one table
 //!   of the commands and their options.
 //! - [`help`] makes the help of those commands, as text and as JSON, from

@@ -11,7 +11,7 @@
  * it serves the generated modules the runtime loads, with the module of the
  * locale services they share. Lowering never writes the identity registry: a
  * declaration the registry does not cover fails the build, and
- * `intlify identity update` settles it.
+ * `intlify registry update` settles it.
  *
  * Each unit and module is built from a build of the whole project, so one
  * fails for a declaration in another. The dev server shows such a failure on
@@ -32,7 +32,7 @@
  * changed or deleted, the registry is updated before the page reloads, as a
  * separate operation that publishes only what it can prove. A change that
  * needs an explicit decision is reported instead of published, with the IDs
- * its edit replaced and the `intlify identity confirm` command that keeps
+ * its edit replaced and the `intlify registry confirm` command that keeps
  * them; the session never takes such a decision itself.
  *
  * @module
@@ -207,7 +207,7 @@ export default function intlify(
           }
         } catch (error) {
           // The reason says what settles it: the IDs the edit replaced, and
-          // the `intlify identity confirm` that keeps them.
+          // the `intlify registry confirm` that keeps them.
           dev.config.logger.warn(
             `[intlify] the identity registry was not updated:\n${error instanceof Error ? error.message : String(error)}`
           )
