@@ -469,7 +469,7 @@ What stops nothing is reported as a warning, each at its place: by `intlify regi
 ```text
 src/page.ts:35:26  'Hello, ' + view.name + '!'
     sink-value-dynamic: A value computed at run time is written to `textContent`, so it cannot be translated as one message.
-    fix: Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it is not UI text, such as a name the user typed.
+    fix: Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed.
 ```
 
 A diagnostic about one parameter names it after the code, as in `parameter-missing ($name)`, and one about a bound of the analysis names the bound. A message that is not valid MF2 is reported by the parser's code, such as `unclosed-expression`, with the parser's description of what is wrong.
@@ -553,7 +553,7 @@ A diagnostic about one parameter names it after the code, as in `parameter-missi
 | `references` | A source file uses more messages than the analysis reads. | Split the code into smaller functions or files. |
 | `sink-compound-assignment` | `textContent` or `innerText` is updated with an operator such as `+=`, which builds text from pieces. | Assign the whole text as one message, such as `element.textContent = intent('{$count} new', { count })`. |
 | `sink-descriptor` | An `mf2` declaration is written to `textContent`, but a declaration is not text. | Write `intent(declaration)` instead. |
-| `sink-value-dynamic` | A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message. | Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it is not UI text, such as a name the user typed. |
+| `sink-value-dynamic` | A value computed at run time is written to `textContent` or `innerText`, so it cannot be translated as one message. | Write the whole text as one message with placeholders, such as `intent('Hello, {$name}!', { name })`, returned from the function that builds it and with `.match` for counts. Keep a value as written with `noIntent(value, reason)` only when it must not be translated, such as a brand name or a name the user typed. |
 | `source-locale-absent` | No source locale applies to this message. | Set `defaultSourceLocale` in the configuration file. |
 | `source-locale-rejected` | The source locale an annotation names for this message is not accepted. | Remove the `sourceLocale` annotation, so that the message is in the configuration's `defaultSourceLocale`. |
 | `surface-class-absent` | No surface class applies to this message. | Remove the `surfaceClass` annotation, so that the default applies. |
