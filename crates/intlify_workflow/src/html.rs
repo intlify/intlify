@@ -21,10 +21,13 @@ use std::io::{self, Read as _};
 use std::path::Path;
 
 use intlify_authoring::explanation::Explanation;
-use oxc_syntax::xml_entities::XML_ENTITIES;
 
 use crate::identity::{Explained, Warning};
 use crate::place::Place;
+
+mod references;
+
+use references::{LEGACY, NAMED};
 
 /// The page Vite serves, at the project root.
 pub const PAGE: &str = "index.html";
@@ -542,8 +545,8 @@ fn collect(source: &str, start: usize, end: usize, found: &mut Vec<(usize, Strin
 }
 
 /// `text` with each character reference, such as `&nbsp;`, `&#169;`, or
-/// `&#xA9;`, as the character it writes; a named one HTML 4 does not name
-/// writes nothing.
+/// `&#xA9;`, as the text it writes; one HTML does not name is shown as it
+/// is written.
 fn decoded(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -551,7 +554,7 @@ fn decoded(text: &str) -> String {
         out.push_str(&rest[..index]);
         let after = &rest[index + 1..];
         if let Some((written, length)) = reference(after) {
-            out.extend(written);
+            out.push_str(&written);
             rest = &after[length..];
         } else {
             out.push('&');
@@ -563,10 +566,11 @@ fn decoded(text: &str) -> String {
 }
 
 /// What the character reference `text` starts with, after its `&`, writes,
-/// and how long it is; `None` when `text` starts none. A number is read
-/// with or without its `;`, and so is a name HTML 4 names, as a page writes
-/// `&copy 2024`.
-fn reference(text: &str) -> Option<(Option<char>, usize)> {
+/// and how long it is; `None` when `text` starts none, as HTML reads text.
+/// A number is read with or without its `;`. A name is one HTML names with
+/// its `;`, or else the longest name a page may write without its `;` that
+/// starts it, as `&copy` in `&copy2024`.
+fn reference(text: &str) -> Option<(String, usize)> {
     if let Some(number) = text.strip_prefix('#') {
         let (digits, radix, mark) = match number.strip_prefix(['x', 'X']) {
             Some(hex) => (hex, 16, 2),
@@ -583,20 +587,33 @@ fn reference(text: &str) -> Option<(Option<char>, usize)> {
             .and_then(char::from_u32)
             .unwrap_or('\u{fffd}');
         let semicolon = usize::from(digits[length..].starts_with(';'));
-        return Some((Some(written), mark + length + semicolon));
+        return Some((written.to_string(), mark + length + semicolon));
     }
     let length = text
         .find(|ch: char| !ch.is_ascii_alphanumeric())
         .unwrap_or(text.len());
-    if length == 0 {
-        return None;
+    let name = &text[..length];
+    if text[length..].starts_with(';') {
+        if let Some(written) = named(name) {
+            return Some((written.to_owned(), length + 1));
+        }
     }
-    let semicolon = text[length..].starts_with(';');
-    match XML_ENTITIES.get(&text[..length]) {
-        Some(written) => Some((Some(*written), length + usize::from(semicolon))),
-        None if semicolon => Some((None, length + 1)),
-        None => None,
-    }
+    (1..=length).rev().find_map(|end| {
+        let prefix = &name[..end];
+        LEGACY
+            .binary_search(&prefix)
+            .ok()
+            .and_then(|_| named(prefix))
+            .map(|written| (written.to_owned(), end))
+    })
+}
+
+/// The text the reference named `name`, with its `;`, writes.
+fn named(name: &str) -> Option<&'static str> {
+    NAMED
+        .binary_search_by(|(entry, _)| (*entry).cmp(name))
+        .ok()
+        .map(|index| NAMED[index].1)
 }
 
 fn shortened(text: &str) -> String {
@@ -780,7 +797,7 @@ mod tests {
         let page = concat!(
             "<button>×</button><footer>&copy; 2024 &nbsp;|&nbsp; 12:00 &#169;</footer>",
             "<p>&copy; 2024 Acme</p><p>AT&amp;T</p><p>& 1</p><p>日本</p>",
-            "<p>&copy 2024</p><p>&hearts; &unknown; &#; &#1114112;</p>",
+            "<p>&copy 2024</p><p>&hearts; &heartsuit; &copy2024 &#; &#1114112;</p>",
         );
         assert_eq!(shown(page), ["&copy; 2024 Acme", "AT&amp;T", "日本"]);
     }
@@ -793,8 +810,13 @@ mod tests {
             "<p>&eacute;</p>",
             "<p>&#72</p>",
             // A reference without a digit writes nothing: it is shown as
-            // written, an x and all.
+            // written, an x and all; so is a name HTML does not name.
             "<p>&#x;</p>",
+            "<p>&unknown;</p>",
+            // A name a page may write without its `;` ends where it ends;
+            // another needs its `;`.
+            "<p>&notit;</p>",
+            "<p>&hearts 1</p>",
         );
         assert_eq!(
             shown(page),
@@ -804,11 +826,18 @@ mod tests {
                 "&eacute;",
                 "&#72",
                 "&#x;",
+                "&unknown;",
+                "&notit;",
+                "&hearts 1",
             ]
         );
         assert_eq!(
             decoded("a &amp b &lt;c&gt; &#169; &#xa9; &x;"),
-            "a & b <c> © © "
+            "a & b <c> © © &x;"
+        );
+        assert_eq!(
+            decoded("&copy2024 &notit; &heartsuit; &fjlig; &AMP;"),
+            "©2024 ¬it; ♥ fj &"
         );
     }
 
